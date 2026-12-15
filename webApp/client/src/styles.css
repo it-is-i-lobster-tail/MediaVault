@@ -661,6 +661,14 @@ summary {
   display: grid;
   gap: var(--space-3);
 }
+/* The title carries a user-supplied name: a long unbroken one wraps, or
+   it would widen the grid track and push the buttons off screen. */
+.dialog > * {
+  min-width: 0;
+}
+.dialog h2 {
+  overflow-wrap: anywhere;
+}
 .dialog-actions {
   display: flex;
   justify-content: flex-end;
