@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
-# Discover every Fuzz* target in the module and run each one briefly.
-# Usage: fuzz-smoke.sh [fuzztime]   (default 10s; Go duration or Nx)
-# New fuzz targets in any package (audio/core, music, ...) are
-# picked up automatically; nothing here names packages.
+# Discover every Fuzz* target in the given packages and run each one briefly.
+# Usage: fuzz-smoke.sh [fuzztime [packages...]]
+#   fuzztime: default 10s; Go duration or Nx
+#   packages: default ./... (the Makefile passes the audio side's)
+# New fuzz targets in those packages (audio/core, music, ...) are picked up
+# automatically.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 fuzztime=${1:-10s}
+shift || true
+pkgs=("$@")
+((${#pkgs[@]})) || pkgs=(./...)
 GO=${GO:-go}
 found=0
 failed=()
@@ -18,7 +23,7 @@ while IFS= read -r pkg; do
       failed+=("$pkg.$name")
     fi
   done < <("$GO" test -list '^Fuzz' "$pkg" 2>/dev/null | grep '^Fuzz' || true)
-done < <("$GO" list ./...)
+done < <("$GO" list "${pkgs[@]}")
 echo "fuzz smoke: $found target(s), ${#failed[@]} failed"
 if ((${#failed[@]})); then
   printf '  %s\n' "${failed[@]}" >&2

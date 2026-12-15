@@ -397,15 +397,18 @@ func editionAt(toks []token, i int) (string, int) {
 	if i >= len(toks) || toks[i].kind != tWord {
 		return "", 0
 	}
-	a := apostropheless(toks[i].text)
+	// Trailing punctuation is the name's, not the edition's: "Cut," is
+	// still "Cut" (as for weak tags, see tagKey), or the title keeps a
+	// phrase that cleaning the title again would take off.
+	a := apostropheless(tagKey(toks[i].text))
 	if i+1 < len(toks) && toks[i+1].kind == tWord {
-		b := apostropheless(toks[i+1].text)
+		b := apostropheless(tagKey(toks[i+1].text))
 		if (editionFirst[a] && editionSecond[b]) || (a == "open" && b == "matte") {
-			return toks[i].text + " " + toks[i+1].text, 2
+			return toks[i].text + " " + strings.TrimRight(toks[i+1].text, ",;:!?."), 2
 		}
 	}
 	if editionSingle[a] {
-		return toks[i].text, 1
+		return strings.TrimRight(toks[i].text, ",;:!?."), 1
 	}
 	return "", 0
 }
@@ -759,6 +762,12 @@ func trimTitle(s string) string {
 	}
 	for {
 		s = strings.Trim(s, " -_,;:")
+		// A dot standing alone at the start is a separator left over (a
+		// second cleaning reads it as one); ".hack" keeps its dot.
+		if s == "." || strings.HasPrefix(s, ". ") {
+			s = s[1:]
+			continue
+		}
 		if !strings.HasSuffix(s, ".") || strings.HasSuffix(s, "..") || endsWithAcronym(s) {
 			return s
 		}

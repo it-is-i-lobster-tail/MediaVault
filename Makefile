@@ -50,8 +50,8 @@ race: ## go test -race the audio packages on the host
 	$(GO) test -race $(AUDIO_PKGS)
 
 FUZZTIME ?= 10s
-fuzz-smoke: ## Run every Fuzz* target briefly (FUZZTIME=10s)
-	audio/scripts/fuzz-smoke.sh "$(FUZZTIME)"
+fuzz-smoke: ## Run every audio-side Fuzz* target briefly (FUZZTIME=10s)
+	audio/scripts/fuzz-smoke.sh "$(FUZZTIME)" $(AUDIO_PKGS)
 
 GOVULNCHECK_VERSION ?= v1.11.0
 vulncheck: ## govulncheck ./... (pinned version)
