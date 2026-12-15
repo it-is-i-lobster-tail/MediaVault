@@ -51,7 +51,8 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
-REPO=$PWD
+# The git repository is MediaVault; the video service is its video/ tree.
+ROOT=$(cd .. && pwd)
 
 git_() { git -c safe.directory='*' "$@"; }
 
@@ -70,8 +71,14 @@ resolve_prev() {
 		PREV_COMMIT=$(git_ merge-base HEAD origin/main)
 		PREV_WHAT="merge base with origin/main"
 	fi
-	if git_ cat-file -e "$PREV_COMMIT:deploy/chart/cuemarkd/Chart.yaml" 2>/dev/null &&
-		git_ cat-file -e "$PREV_COMMIT:deploy/docker" 2>/dev/null; then
+	# A commit from before the video service came to MediaVault has nothing
+	# to install: the upgrade starts from HEAD instead (and says so).
+	if ! git_ cat-file -e "$PREV_COMMIT:video/cmd/cuemarkd" 2>/dev/null; then
+		PREV_WHAT="$PREV_WHAT (${PREV_COMMIT:0:12} has no video service; using HEAD)"
+		PREV_COMMIT=$(git_ rev-parse HEAD)
+	fi
+	if git_ cat-file -e "$PREV_COMMIT:video/deploy/chart/cuemarkd/Chart.yaml" 2>/dev/null &&
+		git_ cat-file -e "$PREV_COMMIT:video/deploy/docker" 2>/dev/null; then
 		PREV_MODE=release
 	else
 		PREV_MODE=images
@@ -98,12 +105,12 @@ prepare_prev() {
 	local dir=$1
 	resolve_prev
 	mkdir -p "$dir"
-	git_ archive "$PREV_COMMIT" | tar -x -C "$dir"
+	git_ -C "$ROOT" archive "$PREV_COMMIT" | tar -x -C "$dir"
 	if [ "$PREV_MODE" = images ]; then
-		rm -rf "$dir/deploy/docker"
-		mkdir -p "$dir/deploy"
-		cp -R deploy/docker "$dir/deploy/docker"
-		cp Makefile "$dir/Makefile"
+		rm -rf "$dir/video/deploy/docker"
+		mkdir -p "$dir/video/deploy"
+		cp -R deploy/docker "$dir/video/deploy/docker"
+		cp Makefile "$dir/video/Makefile"
 	fi
 	prev_notes
 	echo "$PREV_COMMIT"
@@ -124,10 +131,10 @@ if [ -z "${KIND_SH_INSIDE:-}" ]; then
 	# checkout's repository: mount that repository at its own path too.
 	GITMOUNT=()
 	common=$(git_ rev-parse --path-format=absolute --git-common-dir)
-	case $common in "$REPO"/*) ;; *) GITMOUNT=(-v "$common:$common:ro") ;; esac
+	case $common in "$ROOT"/*) ;; *) GITMOUNT=(-v "$common:$common:ro") ;; esac
 	exec docker run --rm --init --network host \
 		-v "${DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock" \
-		-v "$REPO:/work:ro" -w /work "${GITMOUNT[@]}" \
+		-v "$ROOT:/work:ro" -w /work/video "${GITMOUNT[@]}" \
 		-e KIND_SH_INSIDE=1 -e KIND_PREBUILT -e PREV_REF -e KEEP_CLUSTER \
 		-e SERVER_IMAGE -e WORKER_IMAGE -e PREV_SERVER_IMAGE -e PREV_WORKER_IMAGE \
 		"$TOOLS_IMAGE" bash deploy/test/kind.sh "$@"
@@ -313,8 +320,8 @@ prev_notes 2>&1
 PREV_CHART=deploy/chart/cuemarkd
 if [ "$PREV_MODE" = release ]; then
 	mkdir -p "$TMP/prev-chart"
-	git_ archive "$PREV_COMMIT" deploy/chart/cuemarkd | tar -x -C "$TMP/prev-chart"
-	PREV_CHART=$TMP/prev-chart/deploy/chart/cuemarkd
+	git_ -C "$ROOT" archive "$PREV_COMMIT" video/deploy/chart/cuemarkd | tar -x -C "$TMP/prev-chart"
+	PREV_CHART=$TMP/prev-chart/video/deploy/chart/cuemarkd
 	# Both charts may carry the same version until a release bumps it, so
 	# helm history cannot show the chart changed: say how much did.
 	n=$(diff -rq "$PREV_CHART" deploy/chart/cuemarkd | wc -l || true)
@@ -324,8 +331,8 @@ if [ "${KIND_PREBUILT:-}" != 1 ]; then
 	docker build -q --load -f deploy/docker/cuemarkd.Dockerfile --build-arg VERSION="kind-$SHA" -t "$SERVER_IMAGE" .. >/dev/null
 	docker build -q --load -f deploy/docker/cuemarkd-media.Dockerfile -t "$WORKER_IMAGE" .. >/dev/null
 	prepare_prev "$TMP/prev" >/dev/null 2>&1
-	docker build -q --load -f "$TMP/prev/deploy/docker/cuemarkd.Dockerfile" --build-arg VERSION="kind-prev-${PREV_SHA:0:12}" -t "$PREV_SERVER_IMAGE" "$TMP/prev" >/dev/null
-	docker build -q --load -f "$TMP/prev/deploy/docker/cuemarkd-media.Dockerfile" -t "$PREV_WORKER_IMAGE" "$TMP/prev" >/dev/null
+	docker build -q --load -f "$TMP/prev/video/deploy/docker/cuemarkd.Dockerfile" --build-arg VERSION="kind-prev-${PREV_SHA:0:12}" -t "$PREV_SERVER_IMAGE" "$TMP/prev" >/dev/null
+	docker build -q --load -f "$TMP/prev/video/deploy/docker/cuemarkd-media.Dockerfile" -t "$PREV_WORKER_IMAGE" "$TMP/prev" >/dev/null
 	rm -rf "$TMP/prev"
 fi
 for img in "$SERVER_IMAGE" "$WORKER_IMAGE" "$PREV_SERVER_IMAGE" "$PREV_WORKER_IMAGE"; do

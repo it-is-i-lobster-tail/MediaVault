@@ -53,7 +53,7 @@ export NEPTONE_UP_CHECKS=0
 export HOST_UID HOST_GID
 HOST_UID=$(id -u)
 HOST_GID=$(id -g)
-cache=${E2E_FIXTURE_CACHE:-$root/fixtures/cache}
+cache=${E2E_FIXTURE_CACHE:-$root/audio/fixtures/cache}
 
 log() { printf '\n==> e2e: %s\n' "$*"; }
 compose() { docker compose --project-name "$NEPTONE_COMPOSE_PROJECT" -f audio/deploy/compose/compose.yaml "${overlays[@]}" "$@"; }
@@ -66,11 +66,11 @@ clone() { # src dst: copy-on-write where the filesystem allows it
 prepare_work() {
   local src=$cache/$FIXTURE_SET
   # The lab libraries are seeded from the synthetic set whatever FIXTURE_SET is.
-  if [[ ! -f $root/fixtures/cache/synthetic/libraries/music-main/.neptone-library ]]; then
+  if [[ ! -f $root/audio/fixtures/cache/synthetic/libraries/music-main/.neptone-library ]]; then
     log "generating the synthetic fixture set"
     make --no-print-directory fixtures-synthetic
   fi
-  [[ $FIXTURE_SET != synthetic || -f $src/libraries/music-main/.neptone-library ]] || src=$root/fixtures/cache/synthetic
+  [[ $FIXTURE_SET != synthetic || -f $src/libraries/music-main/.neptone-library ]] || src=$root/audio/fixtures/cache/synthetic
   if [[ ! -d $src/libraries/music-main ]]; then
     echo "e2e: no $FIXTURE_SET corpus at $src (set E2E_FIXTURE_CACHE to an audio/fixtures/cache directory, or run make fixtures)" >&2
     exit 1
@@ -85,11 +85,11 @@ prepare_work() {
   # fixture bundles are kept as feed material.
   mkdir -p "$NEPTONE_PODCAST_BUNDLES"
   # Feed material: always the synthetic bundles (stable names the seed uses).
-  clone "$root/fixtures/cache/synthetic/podcasts/bundles" "$work/podcast-fixtures"
+  clone "$root/audio/fixtures/cache/synthetic/podcasts/bundles" "$work/podcast-fixtures"
   chmod -R u+w "$NEPTONE_MEDIA_ROOT" "$work/podcast-fixtures"
   # Lab libraries: lab-music starts with a copy of the format-matrix album;
   # lab-hostile with one valid book and one valid track.
-  local lab=$E2E_LAB synth=$root/fixtures/cache/synthetic/libraries
+  local lab=$E2E_LAB synth=$root/audio/fixtures/cache/synthetic/libraries
   [[ -d $synth ]] || synth=$src/libraries
   mkdir -p "$lab/lab-music/music/Lab Artist/Lab Album" "$lab/lab-hostile/books/Lab Author/Lab Book" "$lab/lab-hostile/music/Lab Artist/Lab Single"
   echo lab-music >"$lab/lab-music/music/.neptone-library"

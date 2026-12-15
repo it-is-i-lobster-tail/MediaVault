@@ -33,7 +33,7 @@ export NEPTONE_CONSOLE_PORT=${NEPTONE_CONSOLE_PORT:-${CONSOLE_E2E_CONSOLE_PORT:-
 export NEPTONE_DEV_OUT=$console/.e2e/stack
 marker=$console/.e2e/created-project
 idle=20
-stack() { "$root/scripts/dev-stack.sh" "$@"; }
+stack() { "$root/audio/scripts/dev-stack.sh" "$@"; }
 log() { printf '\n==> %s\n' "$*"; }
 
 cd "$console"

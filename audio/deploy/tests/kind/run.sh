@@ -38,8 +38,8 @@ ns=neptone-kind
 rel=nt
 fn=$rel-neptone
 node_image=kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
-work=$root/deploy/tests/.out/kind${suffix:+-$suffix}
-fixtures=$root/fixtures/cache/synthetic
+work=$root/audio/deploy/tests/.out/kind${suffix:+-$suffix}
+fixtures=$root/audio/fixtures/cache/synthetic
 volumes=(pki tls bootstrap console)
 bin=$(audio/deploy/tests/tools.sh helm kind kubectl | tail -n 1)
 export PATH=$bin:$PATH KUBECONFIG=$work/kubeconfig
@@ -123,7 +123,7 @@ tmpfs=()
 for v in state backup exchange podcast-staging podcast-reports podcast-store transcode-cache; do tmpfs+=(--tmpfs "/vol/$v"); done
 devtools=(docker run --rm --name "$cluster-prep-$$" --user 0:0 --network none
   -e NEPTONE_SERVER_NAME=localhost -e NEPTONE_CONSOLE_NAME=localhost -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)"
-  -v "$root/deploy/compose/bin:/opt/neptone:ro" -v "$(vol pki):/pki" -v "$(vol tls):/tls" -v "$(vol bootstrap):/bootstrap"
+  -v "$root/audio/deploy/compose/bin:/opt/neptone:ro" -v "$(vol pki):/pki" -v "$(vol tls):/tls" -v "$(vol bootstrap):/bootstrap"
   -v "$(vol console):/console" -v "$work/dev:/out" "${tmpfs[@]}" "neptone-devtools:$tag")
 "${devtools[@]}" bash /opt/neptone/prep.sh
 "${devtools[@]}" bash /opt/neptone/console-prep.sh
@@ -135,7 +135,7 @@ devtools=(docker run --rm --name "$cluster-prep-$$" --user 0:0 --network none
 
 # Offline podcast bundles, published atomically like compose's podcast-publish.
 docker run --rm --name "$cluster-publish-$$" --network none --user "$(id -u):$(id -g)" \
-  -v "$root/deploy/compose/bin:/opt/neptone:ro" -v "$fixtures/podcasts/bundles:/bundles:ro" -v "$work/staging:/staging" \
+  -v "$root/audio/deploy/compose/bin:/opt/neptone:ro" -v "$fixtures/podcasts/bundles:/bundles:ro" -v "$work/staging:/staging" \
   "neptone-devtools:$tag" bash /opt/neptone/publish-podcasts.sh /bundles /staging
 
 # Refusal suite binary for smoke.sh (static, the Docker VM's architecture).
@@ -234,7 +234,7 @@ smoke() {
   docker run --rm --name "$cluster-smoke-$$" --network "$network" --add-host "api:$node_ip" --user "$(id -u):$(id -g)" \
     --read-only --cap-drop ALL --security-opt no-new-privileges:true --tmpfs /tmp:mode=1777 \
     -e HOME=/tmp -e NEPTONE_SERVER_NAME=localhost -e NEPTONE_OPERATOR_PORT=8446 \
-    -v "$root/deploy/compose/bin:/opt/neptone:ro" -v "$work/dev:/out:ro" -v "$work/dev/devices:/devices:ro" -v "$work/dev/console:/console:ro" \
+    -v "$root/audio/deploy/compose/bin:/opt/neptone:ro" -v "$work/dev:/out:ro" -v "$work/dev/devices:/devices:ro" -v "$work/dev/console:/console:ro" \
     "neptone-devtools:$tag" bash "/opt/neptone/$1" "${@:2}"
 }
 log "smoke: provision devices (operator over strict mTLS through the NodePort)"

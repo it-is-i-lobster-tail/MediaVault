@@ -287,7 +287,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ${{ runner.temp }}/prev
-          file: ${{ runner.temp }}/prev/deploy/docker/cuemarkd.Dockerfile
+          file: ${{ runner.temp }}/prev/video/deploy/docker/cuemarkd.Dockerfile
           build-args: VERSION=ci-prev-${{ steps.prev.outputs.commit }}
           tags: cuemarkd:ci-prev
           load: true
@@ -297,7 +297,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ${{ runner.temp }}/prev
-          file: ${{ runner.temp }}/prev/deploy/docker/cuemarkd-media.Dockerfile
+          file: ${{ runner.temp }}/prev/video/deploy/docker/cuemarkd-media.Dockerfile
           build-args: VERSION=ci-prev-${{ steps.prev.outputs.commit }}
           tags: cuemarkd-media:ci-prev
           load: true

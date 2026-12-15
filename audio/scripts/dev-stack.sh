@@ -27,14 +27,14 @@ export NEPTONE_CONSOLE_PORT=${NEPTONE_CONSOLE_PORT:-18445}
 # containers, network and volumes); pair it with other ports and NEPTONE_DEV_OUT.
 export NEPTONE_COMPOSE_PROJECT=${NEPTONE_COMPOSE_PROJECT:-neptone-dev}
 export NEPTONE_SERVER_NAME=${NEPTONE_SERVER_NAME:-localhost}
-export NEPTONE_DEV_OUT=${NEPTONE_DEV_OUT:-$root/deploy/compose/.dev}
+export NEPTONE_DEV_OUT=${NEPTONE_DEV_OUT:-$root/audio/deploy/compose/.dev}
 export HOST_UID HOST_GID
 HOST_UID=$(id -u)
 HOST_GID=$(id -g)
 set_name=${FIXTURE_SET:-synthetic}
 case "$set_name" in
-  real) fixtures=$root/fixtures/cache/real ;;
-  synthetic) fixtures=$root/fixtures/cache/synthetic ;;
+  real) fixtures=$root/audio/fixtures/cache/real ;;
+  synthetic) fixtures=$root/audio/fixtures/cache/synthetic ;;
   *) echo "FIXTURE_SET must be real or synthetic" >&2; exit 2 ;;
 esac
 export NEPTONE_MEDIA_ROOT=${NEPTONE_MEDIA_ROOT:-$fixtures/libraries}
