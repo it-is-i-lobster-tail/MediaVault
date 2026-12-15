@@ -31,10 +31,10 @@ func TestOfflineRelease(t *testing.T) {
 	}
 	script, err := os.ReadFile("../release-build.sh")
 	check(err)
-	write(filepath.Join(checkout, "scripts/release-build.sh"), script)
-	write(filepath.Join(checkout, "scripts/fetch-ffmpeg-source.sh"), []byte("#!/bin/sh\nexit 0\n"))
-	write(filepath.Join(checkout, "api/neptone.yaml"), []byte("test contract"))
-	write(filepath.Join(checkout, "deploy/helm/neptone/Chart.yaml"), []byte("name: neptone"))
+	write(filepath.Join(checkout, "audio/scripts/release-build.sh"), script)
+	write(filepath.Join(checkout, "audio/scripts/fetch-ffmpeg-source.sh"), []byte("#!/bin/sh\nexit 0\n"))
+	write(filepath.Join(checkout, "audio/api/neptone.yaml"), []byte("test contract"))
+	write(filepath.Join(checkout, "audio/deploy/helm/neptone/Chart.yaml"), []byte("name: neptone"))
 	write(filepath.Join(root, "image.tar"), fixture(t, false))
 	write(filepath.Join(bin, "docker"), []byte(`#!/bin/bash
 set -eu
@@ -66,16 +66,16 @@ esac
 		return strings.TrimSpace(string(b))
 	}
 	command("git", "init", "-q")
-	command("git", "add", "--", "scripts", "api", "deploy")
+	command("git", "add", "--", "audio")
 	command("git", "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid", "commit", "-qm", "fixture")
 	sha = command("git", "rev-parse", "HEAD")
-	command("bash", "scripts/release-build.sh", out)
+	command("bash", "audio/scripts/release-build.sh", out)
 	b, err := os.ReadFile(filepath.Join(root, "builds"))
 	check(err)
 	builds := string(b)
 	if strings.Count(builds, "--platform linux/amd64") != 7 ||
 		!strings.Contains(builds, "--target ffmpeg") ||
-		!strings.Contains(builds, "--file deploy/images/Dockerfile.postgres18 --target api") ||
+		!strings.Contains(builds, "--file audio/deploy/images/Dockerfile.postgres18 --target api") ||
 		!strings.Contains(builds, "--build-arg FFMPEG_IMAGE=neptone-ffmpeg:"+sha) ||
 		!strings.Contains(builds, "--tag neptone-api-postgres:"+sha) {
 		t.Fatal(builds)
