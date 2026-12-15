@@ -124,3 +124,12 @@ services:
 volumes:
   podcast-requests:
   collector-state:
+
+# The tests start one-shot containers at chosen addresses on the stack
+# network (harness.FreshSource: docker run --ip), which Docker before 29
+# allows only on a network whose subnet was configured, not allocated.
+networks:
+  neptone:
+    ipam:
+      config:
+        - subnet: ${NEPTONE_E2E_SUBNET:-10.217.0.0/20}
