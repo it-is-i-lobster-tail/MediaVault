@@ -20,7 +20,7 @@ import (
 // Env describes the running system-test stack. e2e/stack.sh writes it to
 // e2e/.work/stack.env (KEY=VALUE lines); the process environment overrides.
 type Env struct {
-	Root         string // repository root
+	Root         string // MediaVault repository root
 	Work         string // e2e/.work
 	Out          string // NEPTONE_DEV_OUT: exported credentials, rendered config, tool binaries
 	Artifacts    string // per-run artifacts (transcripts, reports)

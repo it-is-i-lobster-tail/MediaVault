@@ -7,7 +7,7 @@
 #                          linux test tools, dev-stack.sh up with the e2e
 #                          overlay, start feedhost and the probes
 #   audio/e2e/stack.sh run [SCENARIO]
-#                          go test -tags neptone_system ./e2e (SCENARIO: comma
+#                          go test -tags neptone_system ./audio/e2e (SCENARIO: comma
 #                          list of numbers, e.g. 02,08); JUnit + markdown report
 #   audio/e2e/stack.sh collect   logs and state of the stack into the artifacts
 #   audio/e2e/stack.sh down      remove this project's containers and volumes and
@@ -269,7 +269,7 @@ run() {
   local t0=$SECONDS
   set +e
   E2E_STACK_ENV=$work/stack.env go test -tags neptone_system -count=1 -timeout "${E2E_TIMEOUT:-60m}" -parallel "${E2E_PARALLEL:-8}" \
-    -json ${runarg[@]+"${runarg[@]}"} ./e2e >"$out/go-test.json" 2>"$out/go-test.stderr"
+    -json ${runarg[@]+"${runarg[@]}"} ./audio/e2e >"$out/go-test.json" 2>"$out/go-test.stderr"
   rc=$?
   set -e
   go run -tags neptone_system ./audio/e2e/cmd/report -in "$out/go-test.json" -junit "$out/junit.xml" -md "$out/summary.md" -scenarios "$here/scenarios" -elapsed "$((SECONDS - t0))" || rc=1

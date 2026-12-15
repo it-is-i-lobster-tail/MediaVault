@@ -78,7 +78,7 @@ func Shared() (*Suite, error) {
 			suiteErr = e
 			return
 		}
-		c, e := LoadContract(filepath.Join(env.Root, "api", "neptone.yaml"))
+		c, e := LoadContract(filepath.Join(env.Root, "audio", "api", "neptone.yaml"))
 		if e != nil {
 			suiteErr = e
 			return

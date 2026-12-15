@@ -22,7 +22,7 @@ func (s *Suite) Compose(ctx context.Context, args ...string) (string, error) {
 	}
 	full = append(full, args...)
 	cmd := exec.CommandContext(ctx, "docker", full...)
-	cmd.Dir = filepath.Join(s.Env.Root, "deploy", "compose")
+	cmd.Dir = filepath.Join(s.Env.Root, "audio", "deploy", "compose")
 	cmd.Env = s.Env.ComposeEnv()
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
