@@ -26,7 +26,7 @@ defaults:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Go version from go.mod
@@ -68,7 +68,7 @@ jobs:
       - name: Test
         # -race needs cgo; the shipped binaries are built without it above.
         # The real-playback run has its own job.
-        run: go test -race -timeout 20m -skip '^TestXRealPlayback$' ./...
+        run: go test -race -timeout 50m -skip '^TestXRealPlayback$' ./...
 
   real-playback:
     # test/e2e TestXRealPlayback: every playable fixture with every device

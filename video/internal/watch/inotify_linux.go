@@ -130,7 +130,23 @@ type inoWatch struct {
 
 	walks    []walkJob     // directories the walker is to watch, in order
 	walkKick chan struct{} // capacity 1: the walker has work
+	walking  *dirRef       // the walk in progress, if any
+	parked   []parkedWalk  // walks that could not open their path, oldest first
 }
+
+// parkedWalk is a walk whose path could not be opened. A directory created
+// and then, before the walker reached it, carried away by a move of a
+// directory above it is opened at its old path and missed; the reader
+// handles that move later and walks the parked directory at its new path.
+type parkedWalk struct {
+	ref   dirRef
+	epoch uint64
+	at    time.Time
+}
+
+// parkFor bounds how long a parked walk waits for the move that explains
+// it; a directory that is simply gone is forgotten then.
+const parkFor = time.Minute
 
 // walkJob is a directory for the walker: folder's rel, as part of epoch.
 type walkJob struct {
@@ -218,13 +234,39 @@ func (w *inoWatch) walker() {
 			j := w.walks[0]
 			w.walks = w.walks[1:]
 			current := j.epoch == w.epoch
+			if current {
+				w.walking = &j.ref
+			}
 			w.mu.Unlock()
 			if current {
-				w.addTree(j.ref.folder, j.ref.rel, j.epoch)
+				ok := w.addTree(j.ref.folder, j.ref.rel, j.epoch)
+				w.mu.Lock()
+				w.walking = nil
+				if !ok && j.ref.rel != "." && j.epoch == w.epoch {
+					w.park(j)
+				}
+				w.mu.Unlock()
 				w.notify()
 			}
 		}
 	}
+}
+
+// park keeps a walk that could not open its path (see parkedWalk),
+// dropping expired ones and, past maxQueuedWalks, the oldest. Called with
+// mu held.
+func (w *inoWatch) park(j walkJob) {
+	now := time.Now()
+	keep := w.parked[:0]
+	for _, p := range w.parked {
+		if now.Sub(p.at) < parkFor && p.epoch == w.epoch {
+			keep = append(keep, p)
+		}
+	}
+	if len(keep) >= maxQueuedWalks {
+		keep = keep[1:]
+	}
+	w.parked = append(keep, parkedWalk{j.ref, j.epoch, now})
 }
 
 // complete reports whether every directory of the library is watched.
@@ -567,6 +609,52 @@ func (w *inoWatch) setPath(wd int32, ref dirRef, parent int32) {
 	move(wd, ref)
 }
 
+// rebaseWalks follows a move of the directory at from to to for the
+// walks not done yet: a directory created in the moved tree and queued
+// before the move is walked at its new path, not at one that no longer
+// exists. It reports whether the walk in progress is in the moved tree;
+// that walk may have missed the part that moved, so the caller walks the
+// tree again. Parked walks in the moved tree are queued at their new
+// path. Called with mu held.
+func (w *inoWatch) rebaseWalks(from, to dirRef) (inFlight bool) {
+	under := func(r dirRef) (string, bool) {
+		if r.folder != from.folder {
+			return "", false
+		}
+		if r.rel == from.rel {
+			return to.rel, true
+		}
+		if from.rel == "." {
+			return joinRel(to.rel, r.rel), true
+		}
+		if rest, ok := strings.CutPrefix(r.rel, from.rel+"/"); ok {
+			return joinRel(to.rel, rest), true
+		}
+		return "", false
+	}
+	for i, j := range w.walks {
+		if rel, ok := under(j.ref); ok {
+			w.walks[i].ref = dirRef{to.folder, rel}
+		}
+	}
+	keep := w.parked[:0]
+	now := time.Now()
+	for _, p := range w.parked {
+		switch rel, ok := under(p.ref); {
+		case p.epoch != w.epoch || now.Sub(p.at) >= parkFor:
+		case ok:
+			w.walks = append(w.walks, walkJob{dirRef{to.folder, rel}, p.epoch})
+		default:
+			keep = append(keep, p)
+		}
+	}
+	w.parked = keep
+	if w.walking != nil {
+		_, inFlight = under(*w.walking)
+	}
+	return inFlight
+}
+
 // removeWatches removes wd and every watch below it. Called with mu held.
 func (w *inoWatch) removeWatches(wd int32) {
 	d := w.byWd[wd]
@@ -863,7 +951,18 @@ func (w *inoWatch) handleMove(wd int32, mask, cookie uint32, name string) bool {
 			w.mu.Lock()
 			if w.epoch == epoch && w.byWd[movedWd] == moved && w.byWd[wd] == d {
 				w.setPath(movedWd, child, wd)
+				queued := len(w.walks)
+				again := w.rebaseWalks(src, child)
+				kick := len(w.walks) > queued
 				w.mu.Unlock()
+				if again {
+					w.queueWalk(child, epoch)
+				} else if kick {
+					select {
+					case w.walkKick <- struct{}{}:
+					default:
+					}
+				}
 				return true
 			}
 			w.mu.Unlock()

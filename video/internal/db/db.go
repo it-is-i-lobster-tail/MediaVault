@@ -23,7 +23,8 @@ import (
 	"sync"
 	"time"
 
-	_ "modernc.org/sqlite" // registers the "sqlite" driver
+	"modernc.org/sqlite" // also registers the "sqlite" driver
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 //go:embed migrations/*.sql migrations_postgres/*.sql
@@ -304,12 +305,47 @@ func open(ctx context.Context, dsn string, g *gate, upTo int) (*sql.DB, error) {
 	}
 	d.SetConnMaxIdleTime(5 * time.Minute)
 	gates.Store(d, g)
+	if err := connect(ctx, d); err != nil {
+		gates.Delete(d)
+		d.Close()
+		return nil, err
+	}
 	if err := migrate(ctx, d, upTo); err != nil {
 		gates.Delete(d)
 		d.Close()
 		return nil, err
 	}
 	return d, nil
+}
+
+// isBusy reports whether err is SQLITE_BUSY or one of its extended codes.
+func isBusy(err error) bool {
+	var se *sqlite.Error
+	return errors.As(err, &se) && se.Code()&0xff == sqlite3.SQLITE_BUSY
+}
+
+// connect makes d's first connection. A new connection sets journal_mode
+// to WAL, which on a file still in rollback mode takes the write lock from
+// a read lock; SQLite refuses that at once, without waiting out
+// busy_timeout, while another process does the same (waiting could
+// deadlock). Two processes opening a fresh file together meet exactly
+// there, so a connection refused that way is retried, within the 5 s
+// busy_timeout bounds every other wait for another process by.
+func connect(ctx context.Context, d *sql.DB) error {
+	deadline := time.Now().Add(5 * time.Second)
+	wait := 5 * time.Millisecond
+	for {
+		err := d.PingContext(ctx)
+		if err == nil || !isBusy(err) || time.Now().After(deadline) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(wait):
+		}
+		wait = min(2*wait, 200*time.Millisecond)
+	}
 }
 
 // gate is a database's writer gate: a one-slot channel, so writers queue
