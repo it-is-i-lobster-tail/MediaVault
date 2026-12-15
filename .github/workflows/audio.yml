@@ -423,6 +423,11 @@ jobs:
         run: cd webApp/client && npx playwright install --with-deps chromium
       - name: Playwright against the compose stack
         run: make console-e2e FIXTURE_SET=synthetic CONSOLE_E2E_NO_BUILD=1
+      - name: Failed tests' page snapshots
+        # The artifact holds the traces; the snapshot in the log is enough
+        # to tell which step a timed-out test was waiting on.
+        if: failure()
+        run: find webApp/client/test-results -name error-context.md -exec sh -c 'echo "== $1"; cat "$1"' _ {} \;
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
