@@ -205,10 +205,15 @@ func (f *fx) eventually(what string, cond func() bool) {
 // eventuallyFor polls cond every 10 ms until d has passed.
 func (f *fx) eventuallyFor(what string, d time.Duration, cond func() bool) {
 	f.t.Helper()
-	for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+	// The wait backs off to 200 ms: conditions that poll the API count
+	// against the device's 600 requests a minute, which a slow ffmpeg run
+	// polled every 10 ms used up.
+	wait := 10 * time.Millisecond
+	for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(wait) {
 		if cond() {
 			return
 		}
+		wait = min(2*wait, 200*time.Millisecond)
 	}
 	f.t.Fatalf("timed out waiting for %s", what)
 }
