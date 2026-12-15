@@ -1,0 +1,4 @@
+# First-install phase on the compose settings: init Job only.
+bootstrap:
+  enabled: true
+  secretName: neptone-bootstrap

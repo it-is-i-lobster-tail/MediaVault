@@ -1,0 +1,26 @@
+# The database in an external PostgreSQL 18, backed up by the CronJob.
+database:
+  type: postgres
+  postgres:
+    url:
+      existingSecret: cuemarkd-postgres
+      key: url
+    pqc: require
+media:
+  roots:
+    - name: films
+      existingClaim: films
+backup:
+  enabled: true
+networkPolicy:
+  postgres:
+    cidrs:
+      - 10.20.0.15/32
+    peers:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: db
+        podSelector:
+          matchLabels:
+            cnpg.io/cluster: cuemarkd
+    ports: [5432]

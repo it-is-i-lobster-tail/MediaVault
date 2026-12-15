@@ -1,0 +1,32 @@
+import { expect, test } from '@playwright/test';
+import { go, signIn } from './helpers';
+
+test('a podcast conversion survives a reload without changing audiobook settings', async ({ page }) => {
+  await signIn(page);
+  await go(page, 'Downloads & transcoding');
+  const editor = page.getByRole('form', { name: 'Transcoding and cache settings' });
+  const podcasts = editor.getByRole('button', { name: /^Podcasts ·/ });
+  const limit = editor.getByLabel('Max cached file (MiB)');
+  await podcasts.click();
+  await editor.getByRole('button', { name: 'Add rule' }).click();
+  await expect(editor.getByLabel('Source format')).toHaveValue('flac');
+  await expect(editor.getByLabel('Convert to')).toHaveValue('aac');
+  await editor.getByLabel('Target bitrate').selectOption('32');
+  await limit.fill('48');
+  await editor.getByRole('button', { name: 'Save settings' }).click();
+  await expect(page.getByText('Settings saved.')).toBeVisible();
+  await page.reload();
+  await editor.getByRole('button', { name: /^Audiobooks ·/ }).click();
+  await expect(limit).toHaveValue('0');
+  await expect(editor.getByLabel('Source format')).toHaveCount(0);
+  await podcasts.click();
+  await expect(limit).toHaveValue('48');
+  await expect(editor.getByLabel('Target bitrate')).toHaveValue('32');
+  await editor.getByRole('button', { name: 'Clear cache for Podcasts' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Clear cache', exact: true }).click();
+  await expect(page.getByText(/Cache entries removed/)).toBeVisible();
+  await editor.getByRole('button', { name: 'Remove rule' }).click();
+  await limit.fill('0');
+  await editor.getByRole('button', { name: 'Save settings' }).click();
+  await expect(page.getByText('Settings saved.')).toBeVisible();
+});

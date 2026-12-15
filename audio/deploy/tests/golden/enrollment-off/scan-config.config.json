@@ -1,0 +1,12 @@
+{
+  "exchange_dir": "/var/lib/neptone/exchange",
+  "libraries": {
+    "books-main": "/media/books-main",
+    "mixed": "/media/mixed"
+  },
+  "library_roots": {
+    "mixed": {
+      "music": "/media/mixed-music"
+    }
+  }
+}

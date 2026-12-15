@@ -1,0 +1,69 @@
+# Everything on: compose libraries, online podcasts (collector), console,
+# Gateway API passthrough routes, L4 load balancer, blocking PDB.
+api:
+  maxConnections: 256
+  maxNewConnectionsPerSecond: 64
+  enrollment:
+    leafValidityDays: 30
+    perIPPerMinute: 6
+  service:
+    type: LoadBalancer
+    loadBalancerSourceRanges: [0.0.0.0/0]
+  allowedSources:
+    - cidr: 0.0.0.0/0
+    - cidr: ::/0
+  enrollmentAllowedSources:
+    - cidr: 0.0.0.0/0
+  podDisruptionBudget: {enabled: true}
+libraries:
+  - id: music-main
+    kind: music
+    root: {mountPath: /media/music-main, existingClaim: {claimName: media, subPath: music-main}}
+  - id: books-main
+    root: {mountPath: /media/books-main, nfs: {server: nas.example.net, path: /export/books}}
+  - id: mixed
+    root: {mountPath: /media/mixed, existingClaim: {claimName: media, subPath: mixed}}
+    musicRoot: {mountPath: /media/mixed-music, nfs: {server: nas.example.net, path: /export/mixed-music}}
+transcode:
+  workers: 3
+  liveStreams: 6
+  jobTimeoutFactor: 0.2
+persistence:
+  state: {existingClaim: "", storageClass: fast-rwop, size: 20Gi, accessModes: [ReadWriteOncePod], annotations: {}}
+  transcodeCache: {type: pvc, existingClaim: "", storageClass: scratch-ssd, size: 100Gi, accessModes: [ReadWriteOnce], annotations: {}}
+podcasts:
+  enabled: true
+  libraries: [podcasts]
+  sources:
+    - {id: huck-finn, library: podcasts, title: Huckleberry Finn}
+    - {id: odd-port-show, library: podcasts, title: Odd Port Show}
+  collector:
+    enabled: true
+    registrySecret: neptone-podcast-origins
+    allowPorts: [8443]
+admin:
+  profile: public
+  service:
+    type: NodePort
+    nodePort: 30446
+  allowedSources:
+    - cidr: 198.51.100.42/32
+console:
+  profile: public
+  enabled: true
+  name: console.example.net
+  tls:
+    webSecret: neptone-console-web
+    apiClientSecret: neptone-console-api
+  oidcSecret: neptone-console-oidc
+  oidcDestinations: [203.0.113.7/32]
+  allowedSources:
+    - cidr: 192.0.2.0/24
+gateway:
+  enabled: true
+  api:
+    parentRefs: [{name: edge, namespace: gateway-system, sectionName: neptone-api}]
+  enrollment:
+    parentRefs: [{name: edge, namespace: gateway-system, sectionName: neptone-enroll}]
+  console:
+    parentRefs: [{name: edge, namespace: gateway-system, sectionName: neptone-console}]

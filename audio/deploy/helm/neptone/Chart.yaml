@@ -1,0 +1,14 @@
+apiVersion: v2
+name: neptone
+description: >-
+  NeptoneD private media backend: the API (strict PQ mutual TLS,
+  separate enrollment listener), scheduled library and podcast indexers, the
+  optional public-feed podcast collector and the optional admin console.
+type: application
+version: 0.3.0
+appVersion: "0.3.0"
+kubeVersion: ">=1.29.0-0"
+keywords: [audiobooks, music, podcasts, mtls, post-quantum]
+annotations:
+  neptone/sqlite-single-writer: "true"
+  neptone/tls-termination: "never: TLS passthrough only"

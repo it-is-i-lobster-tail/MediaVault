@@ -1,0 +1,169 @@
+#!/usr/bin/env bash
+# Smoke test of the two images together (make images-smoke; CI job images).
+#
+#   deploy/test/images-smoke.sh [SERVER_IMAGE] [WORKER_IMAGE]
+#
+# Both containers run as 65532 with a read-only root, every capability
+# dropped and no-new-privileges. The worker sits alone on an internal
+# network (no route out); cuemarkd shares the network namespace of the
+# test driver, which is on that network too, so the fake OIDC issuer,
+# cuemarkd and cuemarkdctl's loopback callback meet on 127.0.0.1 and
+# nothing has a way out. Checks: the image's ffmpeg has the NVIDIA parts,
+# the worker passes its own start-up check, `cuemarkd user create` and
+# `cuemarkd healthcheck` work in the image, and the driver
+# (deploy/test/images-smoke) signs in through cuemarkdctl, scans (probes,
+# keyframes, artwork), browses, and plays direct, HLS copy and software
+# transcodes of the fixture files (check playback).
+set -euo pipefail
+
+SERVER_IMAGE=${1:-cuemarkd:dev}
+WORKER_IMAGE=${2:-cuemarkd-media:dev}
+cd "$(dirname "$0")/../.."
+
+P=cmsmoke-$$
+TOOLS=cuemarkd-smoke-tools:$P
+NET=$P-int
+SECONDS=0
+
+step() { printf '\n== %s (%ds)\n' "$*" "$SECONDS"; }
+
+cleanup() {
+	rc=$?
+	if [ $rc -ne 0 ]; then
+		for c in worker server driver; do
+			echo "---- $c logs ----"
+			docker logs --tail 200 "$P-$c" 2>&1 || true
+		done
+	fi
+	docker rm -f "$P-server" "$P-worker" "$P-driver" "$P-ctl" >/dev/null 2>&1 || true
+	docker network rm "$NET" >/dev/null 2>&1 || true
+	docker volume rm "$P-media" "$P-data" "$P-shared" >/dev/null 2>&1 || true
+	docker rmi "$TOOLS" >/dev/null 2>&1 || true
+	echo "images-smoke: exit $rc after ${SECONDS}s"
+	exit $rc
+}
+trap cleanup EXIT
+
+step "ffmpeg in $WORKER_IMAGE"
+ff() { docker run --rm --network none --entrypoint /usr/local/bin/ffmpeg "$WORKER_IMAGE" -hide_banner "$@"; }
+ff -version | head -1
+ff -hwaccels | grep -qx cuda || { echo "no cuda hwaccel"; exit 1; }
+ff -encoders | grep -qE '^ V\S* h264_nvenc ' || { echo "no h264_nvenc encoder"; exit 1; }
+ff -encoders | grep -qE '^ V\S* libx264 ' || { echo "no libx264 encoder"; exit 1; }
+ff -filters | grep -qE '^ \S+ scale_cuda ' || { echo "no scale_cuda filter"; exit 1; }
+echo "cuda hwaccel, h264_nvenc, libx264 and scale_cuda present"
+ff -hwaccels | grep -qx vaapi || { echo "no vaapi hwaccel"; exit 1; }
+ff -encoders | grep -qE '^ V\S* h264_vaapi ' || { echo "no h264_vaapi encoder"; exit 1; }
+for f in scale_vaapi hwupload; do
+	ff -filters | grep -qE "^ \S+ $f " || { echo "no $f filter"; exit 1; }
+done
+echo "vaapi hwaccel, h264_vaapi, scale_vaapi and hwupload present"
+ff -encoders | grep -qE '^ V\S* libx265 ' || { echo "no libx265 encoder"; exit 1; }
+# One frame each of Main and Main 10: the static libx265 holds both depths.
+for pf in yuv420p yuv420p10le; do
+	ff -v error -filter_complex "color=c=gray:s=256x144:r=25:d=1,format=$pf[v]" -map "[v]" -frames:v 1 -c:v libx265 -f null - \
+		|| { echo "libx265 cannot encode $pf"; exit 1; }
+done
+echo "libx265 encodes 8- and 10-bit"
+
+step "tooling image"
+docker build -q --load -f deploy/test/images-smoke.Dockerfile -t "$TOOLS" .. >/dev/null
+
+step "network and volumes"
+docker network create --internal "$NET" >/dev/null
+for v in media data shared; do docker volume create "$P-$v" >/dev/null; done
+docker run --rm --user 0 --network none -v "$P-media:/m" -v "$P-data:/d" -v "$P-shared:/s" "$TOOLS" \
+	sh -c 'chown 65532:65532 /m /d /s && chmod 0700 /d'
+
+step "fixtures"
+docker run --rm --user 65532:65532 --network none -v "$P-media:/m" "$TOOLS" \
+	fixtures -out /m -only 'codecs/*,movies/Big Buck Bunny (2008)/*,movies/Surround Sound (2016)/*,movies/Corrupt Text (2001)/*' >/dev/null
+
+# The internal network has no way out (what the worker and cuemarkd get).
+if docker run --rm --network "$NET" "$TOOLS" curl -m 5 -sS -o /dev/null https://proxy.golang.org/ 2>/dev/null; then
+	echo "the internal network reaches the internet"; exit 1
+fi
+
+harden=(--read-only --cap-drop ALL --security-opt no-new-privileges --user 65532:65532 --pids-limit 512)
+
+step "worker: start-up check"
+docker run -d --name "$P-worker" --network "$NET" "${harden[@]}" \
+	--tmpfs /tmp:size=1g,mode=1777 \
+	-v "$P-media:/media/fx:ro" \
+	-e CUEMARKD_MEDIA_ROOTS=fx=/media/fx -e CUEMARKD_MEDIA_SCRATCH=/tmp \
+	"$WORKER_IMAGE" >/dev/null
+for _ in $(seq 60); do
+	if docker logs "$P-worker" 2>&1 | grep -q '"cuemarkd-media starting"'; then break; fi
+	if [ "$(docker inspect -f '{{.State.Running}}' "$P-worker")" != true ]; then
+		echo "worker exited: start-up check failed"; exit 1
+	fi
+	sleep 0.5
+done
+docker logs "$P-worker" 2>&1 | grep '"cuemarkd-media starting"' || { echo "worker did not start"; exit 1; }
+if docker logs "$P-worker" 2>&1 | grep '"level":"WARN"'; then
+	echo "worker start-up warnings (missing demuxers or decoders)"; exit 1
+fi
+WORKER_IP=$(docker inspect -f "{{(index .NetworkSettings.Networks \"$NET\").IPAddress}}" "$P-worker")
+
+step "driver: fake issuer"
+docker create --name "$P-driver" --network "$NET" --user 65532:65532 -e HOME=/tmp \
+	-v "$P-shared:/shared" "$TOOLS" images-smoke -shared /shared >/dev/null
+# The cuemarkdctl shipped in the server image drives the smoke.
+docker create --name "$P-ctl" "$SERVER_IMAGE" >/dev/null
+docker cp "$P-ctl:/cuemarkdctl" - | docker cp - "$P-driver:/usr/local/bin/"
+docker rm "$P-ctl" >/dev/null
+docker start "$P-driver" >/dev/null
+for _ in $(seq 60); do
+	ISSUER=$(docker exec "$P-driver" cat /shared/issuer-url 2>/dev/null || true)
+	[ -n "$ISSUER" ] && break
+	sleep 0.5
+done
+[ -n "$ISSUER" ] || { echo "driver wrote no issuer URL"; exit 1; }
+
+server_env=(
+	-e CUEMARKD_DATA_DIR=/data
+	-e CUEMARKD_LISTEN=127.0.0.1:8080
+	-e CUEMARKD_PUBLIC_URL=http://127.0.0.1:8080
+	-e CUEMARKD_WORKER_URL="http://$WORKER_IP:8081"
+	-e CUEMARKD_MEDIA_ROOTS=fx=/media/fx
+	-e CUEMARKD_OIDC_ISSUER="$ISSUER"
+	-e CUEMARKD_OIDC_CLIENT_ID=cuemarkd
+	-e CUEMARKD_OIDC_CLIENT_SECRET_FILE=/shared/oidc-secret
+)
+server_mounts=(--tmpfs /tmp:size=64m,mode=1777 -v "$P-data:/data" -v "$P-media:/media/fx:ro" -v "$P-shared:/shared:ro")
+
+step "server: cuemarkd user create (admin)"
+docker run --rm --network "container:$P-driver" "${harden[@]}" "${server_mounts[@]}" "${server_env[@]}" \
+	"$SERVER_IMAGE" user create --display-name "Smoke Admin" --admin --all-libraries --oidc-subject smoke-admin
+
+step "server: serve"
+docker run -d --name "$P-server" --network "container:$P-driver" "${harden[@]}" "${server_mounts[@]}" "${server_env[@]}" \
+	--health-interval 2s --health-start-period 0s \
+	"$SERVER_IMAGE" >/dev/null
+
+step "server: healthcheck (cuemarkd healthcheck, the image's HEALTHCHECK)"
+for _ in $(seq 60); do
+	health=$(docker inspect -f '{{.State.Health.Status}}' "$P-server")
+	[ "$health" = healthy ] && break
+	[ "$(docker inspect -f '{{.State.Running}}' "$P-server")" = true ] || { echo "server exited"; exit 1; }
+	sleep 1
+done
+echo "health: $health"
+[ "$health" = healthy ] || { docker inspect -f '{{json .State.Health}}' "$P-server"; exit 1; }
+
+step "driver: sign in, scan, browse, play"
+docker logs -f "$P-driver" &
+logs=$!
+rc=$(docker wait "$P-driver")
+kill $logs 2>/dev/null || true
+wait $logs 2>/dev/null || true
+[ "$rc" = 0 ] || { echo "driver failed (exit $rc)"; exit 1; }
+
+step "after the run"
+for c in server worker; do
+	[ "$(docker inspect -f '{{.State.Running}}' "$P-$c")" = true ] || { echo "$c stopped"; exit 1; }
+done
+if docker logs "$P-server" 2>&1 | grep -E '"level":"ERROR"|level=ERROR'; then
+	echo "server logged errors"; exit 1
+fi
+echo "images-smoke: PASS"

@@ -1,0 +1,61 @@
+{{- /*
+A static PersistentVolume and a PVC bound to it for each media root given as
+nfs or hostPath, so the pods mount only PVCs (the restricted Pod Security
+Standard forbids nfs and hostPath volumes in a pod spec). A PV name may be
+253 characters: <namespace>-<claim> is never shortened.
+*/ -}}
+{{- range $r := .Values.media.roots }}
+{{- if or $r.nfs $r.hostPath }}
+{{- $claim := include "cuemarkd.mediaClaim" (dict "ctx" $ "root" $r) }}
+{{- $pv := printf "%s-%s" $.Release.Namespace $claim }}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: {{ $pv | quote }}
+  labels:
+    {{- include "cuemarkd.labels" (dict "ctx" $ "component" "media") | nindent 4 }}
+spec:
+  capacity:
+    storage: 1Gi
+  accessModes:
+    - ReadOnlyMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    namespace: {{ $.Release.Namespace | quote }}
+    name: {{ $claim | quote }}
+  {{- if $r.nfs }}
+  mountOptions:
+    - ro
+  nfs:
+    server: {{ toString $r.nfs.server | quote }}
+    path: {{ toString $r.nfs.path | quote }}
+    readOnly: true
+  {{- else }}
+  hostPath:
+    path: {{ toString $r.hostPath.path | quote }}
+    type: Directory
+  {{- with $r.hostPath.nodeAffinity }}
+  nodeAffinity:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- end }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $claim | quote }}
+  namespace: {{ $.Release.Namespace | quote }}
+  labels:
+    {{- include "cuemarkd.labels" (dict "ctx" $ "component" "media") | nindent 4 }}
+spec:
+  accessModes:
+    - ReadOnlyMany
+  storageClassName: ""
+  volumeName: {{ $pv | quote }}
+  resources:
+    requests:
+      storage: 1Gi
+{{- end }}
+{{- end }}

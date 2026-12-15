@@ -1,0 +1,217 @@
+{{- $fn := include "neptone.fullname" . -}}
+{{- $v := .Values -}}
+{{- define "neptone.peers" -}}
+{{- range . }}
+{{- if .cidr }}
+- ipBlock:
+    cidr: {{ .cidr | quote }}
+{{- else }}
+- {{- if .namespaceSelector }}
+  namespaceSelector:
+    matchLabels:
+      {{- toYaml .namespaceSelector | nindent 6 }}
+  {{- end }}
+  {{- if .podSelector }}
+  podSelector:
+    matchLabels:
+      {{- toYaml .podSelector | nindent 6 }}
+  {{- end }}
+{{- end }}
+{{- end }}
+{{- end -}}
+{{- define "neptone.dnsEgress" -}}
+- to:
+    - namespaceSelector:
+        matchLabels:
+          {{- toYaml .Values.networkPolicy.dns.namespaceSelector | nindent 10 }}
+      podSelector:
+        matchLabels:
+          {{- toYaml .Values.networkPolicy.dns.podSelector | nindent 10 }}
+  ports:
+    - {protocol: UDP, port: 53}
+    - {protocol: TCP, port: 53}
+{{- end -}}
+{{- define "neptone.databaseEgress" -}}
+{{- if .Values.postgresql.enabled }}
+egress:
+  - to:
+      {{- range .Values.postgresql.destinations }}
+      - ipBlock:
+          cidr: {{ . | quote }}
+      {{- end }}
+    ports:
+      - {protocol: TCP, port: {{ .Values.postgresql.port }}}
+  {{- include "neptone.dnsEgress" . | nindent 2 }}
+{{- end }}
+{{- end -}}
+{{- if $v.networkPolicy.namespaceDefaultDeny }}
+---
+# The release owns its namespace: nothing talks unless allowed below.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fn }}-default-deny
+  labels:
+    {{- include "neptone.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+{{- end }}
+{{- /* Offline jobs. Only PostgreSQL init receives scoped egress. */ -}}
+{{- $isolated := list -}}
+{{- if $v.bootstrap.enabled -}}{{- $isolated = append $isolated "init" -}}{{- end -}}
+{{- if and (include "neptone.serving" .) $v.libraries -}}{{- $isolated = append $isolated "scan" -}}{{- end -}}
+{{- if and (include "neptone.serving" .) $v.podcasts.enabled -}}{{- $isolated = append $isolated "podcast-indexer" -}}{{- end -}}
+{{- range $isolated }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fn }}-{{ . }}
+  labels:
+    {{- include "neptone.componentLabels" (dict "root" $ "component" .) | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "neptone.selector" (dict "root" $ "component" .) | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  {{- if eq . "init" }}
+  {{- include "neptone.databaseEgress" $ | nindent 2 }}
+  {{- end }}
+{{- end }}
+{{- if include "neptone.serving" . }}
+---
+# API: ingress only on the three independent listeners; only PostgreSQL deployments need egress.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fn }}-api
+  labels:
+    {{- include "neptone.componentLabels" (dict "root" . "component" "api") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "neptone.selector" (dict "root" . "component" "api") | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  {{- include "neptone.databaseEgress" . | nindent 2 }}
+  {{- $main := $v.api.allowedSources }}
+  {{- $consoleOn := include "neptone.consoleOn" . }}
+  {{- $enroll := and $v.api.enrollment.enabled $v.api.enrollmentAllowedSources }}
+  {{- $admin := $v.admin.allowedSources }}
+  {{- if or $main $consoleOn $enroll $admin }}
+  ingress:
+    {{- if $main }}
+    - ports:
+        - {protocol: TCP, port: {{ $v.api.port }}}
+      from:
+        {{- include "neptone.peers" $main | nindent 8 }}
+    {{- end }}
+    {{- if or $admin $consoleOn }}
+    - ports:
+        - {protocol: TCP, port: {{ $v.admin.service.port }}}
+      from:
+        {{- include "neptone.peers" $admin | nindent 8 }}
+        {{- if $consoleOn }}
+        - podSelector:
+            matchLabels:
+              {{- include "neptone.selector" (dict "root" . "component" "console") | nindent 14 }}
+        {{- end }}
+    {{- end }}
+    {{- if $enroll }}
+    - ports:
+        - {protocol: TCP, port: {{ $v.api.enrollment.port }}}
+      from:
+        {{- include "neptone.peers" $v.api.enrollmentAllowedSources | nindent 8 }}
+    {{- end }}
+  {{- end }}
+{{- end }}
+{{- if include "neptone.consoleOn" . }}
+---
+# Console: browser ingress on its HTTPS port; egress to the operator API, DNS
+# and any explicitly configured identity provider.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fn }}-console
+  labels:
+    {{- include "neptone.componentLabels" (dict "root" . "component" "console") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "neptone.selector" (dict "root" . "component" "console") | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  {{- with $v.console.allowedSources }}
+  ingress:
+    - ports:
+        - {protocol: TCP, port: {{ $v.console.port }}}
+      from:
+        {{- include "neptone.peers" . | nindent 8 }}
+  {{- end }}
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "neptone.selector" (dict "root" . "component" "api") | nindent 14 }}
+      ports:
+        - {protocol: TCP, port: {{ $v.admin.service.port }}}
+    {{- include "neptone.dnsEgress" . | nindent 4 }}
+    {{- if $v.console.oidcSecret }}
+    - to:
+        {{- range $v.console.oidcDestinations }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+      ports:
+        - {protocol: TCP, port: 443}
+    {{- end }}
+{{- end }}
+{{- if and (include "neptone.serving" .) (include "neptone.collectorOn" .) }}
+{{- $c := $v.podcasts.collector }}
+{{- $ports := concat (list 443) $c.allowPorts | uniq }}
+{{- $v4except := concat (list "0.0.0.0/8" "10.0.0.0/8" "100.64.0.0/10" "127.0.0.0/8" "169.254.0.0/16" "172.16.0.0/12" "192.0.0.0/24" "192.0.2.0/24" "192.88.99.0/24" "192.168.0.0/16" "198.18.0.0/15" "198.51.100.0/24" "203.0.113.0/24" "224.0.0.0/4" "240.0.0.0/4") (default (list) $v.networkPolicy.collectorExtraExcept) }}
+{{- $v6except := list "::/128" "::1/128" "::ffff:0:0/96" "64:ff9b::/96" "64:ff9b:1::/48" "100::/64" "2001::/32" "2001:db8::/32" "2002::/16" "3fff::/20" "fc00::/7" "fe80::/10" "ff00::/8" }}
+---
+# Collector: DNS, then HTTPS (443 + allowPorts) to public addresses only.
+# Private, shared, link-local (incl. 169.254.169.254 metadata), loopback,
+# documentation, multicast and reserved ranges are excluded at the network
+# layer as well as by the collector's own dial-time address policy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fn }}-podcast-collector
+  labels:
+    {{- include "neptone.componentLabels" (dict "root" . "component" "podcast-collector") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "neptone.selector" (dict "root" . "component" "podcast-collector") | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  egress:
+    {{- include "neptone.dnsEgress" . | nindent 4 }}
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              {{- range $v4except }}
+              - {{ . | quote }}
+              {{- end }}
+        {{- if $v.networkPolicy.ipv6 }}
+        - ipBlock:
+            cidr: ::/0
+            except:
+              {{- range $v6except }}
+              - {{ . | quote }}
+              {{- end }}
+        {{- end }}
+      ports:
+        {{- range $ports }}
+        - {protocol: TCP, port: {{ . }}}
+        {{- end }}
+    {{- range $c.privateDestinations }}
+    - to:
+        - ipBlock:
+            cidr: {{ .cidr | quote }}
+      ports:
+        - {protocol: TCP, port: {{ .port }}}
+    {{- end }}
+{{- end }}

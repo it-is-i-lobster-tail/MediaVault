@@ -1,0 +1,137 @@
+{{- if include "neptone.serving" . }}
+{{- $fn := include "neptone.fullname" . }}
+{{- $v := .Values }}
+{{- $svc := $v.api.service }}
+# Plain TCP: TLS is terminated by the API itself, always.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fn }}-api
+  labels:
+    {{- include "neptone.componentLabels" (dict "root" . "component" "api") | nindent 4 }}
+  annotations:
+    neptone/tls: passthrough-only
+    {{- if eq $svc.type "LoadBalancer" }}
+    neptone/load-balancer: requested
+    {{- end }}
+    {{- with $svc.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  type: {{ $svc.type }}
+  {{- if ne $svc.type "ClusterIP" }}
+  externalTrafficPolicy: {{ $svc.externalTrafficPolicy }}
+  {{- end }}
+  {{- if and (eq $svc.type "LoadBalancer") $svc.loadBalancerSourceRanges }}
+  loadBalancerSourceRanges:
+    {{- toYaml $svc.loadBalancerSourceRanges | nindent 4 }}
+  {{- end }}
+  selector:
+    {{- include "neptone.selector" (dict "root" . "component" "api") | nindent 4 }}
+  ports:
+    - name: api
+      protocol: TCP
+      port: {{ $v.api.port }}
+      targetPort: api
+      {{- if and (ne $svc.type "ClusterIP") $svc.nodePorts.api }}
+      nodePort: {{ $svc.nodePorts.api }}
+      {{- end }}
+{{- if $v.api.enrollment.enabled }}
+---
+# The enrollment listener: no client certificate, one route, per-source
+# limits. Its own Service so it can be exposed (or not) independently.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fn }}-enroll
+  labels:
+    {{- include "neptone.componentLabels" (dict "root" . "component" "api") | nindent 4 }}
+  annotations:
+    neptone/tls: passthrough-only
+    {{- if eq $svc.type "LoadBalancer" }}
+    neptone/load-balancer: requested
+    {{- end }}
+    {{- with $svc.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  type: {{ $svc.type }}
+  {{- if ne $svc.type "ClusterIP" }}
+  externalTrafficPolicy: {{ $svc.externalTrafficPolicy }}
+  {{- end }}
+  {{- if and (eq $svc.type "LoadBalancer") $svc.loadBalancerSourceRanges }}
+  loadBalancerSourceRanges:
+    {{- toYaml $svc.loadBalancerSourceRanges | nindent 4 }}
+  {{- end }}
+  selector:
+    {{- include "neptone.selector" (dict "root" . "component" "api") | nindent 4 }}
+  ports:
+    - name: enroll
+      protocol: TCP
+      port: {{ $v.api.enrollment.port }}
+      targetPort: enroll
+      {{- if and (ne $svc.type "ClusterIP") $svc.nodePorts.enrollment }}
+      nodePort: {{ $svc.nodePorts.enrollment }}
+      {{- end }}
+{{- end }}
+---
+# Governing Service of the StatefulSet (stable pod DNS); no traffic policy
+# beyond the API NetworkPolicy applies to it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fn }}-api-headless
+  labels:
+    {{- include "neptone.componentLabels" (dict "root" . "component" "api") | nindent 4 }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: false
+  selector:
+    {{- include "neptone.selector" (dict "root" . "component" "api") | nindent 4 }}
+  ports:
+    - name: api
+      protocol: TCP
+      port: {{ $v.api.port }}
+      targetPort: api
+{{- range $name := list "admin" "console" }}
+{{- if or (eq $name "admin") (include "neptone.consoleOn" $) }}
+{{- $cs := (index $v $name).service }}
+{{- $component := ternary "api" "console" (eq $name "admin") }}
+{{- $port := ternary "admin" "https" (eq $name "admin") }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fn }}-{{ $name }}
+  labels:
+    {{- include "neptone.componentLabels" (dict "root" $ "component" $component) | nindent 4 }}
+  annotations:
+    neptone/tls: passthrough-only
+    {{- if eq $cs.type "LoadBalancer" }}
+    neptone/load-balancer: requested
+    {{- end }}
+    {{- with $cs.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  type: {{ $cs.type }}
+  {{- if ne $cs.type "ClusterIP" }}
+  externalTrafficPolicy: {{ $cs.externalTrafficPolicy }}
+  {{- end }}
+  {{- if and (eq $cs.type "LoadBalancer") $cs.loadBalancerSourceRanges }}
+  loadBalancerSourceRanges:
+    {{- toYaml $cs.loadBalancerSourceRanges | nindent 4 }}
+  {{- end }}
+  selector:
+    {{- include "neptone.selector" (dict "root" $ "component" $component) | nindent 4 }}
+  ports:
+    - name: {{ $port }}
+      protocol: TCP
+      port: {{ $cs.port }}
+      targetPort: {{ $port }}
+      {{- if and (ne $cs.type "ClusterIP") $cs.nodePort }}
+      nodePort: {{ $cs.nodePort }}
+      {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

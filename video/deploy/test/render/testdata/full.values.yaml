@@ -1,0 +1,182 @@
+# Every option set.
+imagePullSecrets:
+  - name: ghcr
+commonLabels:
+  team: media
+server:
+  image:
+    digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+  publicURL: https://media.example.com
+  serverName: Home cinema
+  logLevel: debug
+  logFormat: text
+  trustedProxies:
+    - 10.244.0.0/16
+    - 192.168.10.5
+  oidc:
+    issuer: https://id.example.com
+    clientID: cuemarkd
+    clientSecret:
+      existingSecret: cuemarkd-oidc
+      key: secret
+    scopes: [groups, offline_access]
+    redirects:
+      - http://127.0.0.1/callback
+      - cuemark://auth/callback
+    adminGroup: media-admins
+    groupsClaim: roles
+    autoProvision: "false"
+  urlSigningKey:
+    existingSecret: cuemarkd-url-key
+    key: key
+  authKey:
+    existingSecret: cuemarkd-auth-key
+    key: key
+  caBundle:
+    configMap: corp-ca
+    key: root.pem
+  smtp:
+    addr: smtp.example.com:465
+    from: cueMarkD <media@example.com>
+    username: media@example.com
+    password:
+      existingSecret: cuemarkd-smtp
+      key: pass
+    tls: tls
+    caBundle:
+      configMap: relay-ca
+      key: relay.pem
+  appleAppIds:
+    - ABCDE12345.com.example.cuemark
+    - ABCDE12345.com.example.cuemark.tv
+  watch:
+    mode: poll
+    pollInterval: 2m30s
+    quiet: 45s
+    maxDirs: 10000000
+  scanInterval: 12h
+  scanMissingGrace: 72h
+  downloads:
+    enabled: true
+    levels: [low, highest]
+    lossyHDR: "false"
+    maxPerDevice: 50
+    lifetime: 336h
+  service:
+    annotations:
+      example.com/scrape: "true"
+  podAnnotations:
+    example.com/owner: media
+  podLabels:
+    tier: app
+  nodeSelector:
+    kubernetes.io/os: linux
+  priorityClassName: media-high
+worker:
+  image:
+    tag: 0.1.0-rc1
+  replicas: 2
+  config:
+    maxConcurrent: 3
+    maxInteractive: 6
+    maxHLSJobs: 20
+    maxDownloadJobs: 4
+    hlsScratchBytes: 2Gi
+    hlsTotalScratchBytes: 8Gi
+    maxTranscodes: 4
+    x264Preset: faster
+    hwaccel: auto
+    maxGPUTranscodes: 2
+    nvencPreset: p3
+    maxDownloadEncodes: 2
+    downloadX265Preset: slow
+    downloadCRFLow: 21
+    downloadMaxRateHigh: 30000000
+    # With hlsTotalScratchBytes, all of scratch.sizeLimit.
+    downloadCacheBytes: 2Gi
+  scratch:
+    sizeLimit: 10Gi
+    medium: Memory
+  gpu:
+    enabled: true
+    count: 2
+    # Two replicas, each with its own two GPUs.
+    allowMultipleReplicas: true
+  resources:
+    requests:
+      cpu: "1"
+      memory: 1Gi
+    limits:
+      cpu: 3500m
+      memory: 12Gi
+media:
+  mountBase: /srv/media
+  allowHostPath: true
+  roots:
+    - name: films
+      existingClaim: films
+    - name: tv_shows
+      nfs:
+        server: nas.example.lan
+        path: /export/tv
+    - name: clips
+      hostPath:
+        path: /mnt/clips
+        nodeAffinity:
+          required:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - {key: kubernetes.io/hostname, operator: In, values: [node-1]}
+      subPath: public
+persistence:
+  data:
+    storageClass: fast-ssd
+    size: 50Gi
+    keep: false
+    annotations:
+      example.com/backup: "no"
+backup:
+  enabled: true
+  schedule: "0 4 * * *"
+  timeZone: Europe/Berlin
+  keep: 14
+  claim:
+    storageClass: "-"
+    size: 100Gi
+rolloutToken: "2026-12-13"
+networkPolicy:
+  dns:
+    ipBlocks: [169.254.20.10/32]
+  ingressController:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: traefik
+    podSelector:
+      matchLabels:
+        app.kubernetes.io/name: traefik
+  extraIngressFrom:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: monitoring
+  oidc:
+    cidrs: [203.0.113.0/24]
+  smtp:
+    cidrs: [198.51.100.25/32]
+    ports: [465, 587]
+  extraEgress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: auth
+      ports:
+        - port: 8443
+          protocol: TCP
+ingress:
+  enabled: true
+  className: nginx
+  host: media.example.com
+  # A prefix: the apple-app-site-association path is routed on its own.
+  path: /cuemarkd
+  tlsSecret: media-tls
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "0"

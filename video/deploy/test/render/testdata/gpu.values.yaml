@@ -1,0 +1,17 @@
+# The default install with the worker on an NVIDIA GPU.
+media:
+  roots:
+    - name: films
+      existingClaim: films
+worker:
+  config:
+    maxGPUTranscodes: 3
+    nvencPreset: p5
+  gpu:
+    enabled: true
+    nodeSelector:
+      nvidia.com/gpu.present: "true"
+    tolerations:
+      - key: nvidia.com/gpu
+        operator: Exists
+        effect: NoSchedule

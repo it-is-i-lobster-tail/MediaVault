@@ -1,0 +1,278 @@
+// Package librarytest seeds a small library through the library write API,
+// for tests of library and of the packages above it.
+package librarytest
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/it-is-i-lobster-tail/mediavault/video/internal/db"
+	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
+)
+
+// Clock is a deterministic clock: each call returns one millisecond later.
+type Clock struct{ ms atomic.Int64 }
+
+// NewClock starts a Clock at start.
+func NewClock(start time.Time) *Clock {
+	c := &Clock{}
+	c.ms.Store(start.UnixMilli())
+	return c
+}
+
+// Now returns the next instant.
+func (c *Clock) Now() time.Time { return time.UnixMilli(c.ms.Add(1)) }
+
+// Advance moves the clock forward by d.
+func (c *Clock) Advance(d time.Duration) { c.ms.Add(d.Milliseconds()) }
+
+// Fixture is what Seed built. Episode and video ids are in natural order.
+type Fixture struct {
+	DB    *sql.DB
+	Store *library.Store
+	Clock *Clock
+
+	Films, TV, Tube library.Library
+
+	// Films: The Matrix (1999; versions "" and "4K"), Alien (1979), Blade
+	// Runner (1982).
+	MatrixID, AlienID, BladeRunnerID string
+	MatrixFileIDs                    []string // "" version, then "4K"
+	MatrixPosterID                   string
+	KeanuID                          string // Keanu Reeves, with a photo
+	KeanuPhotoID                     string
+
+	// TV: Breaking Bad, season 1 (3 episodes), season 2 (2 episodes).
+	SeriesID   string
+	SeasonIDs  []string
+	EpisodeIDs []string
+
+	// Tube: one channel with two videos.
+	ChannelID string
+	VideoIDs  []string
+
+	// Users: Admin sees all libraries; Alice has Films and TV; Bob has none.
+	AdminID, AliceID, BobID string
+}
+
+// Admin may see every library.
+func (f *Fixture) Admin() library.Access {
+	return library.Access{UserID: f.AdminID, AllLibraries: true}
+}
+
+// Alice may see Films and TV.
+func (f *Fixture) Alice() library.Access { return library.Access{UserID: f.AliceID} }
+
+// Bob may see nothing.
+func (f *Fixture) Bob() library.Access { return library.Access{UserID: f.BobID} }
+
+// Open returns an empty in-memory database and store with a Clock.
+func Open(t testing.TB) (*sql.DB, *library.Store, *Clock) {
+	t.Helper()
+	d, err := db.OpenMemory(context.Background())
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	t.Cleanup(func() { d.Close() })
+	clock := NewClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	return d, library.New(d, clock.Now), clock
+}
+
+// CreateUser inserts a minimal users row (the accounts tables belong to
+// auth; this writes only the required columns).
+func CreateUser(t testing.TB, d *sql.DB, id, name string, allLibraries bool) {
+	t.Helper()
+	all := 0
+	if allLibraries {
+		all = 1
+	}
+	err := db.Tx(context.Background(), d, func(tx *sql.Tx) error {
+		_, err := tx.Exec(`INSERT INTO users (id, display_name, all_libraries, created_at, updated_at) VALUES (?, ?, ?, 0, 0)`, id, name, all)
+		return err
+	})
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+}
+
+// Grant gives a user access to a library.
+func Grant(t testing.TB, d *sql.DB, userID, libraryID string) {
+	t.Helper()
+	err := db.Tx(context.Background(), d, func(tx *sql.Tx) error {
+		_, err := tx.Exec(`INSERT INTO user_library_access (user_id, library_id) VALUES (?, ?)`, userID, libraryID)
+		return err
+	})
+	if err != nil {
+		t.Fatalf("grant: %v", err)
+	}
+}
+
+func ip(n int) *int { return &n }
+
+func i64(n int64) *int64 { return &n }
+
+// Seed builds the fixture library.
+func Seed(t testing.TB) *Fixture {
+	t.Helper()
+	ctx := context.Background()
+	d, s, clock := Open(t)
+	f := &Fixture{DB: d, Store: s, Clock: clock, AdminID: "u-admin", AliceID: "u-alice", BobID: "u-bob"}
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("seed: %v", err)
+		}
+	}
+	var err error
+	f.Films, err = s.CreateLibrary(ctx, "Films", library.KindMovies, []library.Folder{{Root: "films", Path: "."}})
+	must(err)
+	f.TV, err = s.CreateLibrary(ctx, "TV", library.KindShows, []library.Folder{{Root: "tv", Path: "shows"}})
+	must(err)
+	f.Tube, err = s.CreateLibrary(ctx, "Tube", library.KindYouTube, []library.Folder{{Root: "tv", Path: "youtube"}})
+	must(err)
+
+	CreateUser(t, d, f.AdminID, "Admin", true)
+	CreateUser(t, d, f.AliceID, "Alice", false)
+	CreateUser(t, d, f.BobID, "Bob", false)
+	Grant(t, d, f.AliceID, f.Films.ID)
+	Grant(t, d, f.AliceID, f.TV.ID)
+
+	// One file per call keeps file ids, items and attachments together.
+	addFile := func(w *library.Writer, lib library.Library, rel string, dur int64) string {
+		t.Helper()
+		id, err := w.UpsertMediaFile(ctx, library.MediaFileInput{
+			LibraryID: lib.ID, FolderID: lib.Folders[0].ID, RelPath: rel, FileKey: "key:" + rel, Size: 1000, Mtime: 1,
+		})
+		must(err)
+		probe := fmt.Sprintf(`{"container":"mkv","duration_ms":%d}`, dur)
+		must(w.SetProbeResult(ctx, id, library.ProbeData{Container: "mkv", DurationMs: i64(dur), BitRate: i64(8_000_000), Probe: []byte(probe)}))
+		return id
+	}
+
+	must(s.Write(ctx, func(w *library.Writer) error {
+		rating := 8.7
+		id, _, err := w.UpsertItem(ctx, library.ItemInput{
+			LibraryID: f.Films.ID, Kind: library.ItemMovie, ScanKey: "The Matrix (1999)", Title: "The Matrix",
+			Overview: "A hacker learns the truth.", Tagline: "Free your mind", Year: ip(1999), Premiered: "1999-03-31",
+			CommunityRating: &rating, OfficialRating: "R", ExternalIDs: map[string]string{"imdb": "tt0133093"},
+		})
+		if err != nil {
+			return err
+		}
+		f.MatrixID = id
+		people, err := w.SetItemPeople(ctx, id, []library.CreditInput{
+			{Name: "Keanu Reeves", Role: "actor", Character: "Neo", Position: 0},
+			{Name: "Carrie-Anne Moss", Role: "actor", Character: "Trinity", Position: 1},
+			{Name: "Lana Wachowski", Role: "director"},
+		})
+		if err != nil {
+			return err
+		}
+		f.KeanuID = people[0]
+		if err := w.SetItemGenres(ctx, id, []string{"Action", "Science Fiction"}); err != nil {
+			return err
+		}
+		if err := w.SetItemStudios(ctx, id, []string{"Warner Bros."}); err != nil {
+			return err
+		}
+		a := addFile(w, f.Films, "The Matrix (1999)/The Matrix (1999).mkv", 8_160_000)
+		b := addFile(w, f.Films, "The Matrix (1999)/The Matrix (1999) - 4K.mkv", 8_170_000)
+		f.MatrixFileIDs = []string{a, b}
+		if err := w.AttachMediaFile(ctx, a, id, "", 0); err != nil {
+			return err
+		}
+		if err := w.AttachMediaFile(ctx, b, id, "4K", 0); err != nil {
+			return err
+		}
+		if err := w.SetSubtitles(ctx, a, []library.SubtitleInput{{RelPath: "The Matrix (1999)/The Matrix (1999).en.srt", Format: "srt", Language: "en"}}); err != nil {
+			return err
+		}
+		if f.MatrixPosterID, err = w.UpsertItemArtwork(ctx, id, "poster", library.ArtworkInput{Source: "local:poster.jpg", ETag: "abc", Width: 1000, Height: 1500}); err != nil {
+			return err
+		}
+		if f.KeanuPhotoID, err = w.UpsertPersonArtwork(ctx, f.KeanuID, library.ArtworkInput{Source: "local:.actors/Keanu.jpg", ETag: "def", Width: 400, Height: 600}); err != nil {
+			return err
+		}
+
+		for _, m := range []struct {
+			key, title string
+			year       int
+			dst        *string
+		}{{"Alien (1979)", "Alien", 1979, &f.AlienID}, {"Blade Runner (1982)", "Blade Runner", 1982, &f.BladeRunnerID}} {
+			id, _, err := w.UpsertItem(ctx, library.ItemInput{LibraryID: f.Films.ID, Kind: library.ItemMovie, ScanKey: m.key, Title: m.title, Year: ip(m.year)})
+			if err != nil {
+				return err
+			}
+			*m.dst = id
+			if err := w.AttachMediaFile(ctx, addFile(w, f.Films, m.key+"/"+m.key+".mkv", 7_000_000), id, "", 0); err != nil {
+				return err
+			}
+			if err := w.SetItemGenres(ctx, id, []string{"science fiction"}); err != nil { // same genre, other case
+				return err
+			}
+		}
+		return w.RecomputeLibrary(ctx, f.Films.ID)
+	}))
+
+	must(s.Write(ctx, func(w *library.Writer) error {
+		series, _, err := w.UpsertItem(ctx, library.ItemInput{LibraryID: f.TV.ID, Kind: library.ItemSeries, ScanKey: "Breaking Bad", Title: "Breaking Bad", Year: ip(2008)})
+		if err != nil {
+			return err
+		}
+		f.SeriesID = series
+		for _, sn := range []int{1, 2} {
+			eps := map[int]int{1: 3, 2: 2}[sn]
+			sid, _, err := w.UpsertItem(ctx, library.ItemInput{
+				LibraryID: f.TV.ID, Kind: library.ItemSeason, ScanKey: fmt.Sprintf("Breaking Bad/Season %d", sn),
+				ParentID: series, SeriesID: series, Title: fmt.Sprintf("Season %d", sn), IndexNumber: ip(sn), SeasonNumber: ip(sn),
+			})
+			if err != nil {
+				return err
+			}
+			f.SeasonIDs = append(f.SeasonIDs, sid)
+			for e := 1; e <= eps; e++ {
+				key := fmt.Sprintf("Breaking Bad/Season %d/S%02dE%02d", sn, sn, e)
+				eid, _, err := w.UpsertItem(ctx, library.ItemInput{
+					LibraryID: f.TV.ID, Kind: library.ItemEpisode, ScanKey: key, ParentID: sid, SeriesID: series,
+					Title: fmt.Sprintf("Episode %d.%d", sn, e), SeasonNumber: ip(sn), IndexNumber: ip(e),
+				})
+				if err != nil {
+					return err
+				}
+				f.EpisodeIDs = append(f.EpisodeIDs, eid)
+				if err := w.AttachMediaFile(ctx, addFile(w, f.TV, key+".mkv", 2_700_000), eid, "", 0); err != nil {
+					return err
+				}
+			}
+		}
+		return w.RecomputeLibrary(ctx, f.TV.ID)
+	}))
+
+	must(s.Write(ctx, func(w *library.Writer) error {
+		ch, _, err := w.UpsertItem(ctx, library.ItemInput{LibraryID: f.Tube.ID, Kind: library.ItemChannel, ScanKey: "Tech Channel", Title: "Tech Channel"})
+		if err != nil {
+			return err
+		}
+		f.ChannelID = ch
+		for i, date := range []string{"2024-01-01", "2024-02-01"} {
+			key := fmt.Sprintf("Tech Channel/video%d", i+1)
+			vid, _, err := w.UpsertItem(ctx, library.ItemInput{
+				LibraryID: f.Tube.ID, Kind: library.ItemVideo, ScanKey: key, ParentID: ch,
+				Title: fmt.Sprintf("Video %d", i+1), Premiered: date,
+			})
+			if err != nil {
+				return err
+			}
+			f.VideoIDs = append(f.VideoIDs, vid)
+			if err := w.AttachMediaFile(ctx, addFile(w, f.Tube, key+".mp4", 600_000), vid, "", 0); err != nil {
+				return err
+			}
+		}
+		return w.RecomputeLibrary(ctx, f.Tube.ID)
+	}))
+	return f
+}

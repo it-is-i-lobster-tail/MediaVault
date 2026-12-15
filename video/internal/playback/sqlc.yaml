@@ -1,0 +1,10 @@
+version: "2"
+sql:
+  - engine: sqlite
+    schema: ../db/migrations
+    queries: queries
+    gen:
+      go:
+        package: playbackdb
+        out: playbackdb
+        emit_empty_slices: true

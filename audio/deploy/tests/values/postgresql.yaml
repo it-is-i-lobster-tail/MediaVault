@@ -1,0 +1,6 @@
+# External PostgreSQL 18 primary. Supply a real PostgreSQL API image digest.
+postgresql:
+  enabled: true
+  host: db.example.net
+  clientSecret: neptone-db-credentials
+  destinations: [192.0.2.7/32, "2001:db8::7/128"]

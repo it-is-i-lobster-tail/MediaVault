@@ -1,0 +1,595 @@
+// Package db opens cuemarkd's database, SQLite (the default) or Postgres,
+// and applies the embedded, numbered migrations: migrations/ for SQLite,
+// migrations_postgres/ for Postgres, the same steps under the same names.
+// It holds no queries: each domain package owns its own sqlc-generated
+// queries against the schema in migrations/, which run on Postgres through
+// this package's connector (postgres.go).
+package db
+
+import (
+	"context"
+	"database/sql"
+	"database/sql/driver"
+	"embed"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/url"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	_ "modernc.org/sqlite" // registers the "sqlite" driver
+)
+
+//go:embed migrations/*.sql migrations_postgres/*.sql
+var migrationFS embed.FS
+
+// migrationDir is where a dialect's migrations are in migrationFS.
+func migrationDir(d Dialect) string {
+	if d == Postgres {
+		return "migrations_postgres"
+	}
+	return "migrations"
+}
+
+// Open opens (creating if needed) the database at path, in WAL mode with
+// foreign keys on, and applies any pending migrations. SQLite has one
+// writer: every write runs in Tx, which serialises the process's writers
+// (see Tx); reads use the pool directly and run in parallel.
+//
+// The database holds token hashes and sign-in links, so a new file is
+// created 0600 before SQLite opens it (SQLite would use 0644 less the
+// umask). SQLite gives the -wal and -shm files the database file's
+// permissions; an existing database with group or other bits is tightened
+// when the process owns it.
+func Open(ctx context.Context, path string) (*sql.DB, error) {
+	if err := ensurePrivate(path); err != nil {
+		return nil, err
+	}
+	return openFile(ctx, path, 0)
+}
+
+// OpenAt is Open that applies migrations only up to version (at least 1),
+// leaving later ones pending. Upgrade tests use it to build a database as
+// an earlier release left it.
+func OpenAt(ctx context.Context, path string, version int) (*sql.DB, error) {
+	if version < 1 {
+		return nil, fmt.Errorf("db: OpenAt: version %d: want 1 or more", version)
+	}
+	if err := ensurePrivate(path); err != nil {
+		return nil, err
+	}
+	return openFile(ctx, path, version)
+}
+
+// openFile opens the file database at path with the server's pragmas. The
+// writer gate is the file's, so two handles on one file in this process
+// (a test's, or a command's beside the server's) still take turns.
+func openFile(ctx context.Context, path string, upTo int) (*sql.DB, error) {
+	key := path
+	if abs, err := filepath.Abs(path); err == nil {
+		key = abs
+	}
+	g, _ := fileGates.LoadOrStore(key, newGate())
+	return open(ctx, uriPath(path)+"?"+pragmas(true), g.(*gate), upTo)
+}
+
+// OpenPostgres opens the Postgres database named by dsn (a postgres://
+// URL or key=value string) and applies any pending migrations. As for
+// SQLite, every write runs in Tx: the process's writers take turns at an
+// in-process gate (one per connection string), and each write transaction
+// also takes a transaction-scoped advisory lock, so writers in other
+// processes take turns with them as SQLite's file lock makes them.
+func OpenPostgres(ctx context.Context, dsn string, opts ...PostgresOption) (*sql.DB, error) {
+	return openPostgres(ctx, dsn, 0, opts)
+}
+
+// OpenPostgresAt is OpenPostgres that applies migrations only up to
+// version (at least 1). Restores and upgrade tests use it.
+func OpenPostgresAt(ctx context.Context, dsn string, version int, opts ...PostgresOption) (*sql.DB, error) {
+	if version < 1 {
+		return nil, fmt.Errorf("db: OpenPostgresAt: version %d: want 1 or more", version)
+	}
+	return openPostgres(ctx, dsn, version, opts)
+}
+
+func openPostgres(ctx context.Context, dsn string, upTo int, opts []PostgresOption) (*sql.DB, error) {
+	c, err := newPGConnector(dsn, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return openPGConnector(ctx, c, dsn, upTo)
+}
+
+func openPGConnector(ctx context.Context, c driver.Connector, dsn string, upTo int) (*sql.DB, error) {
+	d := sql.OpenDB(c)
+	d.SetMaxOpenConns(pgMaxConns)
+	d.SetMaxIdleConns(pgMaxConns)
+	d.SetConnMaxIdleTime(5 * time.Minute)
+	if err := d.PingContext(ctx); err != nil {
+		d.Close()
+		return nil, fmt.Errorf("db: connect to postgres: %w", err)
+	}
+	g, _ := fileGates.LoadOrStore("postgres\x00"+dsn, newGate())
+	gates.Store(d, g.(*gate))
+	if err := migrate(ctx, d, upTo); err != nil {
+		gates.Delete(d)
+		d.Close()
+		return nil, err
+	}
+	return d, nil
+}
+
+// OpenPostgresExisting opens the Postgres database named by dsn as it is:
+// it runs no migration and writes nothing, so a database of any schema
+// version is left exactly as found. For backups and restores.
+func OpenPostgresExisting(ctx context.Context, dsn string, opts ...PostgresOption) (*sql.DB, error) {
+	c, err := newPGConnector(dsn, opts...)
+	if err != nil {
+		return nil, err
+	}
+	d := sql.OpenDB(c)
+	d.SetMaxOpenConns(2)
+	if err := d.PingContext(ctx); err != nil {
+		d.Close()
+		return nil, fmt.Errorf("db: connect to postgres: %w", err)
+	}
+	return d, nil
+}
+
+// pgMaxConns bounds a Postgres handle's connections: reads run in
+// parallel as on SQLite's pool, without using up a shared server's
+// max_connections.
+const pgMaxConns = 16
+
+// OpenExisting opens the database at path for reading as it is: it never
+// creates the file, runs no migrations and sets no persistent pragma
+// (journal mode included), so a database of any schema version, older or
+// newer than this binary's, is left exactly as found. The connection is
+// read-write only because a reader of a WAL database must be able to
+// create and update its -shm index; nothing else is written. For backups.
+func OpenExisting(ctx context.Context, path string) (*sql.DB, error) {
+	q := url.Values{}
+	q.Add("mode", "rw")
+	q.Add("_pragma", "busy_timeout(5000)")
+	return openPlain(ctx, uriPath(path)+"?"+q.Encode())
+}
+
+// OpenReadOnly opens a database file that no one else is writing (a
+// finished backup) strictly read-only: immutable, so SQLite takes no locks
+// and creates no -wal or -shm file next to it.
+func OpenReadOnly(ctx context.Context, path string) (*sql.DB, error) {
+	q := url.Values{}
+	q.Add("mode", "ro")
+	q.Add("immutable", "1")
+	return openPlain(ctx, uriPath(path)+"?"+q.Encode())
+}
+
+// uriPath makes path a SQLite URI filename, escaping the characters ('?',
+// '#', '%') a URI would otherwise read as syntax. Every file database is
+// opened through it (Open, OpenAt, OpenExisting, OpenReadOnly), so the
+// server and a backup always name the same file.
+func uriPath(path string) string {
+	return "file:" + (&url.URL{Path: path}).EscapedPath()
+}
+
+// openPlain opens dsn and checks that the file is readable as a database;
+// no migration runs.
+func openPlain(ctx context.Context, dsn string) (*sql.DB, error) {
+	d, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	d.SetMaxOpenConns(1)
+	var n int
+	if err := d.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema`).Scan(&n); err != nil {
+		d.Close()
+		return nil, fmt.Errorf("db: open: %w", err)
+	}
+	return d, nil
+}
+
+// HeadVersion is the newest migration embedded in this binary.
+func HeadVersion() int {
+	ms, err := migrations(SQLite)
+	if err != nil {
+		return 0
+	}
+	return len(ms)
+}
+
+// SchemaVersion returns the newest migration recorded in the database (0
+// for one without the schema_migrations table: not a cuemarkd database,
+// or an empty file).
+func SchemaVersion(ctx context.Context, d *sql.DB) (int, error) {
+	return schemaVersion(ctx, d, DialectOf(d))
+}
+
+// SchemaVersionOf is SchemaVersion read through q (a snapshot transaction,
+// say) of a database of the given dialect.
+func SchemaVersionOf(ctx context.Context, q Querier, dialect Dialect) (int, error) {
+	return schemaVersion(ctx, q, dialect)
+}
+
+func schemaVersion(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, dialect Dialect) (int, error) {
+	var has int
+	probe := `SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = 'schema_migrations'`
+	if dialect == Postgres {
+		probe = `SELECT count(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'schema_migrations'`
+	}
+	if err := q.QueryRowContext(ctx, probe).Scan(&has); err != nil {
+		return 0, fmt.Errorf("db: read schema version: %w", err)
+	}
+	if has == 0 {
+		return 0, nil
+	}
+	var v int
+	if err := q.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&v); err != nil {
+		return 0, fmt.Errorf("db: read schema version: %w", err)
+	}
+	return v, nil
+}
+
+// ensurePrivate creates path 0600 if it does not exist and removes group
+// and other permission bits from it and its -wal/-shm siblings otherwise
+// (best effort).
+func ensurePrivate(path string) error {
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return fmt.Errorf("db: create %s: %w", path, err)
+	}
+	f.Close()
+	for _, p := range []string{path, path + "-wal", path + "-shm"} {
+		st, err := os.Stat(p)
+		if err != nil || st.Mode().Perm()&0o077 == 0 {
+			continue
+		}
+		// Best effort: a file owned by someone else cannot be changed, and
+		// the server's data-dir check reports that case.
+		_ = os.Chmod(p, st.Mode().Perm()&0o700)
+	}
+	return nil
+}
+
+// OpenMemory opens a private in-memory database with the schema applied.
+// For tests. Each call returns an independent database: with
+// CUEMARKD_TEST_POSTGRES_URL set, a new schema of that Postgres database
+// (see OpenTestPostgres), so the tests that use it run on Postgres.
+func OpenMemory(ctx context.Context) (*sql.DB, error) {
+	if TestPostgresURL() != "" {
+		return OpenTestPostgres(ctx, 0)
+	}
+	return OpenMemorySQLite(ctx)
+}
+
+// OpenMemorySQLite is OpenMemory on SQLite whatever the environment says.
+func OpenMemorySQLite(ctx context.Context) (*sql.DB, error) {
+	// Every connection to :memory: is a separate database, so keep one
+	// (open sets it before the migrations run).
+	return open(ctx, "file::memory:?"+pragmas(false), newGate(), 0)
+}
+
+func pragmas(wal bool) string {
+	q := url.Values{}
+	q.Add("_pragma", "foreign_keys(1)")
+	q.Add("_pragma", "busy_timeout(5000)")
+	q.Add("_pragma", "synchronous(NORMAL)")
+	if wal {
+		q.Add("_pragma", "journal_mode(WAL)")
+	}
+	// A plain BEGIN takes the write lock up front: a write transaction
+	// never fails with SQLITE_BUSY on upgrading a read lock. Writers of
+	// this process do not meet on the lock at all (they take turns at the
+	// gate, see Tx); busy_timeout is for another process, such as a backup.
+	q.Add("_txlock", "immediate")
+	return q.Encode()
+}
+
+// open opens dsn, gives it the writer gate g and migrates it to version
+// upTo (0: the newest).
+func open(ctx context.Context, dsn string, g *gate, upTo int) (*sql.DB, error) {
+	d, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	if strings.HasPrefix(dsn, "file::memory:") {
+		d.SetMaxOpenConns(1)
+	}
+	d.SetConnMaxIdleTime(5 * time.Minute)
+	gates.Store(d, g)
+	if err := migrate(ctx, d, upTo); err != nil {
+		gates.Delete(d)
+		d.Close()
+		return nil, err
+	}
+	return d, nil
+}
+
+// gate is a database's writer gate: a one-slot channel, so writers queue
+// in arrival order (Go wakes the goroutines blocked on a channel first in,
+// first out).
+type gate chan struct{}
+
+func newGate() *gate {
+	g := make(gate, 1)
+	return &g
+}
+
+var (
+	// gates maps each *sql.DB opened here to its writer gate.
+	gates sync.Map // *sql.DB -> *gate
+	// fileGates is the gate of each database file, by absolute path.
+	fileGates sync.Map // string -> *gate
+)
+
+// gateOf is d's writer gate; a handle not opened by this package gets its
+// own.
+func gateOf(d *sql.DB) *gate {
+	g, _ := gates.LoadOrStore(d, newGate())
+	return g.(*gate)
+}
+
+// Tx runs fn in a write transaction, committing if fn returns nil. It is
+// the only way to write: no package begins a transaction itself or writes
+// outside one (a test enforces it).
+//
+// SQLite has one writer, and its busy handler is no queue: a writer that
+// finds the lock taken sleeps for growing intervals and retries, so writers
+// that commit back to back keep taking the lock while a waiting one sleeps,
+// until it fails with SQLITE_BUSY at busy_timeout. Tx therefore first
+// takes the database's writer gate, in arrival order, and holds it until
+// the commit or rollback: writers of this process take turns, each waiting
+// only for the transactions queued before it, and never meet on SQLite's
+// lock. A writer in another process (a backup's checkpoint) still meets
+// them there, under busy_timeout. Waiting at the gate ends with ctx.
+//
+// The gate is held for all of fn, so fn must not do file or network I/O or
+// call the worker (the rule for every write transaction), and must not
+// call Tx itself (or anything that does): the gate is not re-entrant and
+// that call waits for ever.
+func Tx(ctx context.Context, d *sql.DB, fn func(tx *sql.Tx) error) error {
+	g := gateOf(d)
+	select {
+	case *g <- struct{}{}:
+	case <-ctx.Done():
+		return fmt.Errorf("db: wait for the writer gate: %w", ctx.Err())
+	}
+	return runGated(ctx, d, g, fn)
+}
+
+// ErrGateBusy is returned by TryTx when the writer gate stayed taken for
+// the whole wait.
+var ErrGateBusy = errors.New("db: writer gate busy")
+
+// TryTx is Tx for best-effort writes on hot read paths (a "last seen"
+// touch): it waits at most wait for the writer gate and otherwise returns
+// ErrGateBusy without running fn, so a long write elsewhere never holds up
+// the read that merely wanted to record itself. Real writes use Tx and
+// wait their turn.
+func TryTx(ctx context.Context, d *sql.DB, wait time.Duration, fn func(tx *sql.Tx) error) error {
+	g := gateOf(d)
+	if ctx.Err() != nil {
+		return fmt.Errorf("db: wait for the writer gate: %w", ctx.Err())
+	}
+	select {
+	case *g <- struct{}{}: // a free gate is taken even with no wait
+		return runGated(ctx, d, g, fn)
+	default:
+	}
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	select {
+	case *g <- struct{}{}:
+	case <-t.C:
+		return ErrGateBusy
+	case <-ctx.Done():
+		return fmt.Errorf("db: wait for the writer gate: %w", ctx.Err())
+	}
+	return runGated(ctx, d, g, fn)
+}
+
+// HoldGate takes d's writer gate without beginning a transaction and
+// returns its release. It is for tests of the best-effort writers: a held
+// Tx on a memory database would also hold its one connection and block
+// every read, which is not what a busy gate does to a file database.
+func HoldGate(ctx context.Context, d *sql.DB) (release func(), err error) {
+	g := gateOf(d)
+	select {
+	case *g <- struct{}{}:
+	case <-ctx.Done():
+		return nil, fmt.Errorf("db: wait for the writer gate: %w", ctx.Err())
+	}
+	var once sync.Once
+	return func() { once.Do(func() { <-*g }) }, nil
+}
+
+// runGated runs fn in a transaction while holding g. A panic in fn rolls
+// the transaction back before the gate is released and the panic goes on:
+// the connection must not be returned to the pool inside BEGIN IMMEDIATE,
+// or the next writer would meet the open write lock (and the one
+// connection of a memory database would never come back).
+func runGated(ctx context.Context, d *sql.DB, g *gate, fn func(tx *sql.Tx) error) (err error) {
+	defer func() { <-*g }()
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	done := false
+	defer func() {
+		if !done {
+			_ = tx.Rollback()
+		}
+	}()
+	if DialectOf(d) == Postgres {
+		// Postgres's BEGIN IMMEDIATE: one writer across every process on
+		// the database (a second server, a command beside it), each
+		// waiting at most 5 s for another process, as busy_timeout bounds
+		// a SQLite writer. Released by the commit or rollback.
+		if _, err := tx.ExecContext(ctx, `SET LOCAL lock_timeout = '5s'`); err != nil {
+			return fmt.Errorf("db: begin write: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(?, hashtext(current_schema()))`, writerLockClass); err != nil {
+			return fmt.Errorf("db: take the writer lock: %w", err)
+		}
+	}
+	if err := fn(tx); err != nil {
+		done = true
+		_ = tx.Rollback()
+		return err
+	}
+	done = true
+	return tx.Commit()
+}
+
+// writerLockClass is the first half of the Postgres advisory lock every
+// write transaction takes (an arbitrary constant, "cueM" in ASCII); the
+// second is a hash of the schema, so cuemarkd databases in different
+// schemas of one Postgres database (the tests' do this) do not share it.
+const writerLockClass int32 = 0x6375654d
+
+// ErrNewerSchema is returned by Open for a database that a newer binary
+// has migrated past this binary's newest migration. Migrations only go
+// forward, so an older binary must not run on it: restore the backup taken
+// before the upgrade instead.
+var ErrNewerSchema = errors.New("database schema is newer than this binary")
+
+// ErrForeignSchema is returned by Open for a database whose recorded
+// migrations do not match this binary's (another build's migration under
+// the same number, or a gap).
+var ErrForeignSchema = errors.New("database schema does not match this binary's migrations")
+
+type migration struct {
+	version int
+	name    string // file name, e.g. 0001_init.sql
+	file    string // path in migrationFS
+}
+
+// migrations lists the embedded migrations in order, checking they are
+// numbered 1, 2, ... without gaps.
+func migrations(d Dialect) ([]migration, error) {
+	dir := migrationDir(d)
+	names, err := fs.Glob(migrationFS, dir+"/*.sql")
+	if err != nil {
+		return nil, err
+	}
+	sort.Strings(names)
+	out := make([]migration, 0, len(names))
+	for _, name := range names {
+		base := strings.TrimPrefix(name, dir+"/")
+		prefix, _, ok := strings.Cut(base, "_")
+		version, convErr := strconv.Atoi(prefix)
+		if !ok || convErr != nil || version != len(out)+1 {
+			return nil, fmt.Errorf("db: migration %q: files must be numbered 0001_, 0002_, … without gaps", base)
+		}
+		out = append(out, migration{version: version, name: base, file: name})
+	}
+	return out, nil
+}
+
+// migrate applies the pending migrations up to upTo (0: all). Before it
+// applies anything it checks the recorded history against the embedded
+// one, so a database from a newer or a different build is refused
+// untouched. Each step reads the history and applies the next migration in
+// one write transaction, so concurrent openers of a fresh file (goroutines
+// or processes) see each other's work instead of both applying 0001.
+func migrate(ctx context.Context, d *sql.DB, upTo int) error {
+	dialect := DialectOf(d)
+	ms, err := migrations(dialect)
+	if err != nil {
+		return err
+	}
+	create := `CREATE TABLE IF NOT EXISTS schema_migrations (
+		version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at INTEGER NOT NULL) STRICT`
+	if dialect == Postgres {
+		create = `CREATE TABLE IF NOT EXISTS schema_migrations (
+		version BIGINT PRIMARY KEY, name TEXT COLLATE "C" NOT NULL, applied_at BIGINT NOT NULL)`
+	}
+	for {
+		var applied *migration
+		err := Tx(ctx, d, func(tx *sql.Tx) error {
+			applied = nil
+			if _, err := tx.ExecContext(ctx, create); err != nil {
+				return fmt.Errorf("db: create schema_migrations: %w", err)
+			}
+			history, err := recorded(ctx, tx)
+			if err != nil {
+				return err
+			}
+			if err := verifyHistory(history, ms); err != nil {
+				return err
+			}
+			current := len(history)
+			if current >= len(ms) || (upTo > 0 && current >= upTo) {
+				return nil
+			}
+			m := ms[current]
+			body, err := migrationFS.ReadFile(m.file)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, string(body)); err != nil {
+				return fmt.Errorf("db: apply %s: %w", m.name, err)
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)`,
+				m.version, m.name, time.Now().UnixMilli()); err != nil {
+				return fmt.Errorf("db: apply %s: %w", m.name, err)
+			}
+			applied = &m
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		if applied == nil {
+			return nil
+		}
+	}
+}
+
+// verifyHistory compares the recorded migrations with the embedded ones.
+func verifyHistory(applied, ms []migration) error {
+	latest, current := len(ms), len(applied)
+	if current > 0 && applied[current-1].version > latest {
+		return fmt.Errorf("db: database is at schema version %d but this binary knows only %d; refusing to run an older binary (migrations only go forward: restore the backup taken before the upgrade, or run the newer release): %w",
+			applied[current-1].version, latest, ErrNewerSchema)
+	}
+	for i, a := range applied {
+		if a.version != i+1 {
+			return fmt.Errorf("db: database records migration %d where %d was expected: %w", a.version, i+1, ErrForeignSchema)
+		}
+		if a.name != ms[i].name {
+			return fmt.Errorf("db: database records migration %d as %q but this binary has %q: %w", a.version, a.name, ms[i].name, ErrForeignSchema)
+		}
+	}
+	return nil
+}
+
+// recorded reads schema_migrations in version order.
+func recorded(ctx context.Context, q interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}) ([]migration, error) {
+	rows, err := q.QueryContext(ctx, `SELECT version, name FROM schema_migrations ORDER BY version`)
+	if err != nil {
+		return nil, fmt.Errorf("db: read schema version: %w", err)
+	}
+	defer rows.Close()
+	var out []migration
+	for rows.Next() {
+		var m migration
+		if err := rows.Scan(&m.version, &m.name); err != nil {
+			return nil, fmt.Errorf("db: read schema version: %w", err)
+		}
+		out = append(out, m)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("db: read schema version: %w", err)
+	}
+	return out, nil
+}

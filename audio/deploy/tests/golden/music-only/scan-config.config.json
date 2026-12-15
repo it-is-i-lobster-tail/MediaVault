@@ -1,0 +1,9 @@
+{
+  "exchange_dir": "/var/lib/neptone/exchange",
+  "libraries": {
+    "tunes": "/media/tunes"
+  },
+  "library_kinds": {
+    "tunes": "music"
+  }
+}

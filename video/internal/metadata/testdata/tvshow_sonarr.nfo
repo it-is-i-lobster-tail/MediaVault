@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<tvshow>
+  <title>Breaking Bad</title>
+  <originaltitle>Breaking Bad</originaltitle>
+  <showtitle>Breaking Bad</showtitle>
+  <ratings>
+    <rating name="tvdb" max="10" default="true"><value>9.4</value><votes>12345</votes></rating>
+  </ratings>
+  <userrating>0</userrating>
+  <outline></outline>
+  <plot>A high school chemistry teacher diagnosed with inoperable lung cancer turns to manufacturing and selling methamphetamine.</plot>
+  <mpaa>TV-MA</mpaa>
+  <premiered>2008-01-20</premiered>
+  <year>2008</year>
+  <enddate>2013-09-29</enddate>
+  <status>Ended</status>
+  <studio>AMC</studio>
+  <genre>Crime</genre>
+  <genre>Drama</genre>
+  <id>81189</id>
+  <tvdbid>81189</tvdbid>
+  <imdbid>tt0903747</imdbid>
+  <uniqueid type="tvdb" default="true">81189</uniqueid>
+  <uniqueid type="imdb">tt0903747</uniqueid>
+  <runtime>47</runtime>
+  <episodeguide><url cache="auth.json">https://api.thetvdb.com/series/81189</url></episodeguide>
+  <namedseason number="1">Season One</namedseason>
+  <actor>
+    <name>Bryan Cranston</name>
+    <role>Walter White</role>
+    <order>0</order>
+    <thumb>https://artworks.thetvdb.com/x.jpg</thumb>
+  </actor>
+  <actor>
+    <name>Aaron Paul</name>
+    <role>Jesse Pinkman</role>
+    <order>1</order>
+  </actor>
+  <creator>Vince Gilligan</creator>
+</tvshow>

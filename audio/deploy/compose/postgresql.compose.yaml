@@ -1,0 +1,49 @@
+# External PostgreSQL 18, single API process. Apply after an admin overlay
+# in a dedicated project. The two operator-supplied configs must include
+# storage.engine=postgresql, standby=false. Never run the dev-stack helpers.
+name: ${NEPTONE_COMPOSE_PROJECT:?choose a dedicated PostgreSQL project}
+networks:
+  neptone:
+    name: ${NEPTONE_COMPOSE_PROJECT:?choose a dedicated PostgreSQL project}
+
+x-db-certs: &db-certs
+  type: bind
+  source: ${NEPTONE_DB_CERTS:?set the directory with ca.crt, client.crt and client.key}
+  target: /db-certs
+  read_only: true
+  bind: {create_host_path: false}
+
+services:
+  api:
+    image: ${NEPTONE_ADMIN_API_IMAGE:?set the PostgreSQL API image by digest}
+    command: ["serve-admin"]
+    environment:
+      NEPTONE_ADMIN_BIND_PORT: "8446"
+    volumes:
+      - *db-certs
+      - type: bind
+        source: ${NEPTONE_ADMIN_CONFIG:?set the PostgreSQL API config}
+        target: /etc/neptone/config.json
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${NEPTONE_ADMIN_TLS:?set the API TLS directory}
+        target: /etc/neptone/tls
+        read_only: true
+        bind: {create_host_path: false}
+  api-init:
+    image: ${NEPTONE_ADMIN_API_IMAGE:?set the PostgreSQL API image by digest}
+    network_mode: !reset null
+    networks: [neptone]
+    volumes:
+      - *db-certs
+      - type: bind
+        source: ${NEPTONE_DB_INIT:?set the PostgreSQL bootstrap config path}
+        target: /etc/neptone/init.json
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${NEPTONE_DB_BOOTSTRAP:?set the directory for bootstrap.json}
+        target: /etc/neptone/bootstrap
+        read_only: true
+        bind: {create_host_path: false}

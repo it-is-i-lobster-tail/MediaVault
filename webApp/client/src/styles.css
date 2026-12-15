@@ -1,0 +1,710 @@
+/*
+ * Tokens follow the iOS app's NeptoneTheme (Neptone/NeptoneTheme.swift):
+ * warm paper in light mode, plum-grey night in dark mode, a terracotta /
+ * apricot accent, serif screen titles, semibold section titles, rounded
+ * cards (16 pt) and capsule buttons. Status colours are tuned to the same
+ * palette; every text pair meets WCAG AA (4.5:1) in both schemes and field
+ * borders meet 3:1.
+ */
+:root {
+  color-scheme: light dark;
+  /* NeptoneTheme light */
+  --bg: #f5eee3;
+  --surface: #fffaf1;
+  --surface-2: #f6ece2; /* surface + 8 % accent */
+  --tint: #f2e5db; /* surface + 12 % accent: selected rows and nav */
+  --text: #352c29;
+  --muted: #62564b;
+  --border: #eadbcc;
+  --field-border: #8a7b6d;
+  --accent: #904a38;
+  --accent-text: #fffaf1;
+  --track: #a1a188;
+  --icon: #73765f;
+  --focus: #904a38;
+  --ok: #2c6338;
+  --ok-bg: #e3edd9;
+  --warn: #7a4a0e;
+  --warn-bg: #f7e5c6;
+  --bad: #a02d22;
+  --bad-bg: #f8ded6;
+  --info: #4c5040;
+  --info-bg: #e7e8d8;
+  --shadow: 0 1px 2px rgb(53 44 41 / 0.06), 0 6px 18px rgb(53 44 41 / 0.05);
+
+  /* Radii (pt in the app = px here) */
+  --radius-sm: 7px;
+  --radius: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 18px;
+  --radius-pill: 999px;
+
+  /* Spacing scale (4 / 8 / 12 / 16 / 20 / 24) */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+
+  /* Type: system sans body, serif titles (ScreenTitle), semibold sections */
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-serif: ui-serif, 'New York', 'Iowan Old Style', Georgia, 'Times New Roman', serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --text-title: 2.25rem; /* largeTitle 46 pt, scaled for a dense console */
+  --text-section: 1.3rem; /* title2 24 pt */
+  --text-headline: 1.0625rem; /* headline 17 pt */
+  --text-body: 1rem;
+  --text-sub: 0.9375rem; /* subheadline 15 pt */
+  --text-foot: 0.8125rem; /* footnote 13 pt */
+  --text-caption: 0.75rem; /* caption 12 pt */
+
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.45;
+  background: var(--bg);
+  color: var(--text);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    /* NeptoneTheme dark */
+    --bg: #25232e;
+    --surface: #35313f;
+    --surface-2: #443c45;
+    --tint: #4b4148;
+    --text: #f5ebdd;
+    --muted: #ccc0b3;
+    --border: #4c4453;
+    --field-border: #8f8597;
+    --accent: #edb88e;
+    --accent-text: #2a231f;
+    --track: #b0b39b;
+    --icon: #c1c2a5;
+    --focus: #edb88e;
+    --ok: #a9d4a3;
+    --ok-bg: #2d3b33;
+    --warn: #f0c987;
+    --warn-bg: #45392a;
+    --bad: #f5ab9c;
+    --bad-bg: #4b2e32;
+    --info: #c9caae;
+    --info-bg: #3b3a46;
+    --shadow: none;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+/* ScreenTitle: bold serif */
+h1 {
+  font-family: var(--font-serif);
+  font-size: var(--text-title);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+h1:focus {
+  outline: none;
+}
+/* SectionTitle: semibold sans */
+h2 {
+  font-size: var(--text-section);
+  font-weight: 600;
+  line-height: 1.2;
+  margin: 0;
+}
+h3 {
+  font-size: var(--text-headline);
+  font-weight: 600;
+  margin: 0 0 var(--space-2);
+}
+a {
+  color: var(--accent);
+  text-underline-offset: 0.15em;
+}
+/* User-supplied names: isolated from the surrounding text direction, and a
+   long unbroken name wraps instead of widening the page. */
+bdi,
+.name {
+  unicode-bidi: isolate;
+  overflow-wrap: anywhere;
+}
+code,
+.mono {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+.muted {
+  color: var(--muted);
+}
+.small {
+  font-size: var(--text-foot);
+}
+.num {
+  font-variant-numeric: tabular-nums;
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.skip {
+  position: absolute;
+  left: -9999px;
+}
+.skip:focus {
+  left: var(--space-4);
+  top: var(--space-2);
+  z-index: 10;
+  background: var(--surface);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius);
+}
+
+/* Layout */
+.shell {
+  display: grid;
+  grid-template-columns: 15rem minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  min-height: 100vh;
+}
+.topbar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-5);
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+.brand {
+  font-family: var(--font-serif);
+  font-size: 1.25rem;
+  font-weight: 700;
+  margin-right: auto;
+}
+.sidenav {
+  background: var(--bg);
+  padding: var(--space-4) var(--space-3);
+}
+.sidenav ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+.sidenav a {
+  display: block;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-pill);
+  color: var(--text);
+  text-decoration: none;
+  font-size: var(--text-sub);
+  font-weight: 500;
+}
+.sidenav a:hover {
+  background: var(--surface-2);
+}
+/* Selected: accent text on an accent tint, as in the app's pickers. */
+.sidenav a[aria-current='page'] {
+  background: var(--tint);
+  color: var(--accent);
+  font-weight: 600;
+}
+.content {
+  padding: var(--space-5) var(--space-6);
+  min-width: 0;
+  max-inline-size: 100%;
+  max-width: 84rem;
+}
+.center {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: var(--space-3);
+  min-height: 100vh;
+  padding: var(--space-4);
+}
+
+@media (max-width: 900px) {
+  .shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .content {
+    padding: var(--space-3);
+  }
+  .sidenav {
+    border-bottom: 1px solid var(--border);
+    padding: var(--space-2);
+  }
+  .sidenav ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+  }
+  .sidenav a {
+    padding: var(--space-1) var(--space-3);
+  }
+  h1 {
+    font-size: 1.75rem;
+  }
+}
+
+.page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin: var(--space-2) 0 var(--space-5);
+  flex-wrap: wrap;
+}
+.page-head > *,
+.card-head > *,
+.form-row > *,
+.form-grid > *,
+.grid-2 > *,
+.stats > *,
+.facts > *,
+.field > * {
+  min-width: 0;
+}
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+  padding: var(--space-4) var(--space-5);
+  margin-bottom: var(--space-4);
+}
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-3);
+  flex-wrap: wrap;
+}
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr));
+  gap: 0 var(--space-4);
+}
+.signin {
+  width: min(28rem, 100%);
+  display: grid;
+  gap: var(--space-3);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow);
+  padding: var(--space-6);
+}
+
+/* Stats */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+.stat {
+  background: var(--surface-2);
+  border-radius: var(--radius);
+  padding: var(--space-3) var(--space-4);
+}
+.stat-value {
+  font-size: 1.35rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.stat-label {
+  color: var(--muted);
+  font-size: var(--text-foot);
+  font-weight: 500;
+}
+.stat-warn .stat-value {
+  color: var(--warn);
+}
+.stat-bad .stat-value {
+  color: var(--bad);
+}
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-1) var(--space-4);
+  margin: var(--space-2) 0;
+}
+.facts dt {
+  color: var(--muted);
+}
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 560px) {
+  .facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .facts dd {
+    margin-bottom: var(--space-2);
+  }
+}
+
+/* Usage bar (cache, volumes): decorative; the figures are in the text. */
+.bar {
+  height: 0.5rem;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  overflow: hidden;
+  margin: var(--space-1) 0 var(--space-3);
+}
+.bar > span {
+  display: block;
+  height: 100%;
+  background: var(--track);
+  border-radius: inherit;
+}
+.bar-warn > span {
+  background: var(--warn);
+}
+.bar-bad > span {
+  background: var(--bad);
+}
+
+/* Certificates */
+.cert-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(19rem, 100%), 1fr));
+  gap: var(--space-3);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.cert {
+  background: var(--surface-2);
+  border-radius: var(--radius);
+  padding: var(--space-3) var(--space-4);
+}
+.cert h3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.cert .facts {
+  font-size: var(--text-sub);
+  margin-bottom: 0;
+}
+
+/* Tables */
+.table-wrap {
+  overflow-x: auto;
+  /* Contains visually hidden header text, which is absolutely positioned:
+     without this it would sit outside the scroller and widen the page. */
+  position: relative;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+th,
+td {
+  overflow-wrap: anywhere;
+  text-align: left;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+tbody tr:last-child > * {
+  border-bottom: none;
+}
+thead th {
+  font-size: var(--text-foot);
+  color: var(--muted);
+  font-weight: 600;
+}
+tbody th {
+  font-weight: 500;
+}
+.center-cell {
+  text-align: center;
+}
+ul.plain {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+/* Badges and notices */
+.badge {
+  display: inline-block;
+  padding: 0.1rem 0.55rem;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-caption);
+  font-weight: 600;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+.badge-ok {
+  background: var(--ok-bg);
+  color: var(--ok);
+  border-color: transparent;
+}
+.badge-warn {
+  background: var(--warn-bg);
+  color: var(--warn);
+  border-color: transparent;
+}
+.badge-bad {
+  background: var(--bad-bg);
+  color: var(--bad);
+  border-color: transparent;
+}
+.badge-info {
+  background: var(--info-bg);
+  color: var(--info);
+  border-color: transparent;
+}
+.notice {
+  border-radius: var(--radius);
+  padding: var(--space-3) var(--space-4);
+  margin: var(--space-2) 0;
+  border-left: 4px solid var(--border);
+  background: var(--surface-2);
+}
+.notice p {
+  margin: 0;
+}
+.notice p + p {
+  margin-top: var(--space-1);
+}
+.notice-ok {
+  border-color: var(--ok);
+  background: var(--ok-bg);
+}
+.notice-warn {
+  border-color: var(--warn);
+  background: var(--warn-bg);
+}
+.notice-bad {
+  border-color: var(--bad);
+  background: var(--bad-bg);
+}
+.notice-info {
+  border-color: var(--info);
+  background: var(--info-bg);
+}
+
+/* Forms */
+.field {
+  display: grid;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
+}
+.field label {
+  font-weight: 600;
+  font-size: var(--text-sub);
+}
+.hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-foot);
+}
+.form-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+.form-row .field {
+  margin-bottom: 0;
+  min-width: min(12rem, 100%);
+  max-width: 100%;
+}
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(16rem, 100%), 1fr));
+  gap: 0 var(--space-4);
+}
+.inline {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+input,
+select,
+textarea {
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius);
+  padding: 0.45rem 0.7rem;
+  min-height: 2.4rem;
+  max-width: 100%;
+}
+select {
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+textarea {
+  width: 100%;
+  resize: vertical;
+}
+input[aria-invalid='true'] {
+  border-color: var(--bad);
+}
+input[type='checkbox'] {
+  min-height: auto;
+  width: 1.1rem;
+  height: 1.1rem;
+  accent-color: var(--accent);
+}
+/* Buttons: accent capsules with onAccent text, as in the app. */
+button {
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: var(--radius-pill);
+  padding: 0.45rem 1.1rem;
+  min-height: 2.4rem;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+button.secondary {
+  background: transparent;
+  color: var(--text);
+  border-color: var(--field-border);
+}
+button.secondary:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+button.danger {
+  background: var(--bad);
+  border-color: var(--bad);
+  color: var(--surface);
+}
+button.danger-outline {
+  background: transparent;
+  color: var(--bad);
+  border-color: var(--bad);
+}
+button.link {
+  background: none;
+  border: none;
+  color: var(--accent);
+  padding: 0 var(--space-1);
+  min-height: auto;
+  text-decoration: underline;
+  font-weight: 500;
+}
+details {
+  margin: var(--space-2) 0;
+}
+summary {
+  cursor: pointer;
+}
+
+/* Dialog */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgb(37 35 46 / 0.5);
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  z-index: 20;
+}
+.dialog {
+  background: var(--surface);
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+  padding: var(--space-6);
+  width: min(32rem, 100%);
+  display: grid;
+  gap: var(--space-3);
+}
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+/* Enrollment QR */
+.enroll-code {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 34rem;
+}
+.qr {
+  width: min(18rem, 100%);
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+/* The code is always dark-on-light so scanners read it in dark mode too. */
+.qr-bg {
+  fill: #ffffff;
+}
+.qr-fg {
+  fill: #000000;
+}
+.countdown {
+  font-variant-numeric: tabular-nums;
+}
+
+.policy-fields {
+  border: 0;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+.policy-fields .form-row {
+  align-items: center;
+}
+.policy-fields .form-row[role='group'] {
+  align-items: end;
+}
+.policy-fields .form-row > label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}

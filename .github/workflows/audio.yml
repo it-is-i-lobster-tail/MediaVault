@@ -1,0 +1,578 @@
+name: audio
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - go.mod
+      - go.sum
+      - Makefile
+      - audio/**
+      - music/**
+      - audiobooks/**
+      - podcasts/**
+      - shared/**
+      - webApp/**
+      - .github/workflows/audio.yml
+  pull_request:
+    paths:
+      - go.mod
+      - go.sum
+      - Makefile
+      - audio/**
+      - music/**
+      - audiobooks/**
+      - podcasts/**
+      - shared/**
+      - webApp/**
+      - .github/workflows/audio.yml
+  schedule:
+    - cron: "17 4 * * *" # nightly: real open-licensed corpus
+  workflow_dispatch:
+    inputs:
+      client_revision:
+        description: Full reviewed Neptone commit (main only, required for release)
+        type: string
+        required: false
+      release:
+        description: Build and sign Linux amd64 candidate after full CI (main only)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash # bash -eo pipefail
+
+env:
+  GOTOOLCHAIN: local
+  GOFLAGS: -buildvcs=false
+
+jobs:
+  postgres-transport:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make test-postgres18
+
+  postgres-app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: audio/deploy/images/source
+          key: ffmpeg-source-${{ hashFiles('audio/deploy/images/build-ffprobe.sh') }}
+      - run: make test-postgres-app
+
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Enforce reviewed release branch
+        if: github.event_name == 'workflow_dispatch' && (inputs.client_revision != '' || inputs.release)
+        run: '[[ $GITHUB_REF == refs/heads/main ]]'
+      - name: Go version in go.mod matches the pinned builder image
+        run: |
+          want="$(awk '$1 == "go" {print $2}' go.mod)"
+          grep -Eq "^GO_IMAGE \?= golang:${want//./\\.}-bookworm@sha256:[0-9a-f]{64}$" Makefile \
+            || { echo "Makefile GO_IMAGE is not golang:${want} pinned by digest" >&2; exit 1; }
+      - name: shellcheck
+        run: make shellcheck
+      - name: actionlint
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+      - name: compose file is valid
+        run: |
+          NEPTONE_MEDIA_ROOT=/nonexistent NEPTONE_PODCAST_BUNDLES=/nonexistent \
+            docker compose -f audio/deploy/compose/compose.yaml --profile tools config --quiet
+
+  vet:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: make vet
+
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Install ffmpeg/ffprobe
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: make test 2>&1 | tee go-test.log
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-test-log
+          path: go-test.log
+          retention-days: 7
+
+  race:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Install ffmpeg/ffprobe
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: make race 2>&1 | tee go-race.log
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-race-log
+          path: go-race.log
+          retention-days: 7
+
+  test-linux:
+    # vet, tests and -race in the toolbox image, the real-ffmpeg tests against
+    # the production static ffmpeg (NEPTONE_REQUIRE_FFMPEG=1: no skips).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: audio/deploy/images/source
+          key: ffmpeg-source-${{ hashFiles('audio/deploy/images/build-ffprobe.sh') }}
+      - run: make test-linux TESTFLAGS=-count=1
+
+  govulncheck:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: make vulncheck
+
+  fuzz-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Run every discovered Fuzz* target briefly
+        run: make fuzz-smoke FUZZTIME=20s
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-failures
+          path: "**/testdata/fuzz/**"
+          retention-days: 14
+
+  chart:
+    # Offline chart suite (make chart-test): helm lint --strict and helm
+    # template over the scenario matrix, kubeconform (strict, two Kubernetes
+    # versions), conftest policies, golden configs against compose, the real
+    # binaries validating the rendered configs, fail-guard and schema
+    # rejection cases. Tools are pinned and checksum-verified by
+    # audio/deploy/tests/tools.sh.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --disable-pip-version-check PyYAML==6.0.4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: audio/deploy/tests/.tools
+          key: chart-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('audio/deploy/tests/tools.lock', 'audio/deploy/tests/schemas.lock') }}
+      - run: make chart-test
+        env:
+          NEPTONE_CHART_REQUIRE_BINARIES: "1"
+
+  images:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: audio/deploy/images/source
+          key: ffmpeg-source-${{ hashFiles('audio/deploy/images/build-ffprobe.sh') }}
+      - name: Build production and dev images (same Dockerfile as production)
+        run: make images
+      - name: Image inventory
+        run: docker image ls 'neptone-*'
+
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    needs: [lint]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: audio/deploy/images/source
+          key: ffmpeg-source-${{ hashFiles('audio/deploy/images/build-ffprobe.sh') }}
+      - name: Install ffmpeg/ffprobe
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Synthetic fixtures
+        run: make fixtures-synthetic
+      - name: Pilots (local, podcast, music, transcode) + compose stack + smoke (books, podcasts, music, transcoding/downloads, enrollment, refusals)
+        run: make e2e-smoke FIXTURE_SET=synthetic
+      - name: Enrollment lifecycle target (in-network + host redeem via 127.0.0.1:18444)
+        run: make enroll-test FIXTURE_SET=synthetic
+      - name: Collect stack diagnostics
+        if: failure()
+        run: audio/scripts/dev-stack.sh collect "$RUNNER_TEMP/e2e-logs"
+        env:
+          FIXTURE_SET: synthetic
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-logs
+          path: ${{ runner.temp }}/e2e-logs
+          retention-days: 7
+      - name: Tear down
+        if: always()
+        run: make dev-clean
+        env:
+          FIXTURE_SET: synthetic
+
+  system:
+    strategy:
+      fail-fast: false
+      matrix:
+        storage: [sqlite, postgresql]
+    env:
+      E2E_POSTGRES: ${{ matrix.storage == 'postgresql' && '1' || '0' }}
+    # Black-box system tests (audio/e2e/, audio/docs/testing.md): one compose stack
+    # (neptone-systest), every scenario, default length (60 s soak).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    needs: [lint]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: audio/deploy/images/source
+          key: ffmpeg-source-${{ hashFiles('audio/deploy/images/build-ffprobe.sh') }}
+      - name: Install ffmpeg/ffprobe
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Synthetic fixtures
+        run: make fixtures-synthetic
+      - name: System tests (build images, stack up, scenarios, collect, tear down)
+        run: |
+          if [[ "$E2E_POSTGRES" == 1 ]]; then
+            make e2e-postgres FIXTURE_SET=synthetic
+          else
+            make e2e FIXTURE_SET=synthetic
+          fi
+      - name: Summary
+        if: always()
+        run: cat audio/e2e/artifacts/summary.md >>"$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: system-tests-${{ matrix.storage }}
+          path: |
+            audio/e2e/artifacts/summary.md
+            audio/e2e/artifacts/junit.xml
+          retention-days: 14
+      - name: Tear down
+        if: always()
+        run: make e2e-down
+
+  system-full:
+    # Nightly: long variants (E2E_FULL=1: 10-minute soak, large-file stream
+    # cuts, collector time caps) on the real open-licensed corpus, then the
+    # console's Playwright suite as its own step.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: webApp/client/package-lock.json
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: audio/deploy/images/source
+          key: ffmpeg-source-${{ hashFiles('audio/deploy/images/build-ffprobe.sh') }}
+      - name: Cache verified corpus downloads (keyed by manifest)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: audio/fixtures/cache/downloads
+          key: fixtures-corpus-${{ hashFiles('audio/fixtures/MANIFEST.json') }}
+      - name: Install ffmpeg/ffprobe
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Fixtures (synthetic for the lab libraries, real corpus)
+        run: make fixtures-synthetic fixtures
+      - name: System tests, full set
+        run: make e2e E2E_FULL=1
+      - name: Summary
+        if: always()
+        run: cat audio/e2e/artifacts/summary.md >>"$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: system-tests-full
+          path: audio/e2e/artifacts
+          retention-days: 14
+      - name: Tear down
+        if: always()
+        run: make e2e-down
+      - name: Console Playwright suite (separate step, own stack)
+        run: make console-deps && (cd webApp/client && npx playwright install --with-deps chromium) && make console-e2e FIXTURE_SET=synthetic
+
+  console:
+    # Admin console: generated-client drift, lint, type-check, Vitest, Go
+    # console tests with short fuzzing, then Playwright against an isolated
+    # compose stack (make console-e2e).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    needs: [lint]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: webApp/client/package-lock.json
+      - name: npm ci (lockfile only, no install scripts)
+        run: make console-deps
+      - name: Generated API client matches audio/api/neptone.yaml
+        run: make console-check
+      - name: ESLint + type-check
+        run: make console-lint
+      - name: Vitest + Go console tests (race) + fuzz smoke
+        run: make console-test
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: audio/deploy/images/source
+          key: ffmpeg-source-${{ hashFiles('audio/deploy/images/build-ffprobe.sh') }}
+      - name: Install ffmpeg/ffprobe
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Synthetic fixtures + images
+        run: make fixtures-synthetic images go-cache-volume
+      - name: Playwright Chromium
+        run: cd webApp/client && npx playwright install --with-deps chromium
+      - name: Playwright against the compose stack
+        run: make console-e2e FIXTURE_SET=synthetic CONSOLE_E2E_NO_BUILD=1
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: console-e2e
+          path: |
+            webApp/client/test-results
+            !console/test-results/**/*.zip
+          retention-days: 7
+
+  corpus:
+    # Real open-licensed corpus (~210 MiB): nightly and on manual dispatch only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: audio/deploy/images/source
+          key: ffmpeg-source-${{ hashFiles('audio/deploy/images/build-ffprobe.sh') }}
+      - name: Cache verified corpus downloads (keyed by manifest)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: audio/fixtures/cache/downloads
+          key: fixtures-corpus-${{ hashFiles('audio/fixtures/MANIFEST.json') }}
+      - name: Install ffmpeg/ffprobe
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Fetch, verify and lay out the corpus
+        run: make fixtures
+      - name: Music scanner/import/API test + music pilot over the real corpus
+        run: make test-corpus CORPUS_SET=real
+      - name: Pilots + compose stack + smoke on the real corpus
+        run: make e2e-smoke FIXTURE_SET=real
+      - name: Collect stack diagnostics
+        if: failure()
+        run: |
+          audio/scripts/dev-stack.sh collect "$RUNNER_TEMP/corpus-logs"
+          cp audio/fixtures/cache/real/INVENTORY.json "$RUNNER_TEMP/corpus-logs/" 2>/dev/null || true
+        env:
+          FIXTURE_SET: real
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: corpus-logs
+          path: ${{ runner.temp }}/corpus-logs
+          retention-days: 7
+      - name: Tear down
+        if: always()
+        run: make dev-clean
+        env:
+          FIXTURE_SET: real
+
+  paired:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.client_revision != '' || inputs.release)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CLIENT_REVISION: ${{ inputs.client_revision }}
+    steps:
+      - name: Require an immutable client revision
+        run: '[[ $CLIENT_REVISION =~ ^[a-f0-9]{40}([a-f0-9]{24})?$ ]]'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/Neptone
+          ref: ${{ inputs.client_revision }}
+          token: ${{ secrets.NEPTONE_CLIENT_READ_TOKEN }}
+          path: paired-client
+          persist-credentials: false
+      - name: Verify contract provenance, bytes and generated Swift headers
+        run: audio/scripts/verify-pair.sh paired-client "$CLIENT_REVISION" "$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  release-build:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.release
+    needs: [paired, postgres-transport, postgres-app, lint, vet, test, race, test-linux, govulncheck, fuzz-smoke, chart, images, e2e, system, system-full, console, corpus]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      builder: ${{ steps.builder.outputs.ref }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install OCI export tool
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends skopeo
+      - name: Build immutable production candidate
+        id: builder
+        env:
+          NEPTONE_SOURCE_REVISION: ${{ github.sha }}
+          NEPTONE_RELEASE_BUILDER: ${{ vars.NEPTONE_RELEASE_BUILDER }}
+        run: |
+          audio/scripts/release-build.sh "$RUNNER_TEMP/candidate"
+          echo "ref=$NEPTONE_RELEASE_BUILDER" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          path: ${{ runner.temp }}/candidate
+          retention-days: 2
+          compression-level: 0
+
+  release-sign:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.release
+    needs: [release-build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: neptone-release
+    permissions:
+      actions: read
+      contents: read
+    env:
+      CLIENT_REVISION: ${{ inputs.client_revision }}
+      BUILDER: ${{ needs.release-build.outputs.builder }}
+      PUBLIC_KEY: ${{ vars.NEPTONE_RELEASE_PUBLIC }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Prepare signer and fetch only this run's candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          GOPROXY=off go build -trimpath -o "$RUNNER_TEMP/signer" ./audio/scripts/release-manifest
+          printf '%s\n' "$PUBLIC_KEY" > "$RUNNER_TEMP/public"
+          gh run download "$GITHUB_RUN_ID" --name "unsigned-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --dir "$RUNNER_TEMP/signed"
+          cmp audio/api/neptone.yaml "$RUNNER_TEMP/signed/neptone.yaml"
+      - name: Sign manifest with the protected ML-DSA-65 key
+        env:
+          SEED: ${{ secrets.NEPTONE_RELEASE_SEED }}
+        run: |
+          printf '%s' "$SEED" | env -u SEED "$RUNNER_TEMP/signer" sign "$RUNNER_TEMP/signed" "$GITHUB_SHA" "$CLIENT_REVISION" "$BUILDER" "$RUNNER_TEMP/public"
+      - name: Verify signature, paired revisions and all digests
+        run: |
+          "$RUNNER_TEMP/signer" verify "$RUNNER_TEMP/signed" "$GITHUB_SHA" "$CLIENT_REVISION" "$BUILDER" "$RUNNER_TEMP/public" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: neptoned-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          path: ${{ runner.temp }}/signed
+          retention-days: 30
+          compression-level: 0

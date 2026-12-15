@@ -1,0 +1,308 @@
+# NeptoneD local development / CI stack. Use `make dev` (audio/scripts/dev-stack.sh)
+# rather than calling compose directly: it builds images, provisions the
+# throwaway PKI, bootstraps the database once, scans, enrolls test devices and
+# proves a strict mTLS request. See audio/deploy/compose/README.md.
+#
+# Same production images as Kubernetes (audio/deploy/images/Dockerfile targets
+# api, indexer, podcast-indexer). The strict transport profile (TLS 1.3,
+# X25519MLKEM768, ML-DSA-65 chains both ways) is the only profile; there is no
+# development TLS mode. Ports bind to 127.0.0.1 only.
+name: neptone-dev
+
+# Log rotation for every service: json-file, at most 3 x 10 MB per container.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: ${NEPTONE_LOG_MAX_SIZE:-10m}
+    max-file: "${NEPTONE_LOG_MAX_FILE:-3}"
+
+x-hardening: &hardening
+  logging: *logging
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  user: "65532:65532"
+
+# Library roots, read-only. dev-stack.sh points NEPTONE_MEDIA_ROOT at the
+# fixture set (audio/fixtures/cache/{real,synthetic}/libraries); override it to
+# mount any other tree with the same three roots.
+x-media-music: &media-music
+  type: bind
+  source: ${NEPTONE_MEDIA_ROOT:?run via make dev or set NEPTONE_MEDIA_ROOT}/music-main
+  target: /media/music-main
+  read_only: true
+x-media-books: &media-books
+  type: bind
+  source: ${NEPTONE_MEDIA_ROOT:?run via make dev or set NEPTONE_MEDIA_ROOT}/books-main
+  target: /media/books-main
+  read_only: true
+x-media-mixed: &media-mixed
+  type: bind
+  source: ${NEPTONE_MEDIA_ROOT:?run via make dev or set NEPTONE_MEDIA_ROOT}/mixed
+  target: /media/mixed
+  read_only: true
+# Music root of the same "mixed" library (library_roots.mixed.music): a
+# sibling directory, never inside the audiobook root.
+x-media-mixed-music: &media-mixed-music
+  type: bind
+  source: ${NEPTONE_MEDIA_ROOT:?run via make dev or set NEPTONE_MEDIA_ROOT}/mixed-music
+  target: /media/mixed-music
+  read_only: true
+
+services:
+  # One-shot, root: throwaway ML-DSA-65 CAs + leaves (strict profile), API TLS
+  # bundle, operator bootstrap enrollment, volume ownership, and an export of
+  # the test-device bundles to audio/deploy/compose/.dev/devices for host clients and
+  # the iOS simulator. Idempotent: CAs and keys persist, leaves are re-signed
+  # before expiry (neptone-pki caps leaves at 168 h).
+  prep:
+    image: neptone-devtools:${NEPTONE_IMAGE_TAG:-dev}
+    logging: *logging
+    profiles: [tools]
+    user: "0:0"
+    network_mode: none
+    environment:
+      NEPTONE_SERVER_NAME: ${NEPTONE_SERVER_NAME:-localhost}
+      HOST_UID: ${HOST_UID:-0}
+      HOST_GID: ${HOST_GID:-0}
+    command: ["bash", "/opt/neptone/prep.sh"]
+    volumes:
+      - ./bin:/opt/neptone:ro
+      - pki:/pki
+      - tls:/tls
+      - bootstrap:/bootstrap
+      - state:/vol/state
+      - backup:/vol/backup
+      - exchange:/vol/exchange
+      - podcast-staging:/vol/podcast-staging
+      - podcast-reports:/vol/podcast-reports
+      - podcast-store:/vol/podcast-store
+      - transcode-cache:/vol/transcode-cache
+      - ${NEPTONE_DEV_OUT:-./.dev}:/out
+
+  # One-shot: create the database and enroll the operator. Fails by design if a
+  # database already exists; dev-stack.sh only runs it on an empty state volume.
+  api-init:
+    <<: *hardening
+    image: neptone-api:${NEPTONE_IMAGE_TAG:-dev}
+    profiles: [tools]
+    network_mode: none
+    command: ["init"]
+    environment:
+      NEPTONE_CONFIG: /etc/neptone/init.json
+    tmpfs: ["/var/run/neptone:mode=0700,uid=65532,gid=65532"]
+    volumes:
+      - ${NEPTONE_DEV_OUT:-./.dev}/config/init.json:/etc/neptone/init.json:ro
+      - bootstrap:/etc/neptone/bootstrap:ro
+      - state:/var/lib/neptone/state
+      - backup:/var/lib/neptone/backup
+      - exchange:/var/lib/neptone/exchange:ro
+      - podcast-staging:/srv/podcasts/staging:ro
+      - podcast-reports:/srv/podcasts/reports:ro
+      - podcast-store:/var/lib/neptone/podcast-store
+
+  # On demand (`make scan`): networkless catalog scan into the exchange volume.
+  indexer:
+    <<: *hardening
+    image: neptone-indexer:${NEPTONE_IMAGE_TAG:-dev}
+    profiles: [tools]
+    network_mode: none
+    environment:
+      NEPTONE_CONFIG: /etc/neptone/indexer.json
+    tmpfs: ["/tmp:mode=0700,uid=65532,gid=65532"]
+    volumes:
+      - ./config/indexer.json:/etc/neptone/indexer.json:ro
+      - exchange:/var/lib/neptone/exchange
+      - *media-music
+      - *media-books
+      - *media-mixed
+      - *media-mixed-music
+
+  # Podcast acquisition, offline bundle mode: publish each fixture RSS bundle
+  # into staging with an atomic rename (audio/docs/podcast-ingest.md), then inspect.
+  # The online neptone-podcast-collector is stubbed at the end of this file.
+  podcast-publish:
+    <<: *hardening
+    image: neptone-devtools:${NEPTONE_IMAGE_TAG:-dev}
+    profiles: [tools]
+    network_mode: none
+    command: ["bash", "/opt/neptone/publish-podcasts.sh", "/bundles", "/staging"]
+    volumes:
+      - ./bin:/opt/neptone:ro
+      - type: bind
+        source: ${NEPTONE_PODCAST_BUNDLES:?run via make dev or set NEPTONE_PODCAST_BUNDLES}
+        target: /bundles
+        read_only: true
+      - podcast-staging:/staging
+
+  podcast-indexer:
+    <<: *hardening
+    image: neptone-podcast-indexer:${NEPTONE_IMAGE_TAG:-dev}
+    profiles: [tools]
+    network_mode: none
+    command: ["-staging", "/srv/podcasts/staging", "-reports", "/srv/podcasts/reports", "-ffprobe", "/usr/bin/ffprobe"]
+    tmpfs: ["/tmp:mode=0700,uid=65532,gid=65532"]
+    volumes:
+      - podcast-staging:/srv/podcasts/staging:ro
+      - podcast-reports:/srv/podcasts/reports
+
+  api:
+    <<: *hardening
+    image: neptone-api:${NEPTONE_IMAGE_TAG:-dev}
+    command: ["serve"]
+    networks: [neptone]
+    environment:
+      NEPTONE_CONFIG: /etc/neptone/config.json
+    ports:
+      # Loopback only. audio/scripts/dev-stack.sh renders config/{api,init}.json
+      # into .dev/config with enrollment.enroll_address/api_address set to
+      # localhost:<these ports>, so the QR payload always matches.
+      - "127.0.0.1:${NEPTONE_API_PORT:-18443}:8443"
+      - "127.0.0.1:${NEPTONE_ENROLL_PORT:-18444}:8444"
+    tmpfs: ["/var/run/neptone:mode=0700,uid=65532,gid=65532"]
+    volumes:
+      - ${NEPTONE_DEV_OUT:-./.dev}/config/api.json:/etc/neptone/config.json:ro
+      - tls:/etc/neptone/tls:ro
+      - state:/var/lib/neptone/state
+      - backup:/var/lib/neptone/backup
+      - exchange:/var/lib/neptone/exchange:ro
+      - podcast-staging:/srv/podcasts/staging:ro
+      - podcast-reports:/srv/podcasts/reports:ro
+      - podcast-store:/var/lib/neptone/podcast-store
+      - *media-music
+      - *media-books
+      - *media-mixed
+      - *media-mixed-music
+      # Transcode cache (api.json transcode.cache_dir): disposable, rebuilt
+      # on demand, never part of the backup volume.
+      - transcode-cache:/var/cache/neptone/transcode
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/neptone-api", "probe", "readiness"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      start_period: 5s
+    stop_grace_period: 25s
+
+  # Strict-mTLS smoke client on the stack network (audio/scripts/dev-stack.sh smoke).
+  # Runs as the host user so it can read the exported device bundle.
+  smoke:
+    image: neptone-devtools:${NEPTONE_IMAGE_TAG:-dev}
+    logging: *logging
+    profiles: [tools]
+    user: "${HOST_UID:-65532}:${HOST_GID:-65532}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [neptone]
+    environment:
+      HOME: /tmp
+      NEPTONE_SERVER_NAME: ${NEPTONE_SERVER_NAME:-localhost}
+    tmpfs: ["/tmp:mode=1777"]
+    command: ["bash", "/opt/neptone/smoke.sh"]
+    volumes:
+      - ./bin:/opt/neptone:ro
+      - ${NEPTONE_DEV_OUT:-./.dev}:/out:ro
+
+  # Admin console (audio/docs/console.md): the fourth long-running container. It
+  # serves the embedded web app to the browser over TLS 1.3 with
+  # X25519MLKEM768 as the only key exchange (private P-384 console CA) and
+  # relays an allow-list of admin calls to the API with its own identity
+  # urn:neptone:console:console (operator root, or the legacy client root).
+  # Loopback only. console-prep and console-provision are its pki steps.
+  console-prep:
+    image: neptone-devtools:${NEPTONE_IMAGE_TAG:-dev}
+    logging: *logging
+    profiles: [tools]
+    user: "0:0"
+    network_mode: none
+    environment:
+      NEPTONE_CONSOLE_NAME: ${NEPTONE_CONSOLE_NAME:-localhost}
+      NEPTONE_CONSOLE_RENEW: ${NEPTONE_CONSOLE_RENEW:-0}
+      HOST_UID: ${HOST_UID:-0}
+      HOST_GID: ${HOST_GID:-0}
+    command: ["bash", "/opt/neptone/console-prep.sh"]
+    volumes:
+      - ./bin:/opt/neptone:ro
+      - pki:/pki
+      - console-tls:/console
+      - ${NEPTONE_DEV_OUT:-./.dev}:/out
+
+  console-provision:
+    image: neptone-devtools:${NEPTONE_IMAGE_TAG:-dev}
+    logging: *logging
+    profiles: [tools]
+    user: "${HOST_UID:-65532}:${HOST_GID:-65532}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [neptone]
+    environment:
+      HOME: /tmp
+      NEPTONE_SERVER_NAME: ${NEPTONE_SERVER_NAME:-localhost}
+    tmpfs: ["/tmp:mode=1777"]
+    command: ["bash", "/opt/neptone/console-provision.sh"]
+    volumes:
+      - ./bin:/opt/neptone:ro
+      - ${NEPTONE_DEV_OUT:-./.dev}/devices:/devices:ro
+      - ${NEPTONE_DEV_OUT:-./.dev}/console:/console:ro
+
+  console:
+    <<: *hardening
+    image: neptone-console:${NEPTONE_IMAGE_TAG:-dev}
+    command: ["serve"]
+    networks: [neptone]
+    environment:
+      NEPTONE_CONSOLE_NAME: ${NEPTONE_CONSOLE_NAME:-localhost}
+      NEPTONE_CONSOLE_ORIGIN: https://${NEPTONE_CONSOLE_NAME:-localhost}:${NEPTONE_CONSOLE_PORT:-18445}
+      NEPTONE_CONSOLE_API: api:8443
+      NEPTONE_CONSOLE_API_NAME: ${NEPTONE_SERVER_NAME:-localhost}
+      NEPTONE_CONSOLE_IDLE_TIMEOUT: ${NEPTONE_CONSOLE_IDLE_TIMEOUT:-15m}
+      NEPTONE_CONSOLE_ABSOLUTE_TIMEOUT: ${NEPTONE_CONSOLE_ABSOLUTE_TIMEOUT:-8h}
+      NEPTONE_CONSOLE_MAX_CONNS: ${NEPTONE_CONSOLE_MAX_CONNS:-256}
+      # CIDRs of reverse proxies whose X-Forwarded-For is believed by the
+      # sign-in limiter; empty = ignore the header (audio/docs/console.md).
+      NEPTONE_CONSOLE_TRUSTED_PROXIES: ${NEPTONE_CONSOLE_TRUSTED_PROXIES:-}
+    ports:
+      - "127.0.0.1:${NEPTONE_CONSOLE_PORT:-18445}:8445"
+    volumes:
+      - console-tls:/etc/neptone-console:ro
+    depends_on:
+      api: {condition: service_healthy}
+    # Healthy = the browser listener answers AND the API accepts the
+    # console's identity (an expired or unbound API leaf turns it unhealthy).
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/neptone-console", "probe", "-upstream"]
+      interval: 15s
+      timeout: 8s
+      retries: 4
+      start_period: 30s
+      start_interval: 2s
+    stop_grace_period: 10s
+
+  # EXTENSION POINT (online podcast acquisition): opt-in only after origin
+  # qualification (audio/docs/podcast-ingest.md). Needs its own collector identity,
+  # a private registry secret and the requests/collector-state volumes.
+  # podcast-collector:
+  #   <<: *hardening
+  #   image: neptone-podcast-collector:${NEPTONE_IMAGE_TAG:-dev}
+  #   profiles: [online]
+  #   command: ["-registry", "/config/podcast-origins.json", "-staging", "/staging",
+  #             "-state", "/collector-state", "-requests", "/requests"]
+
+networks:
+  neptone:
+    name: ${NEPTONE_COMPOSE_PROJECT:-neptone-dev}
+
+volumes:
+  pki:
+  tls:
+  bootstrap:
+  state:
+  backup:
+  exchange:
+  podcast-staging:
+  podcast-reports:
+  podcast-store:
+  console-tls:
+  transcode-cache:

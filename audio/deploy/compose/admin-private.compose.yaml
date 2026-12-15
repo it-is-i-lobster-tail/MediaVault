@@ -1,0 +1,17 @@
+# Local development with a separate operator socket. Console remains loopback.
+services:
+  api:
+    command: ["serve-admin"]
+    environment:
+      NEPTONE_ADMIN_BIND_PORT: "8446"
+    ports:
+      - "127.0.0.1:${NEPTONE_ADMIN_PORT:-18446}:8446"
+  console:
+    environment:
+      NEPTONE_CONSOLE_API: api:8446
+  smoke:
+    environment:
+      NEPTONE_OPERATOR_PORT: "8446"
+  console-provision:
+    environment:
+      NEPTONE_OPERATOR_PORT: "8446"

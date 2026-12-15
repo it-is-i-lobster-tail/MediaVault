@@ -1,0 +1,17 @@
+# minimal + the admin console (P-384 browser certificate from cert-manager
+# style kubernetes.io/tls Secret, private CA pin key, custom origin).
+console:
+  enabled: true
+  name: console.example.net
+  origins: [https://console.example.net, https://console.example.net:8445]
+  idleTimeout: 10m
+  absoluteTimeout: 4h
+  tls:
+    webSecret: neptone-console-web
+    webCAKey: ca.crt
+    apiClientSecret: neptone-console-api
+  bootstrapSecret: neptone-console-bootstrap
+  service:
+    port: 8445
+  allowedSources:
+    - namespaceSelector: {kubernetes.io/metadata.name: admin}

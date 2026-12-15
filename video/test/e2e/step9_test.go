@@ -1,0 +1,408 @@
+package e2e
+
+import (
+	"bytes"
+	"context"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+type cmdOut struct {
+	code     int
+	out, err string
+	timedOut bool
+}
+
+// runBin runs one of the binaries with exactly the given environment.
+func runBin(name string, env []string, d time.Duration, args ...string) cmdOut {
+	ctx, cancel := context.WithTimeout(context.Background(), d)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, filepath.Join(binDir, name), args...)
+	cmd.Env = env
+	var o, e bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &o, &e
+	err := cmd.Run()
+	res := cmdOut{out: o.String(), err: e.String()}
+	if ctx.Err() != nil {
+		res.timedOut = true
+	}
+	if ee, ok := err.(*exec.ExitError); ok {
+		res.code = ee.ExitCode()
+	} else if err != nil {
+		res.code = -1
+	}
+	return res
+}
+
+var stackTraceRE = regexp.MustCompile(`goroutine \d+|panic:|\.go:\d+|runtime\.|0x[0-9a-f]{6,}`)
+
+func lines(s string) []string {
+	var out []string
+	for _, l := range strings.Split(strings.TrimSpace(s), "\n") {
+		if strings.TrimSpace(l) != "" {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// opEnv is a working server environment (without the OIDC issuer, which the
+// start-up checks do not need) with overrides.
+func (st *stack) opEnv(tmp string, over map[string]string) []string {
+	m := map[string]string{
+		"CUEMARKD_DATA_DIR":    filepath.Join(tmp, "data"),
+		"CUEMARKD_LISTEN":      "127.0.0.1:0",
+		"CUEMARKD_MEDIA_ROOTS": "fx=" + fxDir,
+	}
+	for k, v := range over {
+		if v == "-" {
+			delete(m, k)
+		} else {
+			m[k] = v
+		}
+	}
+	env := baseEnv(tmp)
+	for k, v := range m {
+		env = append(env, k+"="+v)
+	}
+	return env
+}
+
+func stepOperatorErrors(t *testing.T, st *stack) {
+	tmp := t.TempDir()
+	secretLiteral := "literal-secret-" + randHex(8)
+	fileSecret := "file-secret-" + randHex(8)
+	goodSecret := filepath.Join(tmp, "secret-ok")
+	_ = os.WriteFile(goodSecret, []byte(fileSecret+"\n"), 0o600)
+	emptySecret := filepath.Join(tmp, "secret-empty")
+	_ = os.WriteFile(emptySecret, []byte("\n"), 0o600)
+	noRead := filepath.Join(tmp, "secret-noread")
+	_ = os.WriteFile(noRead, []byte(fileSecret), 0o000)
+	busy, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+	oidc := map[string]string{"CUEMARKD_OIDC_ISSUER": st.issuer.URL, "CUEMARKD_OIDC_CLIENT_ID": "cuemarkd", "CUEMARKD_PUBLIC_URL": "http://127.0.0.1:1"}
+	shortKey := filepath.Join(tmp, "auth-key-short")
+	_ = os.WriteFile(shortKey, []byte("short-key"), 0o600)
+	smtp := func(extra map[string]string) map[string]string {
+		m := map[string]string{"CUEMARKD_SMTP_ADDR": "127.0.0.1:1", "CUEMARKD_SMTP_FROM": "cuemarkd@example.com"}
+		for k, v := range extra {
+			m[k] = v
+		}
+		return m
+	}
+	with := func(extra map[string]string) map[string]string {
+		m := map[string]string{}
+		for k, v := range oidc {
+			m[k] = v
+		}
+		for k, v := range extra {
+			m[k] = v
+		}
+		return m
+	}
+
+	cases := []struct {
+		name  string
+		over  map[string]string
+		want  string // variable that must be named
+		skip  bool
+		noSec []string // strings that must not be echoed
+	}{
+		{name: "missing data dir", over: map[string]string{"CUEMARKD_DATA_DIR": "-"}, want: "CUEMARKD_DATA_DIR"},
+		{name: "relative data dir", over: map[string]string{"CUEMARKD_DATA_DIR": "data"}, want: "CUEMARKD_DATA_DIR"},
+		{name: "roots without =", over: map[string]string{"CUEMARKD_MEDIA_ROOTS": "films"}, want: "CUEMARKD_MEDIA_ROOTS"},
+		{name: "roots relative path", over: map[string]string{"CUEMARKD_MEDIA_ROOTS": "films=media/films"}, want: "CUEMARKD_MEDIA_ROOTS"},
+		{name: "roots bad name", over: map[string]string{"CUEMARKD_MEDIA_ROOTS": "Films=/tmp"}, want: "CUEMARKD_MEDIA_ROOTS"},
+		{name: "roots duplicate", over: map[string]string{"CUEMARKD_MEDIA_ROOTS": "a=/tmp,a=/var"}, want: "CUEMARKD_MEDIA_ROOTS"},
+		{name: "roots not clean", over: map[string]string{"CUEMARKD_MEDIA_ROOTS": "a=/tmp/../etc"}, want: "CUEMARKD_MEDIA_ROOTS"},
+		{name: "root directory missing", over: map[string]string{"CUEMARKD_MEDIA_ROOTS": "gone=/no/such/dir"}, want: "CUEMARKD_MEDIA_ROOTS"},
+		{name: "secret file missing", over: with(map[string]string{"CUEMARKD_OIDC_CLIENT_SECRET_FILE": filepath.Join(tmp, "nope")}), want: "CUEMARKD_OIDC_CLIENT_SECRET_FILE"},
+		{name: "secret file is a directory", over: with(map[string]string{"CUEMARKD_OIDC_CLIENT_SECRET_FILE": tmp}), want: "CUEMARKD_OIDC_CLIENT_SECRET_FILE"},
+		{name: "secret file empty", over: with(map[string]string{"CUEMARKD_OIDC_CLIENT_SECRET_FILE": emptySecret}), want: "CUEMARKD_OIDC_CLIENT_SECRET_FILE"},
+		{name: "secret file unreadable", over: with(map[string]string{"CUEMARKD_OIDC_CLIENT_SECRET_FILE": noRead}), want: "CUEMARKD_OIDC_CLIENT_SECRET_FILE", skip: os.Geteuid() == 0, noSec: []string{fileSecret}},
+		{name: "secret in the variable itself", over: with(map[string]string{"CUEMARKD_OIDC_CLIENT_SECRET": secretLiteral, "CUEMARKD_OIDC_CLIENT_SECRET_FILE": goodSecret}), want: "CUEMARKD_OIDC_CLIENT_SECRET", noSec: []string{secretLiteral, fileSecret}},
+		{name: "public url plain http", over: with(map[string]string{"CUEMARKD_PUBLIC_URL": "http://media.example.com"}), want: "CUEMARKD_PUBLIC_URL", noSec: []string{fileSecret}},
+		{name: "public url not a url", over: with(map[string]string{"CUEMARKD_PUBLIC_URL": "not a url"}), want: "CUEMARKD_PUBLIC_URL"},
+		{name: "public url with query", over: with(map[string]string{"CUEMARKD_PUBLIC_URL": "https://x.example/?a=b"}), want: "CUEMARKD_PUBLIC_URL"},
+		{name: "public url missing with issuer", over: with(map[string]string{"CUEMARKD_PUBLIC_URL": "-"}), want: "CUEMARKD_PUBLIC_URL"},
+		{name: "issuer without client id", over: with(map[string]string{"CUEMARKD_OIDC_CLIENT_ID": "-"}), want: "CUEMARKD_OIDC_CLIENT_ID"},
+		{name: "issuer plain http remote", over: with(map[string]string{"CUEMARKD_OIDC_ISSUER": "http://id.example.com"}), want: "CUEMARKD_OIDC_ISSUER"},
+		{name: "bad log level", over: map[string]string{"CUEMARKD_LOG_LEVEL": "loud"}, want: "CUEMARKD_LOG_LEVEL"},
+		{name: "bad trusted proxies", over: map[string]string{"CUEMARKD_TRUSTED_PROXIES": "10.0.0.0/33"}, want: "CUEMARKD_TRUSTED_PROXIES"},
+		{name: "bad worker url", over: map[string]string{"CUEMARKD_WORKER_URL": "ftp://worker"}, want: "CUEMARKD_WORKER_URL"},
+		{name: "bad redirect", over: map[string]string{"CUEMARKD_OIDC_REDIRECTS": "http://evil.example.com/cb"}, want: "CUEMARKD_OIDC_REDIRECTS"},
+		{name: "port in use", over: map[string]string{"CUEMARKD_LISTEN": busy.Addr().String()}, want: "CUEMARKD_LISTEN"},
+		{name: "listen address malformed", over: map[string]string{"CUEMARKD_LISTEN": "not-an-address"}, want: "CUEMARKD_LISTEN"},
+		{name: "smtp address malformed", over: smtp(map[string]string{"CUEMARKD_SMTP_ADDR": "mail.example.com"}), want: "CUEMARKD_SMTP_ADDR"},
+		{name: "smtp plain text", over: smtp(map[string]string{"CUEMARKD_SMTP_TLS": "none"}), want: "CUEMARKD_SMTP_TLS"},
+		{name: "smtp without from", over: smtp(map[string]string{"CUEMARKD_SMTP_FROM": "-"}), want: "CUEMARKD_SMTP_FROM"},
+		{name: "smtp from with a line break", over: smtp(map[string]string{"CUEMARKD_SMTP_FROM": "a@example.com\r\nBcc: x@example.com"}), want: "CUEMARKD_SMTP_FROM"},
+		{name: "smtp from without address", over: map[string]string{"CUEMARKD_SMTP_FROM": "a@example.com"}, want: "CUEMARKD_SMTP_FROM"},
+		{name: "smtp password in the variable itself", over: smtp(map[string]string{"CUEMARKD_SMTP_PASSWORD": secretLiteral}), want: "CUEMARKD_SMTP_PASSWORD", noSec: []string{secretLiteral}},
+		{name: "smtp username without password", over: smtp(map[string]string{"CUEMARKD_SMTP_USERNAME": "u"}), want: "CUEMARKD_SMTP_USERNAME"},
+		{name: "smtp ca file relative", over: smtp(map[string]string{"CUEMARKD_SMTP_CA_FILE": "ca.pem"}), want: "CUEMARKD_SMTP_CA_FILE"},
+		{name: "auth key too short", over: map[string]string{"CUEMARKD_AUTH_KEY_FILE": shortKey}, want: "CUEMARKD_AUTH_KEY_FILE", noSec: []string{"short-key"}},
+		{name: "apple app id malformed", over: map[string]string{"CUEMARKD_APPLE_APP_IDS": "app.cuemarkd.test"}, want: "CUEMARKD_APPLE_APP_IDS"},
+		{name: "watch mode unknown", over: map[string]string{"CUEMARKD_WATCH": "inotify"}, want: "CUEMARKD_WATCH"},
+		{name: "watch poll interval too short", over: map[string]string{"CUEMARKD_WATCH_POLL_INTERVAL": "10ms"}, want: "CUEMARKD_WATCH_POLL_INTERVAL"},
+		{name: "watch quiet too long", over: map[string]string{"CUEMARKD_WATCH_QUIET": "2h"}, want: "CUEMARKD_WATCH_QUIET"},
+		{name: "watch max dirs negative", over: map[string]string{"CUEMARKD_WATCH_MAX_DIRS": "-1"}, want: "CUEMARKD_WATCH_MAX_DIRS"},
+		{name: "scan interval too short", over: map[string]string{"CUEMARKD_SCAN_INTERVAL": "5s"}, want: "CUEMARKD_SCAN_INTERVAL"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if c.skip {
+				t.Skip("running as root: file modes do not apply")
+			}
+			dir := t.TempDir()
+			r := runBin("cuemarkd", st.opEnv(dir, c.over), 4*time.Second, "serve")
+			if r.timedOut {
+				t.Fatalf("cuemarkd serve kept running with a bad configuration:\nstderr: %s", tail(r.err, 600))
+			}
+			if r.code == 0 {
+				t.Fatalf("cuemarkd serve exited 0 with a bad configuration")
+			}
+			all := r.out + r.err
+			t.Logf("exit %d, %d line(s): %s", r.code, len(lines(r.err)), strings.ReplaceAll(strings.TrimSpace(r.err), "\n", " | "))
+			if !strings.Contains(all, c.want) {
+				t.Errorf("the message does not name %s", c.want)
+			}
+			if stackTraceRE.MatchString(all) {
+				t.Errorf("stack trace or panic in the output:\n%s", all)
+			}
+			for _, s := range c.noSec {
+				if strings.Contains(all, s) {
+					t.Errorf("the output echoes a secret")
+				}
+			}
+		})
+	}
+
+	t.Run("configuration error is one line", func(t *testing.T) {
+		r := runBin("cuemarkd", st.opEnv(t.TempDir(), map[string]string{"CUEMARKD_DATA_DIR": "-"}), 8*time.Second, "serve")
+		if len(lines(r.err)) != 1 {
+			t.Errorf("want one line, got %q", r.err)
+		}
+	})
+
+	t.Run("one bad public URL gives one error", func(t *testing.T) {
+		r := runBin("cuemarkd", st.opEnv(t.TempDir(), with(map[string]string{"CUEMARKD_PUBLIC_URL": "http://media.example.com"})), 8*time.Second, "serve")
+		if n := strings.Count(r.err, "CUEMARKD_PUBLIC_URL"); n != 1 {
+			t.Errorf("%d reports for one bad variable: %q", n, r.err)
+		}
+	})
+
+	t.Run("worker configuration errors", func(t *testing.T) {
+		for _, c := range []struct {
+			name string
+			env  map[string]string
+			want string
+		}{
+			{"no roots", map[string]string{}, "CUEMARKD_MEDIA_ROOTS"},
+			{"bad roots", map[string]string{"CUEMARKD_MEDIA_ROOTS": "x"}, "CUEMARKD_MEDIA_ROOTS"},
+			{"bad concurrency", map[string]string{"CUEMARKD_MEDIA_ROOTS": "fx=" + fxDir, "CUEMARKD_MEDIA_MAX_CONCURRENT": "zero"}, "CUEMARKD_MEDIA_MAX_CONCURRENT"},
+			{"port in use", map[string]string{"CUEMARKD_MEDIA_ROOTS": "fx=" + fxDir, "CUEMARKD_MEDIA_LISTEN": busy.Addr().String()}, "CUEMARKD_MEDIA_LISTEN"},
+			{"ffmpeg missing", map[string]string{"CUEMARKD_MEDIA_ROOTS": "fx=" + fxDir, "CUEMARKD_FFMPEG": "/no/such/ffmpeg"}, "CUEMARKD_FFMPEG"},
+			{"ffprobe missing", map[string]string{"CUEMARKD_MEDIA_ROOTS": "fx=" + fxDir, "CUEMARKD_FFPROBE": "/no/such/ffprobe"}, "CUEMARKD_FFPROBE"},
+		} {
+			env := baseEnv(tmp)
+			for k, v := range c.env {
+				env = append(env, k+"="+v)
+			}
+			r := runBin("cuemarkd-media", env, 8*time.Second)
+			t.Logf("%s: exit %d: %s", c.name, r.code, strings.ReplaceAll(strings.TrimSpace(r.err), "\n", " | "))
+			if r.timedOut || r.code == 0 {
+				t.Errorf("%s: exit %d timedOut=%t", c.name, r.code, r.timedOut)
+				continue
+			}
+			if !strings.Contains(r.err, c.want) {
+				t.Errorf("%s: message does not name %s", c.name, c.want)
+			}
+			if stackTraceRE.MatchString(r.err) {
+				t.Errorf("%s: stack trace in the output", c.name)
+			}
+		}
+	})
+
+	t.Run("version and usage", func(t *testing.T) {
+		r := runBin("cuemarkd", baseEnv(tmp), 5*time.Second, "version")
+		if r.code != 0 || strings.TrimSpace(r.out) == "" {
+			t.Errorf("version: %+v", r)
+		}
+		t.Logf("version: %s", strings.TrimSpace(r.out))
+		if r := runBin("cuemarkd", baseEnv(tmp), 5*time.Second, "bogus"); r.code != 2 {
+			t.Errorf("unknown command: exit %d", r.code)
+		}
+		if r := runBin("cuemarkd", st.opEnv(tmp, nil), 5*time.Second, "user", "create"); r.code != 2 {
+			t.Errorf("user create without a name: exit %d: %s", r.code, r.err)
+		}
+		for _, args := range [][]string{{"user"}, {"user", "set-admin"}, {"user", "set-admin", "x", "maybe"}, {"user", "set-downloads", "x"}, {"user", "set-downloads", "x", "maybe"}, {"user", "bogus"}, {"serve", "extra"}} {
+			if r := runBin("cuemarkd", st.opEnv(tmp, nil), 5*time.Second, args...); r.code == 0 || stackTraceRE.MatchString(r.err) {
+				t.Errorf("%v: exit %d %s", args, r.code, r.err)
+			}
+		}
+	})
+
+	t.Run("healthcheck", func(t *testing.T) {
+		env := append(baseEnv(tmp), "CUEMARKD_LISTEN="+strings.TrimPrefix(st.base, "http://"))
+		if r := runBin("cuemarkd", env, 6*time.Second, "healthcheck"); r.code != 0 {
+			t.Errorf("healthcheck against the running server: %+v", r)
+		}
+		// Through a proxy variable: a local probe must not use it.
+		env2 := append(env, "HTTP_PROXY=http://127.0.0.1:1", "http_proxy=http://127.0.0.1:1")
+		if r := runBin("cuemarkd", env2, 6*time.Second, "healthcheck"); r.code != 0 {
+			t.Errorf("healthcheck with HTTP_PROXY set: %+v", r)
+		}
+		env3 := append(baseEnv(tmp), "CUEMARKD_LISTEN="+busy.Addr().String())
+		r := runBin("cuemarkd", env3, 6*time.Second, "healthcheck")
+		if r.code == 0 {
+			t.Errorf("healthcheck succeeded against something that is not cuemarkd")
+		}
+		t.Logf("healthcheck against a non-cuemarkd listener: exit %d %s", r.code, strings.TrimSpace(r.err))
+		env4 := append(baseEnv(tmp), "CUEMARKD_LISTEN=127.0.0.1:"+itoa(freePort()))
+		if r := runBin("cuemarkd", env4, 6*time.Second, "healthcheck"); r.code == 0 || stackTraceRE.MatchString(r.err) {
+			t.Errorf("healthcheck with nothing listening: %+v", r)
+		}
+	})
+
+	t.Run("local user commands", func(t *testing.T) {
+		env := st.serverEnv() // the real data dir
+		// While the server is RUNNING.
+		r := runBin("cuemarkd", env, 15*time.Second, "user", "create", "--display-name", "Yan Running")
+		t.Logf("user create while the server runs: exit %d out=%q err=%q", r.code, strings.TrimSpace(r.out), strings.TrimSpace(r.err))
+		if r.code != 0 {
+			t.Errorf("user create while the server is running: %+v", r)
+		}
+		yan := strings.TrimSpace(r.out)
+		var list pageOf[struct {
+			ID          string `json:"id"`
+			DisplayName string `json:"display_name"`
+			IsAdmin     bool   `json:"is_admin"`
+		}]
+		st.ctlJSON("a", &list, "admin", "users", "list", "--all")
+		found := false
+		for _, u := range list.Items {
+			found = found || u.ID == yan
+		}
+		if !found {
+			t.Errorf("the running server does not see the user created by `cuemarkd user create`")
+		}
+		r = runBin("cuemarkd", env, 15*time.Second, "user", "list")
+		if r.code != 0 || !strings.Contains(r.out, "Yan Running") || !strings.Contains(r.out, "Alice Admin") {
+			t.Errorf("user list while running: %+v", r)
+		}
+		// Promote through the local command; the running server must honour it.
+		r = runBin("cuemarkd", env, 15*time.Second, "user", "set-admin", yan, "true")
+		if r.code != 0 || !strings.Contains(r.out, "admin=true") {
+			t.Errorf("set-admin true: %+v", r)
+		}
+		var u struct {
+			IsAdmin bool `json:"is_admin"`
+		}
+		st.ctlJSON("a", &u, "admin", "users", "get", yan)
+		if !u.IsAdmin {
+			t.Errorf("the running server does not see set-admin")
+		}
+		r = runBin("cuemarkd", env, 15*time.Second, "user", "set-admin", yan, "false")
+		if r.code != 0 {
+			t.Errorf("set-admin false: %+v", r)
+		}
+		// The last admin cannot be demoted locally either.
+		r = runBin("cuemarkd", env, 15*time.Second, "user", "set-admin", st.ids["A"], "false")
+		if r.code == 0 {
+			t.Errorf("the only admin was demoted: %+v", r)
+		}
+		t.Logf("demoting the last admin: exit %d %s", r.code, strings.TrimSpace(r.err))
+		if st.ctl("a", "admin", "status").code != 0 {
+			t.Errorf("A lost admin")
+		}
+		r = runBin("cuemarkd", env, 15*time.Second, "user", "set-admin", "not-a-user", "true")
+		if r.code == 0 || stackTraceRE.MatchString(r.err) {
+			t.Errorf("set-admin of an unknown id: %+v", r)
+		}
+		// Downloads: a user created with --no-downloads may not download,
+		// and set-downloads changes it for the running server.
+		r = runBin("cuemarkd", env, 15*time.Second, "user", "create", "--display-name", "Zoe NoDl", "--no-downloads")
+		if r.code != 0 {
+			t.Fatalf("user create --no-downloads: %+v", r)
+		}
+		zoe := strings.TrimSpace(r.out)
+		var dl struct {
+			MayDownload bool `json:"may_download"`
+		}
+		st.ctlJSON("a", &dl, "admin", "users", "get", zoe)
+		if dl.MayDownload {
+			t.Errorf("--no-downloads: the running server sees may_download true")
+		}
+		if r = runBin("cuemarkd", env, 15*time.Second, "user", "list"); !strings.Contains(r.out, "MAY DOWNLOAD") {
+			t.Errorf("user list has no may-download column: %s", r.out)
+		}
+		r = runBin("cuemarkd", env, 15*time.Second, "user", "set-downloads", zoe, "true")
+		if r.code != 0 || !strings.Contains(r.out, "may_download=true") {
+			t.Errorf("set-downloads true: %+v", r)
+		}
+		st.ctlJSON("a", &dl, "admin", "users", "get", zoe)
+		if !dl.MayDownload {
+			t.Errorf("the running server does not see set-downloads")
+		}
+		if r = runBin("cuemarkd", env, 15*time.Second, "user", "set-downloads", "not-a-user", "false"); r.code == 0 || stackTraceRE.MatchString(r.err) {
+			t.Errorf("set-downloads of an unknown id: %+v", r)
+		}
+
+		// While the server is STOPPED.
+		d, code := st.stopServer()
+		if d > 10*time.Second || code != 0 {
+			t.Errorf("shutdown: %s %d", d, code)
+		}
+		// A sign-in email and an OIDC subject together are refused (an
+		// OIDC user signs in through the issuer), cleanly.
+		r = runBin("cuemarkd", env, 15*time.Second, "user", "create", "--display-name", "Zed Both", "--email", "zed@example.com", "--oidc-subject", "sub-zed")
+		if r.code == 0 || stackTraceRE.MatchString(r.err) || !strings.Contains(r.err, "OIDC identity") {
+			t.Errorf("email with oidc subject: %+v", r)
+		}
+		r = runBin("cuemarkd", env, 15*time.Second, "user", "create", "--display-name", "Zed Mail", "--email", "zed@example.com")
+		if r.code != 0 {
+			t.Fatalf("email user create while stopped: %+v", r)
+		}
+		r = runBin("cuemarkd", env, 15*time.Second, "user", "create", "--display-name", "Zed Stopped", "--oidc-subject", "sub-zed")
+		if r.code != 0 {
+			t.Fatalf("user create while stopped: %+v", r)
+		}
+		zed := strings.TrimSpace(r.out)
+		r = runBin("cuemarkd", env, 15*time.Second, "user", "list")
+		if !strings.Contains(r.out, "Zed Stopped") || !strings.Contains(r.out, "Zed Mail") || !strings.Contains(r.out, "zed@example.com") {
+			t.Errorf("user list while stopped: %+v", r)
+		}
+		// Duplicate subject / email are refused cleanly.
+		r = runBin("cuemarkd", env, 15*time.Second, "user", "create", "--display-name", "Zed Two", "--email", "zed@example.com")
+		if r.code == 0 || stackTraceRE.MatchString(r.err) {
+			t.Errorf("duplicate email: %+v", r)
+		}
+		r = runBin("cuemarkd", env, 15*time.Second, "user", "create", "--display-name", "Zed Three", "--oidc-subject", "sub-zed")
+		if r.code == 0 || stackTraceRE.MatchString(r.err) {
+			t.Errorf("duplicate subject: %+v", r)
+		}
+		// A user pre-linked by subject signs in as that user.
+		st.startServer()
+		if r := st.login("z", "sub-zed", "Zed From Issuer", "zed box"); r.code != 0 {
+			t.Fatalf("login as the pre-created user: %s", r)
+		}
+		var me user
+		st.ctlJSON("z", &me, "whoami")
+		if me.ID != zed {
+			t.Errorf("sign-in with the pre-linked subject made a new user %s instead of %s", me.ID, zed)
+		}
+	})
+}
+
+func itoa(n int) string { return strconv.Itoa(n) }

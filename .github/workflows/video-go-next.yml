@@ -1,0 +1,55 @@
+name: video-go-next
+
+# Weekly: build, vet and test with the next Go: the newest release
+# candidate of a minor version not yet released, else the newest stable
+# release. Early warning only; go.mod is not changed.
+
+on:
+  schedule:
+    - cron: '41 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: video
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Go version from go.mod
+        id: go
+        run: echo "version=$(sed -nE 's/^go ([0-9]+\.[0-9]+).*/\1/p' ../go.mod).x" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ steps.go.outputs.version }}
+          check-latest: true
+      - name: Install the next Go
+        # golang.org/dl wrappers download the toolchain from go.dev.
+        run: |
+          json="$(curl -fsSL 'https://go.dev/dl/?mode=json&include=all')"
+          stable="$(jq -r '[.[] | select(.stable)][0].version' <<<"$json")"
+          next="$(jq -r --arg s "$stable" '
+            ($s | capture("^go1\\.(?<m>[0-9]+)").m | tonumber) as $sm
+            | [.[].version | select(test("^go1\\.[0-9]+rc[0-9]+$"))
+               | select((capture("^go1\\.(?<m>[0-9]+)").m | tonumber) > $sm)]
+            | sort_by(capture("rc(?<n>[0-9]+)$").n | tonumber) | last // $s' <<<"$json")"
+          echo "next Go: $next (stable: $stable)"
+          go install "golang.org/dl/$next@latest"
+          "$(go env GOPATH)/bin/$next" download
+          echo "$("$(go env GOPATH)/bin/$next" env GOROOT)/bin" >> "$GITHUB_PATH"
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Build, vet, test
+        run: |
+          go version
+          CGO_ENABLED=0 go build ./...
+          go vet ./...
+          go test -race -timeout 20m -skip '^TestXRealPlayback$' ./...

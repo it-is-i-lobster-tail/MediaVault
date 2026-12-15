@@ -1,0 +1,38 @@
+{{- $fn := include "neptone.fullname" . -}}
+{{- if .Values.bootstrap.enabled }}
+BOOTSTRAP PHASE: only the one-shot init Job ({{ $fn }}-init) was rendered.
+
+  kubectl -n {{ .Release.Namespace }} wait --for=condition=complete job/{{ $fn }}-init --timeout=300s
+  helm upgrade {{ .Release.Name }} <chart> -n {{ .Release.Namespace }} -f <values> --set bootstrap.enabled=false
+  kubectl -n {{ .Release.Namespace }} delete secret {{ .Values.bootstrap.secretName }}
+{{- else }}
+NeptoneD API: StatefulSet {{ $fn }}-api
+{{- if eq .Values.api.mode "standby" }}
+  NeptoneD active/standby. Expect two live pods and exactly one Ready.
+  Manual OnDelete upgrades only. See audio/docs/kubernetes.md before replacing pods.
+{{- else if eq .Values.api.mode "active-active" }}
+  NeptoneD active/active. Expect {{ int .Values.api.replicas }} Ready pods on separate nodes.
+  See audio/docs/kubernetes.md before changing versions or database schema.
+{{- else }}
+  Exactly one replica. Never scale it.
+{{- end }}
+  Operator API    {{ $fn }}-admin:{{ .Values.admin.service.port }}   {{ .Values.admin.profile }} strict mutual TLS, SNI {{ .Values.serverName }}
+  Main listener   {{ $fn }}-api:{{ .Values.api.port }}   strict mutual TLS, SNI {{ .Values.serverName }}
+{{- if .Values.api.enrollment.enabled }}
+  Enrollment      {{ $fn }}-enroll:{{ .Values.api.enrollment.port }}   phones dial {{ .Values.api.enrollment.enrollAddress }}
+{{- end }}
+{{- if include "neptone.consoleOn" . }}
+  Console         {{ $fn }}-console:{{ .Values.console.service.port }}   https://{{ .Values.console.name }}
+{{- end }}
+{{- if not .Values.api.allowedSources }}
+
+WARNING: api.allowedSources is empty, so the NetworkPolicy admits no clients
+on the main listener. Add the L4 load balancer, gateway or client ranges.
+{{- end }}
+
+Expose only through TCP/TLS passthrough (Service type LoadBalancer/NodePort or
+a Gateway TLSRoute in Passthrough mode). Never terminate TLS in front of it.
+{{- if .Values.libraries }}
+Scan now:  kubectl -n {{ .Release.Namespace }} create job --from=cronjob/{{ $fn }}-scan scan-$(date +%s)
+{{- end }}
+{{- end }}

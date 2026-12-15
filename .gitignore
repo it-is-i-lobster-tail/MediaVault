@@ -32,3 +32,35 @@ go.work.sum
 # Editor/IDE
 # .idea/
 # .vscode/
+# Neptone backend runtime and credentials
+# Build output and local pilot/runtime files
+/bin/
+/dist/
+/tmp/
+.DS_Store
+*.test
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.zip
+
+# Local credentials and deployment overrides
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.local.yaml
+*.local.yml
+*.local.json
+
+# stray local builds at the repo root
+/neptone-api
+/neptone-indexer
+/neptone-pki
+/neptone-player
+/neptone-console
+/neptone-podcast-collector
+/neptone-podcast-indexer

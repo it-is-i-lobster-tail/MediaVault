@@ -1,0 +1,9 @@
+# Podcast-only install, offline bundles: no scanned library, so no exchange
+# volume and no scan job; no internet egress anywhere.
+libraries: []
+podcasts:
+  enabled: true
+  libraries: [shows]
+  maxBytes: 1073741824
+  sources:
+    - {id: example-show, library: shows, title: Example Show}

@@ -1,0 +1,2 @@
+# Written by `npm run build` in console/ and embedded by go:embed.
+dist/

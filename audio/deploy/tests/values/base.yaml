@@ -1,0 +1,23 @@
+# Shared by every chart test scenario: render-only placeholders. Digests are
+# dummies; no image, Secret or address here identifies a real deployment.
+serverName: neptone.example.net
+images:
+  api: {repository: registry.example.net/neptone/api, digest: "sha256:1111111111111111111111111111111111111111111111111111111111111111", tag: ""}
+  indexer: {repository: registry.example.net/neptone/indexer, digest: "sha256:2222222222222222222222222222222222222222222222222222222222222222", tag: ""}
+  podcastIndexer: {repository: registry.example.net/neptone/podcast-indexer, digest: "sha256:3333333333333333333333333333333333333333333333333333333333333333", tag: ""}
+  podcastCollector: {repository: registry.example.net/neptone/podcast-collector, digest: "sha256:4444444444444444444444444444444444444444444444444444444444444444", tag: ""}
+  console: {repository: registry.example.net/neptone/console, digest: "sha256:5555555555555555555555555555555555555555555555555555555555555555", tag: ""}
+tls:
+  serverSecret: neptone-server-tls
+  trustSecret: neptone-trust
+  issuingSecret: neptone-issuing
+api:
+  enrollment:
+    enrollAddress: neptone.example.net:8444
+    apiAddress: neptone.example.net:8443
+  allowedSources:
+    - namespaceSelector: {kubernetes.io/metadata.name: edge}
+      podSelector: {app.kubernetes.io/name: tcp-passthrough}
+  enrollmentAllowedSources:
+    - namespaceSelector: {kubernetes.io/metadata.name: edge}
+      podSelector: {app.kubernetes.io/name: tcp-passthrough}

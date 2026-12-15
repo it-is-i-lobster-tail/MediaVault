@@ -1,0 +1,5 @@
+# The least an install needs: one media root.
+media:
+  roots:
+    - name: films
+      existingClaim: films
