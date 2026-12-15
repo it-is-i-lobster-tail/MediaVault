@@ -35,6 +35,6 @@ for _ in {1..100}; do
 done
 [[ $active == 1 ]] || { echo 'No authenticated synchronous standby' >&2; exit 1; }
 echo 'Verified physical backup and synchronous TLS 1.3 streaming with the replication identity'
-cd /src/cmd/neptone-api
+cd /src/audio/cmd/neptone-api
 NEPTONE_TEST_PROMOTION=1 /api.test -test.run '^TestPostgresPromotion$' -test.v -test.timeout 120s
 [[ -f "$d/promoted" ]] || { echo 'Promotion was not exercised' >&2; exit 1; }

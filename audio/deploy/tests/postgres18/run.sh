@@ -78,11 +78,11 @@ if [[ ${1:-} == app ]]; then
   for n in 1 2; do createdb -h "$d" -U postgres -O reviewer "transfer$n"; done
   for n in 1 2 3; do createdb -h "$d" -U postgres -O reviewer "binary$n"; done
   export NEPTONE_TEST_PG_DIR="$d"
-  cd /src/internal/contracttest
+  cd /src/audio/contracttest
   /core.test -test.run '^(TestTransfer|TestClusterIsolation)' -test.v
   /contract.test -test.run '^(TestContract|TestRouteCoverage|TestPostgres.*)$' -test.v
   NEPTONE_TEST_ACTIVE_ACTIVE=1 /contract.test -test.run '^TestContract$' -test.v
-  cd /src/cmd/neptone-api
+  cd /src/audio/cmd/neptone-api
   /api.test -test.run '^TestPostgresBinary(Takeover|ActiveActive)$' -test.v
   bash /replication.sh
   exit 0
