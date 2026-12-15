@@ -294,7 +294,15 @@ down() {
   compose --profile tools down --remove-orphans --volumes >/dev/null 2>&1 || true
   # one-shot tool containers the harness started (named $project-tool-*)
   docker ps -aq --filter "name=^$NEPTONE_COMPOSE_PROJECT-tool-" | xargs -r docker rm -f >/dev/null 2>&1 || true
-  if [[ -d $work ]]; then chmod -R u+w "$work" 2>/dev/null || true; fi
+  if [[ -d $work ]]; then
+    # systool runs as root (it reads the pki volume) and leaves root-owned
+    # certificates under the stack output: hand them back before removing.
+    if [[ -n $(find "$work" ! -user "$HOST_UID" -print -quit 2>/dev/null) ]]; then
+      docker run --rm --network none --user 0:0 -v "$work:/w" "neptone-toolbox:$NEPTONE_IMAGE_TAG" \
+        chown -R "$HOST_UID:$HOST_GID" /w >/dev/null 2>&1 || true
+    fi
+    chmod -R u+w "$work" 2>/dev/null || true
+  fi
   rm -rf "$work"
 }
 
