@@ -163,7 +163,30 @@ func TestX6ServiceStormNeverOverlapsAndCatchesUp(t *testing.T) {
 		lastWrite[ids[n]] = time.Now()
 		time.Sleep(time.Duration(rand.IntN(30)) * time.Millisecond)
 	}
-	time.Sleep(1500 * time.Millisecond) // quiet, pending scans, scans end
+	// Quiet, pending scans, scans end: usually well under a second, but a
+	// loaded runner (the race detector, other packages' tests) can take
+	// longer, so wait for the outcome rather than a fixed time.
+	caughtUp := func(starts []x6Start) bool {
+		for _, id := range ids {
+			var last time.Time
+			for _, s := range starts {
+				if s.lib == id {
+					last = s.at
+				}
+			}
+			if last.Before(lastWrite[id]) {
+				return false
+			}
+		}
+		return true
+	}
+	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); {
+		time.Sleep(100 * time.Millisecond)
+		if starts, _, _ := sc.snapshot(); caughtUp(starts) {
+			break
+		}
+	}
+	time.Sleep(300 * time.Millisecond) // a late extra scan would show as an overlap
 	starts, double, forced := sc.snapshot()
 	if len(double) > 0 {
 		t.Fatalf("overlapping scans: %v", double)
