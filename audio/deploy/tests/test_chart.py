@@ -31,7 +31,7 @@ import yaml
 import check_standby
 
 HERE = Path(__file__).resolve().parent
-REPO = HERE.parent.parent
+REPO = HERE.parent.parent.parent  # the MediaVault root (the Go module)
 CHART = HERE.parent / "helm" / "neptone"
 VALUES = HERE / "values"
 GOLDEN = HERE / "golden"
