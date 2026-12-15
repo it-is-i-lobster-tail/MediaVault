@@ -128,7 +128,9 @@ jobs:
         # X.Y.Z is the chart's default (its appVersion); vX.Y.Z is the git tag.
         working-directory: ${{ runner.temp }}/digests
         run: |
-          docker buildx imagetools create -t "$IMAGE:${TAG#v}" -t "$IMAGE:$TAG" $(printf "$IMAGE@sha256:%s " *)
+          refs=()
+          for d in *; do refs+=("$IMAGE@sha256:$d"); done
+          docker buildx imagetools create -t "$IMAGE:${TAG#v}" -t "$IMAGE:$TAG" "${refs[@]}"
           docker buildx imagetools inspect "$IMAGE:$TAG"
       - name: Sign
         run: |
