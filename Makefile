@@ -183,7 +183,7 @@ E2E_API_PORT ?= 48543
 E2E_ENROLL_PORT ?= 48544
 E2E_CONSOLE_PORT ?= 48545
 # E2E_FULL=1 (long variants, 10-minute soak) runs on the real corpus unless
-# FIXTURE_SET is given explicitly. E2E_FIXTURE_CACHE points at a audio/fixtures/cache.
+# FIXTURE_SET is given explicitly. E2E_FIXTURE_CACHE points at an audio/fixtures/cache.
 E2E_FIXTURE_SET = $(if $(filter command line environment,$(origin FIXTURE_SET)),$(FIXTURE_SET),$(if $(filter 1,$(E2E_FULL)),real,synthetic))
 SCENARIO ?=
 

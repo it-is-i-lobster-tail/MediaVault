@@ -72,7 +72,7 @@ prepare_work() {
   fi
   [[ $FIXTURE_SET != synthetic || -f $src/libraries/music-main/.neptone-library ]] || src=$root/fixtures/cache/synthetic
   if [[ ! -d $src/libraries/music-main ]]; then
-    echo "e2e: no $FIXTURE_SET corpus at $src (set E2E_FIXTURE_CACHE to a audio/fixtures/cache directory, or run make fixtures)" >&2
+    echo "e2e: no $FIXTURE_SET corpus at $src (set E2E_FIXTURE_CACHE to an audio/fixtures/cache directory, or run make fixtures)" >&2
     exit 1
   fi
   log "work tree $work (fixtures: $src)"
@@ -294,7 +294,7 @@ down() {
   compose --profile tools down --remove-orphans --volumes >/dev/null 2>&1 || true
   # one-shot tool containers the harness started (named $project-tool-*)
   docker ps -aq --filter "name=^$NEPTONE_COMPOSE_PROJECT-tool-" | xargs -r docker rm -f >/dev/null 2>&1 || true
-  [[ -d $work ]] && chmod -R u+w "$work" 2>/dev/null || true
+  if [[ -d $work ]]; then chmod -R u+w "$work" 2>/dev/null || true; fi
   rm -rf "$work"
 }
 
