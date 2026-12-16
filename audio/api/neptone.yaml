@@ -3647,11 +3647,6 @@ components:
       enum:
         - invalid_request
         - device_required
-        - token_required
-        - token_expired
-        - invalid_token
-        - auth_unavailable
-        - certificate_required
         - device_denied
         - device_expired
         - operator_required
@@ -3731,15 +3726,13 @@ components:
         audit_id: {$ref: '#/components/schemas/OpaqueId'}
     Me:
       type: object
-      required: [account, device, role, grants, limits, features, transcoding]
+      required: [account, device, role, grants, certificate, limits, features, transcoding]
       properties:
         account: {$ref: '#/components/schemas/MeAccount'}
         device: {$ref: '#/components/schemas/MeDevice'}
         role: {type: string, enum: [listener, operator]}
         grants: {type: array, items: {$ref: '#/components/schemas/MeGrant'}}
-        certificate:
-          allOf: [{$ref: '#/components/schemas/MeCertificate'}]
-          description: The device certificate. Absent for a device signed in with an access token behind the front door (docs/central-auth.md), which has none.
+        certificate: {$ref: '#/components/schemas/MeCertificate'}
         limits: {$ref: '#/components/schemas/MeLimits'}
         features:
           type: array

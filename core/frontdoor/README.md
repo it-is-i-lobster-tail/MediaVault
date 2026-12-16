@@ -33,11 +33,10 @@ front door's address and nothing else.
 | Path | Service |
 | --- | --- |
 | `/api/v1`, `/api/v1/…`, `/.well-known/apple-app-site-association` | video (`MV_VIDEO_ADDR`) |
-| `/v1/…` | music, audiobooks and podcasts (`MV_AUDIO_ADDR`: the audio API's front listener, see `audio/docs/central-auth.md`) |
 | everything else | web app (`MV_WEB_ADDR`) |
 
-The audio API's certificate listener (Neptone app builds that still
-enrol devices) stays outside the front door until the app has moved.
+The music, audiobook and podcast API joins this table when it moves to
+central sign-in; until then it keeps its own listener.
 
 ## Test
 

@@ -199,7 +199,6 @@ type App struct {
 	seenMu        sync.Mutex
 	seen          map[string]time.Time
 	routes        atomic.Pointer[[]string]
-	front         *front
 	syncKey       []byte // authenticates /v1/sync cursors (server_keys "sync_cursor")
 }
 
@@ -218,16 +217,8 @@ func openDatabase(c Config, recovery bool, mods ...Module) (*App, error) {
 	if c.BootstrapFile != "" {
 		return nil, errors.New("remove bootstrap configuration before serve")
 	}
-	fr, e := openFront(c.Front)
-	if e != nil {
-		return nil, e
-	}
 	if c.Storage.PostgreSQL() {
-		a, e := openPostgres(c, recovery, mods)
-		if a != nil {
-			a.front = fr
-		}
-		return a, e
+		return openPostgres(c, recovery, mods)
 	}
 	l, e := acquire(c.StateDir)
 	if e != nil {
@@ -239,7 +230,7 @@ func openDatabase(c Config, recovery bool, mods ...Module) (*App, error) {
 		l.Close()
 		return nil, e
 	}
-	a := &App{C: c, Log: slog.Default(), Metrics: NewMetrics(), db: db, lock: l, modules: mods, active: map[string]map[uint64]context.CancelFunc{}, scanFailure: map[string]string{}, seen: map[string]time.Time{}, front: fr}
+	a := &App{C: c, Log: slog.Default(), Metrics: NewMetrics(), db: db, lock: l, modules: mods, active: map[string]map[uint64]context.CancelFunc{}, scanFailure: map[string]string{}, seen: map[string]time.Time{}}
 	fail := func(e error) (*App, error) { a.Close(); return nil, e }
 	db.SetMaxOpenConns(1)
 	ctx := context.Background()

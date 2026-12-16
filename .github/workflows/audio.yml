@@ -12,7 +12,6 @@ on:
       - audiobooks/**
       - podcasts/**
       - shared/**
-      - core/introspect/**
       - webApp/**
       - .github/workflows/audio.yml
   pull_request:
@@ -25,7 +24,6 @@ on:
       - audiobooks/**
       - podcasts/**
       - shared/**
-      - core/introspect/**
       - webApp/**
       - .github/workflows/audio.yml
   schedule:

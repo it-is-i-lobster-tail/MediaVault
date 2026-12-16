@@ -86,12 +86,6 @@ type Server struct {
 	OIDC           OIDC
 	WorkerURL      string
 	TrustedProxies []netip.Prefix
-	// InternalListen, with InternalSecret, serves the account directory's
-	// token check (core/auth/introspect) to the other MediaVault services.
-	// Both set or neither; it must be a private address.
-	InternalListen string
-	// InternalSecret comes from CUEMARKD_INTERNAL_SECRET_FILE. Never log it.
-	InternalSecret Secret
 	LogLevel       slog.Level
 	LogFormat      string // json | text
 	// URLSigningKey signs play-session media URLs; it comes from
@@ -122,10 +116,6 @@ type Server struct {
 
 // MinURLSigningKey is the shortest accepted URL signing key, in bytes.
 const MinURLSigningKey = 32
-
-// MinInternalSecret is the shortest accepted CUEMARKD_INTERNAL_SECRET_FILE,
-// in bytes (introspect.MinSecret).
-const MinInternalSecret = 32
 
 // DBPath is the SQLite database file below the data directory (unused
 // with Postgres).
@@ -270,34 +260,6 @@ func LoadServer(getenv func(string) string) (Server, error) {
 		c.TrustedProxies = ps
 	}
 
-	c.InternalListen = get("CUEMARKD_INTERNAL_LISTEN")
-	if getenv("CUEMARKD_INTERNAL_SECRET") != "" {
-		add(errf("CUEMARKD_INTERNAL_SECRET", "not supported: put the secret in a file and set CUEMARKD_INTERNAL_SECRET_FILE"))
-	}
-	if f := get("CUEMARKD_INTERNAL_SECRET_FILE"); f != "" {
-		sec, err := readSecret(f)
-		switch {
-		case err != nil:
-			add(errf("CUEMARKD_INTERNAL_SECRET_FILE", "%v", err))
-		case len(sec) < MinInternalSecret:
-			add(errf("CUEMARKD_INTERNAL_SECRET_FILE", "the secret must be at least %d bytes", MinInternalSecret))
-		default:
-			c.InternalSecret = Secret(sec)
-		}
-	}
-	switch {
-	case c.InternalListen == "" && get("CUEMARKD_INTERNAL_SECRET_FILE") != "":
-		add(errf("CUEMARKD_INTERNAL_LISTEN", "required with CUEMARKD_INTERNAL_SECRET_FILE"))
-	case c.InternalListen != "" && get("CUEMARKD_INTERNAL_SECRET_FILE") == "":
-		add(errf("CUEMARKD_INTERNAL_SECRET_FILE", "required with CUEMARKD_INTERNAL_LISTEN"))
-	case c.InternalListen != "":
-		if err := checkListen(c.InternalListen); err != nil {
-			add(errf("CUEMARKD_INTERNAL_LISTEN", "%v", err))
-		} else if c.InternalListen == c.Listen {
-			add(errf("CUEMARKD_INTERNAL_LISTEN", "must differ from CUEMARKD_LISTEN: the token check is never served to clients"))
-		}
-	}
-
 	if getenv("CUEMARKD_URL_SIGNING_KEY") != "" {
 		add(errf("CUEMARKD_URL_SIGNING_KEY", "not supported: put the key in a file and set CUEMARKD_URL_SIGNING_KEY_FILE"))
 	}
@@ -354,8 +316,6 @@ func (c Server) LogValue() slog.Value {
 		slog.String("log_level", c.LogLevel.String()),
 		slog.String("log_format", c.LogFormat),
 		slog.Bool("url_signing_key_set", c.URLSigningKey != ""),
-		slog.String("internal_listen", c.InternalListen),
-		slog.Bool("internal_secret_set", c.InternalSecret != ""),
 		slog.Any("watch", c.Watch),
 		slog.Any("database", c.Database),
 		slog.Any("downloads", c.Downloads),
@@ -369,9 +329,6 @@ func (c Server) Redacted() Server {
 	}
 	if c.URLSigningKey != "" {
 		c.URLSigningKey = redacted
-	}
-	if c.InternalSecret != "" {
-		c.InternalSecret = redacted
 	}
 	if c.Database.PostgresURL != "" {
 		c.Database.PostgresURL = redacted

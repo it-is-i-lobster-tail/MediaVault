@@ -12,7 +12,6 @@ COPY music ./music
 COPY audiobooks ./audiobooks
 COPY podcasts ./podcasts
 COPY shared ./shared
-COPY core/introspect ./core/introspect
 COPY webApp/server ./webApp/server
 
 FROM go-src AS api-build

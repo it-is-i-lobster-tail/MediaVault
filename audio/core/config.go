@@ -3,10 +3,7 @@ package core
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
-	"net"
 	"net/netip"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -64,67 +61,6 @@ type Config struct {
 	// rate; the cap exists to blunt handshake floods.
 	MaxConnections             int `json:"max_connections,omitempty"`
 	MaxNewConnectionsPerSecond int `json:"max_new_connections_per_second,omitempty"`
-	// Front serves the listener API behind the front door with access
-	// tokens from the account directory (docs/central-auth.md).
-	Front *FrontConfig `json:"front,omitempty"`
-}
-
-// FrontConfig is the listener API behind the front door: plain HTTP on a
-// private address, every request carrying an access token the account
-// directory (the video server's token check) accepts.
-type FrontConfig struct {
-	// Listen is the private host:port the front door forwards to.
-	Listen string `json:"listen"`
-	// IntrospectURL is the token check's base URL (scheme and host).
-	IntrospectURL string `json:"introspect_url"`
-	// SecretFile holds the token check's shared secret (32 bytes or more).
-	SecretFile string `json:"secret_file"`
-	// TrustedProxies are the front door's addresses or prefixes: only a
-	// connection from one of them may name the client's address in
-	// X-Forwarded-For.
-	TrustedProxies []string `json:"trusted_proxies"`
-}
-
-func (c *Config) validateFront() error {
-	f := c.Front
-	if f == nil {
-		return nil
-	}
-	if _, _, e := net.SplitHostPort(f.Listen); e != nil || f.Listen == c.Listen || f.Listen == string(c.AdminListen) || (c.Enrollment != nil && f.Listen == c.Enrollment.Listen) {
-		return errors.New("front.listen must be a host:port of its own")
-	}
-	if u, e := url.Parse(f.IntrospectURL); e != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.User != nil {
-		return errors.New("front.introspect_url must be an http or https base URL")
-	}
-	if !filepath.IsAbs(f.SecretFile) || filepath.Clean(f.SecretFile) != f.SecretFile {
-		return errors.New("front.secret_file must be an absolute path")
-	}
-	if len(f.TrustedProxies) == 0 {
-		return errors.New("front.trusted_proxies must name the front door")
-	}
-	for _, p := range f.TrustedProxies {
-		if _, e := parseProxy(p); e != nil {
-			return fmt.Errorf("front.trusted_proxies: %w", e)
-		}
-	}
-	return nil
-}
-
-// parseProxy reads an address or a prefix; a prefix wider than /8 (IPv4)
-// or /32 (IPv6) would let most of the internet name its own address.
-func parseProxy(s string) (netip.Prefix, error) {
-	if a, e := netip.ParseAddr(s); e == nil {
-		return netip.PrefixFrom(a.Unmap(), a.Unmap().BitLen()), nil
-	}
-	p, e := netip.ParsePrefix(s)
-	if e != nil {
-		return netip.Prefix{}, fmt.Errorf("%q is not an address or prefix", s)
-	}
-	p = netip.PrefixFrom(p.Addr().Unmap(), p.Bits()).Masked()
-	if (p.Addr().Is4() && p.Bits() < 8) || (p.Addr().Is6() && p.Bits() < 32) {
-		return netip.Prefix{}, fmt.Errorf("%q is too wide", s)
-	}
-	return p, nil
 }
 
 type PodcastSource struct {
@@ -246,9 +182,6 @@ func LoadConfig(path string) (Config, error) {
 		return c, e
 	}
 	if e = c.validateEnrollment(); e != nil {
-		return c, e
-	}
-	if e = c.validateFront(); e != nil {
 		return c, e
 	}
 	if addr := string(c.AdminListen); addr != "" && (addr == c.Listen || (c.Enrollment != nil && (addr == c.Enrollment.Listen || addr == c.Enrollment.APIAddress || addr == c.Enrollment.EnrollAddress))) {
