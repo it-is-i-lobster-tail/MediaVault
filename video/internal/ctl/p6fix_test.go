@@ -28,7 +28,7 @@ func TestP6ValidProfile(t *testing.T) {
 func TestP6PairApproveShowsDetailsAndWarnsAdmin(t *testing.T) {
 	s := newFake(t)
 	for _, verb := range []string{"lookup", "approve"} {
-		s.mux.HandleFunc("POST /api/v1/auth/pair/"+verb, s.authed(func(w http.ResponseWriter, r *http.Request) {
+		s.mux.HandleFunc("POST /core/v1/auth/pair/"+verb, s.authed(func(w http.ResponseWriter, r *http.Request) {
 			if verb == "approve" {
 				w.WriteHeader(204)
 				return

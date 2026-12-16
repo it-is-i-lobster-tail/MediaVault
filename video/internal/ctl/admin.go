@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api/apigen"
 )
 
@@ -270,7 +271,13 @@ func adminUserDevices(c *cmdCtx, args []string) error {
 	}
 	return listAll(c, pg, func(cur *string) (any, error) {
 		return cl.AdminListUserDevicesWithResponse(c.ctx, pos[0], &apigen.AdminListUserDevicesParams{Cursor: cur, Limit: pg.limitPtr()})
-	}, func(ds []apigen.Device) { c.table(deviceHeader, deviceRows(ds)) })
+	}, func(ds []apigen.Device) {
+		cs := make([]coregen.Device, len(ds))
+		for i, d := range ds {
+			cs[i] = coreDevice(d)
+		}
+		c.table(deviceHeader, deviceRows(cs))
+	})
 }
 
 func (c *cmdCtx) adminLibraries(ls []apigen.AdminLibrary) {

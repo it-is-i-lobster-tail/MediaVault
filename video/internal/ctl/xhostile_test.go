@@ -57,7 +57,7 @@ func TestXSignedURLRedirectsAreNotFollowed(t *testing.T) {
 					if signedRoute(r) && strings.Contains(r.URL.Path, strings.Trim(res, "/")) {
 						switch (self + 1) % 3 {
 						case 0: // to this server's own account API
-							to = p.srv.URL + "/api/v1/me"
+							to = p.srv.URL + "/core/v1/me"
 						case 1: // to the same URL again: a redirect loop
 							to = "http://" + r.Host + r.URL.Path
 						default:
@@ -94,7 +94,7 @@ func TestXSignedURLRedirectsAreNotFollowed(t *testing.T) {
 // goes anywhere else.
 func TestXHostileURIsInPlaylists(t *testing.T) {
 	bad := []string{
-		"http://EVIL/x", "https://EVIL/x", "//EVIL/x", "/api/v1/me", "/api/v1/items", `\\EVIL\x`, `..\..\me`,
+		"http://EVIL/x", "https://EVIL/x", "//EVIL/x", "/core/v1/me", "/api/v1/items", `\\EVIL\x`, `..\..\me`,
 		"file:///etc/passwd", "data:text/plain,hi", "javascript:alert(1)", "http:EVIL/x", "ftp://EVIL/x",
 		"../../../../me", "../../../" + testPSID + "/" + testToken + "/hls/v/0.m4s", "hls/v/../../../../me",
 		"%2e%2e/%2e%2e/me", "0.m4s?x=http://EVIL", "0.m4s#frag", "0.m4s%00.evil", " 0.m4s", "\t0.m4s",
@@ -166,7 +166,7 @@ func TestXHostileURIsInPlaylists(t *testing.T) {
 // Subtitle track urls in the session itself.
 func TestXHostileSubtitleTrackURLs(t *testing.T) {
 	for _, u := range []string{
-		"http://EVIL/x.vtt", "//EVIL/x.vtt", "/api/v1/me", "/api/v1/play/" + testPSID + "/" + testToken + "/subs/e2.vtt",
+		"http://EVIL/x.vtt", "//EVIL/x.vtt", "/core/v1/me", "/api/v1/play/" + testPSID + "/" + testToken + "/subs/e2.vtt",
 		"/api/v1/play/", "/api/v1/play", "/api/v1/play/X/../../me", "SELF../../../../me", "SELFsubs/../../../../me", "SELF%2e%2e/me", "SELFsubs/e2.vtt?x=1",
 	} {
 		t.Run(u, func(t *testing.T) {
@@ -535,7 +535,7 @@ func TestXLoginOpensOnlyWebURLs(t *testing.T) {
 		t.Run(u, func(t *testing.T) {
 			f := newFake(t)
 			f.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path == "/api/v1/auth/oidc/start" {
+				if r.URL.Path == "/core/v1/auth/oidc/start" {
 					writeJSON(w, 200, map[string]any{"authorization_url": u})
 					return
 				}

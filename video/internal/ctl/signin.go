@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
 	"github.com/it-is-i-lobster-tail/mediavault/core/passkey/passkeytest"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api/apigen"
 )
 
 // Sign-in without a browser: emailed codes, passkeys and pairing.
@@ -52,9 +52,9 @@ func readCode(r io.Reader) (string, error) {
 // code; the id is also printed, so a code that arrives later can be
 // entered with `--request-id ID --code N` (on this machine or another).
 // With code it only verifies, under requestID.
-func loginEmail(c *cmdCtx, st *store, base string, cl *apigen.ClientWithResponses, dev device, addr, requestID, code string) error {
+func loginEmail(c *cmdCtx, st *store, base string, cl *coregen.ClientWithResponses, dev device, addr, requestID, code string) error {
 	if code == "" {
-		r, err := cl.StartEmailSignInWithResponse(c.ctx, apigen.EmailStartRequest{Email: addr})
+		r, err := cl.StartEmailSignInWithResponse(c.ctx, coregen.EmailStartRequest{Email: addr})
 		if err := check(r, err); err != nil {
 			return fmt.Errorf("send a sign-in code: %w", err)
 		}
@@ -74,8 +74,8 @@ func loginEmail(c *cmdCtx, st *store, base string, cl *apigen.ClientWithResponse
 	}
 	// People copy codes with spaces in them.
 	code = strings.ReplaceAll(code, " ", "")
-	v, err := cl.VerifyEmailSignInWithResponse(c.ctx, apigen.EmailVerifyRequest{
-		RequestID: requestID, Email: addr, Code: code, DeviceName: dev.name, DevicePlatform: apigen.DevicePlatformCli,
+	v, err := cl.VerifyEmailSignInWithResponse(c.ctx, coregen.EmailVerifyRequest{
+		RequestID: requestID, Email: addr, Code: code, DeviceName: dev.name, DevicePlatform: coregen.DevicePlatformCli,
 		AppVersion: dev.version, DeviceID: dev.id,
 	})
 	if err := check(v, err); err != nil {
@@ -134,7 +134,7 @@ func originOf(base string) (string, error) {
 	return u.Scheme + "://" + u.Host, nil
 }
 
-func loginPasskey(c *cmdCtx, st *store, base string, cl *apigen.ClientWithResponses, dev device) error {
+func loginPasskey(c *cmdCtx, st *store, base string, cl *coregen.ClientWithResponses, dev device) error {
 	k, err := st.loadKey()
 	if err != nil {
 		return err
@@ -166,14 +166,14 @@ func loginPasskey(c *cmdCtx, st *store, base string, cl *apigen.ClientWithRespon
 	if err := st.saveKey(k); err != nil {
 		return err
 	}
-	f, err := cl.FinishPasskeySignInWithResponse(c.ctx, apigen.PasskeySignInFinishRequest{
+	f, err := cl.FinishPasskeySignInWithResponse(c.ctx, coregen.PasskeySignInFinishRequest{
 		CeremonyID: r.JSON200.CeremonyID,
-		Credential: apigen.PasskeyAssertionCredential{
+		Credential: coregen.PasskeyAssertionCredential{
 			ID: passkeytest.B64(as.CredentialID), ClientDataJSON: passkeytest.B64(as.ClientDataJSON),
 			AuthenticatorData: passkeytest.B64(as.AuthenticatorData), Signature: passkeytest.B64(as.Signature),
 			UserHandle: passkeytest.B64(as.UserHandle),
 		},
-		DeviceName: dev.name, DevicePlatform: apigen.DevicePlatformCli, AppVersion: dev.version, DeviceID: dev.id,
+		DeviceName: dev.name, DevicePlatform: coregen.DevicePlatformCli, AppVersion: dev.version, DeviceID: dev.id,
 	})
 	if err := check(f, err); err != nil {
 		return signInFailed("passkey sign-in failed", err)
@@ -187,7 +187,7 @@ func cmdPasskey(c *cmdCtx, args []string) error {
 	})
 }
 
-func (c *cmdCtx) passkey(p *apigen.Passkey) {
+func (c *cmdCtx) passkey(p *coregen.Passkey) {
 	c.kv("id", p.ID, "name", p.Name, "created", ms(p.CreatedAt), "last used", ms(derefInt(p.LastUsedAt)),
 		"user verified", fmt.Sprint(p.UserVerified), "synced", fmt.Sprint(p.BackupEligible),
 		"transports", strings.Join(p.Transports, ", "))
@@ -203,7 +203,7 @@ func derefInt(p *int64) int64 {
 func passkeyRegister(c *cmdCtx, args []string) error {
 	fs := c.flags("passkey register")
 	name := fs.String("name", "", "a label for the passkey (default: Passkey)")
-	_, cl, err := c.start(fs, args, 0, 0)
+	_, cl, err := c.startCore(fs, args, 0, 0)
 	if err != nil {
 		return err
 	}
@@ -245,9 +245,9 @@ func passkeyRegister(c *cmdCtx, args []string) error {
 		return err
 	}
 	attach := "cross-platform"
-	req := apigen.PasskeyRegistrationFinishRequest{
+	req := coregen.PasskeyRegistrationFinishRequest{
 		CeremonyID: r.JSON200.CeremonyID,
-		Credential: apigen.PasskeyRegistrationCredential{
+		Credential: coregen.PasskeyRegistrationCredential{
 			ID: passkeytest.B64(reg.CredentialID), ClientDataJSON: passkeytest.B64(reg.ClientDataJSON),
 			AttestationObject: passkeytest.B64(reg.AttestationObject), Transports: &reg.Transports,
 			AuthenticatorAttachment: &attach,
@@ -281,7 +281,7 @@ func passkeyRegister(c *cmdCtx, args []string) error {
 func passkeyList(c *cmdCtx, args []string) error {
 	fs := c.flags("passkey list")
 	pg := pageFlags(fs)
-	_, cl, err := c.start(fs, args, 0, 0)
+	_, cl, err := c.startCore(fs, args, 0, 0)
 	if err != nil {
 		return err
 	}
@@ -292,8 +292,8 @@ func passkeyList(c *cmdCtx, args []string) error {
 		}
 	}
 	return listAll(c, pg, func(cur *string) (any, error) {
-		return cl.ListMyPasskeysWithResponse(c.ctx, &apigen.ListMyPasskeysParams{Cursor: cur, Limit: pg.limitPtr()})
-	}, func(ps []apigen.Passkey) {
+		return cl.ListMyPasskeysWithResponse(c.ctx, &coregen.ListMyPasskeysParams{Cursor: cur, Limit: pg.limitPtr()})
+	}, func(ps []coregen.Passkey) {
 		var rows [][]string
 		for _, p := range ps {
 			rows = append(rows, []string{p.ID, p.Name, ms(p.CreatedAt), ms(derefInt(p.LastUsedAt)), yes(p.BackupEligible, "yes"), yes(p.ID == mine, "*")})
@@ -303,16 +303,16 @@ func passkeyList(c *cmdCtx, args []string) error {
 }
 
 func passkeyRename(c *cmdCtx, args []string) error {
-	pos, cl, err := c.start(c.flags("passkey rename"), args, 2, 2)
+	pos, cl, err := c.startCore(c.flags("passkey rename"), args, 2, 2)
 	if err != nil {
 		return err
 	}
-	r, err := cl.UpdateMyPasskeyWithResponse(c.ctx, pos[0], apigen.UpdatePasskeyRequest{Name: pos[1]})
+	r, err := cl.UpdateMyPasskeyWithResponse(c.ctx, pos[0], coregen.UpdatePasskeyRequest{Name: pos[1]})
 	return c.emit(r, err, func() { c.passkey(r.JSON200) })
 }
 
 func passkeyRemove(c *cmdCtx, args []string) error {
-	pos, cl, err := c.start(c.flags("passkey remove"), args, 1, 1)
+	pos, cl, err := c.startCore(c.flags("passkey remove"), args, 1, 1)
 	if err != nil {
 		return err
 	}
@@ -343,12 +343,12 @@ func pairStart(c *cmdCtx, args []string) error {
 	fs := c.flags("pair start")
 	host, _ := os.Hostname()
 	name := fs.String("device-name", host+" (cuemarkdctl TV)", "device name shown in the approver's device list")
-	platform := fs.String("platform", string(apigen.DevicePlatformTvos), "device platform: ios|ipados|macos|tvos|cli|other")
+	platform := fs.String("platform", string(coregen.DevicePlatformTvos), "device platform: ios|ipados|macos|tvos|cli|other")
 	timeout := fs.Duration("timeout", 0, "give up after this long (default: when the code expires)")
 	if _, err := parse(fs, args, 0, 0); err != nil {
 		return err
 	}
-	pl := apigen.DevicePlatform(*platform)
+	pl := coregen.DevicePlatform(*platform)
 	if !pl.Valid() {
 		return usagef("pair start: unknown platform %q", *platform)
 	}
@@ -357,7 +357,7 @@ func pairStart(c *cmdCtx, args []string) error {
 		return err
 	}
 	ver := Version
-	r, err := cl.StartPairingWithResponse(c.ctx, apigen.PairStartRequest{DeviceName: *name, DevicePlatform: pl, AppVersion: &ver})
+	r, err := cl.StartPairingWithResponse(c.ctx, coregen.PairStartRequest{DeviceName: *name, DevicePlatform: pl, AppVersion: &ver})
 	if err := check(r, err); err != nil {
 		return fmt.Errorf("start pairing: %w", err)
 	}
@@ -380,20 +380,20 @@ func pairStart(c *cmdCtx, args []string) error {
 			return authError{"gave up waiting for the pairing to be approved"}
 		case <-time.After(interval):
 		}
-		p, err := cl.PollPairingWithResponse(c.ctx, apigen.PairPollRequest{DeviceCode: dc})
+		p, err := cl.PollPairingWithResponse(c.ctx, coregen.PairPollRequest{DeviceCode: dc})
 		if err := check(p, err); err != nil {
 			return redactError(fmt.Errorf("poll the pairing: %w", err), dc)
 		}
 		switch p.JSON200.Status {
-		case apigen.PairingStatusPending:
-		case apigen.PairingStatusApproved:
+		case coregen.PairingStatusPending:
+		case coregen.PairingStatusApproved:
 			if p.JSON200.Tokens == nil {
 				return errors.New("the pairing was approved but the server sent no tokens")
 			}
 			return c.signedIn(st, base, p.JSON200.Tokens)
-		case apigen.PairingStatusDenied:
+		case coregen.PairingStatusDenied:
 			return authError{"the pairing was denied"}
-		case apigen.PairingStatusExpired:
+		case coregen.PairingStatusExpired:
 			return authError{"the pairing code expired; start again"}
 		default:
 			return fmt.Errorf("poll the pairing: unknown status %q", p.JSON200.Status)
@@ -402,17 +402,17 @@ func pairStart(c *cmdCtx, args []string) error {
 }
 
 func pairLookup(c *cmdCtx, args []string) error {
-	pos, cl, err := c.start(c.flags("pair lookup"), args, 1, 1)
+	pos, cl, err := c.startCore(c.flags("pair lookup"), args, 1, 1)
 	if err != nil {
 		return err
 	}
-	r, err := cl.LookupPairingWithResponse(c.ctx, apigen.PairCodeRequest{UserCode: pos[0]})
+	r, err := cl.LookupPairingWithResponse(c.ctx, coregen.PairCodeRequest{UserCode: pos[0]})
 	return c.emit(r, err, func() { c.pairRequest(c.env.Stdout, r.JSON200) })
 }
 
 // pairRequest prints what a pairing code would sign in. Every value is
 // the server's text and goes through the output's control filter.
-func (c *cmdCtx) pairRequest(w io.Writer, p *apigen.PairRequest) {
+func (c *cmdCtx) pairRequest(w io.Writer, p *coregen.PairRequest) {
 	c.kvTo(w, "device", p.DeviceName, "platform", string(p.DevicePlatform), "version", str(p.AppVersion),
 		"from", p.RequestedIP, "asked", ms(p.RequestedAt), "expires", ms(p.ExpiresAt))
 }
@@ -441,14 +441,14 @@ func isTerminal(r io.Reader) bool {
 func pairApprove(c *cmdCtx, args []string) error {
 	fs := c.flags("pair approve")
 	yes := fs.Bool("yes", false, "approve without asking (needed when standard input is not a terminal)")
-	pos, cl, err := c.start(fs, args, 1, 1)
+	pos, cl, err := c.startCore(fs, args, 1, 1)
 	if err != nil {
 		return err
 	}
 	if !*yes && !isTerminal(c.env.Stdin) {
 		return usagef("pair approve: standard input is not a terminal, so there is no one to ask; pass --yes to approve without asking")
 	}
-	req := apigen.PairCodeRequest{UserCode: pos[0]}
+	req := coregen.PairCodeRequest{UserCode: pos[0]}
 	l, err := cl.LookupPairingWithResponse(c.ctx, req)
 	if err := check(l, err); err != nil {
 		return err
@@ -477,10 +477,10 @@ func pairApprove(c *cmdCtx, args []string) error {
 }
 
 func pairDeny(c *cmdCtx, args []string) error {
-	pos, cl, err := c.start(c.flags("pair deny"), args, 1, 1)
+	pos, cl, err := c.startCore(c.flags("pair deny"), args, 1, 1)
 	if err != nil {
 		return err
 	}
-	r, err := cl.DenyPairingWithResponse(c.ctx, apigen.PairCodeRequest{UserCode: pos[0]})
+	r, err := cl.DenyPairingWithResponse(c.ctx, coregen.PairCodeRequest{UserCode: pos[0]})
 	return c.emit(r, err, func() { fmt.Fprintln(c.env.Stdout, "Denied.") })
 }

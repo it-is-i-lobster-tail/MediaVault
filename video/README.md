@@ -108,6 +108,10 @@ every other command answers "not signed in".
 
 ### Sign-in without OIDC
 
+Every sign-in, account and device route is in the MediaVault core API
+(`/core/v1`, `core/api/core.yaml`), which the other MediaVault apps share;
+the video API at `/api/v1` takes the access tokens it issues.
+
 An SMTP relay is enough. Add to the server's environment (the password, if
 the relay wants one, only ever from a file):
 
@@ -214,8 +218,8 @@ A code lives 10 minutes and is gone once used; `pair start` polls at the
 interval the server gives and never prints the TV's secret device code.
 
 To sign in you need an OIDC issuer and a confidential client registered with
-it whose redirect URI is `<public url>/api/v1/auth/oidc/callback`, for example
-`http://127.0.0.1:8080/api/v1/auth/oidc/callback` locally (plain http is
+it whose redirect URI is `<public url>/core/v1/auth/oidc/callback`, for example
+`http://127.0.0.1:8080/core/v1/auth/oidc/callback` locally (plain http is
 accepted only for loopback hosts). Then add to the server's environment:
 
 ```sh
@@ -671,14 +675,14 @@ the file named by its `_FILE` variable.
 | `CUEMARKD_POSTGRES_PQC` | `prefer` | Post-quantum TLS to Postgres. The server always offers the hybrid ML-KEM key exchanges first (X25519MLKEM768, then SecP256r1MLKEM768 and SecP384r1MLKEM1024, then classical groups) and logs at start-up which one the database agreed. The database agrees a hybrid one when its `ssl_groups` lists it, e.g. `ssl_groups = 'X25519MLKEM768:X25519:prime256v1'` (Postgres 18 built with OpenSSL 3.5 or later; Postgres 18's default `X25519:prime256v1` is classical only). `prefer` connects either way and warns when the link is not post-quantum; `require` refuses every connection that did not agree a hybrid exchange, plain text included (pair it with `sslmode=verify-full`). Refused with SQLite. |
 | `CUEMARKD_LISTEN` | `:8080` | `host:port` to listen on. |
 | `CUEMARKD_MEDIA_ROOTS` | none | `name=/abs/path,...`; names `[a-z0-9_-]{1,32}`, paths absolute and clean. Must match the worker's names. Library folders are `name:relative/path`. |
-| `CUEMARKD_PUBLIC_URL` | none | External base URL (`https://host[/prefix]`, http only for loopback). Required with an issuer; the OIDC callback is `<public url>/api/v1/auth/oidc/callback`. |
+| `CUEMARKD_PUBLIC_URL` | none | External base URL (`https://host[/prefix]`, http only for loopback). Required with an issuer; the OIDC callback is `<public url>/core/v1/auth/oidc/callback`. |
 | `CUEMARKD_SERVER_NAME` | `cuemarkd` | Name shown to clients (at most 100 bytes). |
 | `CUEMARKD_WORKER_URL` | `http://127.0.0.1:8081` | Base URL of `cuemarkd-media`. |
 | `CUEMARKD_OIDC_ISSUER` | none | Issuer URL (https unless loopback). Unset disables sign-in. |
 | `CUEMARKD_OIDC_CLIENT_ID` | none | Client ID; required with an issuer. |
 | `CUEMARKD_OIDC_CLIENT_SECRET_FILE` | none | File holding the client secret. Setting `CUEMARKD_OIDC_CLIENT_SECRET` itself is an error. |
 | `CUEMARKD_OIDC_SCOPES` | none | Scopes requested in addition to `openid profile email` (e.g. `groups`), comma or space separated. |
-| `CUEMARKD_OIDC_REDIRECTS` | `http://127.0.0.1/callback` | Comma-separated client redirect URIs allowed at `/auth/oidc/start` (exact match; a loopback http URI matches any port). |
+| `CUEMARKD_OIDC_REDIRECTS` | `http://127.0.0.1/callback` | Comma-separated client redirect URIs allowed at `/core/v1/auth/oidc/start` (exact match; a loopback http URI matches any port). |
 | `CUEMARKD_OIDC_ADMIN_GROUP` | none | When set, an OIDC user's admin status is what their last OIDC sign-in's groups claim said. A group change or a user disabled at the issuer takes effect at their next OIDC sign-in; until then their passkeys and paired devices keep working. To cut access at once, disable the user in cuemarkd (`admin user update ID --disabled`), which ends their sessions and refuses every sign-in method. |
 | `CUEMARKD_OIDC_GROUPS_CLAIM` | `groups` | ID token claim holding the groups. |
 | `CUEMARKD_OIDC_AUTO_PROVISION` | `true` | Create a user (with no library access) on first sign-in. |

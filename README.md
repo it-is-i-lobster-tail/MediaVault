@@ -27,8 +27,23 @@ listener behind the front door.
 
 | Path | Answered by |
 | --- | --- |
-| `/api/v1/…`, `/.well-known/apple-app-site-association` | video (`video/server`) |
-| `/v1/…` | music, audiobooks, podcasts (`audio/server`), signed in with the same access tokens as video, checked in-process |
+| `/core/v1/…`, `/.well-known/apple-app-site-association` | the core API (`core/api/core.yaml`, `core/authapi`): sign-in, the account, its devices, setup |
+| `/api/v1/…` | video (`video/server`) |
+| `/v1/…` | music, audiobooks, podcasts (`audio/server`) |
+
+Every app signs in at `/core/v1` (OIDC through Keycloak, email codes,
+passkeys, TV pairing) and sends the access token it gets to every
+product's API; the products check it in-process. The core and video APIs
+share one HTTP host (`core/httpapi`): the same request ids, access log,
+rate limits, route classes and problem responses.
+
+Both apps use one passkey relying party (the public URL's host) and one
+redirect allowlist, so list both:
+
+```sh
+CUEMARKD_OIDC_REDIRECTS=http://127.0.0.1/callback,cuemark://auth/callback,neptone://auth/callback
+CUEMARKD_APPLE_APP_IDS=TEAMID.<cuemark bundle id>,TEAMID.<neptone bundle id>
+```
 
 It reads the video settings (`CUEMARKD_*`, including `CUEMARKD_LISTEN`
 and `CUEMARKD_TRUSTED_PROXIES`) and, when `NEPTONE_CONFIG` names one, the

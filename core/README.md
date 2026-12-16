@@ -8,8 +8,11 @@ What every MediaVault product runs on.
 | `passkey` | The only importer of the WebAuthn library; `passkeytest` is a software authenticator for tests and the CLI. |
 | `mail` | The SMTP sender of sign-in codes; `mailtest` is a fake relay. |
 | `db` | Opens SQLite or PostgreSQL 18, migrations, the Postgres query rewriter, the single-writer gate (`db.Tx`), post-quantum TLS to Postgres. |
+| `api` | `core.yaml`: the core API (sign-in, the account, its devices, setup) at `/core/v1`, which every app generates its sign-in client from. |
+| `authapi` | Serves `core.yaml` (`coregen` is its generated code): every sign-in method, refresh, `/me`, devices, setup claim, and `/.well-known/apple-app-site-association`. |
+| `httpapi` | The HTTP host every API mounts on: request ids, access log, security headers, rate limits, bearer authentication by route class (derived from each spec's `security`), body caps and deadlines, strict bodies, `application/problem+json` errors. Products bring their generated server and an error mapper. |
 | `frontdoor` | The strict TLS front door (HAProxy on OpenSSL 3.5): the only listener clients reach. |
-| `cmd/mediavault` | The one server: mounts video and the audio API on one listener and checks audio's bearer tokens against `auth` in-process. The composition root, so the only part of core that imports the products. |
+| `cmd/mediavault` | The one server: mounts the core API, video and the audio API on one listener and checks audio's bearer tokens against `auth` in-process. The composition root, so the only part of core that imports the products. |
 
 These came from the video server (CueMarkD) and keep its rules: see
 `video/CLAUDE.md` (Dependencies, Trust boundary, Data conventions,

@@ -40,7 +40,7 @@ func stepTokens(t *testing.T, st *stack) {
 		if r.code != 0 {
 			t.Fatalf("whoami with an expired token: %s", r)
 		}
-		if !strings.Contains(r.err, "POST /api/v1/auth/refresh 200") {
+		if !strings.Contains(r.err, "POST /core/v1/auth/refresh 200") {
 			t.Errorf("no refresh in the request log:\n%s", r.err)
 		}
 		p1, _ := st.readProfile("c")
@@ -59,7 +59,7 @@ func stepTokens(t *testing.T, st *stack) {
 		if r.code != 0 {
 			t.Fatalf("whoami with a corrupt access token: %s", r)
 		}
-		if !strings.Contains(r.err, "GET /api/v1/me 401") || !strings.Contains(r.err, "POST /api/v1/auth/refresh 200") {
+		if !strings.Contains(r.err, "GET /core/v1/me 401") || !strings.Contains(r.err, "POST /core/v1/auth/refresh 200") {
 			t.Errorf("expected 401, refresh, retry in the log:\n%s", r.err)
 		}
 		p1, _ := st.readProfile("c")
@@ -70,17 +70,17 @@ func stepTokens(t *testing.T, st *stack) {
 
 	t.Run("replayed refresh token revokes the session", func(t *testing.T) {
 		st.t = t
-		r := st.rawAPI("", "POST", "/api/v1/auth/refresh", map[string]string{"refresh_token": oldRefresh})
+		r := st.rawAPI("", "POST", "/core/v1/auth/refresh", map[string]string{"refresh_token": oldRefresh})
 		if r.status != 401 || !strings.Contains(string(r.body), "session_revoked") {
 			t.Fatalf("replay of the old refresh token: %d %s", r.status, r.body)
 		}
 		// The access token the profile holds died with the session.
 		cur, _ := st.readProfile("c")
-		if r := st.rawAPI(cur.AccessToken, "GET", "/api/v1/me", nil); r.status != 401 {
+		if r := st.rawAPI(cur.AccessToken, "GET", "/core/v1/me", nil); r.status != 401 {
 			t.Errorf("access token still works after the session was revoked: %d", r.status)
 		}
 		// Even the newest refresh token is dead.
-		if r := st.rawAPI("", "POST", "/api/v1/auth/refresh", map[string]string{"refresh_token": cur.RefreshToken}); r.status != 401 {
+		if r := st.rawAPI("", "POST", "/core/v1/auth/refresh", map[string]string{"refresh_token": cur.RefreshToken}); r.status != 401 {
 			t.Errorf("newest refresh token still works: %d %s", r.status, r.body)
 		}
 		res := st.ctl("c", "whoami")
@@ -101,7 +101,7 @@ func stepTokens(t *testing.T, st *stack) {
 
 	t.Run("unknown refresh token", func(t *testing.T) {
 		st.t = t
-		r := st.rawAPI("", "POST", "/api/v1/auth/refresh", map[string]string{"refresh_token": randHex(32)})
+		r := st.rawAPI("", "POST", "/core/v1/auth/refresh", map[string]string{"refresh_token": randHex(32)})
 		if r.status != 401 || !strings.Contains(string(r.body), `"unauthenticated"`) {
 			t.Errorf("unknown refresh token: %d %s", r.status, r.body)
 		}
@@ -119,10 +119,10 @@ func stepTokens(t *testing.T, st *stack) {
 		if _, err := os.Stat(st.profilePath("c")); err == nil {
 			t.Error("profile file still exists after logout")
 		}
-		if r := st.rawAPI(p.AccessToken, "GET", "/api/v1/me", nil); r.status != 401 {
+		if r := st.rawAPI(p.AccessToken, "GET", "/core/v1/me", nil); r.status != 401 {
 			t.Errorf("access token works after logout: %d", r.status)
 		}
-		if r := st.rawAPI("", "POST", "/api/v1/auth/refresh", map[string]string{"refresh_token": p.RefreshToken}); r.status != 401 {
+		if r := st.rawAPI("", "POST", "/core/v1/auth/refresh", map[string]string{"refresh_token": p.RefreshToken}); r.status != 401 {
 			t.Errorf("refresh token works after logout: %d", r.status)
 		}
 		if res := st.ctl("c", "whoami"); res.code != 3 {

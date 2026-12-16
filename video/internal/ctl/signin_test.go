@@ -71,7 +71,7 @@ const (
 func newSigninFake(t *testing.T) *signinFake {
 	s := &signinFake{fakeServer: newFake(t), pairStatus: "pending", passkeyID: "44444444-4444-4444-8444-444444444444"}
 	m := s.mux
-	m.HandleFunc("POST /api/v1/auth/email/start", func(w http.ResponseWriter, r *http.Request) {
+	m.HandleFunc("POST /core/v1/auth/email/start", func(w http.ResponseWriter, r *http.Request) {
 		var req map[string]any
 		decode(r, &req)
 		s.mu.Lock()
@@ -79,7 +79,7 @@ func newSigninFake(t *testing.T) *signinFake {
 		s.mu.Unlock()
 		writeJSON(w, 202, map[string]any{"request_id": fakeRequestID, "code_length": 8, "expires_in_ms": 600000})
 	})
-	m.HandleFunc("POST /api/v1/auth/email/verify", func(w http.ResponseWriter, r *http.Request) {
+	m.HandleFunc("POST /core/v1/auth/email/verify", func(w http.ResponseWriter, r *http.Request) {
 		var req map[string]any
 		decode(r, &req)
 		s.mu.Lock()
@@ -93,7 +93,7 @@ func newSigninFake(t *testing.T) *signinFake {
 		defer s.fakeServer.mu.Unlock()
 		writeJSON(w, 200, s.issueLocked())
 	})
-	m.HandleFunc("POST /api/v1/auth/passkeys/register/start", s.authed(func(w http.ResponseWriter, r *http.Request) {
+	m.HandleFunc("POST /core/v1/auth/passkeys/register/start", s.authed(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		s.challenge = b64("register-challenge-" + randHexT())
 		var exclude []any
@@ -108,7 +108,7 @@ func newSigninFake(t *testing.T) *signinFake {
 			"exclude_credentials": exclude, "resident_key": "required", "user_verification": "preferred", "attestation": "none",
 		}})
 	}))
-	m.HandleFunc("POST /api/v1/auth/passkeys/register/finish", s.authed(func(w http.ResponseWriter, r *http.Request) {
+	m.HandleFunc("POST /core/v1/auth/passkeys/register/finish", s.authed(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			CeremonyID string `json:"ceremony_id"`
 			Name       string `json:"name"`
@@ -129,11 +129,11 @@ func newSigninFake(t *testing.T) *signinFake {
 		writeJSON(w, 201, map[string]any{"id": s.passkeyID, "name": req.Name, "created_at": 1, "last_used_at": nil,
 			"user_verified": true, "backup_eligible": false, "backup_state": false, "transports": []string{"internal"}})
 	}))
-	m.HandleFunc("GET /api/v1/auth/passkeys", s.authed(func(w http.ResponseWriter, r *http.Request) {
+	m.HandleFunc("GET /core/v1/auth/passkeys", s.authed(func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"items": []any{map[string]any{"id": s.passkeyID, "name": "laptop", "created_at": 1, "last_used_at": nil,
 			"user_verified": true, "backup_eligible": false, "backup_state": false, "transports": []string{"internal"}}}, "next_cursor": nil})
 	}))
-	m.HandleFunc("DELETE /api/v1/auth/passkeys/{id}", s.authed(func(w http.ResponseWriter, r *http.Request) {
+	m.HandleFunc("DELETE /core/v1/auth/passkeys/{id}", s.authed(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if r.PathValue("id") != s.passkeyID || !s.registered {
@@ -143,7 +143,7 @@ func newSigninFake(t *testing.T) *signinFake {
 		s.registered = false
 		w.WriteHeader(204)
 	}))
-	m.HandleFunc("POST /api/v1/auth/passkey/start", func(w http.ResponseWriter, r *http.Request) {
+	m.HandleFunc("POST /core/v1/auth/passkey/start", func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		s.challenge = b64("login-challenge-" + randHexT())
 		ch := s.challenge
@@ -151,7 +151,7 @@ func newSigninFake(t *testing.T) *signinFake {
 		writeJSON(w, 200, map[string]any{"ceremony_id": "c2", "options": map[string]any{
 			"challenge": ch, "rp_id": "127.0.0.1", "timeout_ms": 300000, "user_verification": "preferred"}})
 	})
-	m.HandleFunc("POST /api/v1/auth/passkey/finish", func(w http.ResponseWriter, r *http.Request) {
+	m.HandleFunc("POST /core/v1/auth/passkey/finish", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Credential struct {
 				ID                string `json:"id"`
@@ -179,10 +179,10 @@ func newSigninFake(t *testing.T) *signinFake {
 		defer s.fakeServer.mu.Unlock()
 		writeJSON(w, 200, s.issueLocked())
 	})
-	m.HandleFunc("POST /api/v1/auth/pair/start", func(w http.ResponseWriter, r *http.Request) {
+	m.HandleFunc("POST /core/v1/auth/pair/start", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"device_code": deviceCode, "user_code": "ABCDEFGH", "expires_in_ms": 600000, "interval_ms": 1000})
 	})
-	m.HandleFunc("POST /api/v1/auth/pair/poll", func(w http.ResponseWriter, r *http.Request) {
+	m.HandleFunc("POST /core/v1/auth/pair/poll", func(w http.ResponseWriter, r *http.Request) {
 		var req map[string]any
 		decode(r, &req)
 		s.mu.Lock()
@@ -202,7 +202,7 @@ func newSigninFake(t *testing.T) *signinFake {
 		writeJSON(w, 200, map[string]any{"status": st})
 	})
 	for _, verb := range []string{"lookup", "approve", "deny"} {
-		m.HandleFunc("POST /api/v1/auth/pair/"+verb, s.authed(func(w http.ResponseWriter, r *http.Request) {
+		m.HandleFunc("POST /core/v1/auth/pair/"+verb, s.authed(func(w http.ResponseWriter, r *http.Request) {
 			var req map[string]any
 			decode(r, &req)
 			s.mu.Lock()
@@ -421,9 +421,15 @@ func TestPairApproverCommands(t *testing.T) {
 
 func TestServerInfoShowsSignInMethods(t *testing.T) {
 	f := newFake(t)
-	f.mux.HandleFunc("GET /api/v1/server", func(w http.ResponseWriter, r *http.Request) {
+	f.mux.HandleFunc("GET /core/v1/server", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"name": "x", "version": "v", "api_version": "1", "setup_required": false,
 			"sign_in": map[string]any{"oidc": false, "email": true, "passkey": true}})
+	})
+	// The download settings come from the video API.
+	f.mux.HandleFunc("GET /api/v1/server", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]any{"name": "x", "version": "v", "api_version": "1", "setup_required": false,
+			"sign_in":   map[string]any{"oidc": false, "email": true, "passkey": true},
+			"downloads": map[string]any{"enabled": false}})
 	})
 	for _, args := range [][]string{{"server"}, {"server", "info"}} {
 		r := f.run(args...)

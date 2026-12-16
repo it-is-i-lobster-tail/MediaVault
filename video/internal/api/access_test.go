@@ -269,8 +269,8 @@ func TestTokenOnlyInHeader(t *testing.T) {
 	e := newEnv(t, envOpts{limits: noLimits()})
 	tok := e.signIn("sub-carol", "Carol", "")
 	e.problem(e.do("GET", "/api/v1/me?access_token="+tok.AccessToken, "", nil), 401, "unauthenticated")
-	e.problem(e.doHeaders("GET", "/api/v1/me", "", nil, map[string]string{"Cookie": "access_token=" + tok.AccessToken}), 401, "unauthenticated")
-	e.problem(e.doHeaders("GET", "/api/v1/me", "", nil, map[string]string{"Authorization": "Token " + tok.AccessToken}), 401, "unauthenticated")
-	e.problem(e.do("GET", "/api/v1/me", "x"+tok.AccessToken, nil), 401, "unauthenticated")
-	e.mustJSON(e.do("GET", "/api/v1/me", tok.AccessToken, nil), 200, nil)
+	e.problem(e.doHeaders("GET", "/core/v1/me", "", nil, map[string]string{"Cookie": "access_token=" + tok.AccessToken}), 401, "unauthenticated")
+	e.problem(e.doHeaders("GET", "/core/v1/me", "", nil, map[string]string{"Authorization": "Token " + tok.AccessToken}), 401, "unauthenticated")
+	e.problem(e.do("GET", "/core/v1/me", "x"+tok.AccessToken, nil), 401, "unauthenticated")
+	e.mustJSON(e.do("GET", "/core/v1/me", tok.AccessToken, nil), 200, nil)
 }

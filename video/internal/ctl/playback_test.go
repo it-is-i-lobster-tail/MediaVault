@@ -900,7 +900,7 @@ func TestCheckPlaybackHostile(t *testing.T) {
 			}
 		}, "not a plain relative path"},
 		"network-path URI": {func(p *playFake) { p.master = variant("//" + strings.TrimPrefix(evil.srv.URL, "http://") + "/x") }, "not relative"},
-		"absolute path":    {func(p *playFake) { p.master = variant("/api/v1/me") }, "not relative"},
+		"absolute path":    {func(p *playFake) { p.master = variant("/core/v1/me") }, "not relative"},
 		"escaping path":    {func(p *playFake) { p.master = variant("../../../../me") }, "leaves the play session's signed prefix"},
 		"another session": {func(p *playFake) {
 			p.master = variant("../../../" + newUUID() + "/" + newToken() + "/hls/v/media.m3u8")

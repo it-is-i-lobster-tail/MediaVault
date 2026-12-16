@@ -390,7 +390,7 @@ func TestSignedRoutesUniform404(t *testing.T) {
 	if r := e.do("GET", ps2.URL, "", nil); r.status != 200 {
 		t.Fatalf("fresh session: %d", r.status)
 	}
-	e.mustJSON(e.do("POST", "/api/v1/auth/sign-out", alice.AccessToken, nil), 204, nil)
+	e.mustJSON(e.do("POST", "/core/v1/auth/sign-out", alice.AccessToken, nil), 204, nil)
 	check("revoked auth session", e.do("GET", ps2.URL, "", nil))
 
 	for i := 1; i < len(bodies); i++ {
@@ -491,7 +491,7 @@ func TestEventStream(t *testing.T) {
 
 	// Revoking the device (from alice's other device) ends its stream
 	// with session.revoked.
-	e.mustJSON(e.do("DELETE", "/api/v1/me/devices/"+alice.Device.ID, alice2.AccessToken, nil), 204, nil)
+	e.mustJSON(e.do("DELETE", "/core/v1/me/devices/"+alice.Device.ID, alice2.AccessToken, nil), 204, nil)
 	if _, ok := aliceSt.next(t, "session.revoked"); !ok {
 		t.Fatal("no session.revoked after the device was revoked")
 	}
@@ -525,7 +525,7 @@ func TestEventStreamClosesOnSignOut(t *testing.T) {
 			t.Fatal("no hello")
 		}
 	}
-	e.mustJSON(e.do("POST", "/api/v1/auth/sign-out", alice.AccessToken, nil), 204, nil)
+	e.mustJSON(e.do("POST", "/core/v1/auth/sign-out", alice.AccessToken, nil), 204, nil)
 	if _, ok := st.next(t, "session.revoked"); !ok {
 		t.Fatal("no session.revoked after sign-out")
 	}

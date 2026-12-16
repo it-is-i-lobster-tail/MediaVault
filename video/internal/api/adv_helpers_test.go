@@ -53,7 +53,7 @@ func newAdvEnv(t *testing.T, o advOpts) *env {
 	t.Cleanup(e.ts.Close)
 	cfg := auth.DefaultConfig()
 	cfg.Issuer, cfg.ClientID, cfg.ClientSecret = is.URL, is.ClientID, is.ClientSecret
-	cfg.CallbackURL = e.ts.URL + "/api/v1/auth/oidc/callback"
+	cfg.CallbackURL = e.ts.URL + "/core/v1/auth/oidc/callback"
 	cfg.Redirects = []string{config.DefaultRedirect}
 	cfg.HTTPClient = is.Client()
 	signInMethods(t, e, &cfg)

@@ -29,22 +29,22 @@ type x2EndWay struct {
 func x2EndWays() []x2EndWay {
 	return []x2EndWay{
 		{"sign-out", func(e *env, tk tokens, _ tokens) {
-			if r := e.do("POST", "/api/v1/auth/sign-out", tk.AccessToken, nil); r.status != 204 {
+			if r := e.do("POST", "/core/v1/auth/sign-out", tk.AccessToken, nil); r.status != 204 {
 				e.t.Fatalf("sign-out: %d %s", r.status, r.body)
 			}
 		}},
 		{"refresh-reuse", func(e *env, tk tokens, _ tokens) {
-			r1 := e.do("POST", "/api/v1/auth/refresh", "", map[string]any{"refresh_token": tk.RefreshToken})
+			r1 := e.do("POST", "/core/v1/auth/refresh", "", map[string]any{"refresh_token": tk.RefreshToken})
 			if r1.status != 200 {
 				e.t.Fatalf("first refresh: %d %s", r1.status, r1.body)
 			}
-			r2 := e.do("POST", "/api/v1/auth/refresh", "", map[string]any{"refresh_token": tk.RefreshToken})
+			r2 := e.do("POST", "/core/v1/auth/refresh", "", map[string]any{"refresh_token": tk.RefreshToken})
 			if r2.status != 401 {
 				e.t.Fatalf("reused refresh: %d %s", r2.status, r2.body)
 			}
 		}},
 		{"device-revoke", func(e *env, tk tokens, _ tokens) {
-			if r := e.do("DELETE", "/api/v1/me/devices/"+tk.Device.ID, tk.AccessToken, nil); r.status != 204 {
+			if r := e.do("DELETE", "/core/v1/me/devices/"+tk.Device.ID, tk.AccessToken, nil); r.status != 204 {
 				e.t.Fatalf("revoke: %d %s", r.status, r.body)
 			}
 		}},
@@ -224,14 +224,14 @@ func TestX2SessionEndHookErrorRollsBack(t *testing.T) {
 	})
 	ps := e.startPlay(alice.AccessToken, map[string]any{})
 	fail.Store(true)
-	r := e.do("POST", "/api/v1/auth/sign-out", alice.AccessToken, nil)
+	r := e.do("POST", "/core/v1/auth/sign-out", alice.AccessToken, nil)
 	if r.status == 204 {
 		t.Fatalf("sign-out reported success although the hook failed")
 	}
 	if r.status != http.StatusInternalServerError && r.status != http.StatusServiceUnavailable {
 		t.Errorf("sign-out with a failing hook: %d %s", r.status, r.body)
 	}
-	if r := e.do("GET", "/api/v1/me", alice.AccessToken, nil); r.status != 200 {
+	if r := e.do("GET", "/core/v1/me", alice.AccessToken, nil); r.status != 200 {
 		t.Errorf("auth session lost although sign-out failed: %d", r.status)
 	}
 	if r := e.do("GET", ps.URL, "", nil); r.status != 200 {
@@ -239,16 +239,16 @@ func TestX2SessionEndHookErrorRollsBack(t *testing.T) {
 	}
 	// Refresh-token reuse with a failing hook: no tokens, session not
 	// silently kept as valid with the stolen token.
-	r1 := e.do("POST", "/api/v1/auth/refresh", "", map[string]any{"refresh_token": alice.RefreshToken})
+	r1 := e.do("POST", "/core/v1/auth/refresh", "", map[string]any{"refresh_token": alice.RefreshToken})
 	if r1.status != 200 {
 		t.Fatalf("refresh: %d", r1.status)
 	}
-	r2 := e.do("POST", "/api/v1/auth/refresh", "", map[string]any{"refresh_token": alice.RefreshToken})
+	r2 := e.do("POST", "/core/v1/auth/refresh", "", map[string]any{"refresh_token": alice.RefreshToken})
 	if r2.status == 200 {
 		t.Fatalf("a reused refresh token was accepted while the hook failed")
 	}
 	fail.Store(false)
-	r3 := e.do("POST", "/api/v1/auth/refresh", "", map[string]any{"refresh_token": alice.RefreshToken})
+	r3 := e.do("POST", "/core/v1/auth/refresh", "", map[string]any{"refresh_token": alice.RefreshToken})
 	if r3.status != 401 {
 		t.Errorf("reuse after the hook recovered: %d, want 401 and revocation", r3.status)
 	}

@@ -166,7 +166,7 @@ func TestRedactPlayPath(t *testing.T) {
 
 func TestMediaGetRefusesOutsidePrefixAndAuthorization(t *testing.T) {
 	m, u := testFetcher(t, "file")
-	if _, _, err := m.get("GET", "http://127.0.0.1:8080/api/v1/me", nil, 10); err == nil {
+	if _, _, err := m.get("GET", "http://127.0.0.1:8080/core/v1/me", nil, 10); err == nil {
 		t.Error("fetched outside the prefix")
 	}
 	if _, _, err := m.get("GET", u, map[string]string{"authorization": "Bearer x"}, 10); err == nil {

@@ -138,7 +138,7 @@ func TestDenyByDefaultAnonymous(t *testing.T) {
 			strings.Replace(p, "/api/v1", "/api/v1/\xc0\xaf", 1), strings.Replace(p, "/api/v1/", "/api/v1/%C0%AE%C0%AE/", 1), strings.Replace(p, "/api/v1/", "/api/v1/%C0%AF", 1),
 			strings.Replace(p, "/api/v1", "/api/v1\xef\xbc\x8f", 1), strings.Replace(p, "/api/v1/", "/api/v1/\u202e", 1),
 			"/api/v1" + strings.TrimPrefix(p, "/api/v1") + strings.Repeat("/a", 3000),
-			"/api/v1/admin/users/../../me", "/api/v1/../admin/users", "/api/v1/me/../admin/users", "/api/v1/admin/./users", "/api/v1//admin/users",
+			"/api/v1/admin/users/../../me", "/api/v1/../admin/users", "/core/v1/me/../admin/users", "/api/v1/admin/./users", "/api/v1//admin/users",
 			"/api/v1/admin%2Fusers", "/api/v1/admin/users%2F", "/api/v1/ADMIN/users", "/api/v1/admin/Users",
 			"*", "/", "", "/api", "/api/", "/api/v1", "/api/v1/", "/openapi.yaml", "/api/v1/openapi.yaml", "/metrics", "/debug/pprof/", "/.git/config", "/favicon.ico",
 		}
@@ -186,7 +186,7 @@ func TestDenyByDefaultAnonymous(t *testing.T) {
 			{"Range", "bytes=0-10"}, {"Expect", "100-continue"}, {"Content-Length", "0"}, {"Transfer-Encoding", "identity"},
 		}
 		for _, h := range hdrs {
-			for _, target := range []string{"/api/v1/me", "/api/v1/admin/users", "/api/v1/items"} {
+			for _, target := range []string{"/core/v1/me", "/api/v1/admin/users", "/api/v1/items"} {
 				r := rawRequest(t, e, rawLine(e, "GET", target, h...), "GET")
 				if r.closed || r.status == 501 || (r.status == 400 && strings.HasPrefix(r.header.Get("Content-Type"), "text/plain")) {
 					continue
@@ -195,7 +195,7 @@ func TestDenyByDefaultAnonymous(t *testing.T) {
 			}
 		}
 		for _, host := range []string{"evil.example", "localhost", "127.0.0.1:1", "[::1]", "evil.example:80@127.0.0.1", "a b", strings.Repeat("h", 3000), "127.0.0.1\x00evil"} {
-			r := rawRequest(t, e, rawLine(e, "GET", "/api/v1/me", "Host", host), "GET")
+			r := rawRequest(t, e, rawLine(e, "GET", "/core/v1/me", "Host", host), "GET")
 			if r.closed || (r.status == 400 && strings.HasPrefix(r.header.Get("Content-Type"), "text/plain")) {
 				continue
 			}
@@ -211,9 +211,9 @@ func TestDenyByDefaultAnonymous(t *testing.T) {
 	t.Run("request targets", func(t *testing.T) {
 		host := strings.TrimPrefix(e.ts.URL, "http://")
 		for _, target := range []string{
-			"http://" + host + "/api/v1/me", "http://" + host + "//api/v1/me", "http://evil.example/api/v1/me", "http://" + host + "/api/v1/admin/users",
-			"http://user:pass@" + host + "/api/v1/me", "HTTP://" + host + "/api/v1/me", "http://" + host + "/../api/v1/me", "http://" + host,
-			"https://" + host + "/api/v1/me", "ftp://" + host + "/api/v1/me", "//" + host + "/api/v1/me", "http:/api/v1/me", "@" + host + "/api/v1/me",
+			"http://" + host + "/core/v1/me", "http://" + host + "//core/v1/me", "http://evil.example/core/v1/me", "http://" + host + "/api/v1/admin/users",
+			"http://user:pass@" + host + "/core/v1/me", "HTTP://" + host + "/core/v1/me", "http://" + host + "/../core/v1/me", "http://" + host,
+			"https://" + host + "/core/v1/me", "ftp://" + host + "/core/v1/me", "//" + host + "/core/v1/me", "http:/core/v1/me", "@" + host + "/core/v1/me",
 		} {
 			r := rawRequest(t, e, rawLine(e, "GET", target), "GET")
 			if r.closed || (r.status == 400 && strings.HasPrefix(r.header.Get("Content-Type"), "text/plain")) {
@@ -224,7 +224,7 @@ func TestDenyByDefaultAnonymous(t *testing.T) {
 		if r := rawRequest(t, e, "OPTIONS * HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n", "OPTIONS"); r.status != 200 && r.status != 401 && r.status != 400 {
 			t.Errorf("OPTIONS *: %d", r.status)
 		}
-		for _, line := range []string{"CONNECT /api/v1/me HTTP/1.1", "CONNECT " + host + " HTTP/1.1", "CONNECT evil.example:443 HTTP/1.1", "GET /api/v1/me HTTP/1.0", "GET /api/v1/me HTTP/0.9", "GET /api/v1/me HTTP/2.0", "GET /api/v1/me", "GET\t/api/v1/me\tHTTP/1.1"} {
+		for _, line := range []string{"CONNECT /api/v1/me HTTP/1.1", "CONNECT " + host + " HTTP/1.1", "CONNECT evil.example:443 HTTP/1.1", "GET /api/v1/me HTTP/1.0", "GET /api/v1/me HTTP/0.9", "GET /api/v1/me HTTP/2.0", "GET /core/v1/me", "GET\t/api/v1/me\tHTTP/1.1"} {
 			r := rawRequest(t, e, line+"\r\nHost: "+host+"\r\nConnection: close\r\n\r\n", "GET")
 			if r.closed {
 				continue
@@ -313,7 +313,7 @@ func TestDenyByDefaultAuthenticated(t *testing.T) {
 			for _, v := range []string{
 				p + "/", "/api/v1//" + strings.TrimPrefix(p, "/api/v1/"), strings.Replace(p, "/api/v1", "/API/V1", 1), strings.Replace(p, "/admin/", "/%61dmin/", 1),
 				strings.Replace(p, "/admin/", "/Admin/", 1), strings.Replace(p, "/admin/", "/admin%2F", 1), strings.Replace(p, "/admin/", "/./admin/", 1),
-				strings.Replace(p, "/api/v1/admin/", "/api/v1/me/../admin/", 1), p + ";x=1", p + "%2f", p + ".json", p + "?x=1",
+				strings.Replace(p, "/api/v1/admin/", "/core/v1/me/../admin/", 1), p + ";x=1", p + "%2f", p + ".json", p + "?x=1",
 				strings.Replace(p, "/admin/", "/admin/..;/admin/", 1), strings.Replace(p, "/api/v1/", "/api/v1/%2e%2e/v1/", 1),
 			} {
 				for _, tok := range []string{bob.AccessToken, alice.AccessToken} {
@@ -371,37 +371,37 @@ func TestDenyByDefaultAuthenticated(t *testing.T) {
 			want int // 200 or 401; 0 = report only
 		}
 		cases := []tc{
-			{"Bearer", []string{"Authorization", "Bearer " + tok}, "/api/v1/me", 200},
-			{"lower-case scheme", []string{"Authorization", "bearer " + tok}, "/api/v1/me", 0},
-			{"upper-case scheme", []string{"Authorization", "BEARER " + tok}, "/api/v1/me", 0},
-			{"two spaces", []string{"Authorization", "Bearer  " + tok}, "/api/v1/me", 0},
-			{"trailing space", []string{"Authorization", "Bearer " + tok + " "}, "/api/v1/me", 0},
-			{"trailing tab", []string{"Authorization", "Bearer " + tok + "\t"}, "/api/v1/me", 0},
-			{"tab after scheme", []string{"Authorization", "Bearer\t" + tok}, "/api/v1/me", 0},
-			{"tab and space", []string{"Authorization", "Bearer \t" + tok}, "/api/v1/me", 0},
-			{"token twice", []string{"Authorization", "Bearer " + tok + " " + tok}, "/api/v1/me", 0},
-			{"token with suffix", []string{"Authorization", "Bearer " + tok + "x"}, "/api/v1/me", 401},
-			{"token with comma", []string{"Authorization", "Bearer " + tok + ","}, "/api/v1/me", 401},
-			{"quoted token", []string{"Authorization", `Bearer "` + tok + `"`}, "/api/v1/me", 401},
-			{"Basic user:token", []string{"Authorization", basic("alice:" + tok)}, "/api/v1/me", 401},
-			{"Basic :token", []string{"Authorization", basic(":" + tok)}, "/api/v1/me", 401},
-			{"Basic token:", []string{"Authorization", basic(tok + ":")}, "/api/v1/me", 401},
-			{"Token scheme", []string{"Authorization", "Token " + tok}, "/api/v1/me", 401},
-			{"scheme only", []string{"Authorization", tok}, "/api/v1/me", 401},
-			{"two Authorization headers", []string{"Authorization", "Bearer " + tok, "Authorization", "Bearer " + tok}, "/api/v1/me", 401},
-			{"valid then junk", []string{"Authorization", "Bearer " + tok, "Authorization", "Bearer junk"}, "/api/v1/me", 401},
-			{"junk then valid", []string{"Authorization", "Bearer junk", "Authorization", "Bearer " + tok}, "/api/v1/me", 401},
-			{"X-Access-Token", []string{"X-Access-Token", tok}, "/api/v1/me", 401},
-			{"X-Auth-Token", []string{"X-Auth-Token", tok}, "/api/v1/me", 401},
-			{"Cookie access_token", []string{"Cookie", "access_token=" + tok}, "/api/v1/me", 401},
-			{"Cookie Authorization", []string{"Cookie", "Authorization=Bearer " + tok}, "/api/v1/me", 401},
+			{"Bearer", []string{"Authorization", "Bearer " + tok}, "/core/v1/me", 200},
+			{"lower-case scheme", []string{"Authorization", "bearer " + tok}, "/core/v1/me", 0},
+			{"upper-case scheme", []string{"Authorization", "BEARER " + tok}, "/core/v1/me", 0},
+			{"two spaces", []string{"Authorization", "Bearer  " + tok}, "/core/v1/me", 0},
+			{"trailing space", []string{"Authorization", "Bearer " + tok + " "}, "/core/v1/me", 0},
+			{"trailing tab", []string{"Authorization", "Bearer " + tok + "\t"}, "/core/v1/me", 0},
+			{"tab after scheme", []string{"Authorization", "Bearer\t" + tok}, "/core/v1/me", 0},
+			{"tab and space", []string{"Authorization", "Bearer \t" + tok}, "/core/v1/me", 0},
+			{"token twice", []string{"Authorization", "Bearer " + tok + " " + tok}, "/core/v1/me", 0},
+			{"token with suffix", []string{"Authorization", "Bearer " + tok + "x"}, "/core/v1/me", 401},
+			{"token with comma", []string{"Authorization", "Bearer " + tok + ","}, "/core/v1/me", 401},
+			{"quoted token", []string{"Authorization", `Bearer "` + tok + `"`}, "/core/v1/me", 401},
+			{"Basic user:token", []string{"Authorization", basic("alice:" + tok)}, "/core/v1/me", 401},
+			{"Basic :token", []string{"Authorization", basic(":" + tok)}, "/core/v1/me", 401},
+			{"Basic token:", []string{"Authorization", basic(tok + ":")}, "/core/v1/me", 401},
+			{"Token scheme", []string{"Authorization", "Token " + tok}, "/core/v1/me", 401},
+			{"scheme only", []string{"Authorization", tok}, "/core/v1/me", 401},
+			{"two Authorization headers", []string{"Authorization", "Bearer " + tok, "Authorization", "Bearer " + tok}, "/core/v1/me", 401},
+			{"valid then junk", []string{"Authorization", "Bearer " + tok, "Authorization", "Bearer junk"}, "/core/v1/me", 401},
+			{"junk then valid", []string{"Authorization", "Bearer junk", "Authorization", "Bearer " + tok}, "/core/v1/me", 401},
+			{"X-Access-Token", []string{"X-Access-Token", tok}, "/core/v1/me", 401},
+			{"X-Auth-Token", []string{"X-Auth-Token", tok}, "/core/v1/me", 401},
+			{"Cookie access_token", []string{"Cookie", "access_token=" + tok}, "/core/v1/me", 401},
+			{"Cookie Authorization", []string{"Cookie", "Authorization=Bearer " + tok}, "/core/v1/me", 401},
 			{"query access_token", nil, "/api/v1/me?access_token=" + tok, 401},
 			{"query token", nil, "/api/v1/me?token=" + tok, 401},
 			{"query bearer", nil, "/api/v1/me?bearer=" + tok, 401},
 			{"query Authorization", nil, "/api/v1/me?Authorization=Bearer+" + tok, 401},
 			{"query token on artwork", nil, "/api/v1/artwork/" + e.f.MatrixPosterID + "/small?access_token=" + tok, 401},
-			{"NUL in token", []string{"Authorization", "Bearer " + tok + "\x00"}, "/api/v1/me", 401},
-			{"CR in token", []string{"Authorization", "Bearer " + tok + "\rX: y"}, "/api/v1/me", 401},
+			{"NUL in token", []string{"Authorization", "Bearer " + tok + "\x00"}, "/core/v1/me", 401},
+			{"CR in token", []string{"Authorization", "Bearer " + tok + "\rX: y"}, "/core/v1/me", 401},
 		}
 		for _, c := range cases {
 			r := rawRequest(t, e, rawLine(e, "GET", c.path, c.hdr...), "GET")

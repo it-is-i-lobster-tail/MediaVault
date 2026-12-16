@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
 	"github.com/it-is-i-lobster-tail/mediavault/core/passkey"
 	"github.com/it-is-i-lobster-tail/mediavault/core/passkey/passkeytest"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api"
@@ -71,12 +72,12 @@ func cliDevice(m map[string]any, name string) map[string]any {
 }
 
 // emailLogin signs in a user with an email address through the HTTP API.
-func (e *env) emailLogin(email, device string) apigen.TokenSet {
+func (e *env) emailLogin(email, device string) coregen.TokenSet {
 	e.t.Helper()
-	var sr apigen.EmailStartResponse
-	e.mustJSON(e.do("POST", "/api/v1/auth/email/start", "", map[string]any{"email": email}), 202, &sr)
-	var ts apigen.TokenSet
-	e.mustJSON(e.do("POST", "/api/v1/auth/email/verify", "", cliDevice(map[string]any{
+	var sr coregen.EmailStartResponse
+	e.mustJSON(e.do("POST", "/core/v1/auth/email/start", "", map[string]any{"email": email}), 202, &sr)
+	var ts coregen.TokenSet
+	e.mustJSON(e.do("POST", "/core/v1/auth/email/verify", "", cliDevice(map[string]any{
 		"request_id": sr.RequestID, "email": email, "code": e.mail.code(strings.ToLower(email)),
 	}, device)), 200, &ts)
 	return ts
@@ -92,7 +93,7 @@ func (e *env) emailUser(email string) auth.User {
 }
 
 // registrationBody answers creation options with a software authenticator.
-func registrationBody(t *testing.T, a *passkeytest.Authenticator, start apigen.PasskeyRegistrationStartResponse, name string) map[string]any {
+func registrationBody(t *testing.T, a *passkeytest.Authenticator, start coregen.PasskeyRegistrationStartResponse, name string) map[string]any {
 	t.Helper()
 	ch, _ := passkeytest.Unb64(start.Options.Challenge)
 	uh, _ := passkeytest.Unb64(start.Options.UserID)
@@ -112,7 +113,7 @@ func registrationBody(t *testing.T, a *passkeytest.Authenticator, start apigen.P
 }
 
 // assertionBody answers request options with a software authenticator.
-func assertionBody(t *testing.T, a *passkeytest.Authenticator, start apigen.PasskeySignInStartResponse, device string) map[string]any {
+func assertionBody(t *testing.T, a *passkeytest.Authenticator, start coregen.PasskeySignInStartResponse, device string) map[string]any {
 	t.Helper()
 	ch, _ := passkeytest.Unb64(start.Options.Challenge)
 	as, err := a.Get(start.Options.RpID, ch)
@@ -126,24 +127,24 @@ func assertionBody(t *testing.T, a *passkeytest.Authenticator, start apigen.Pass
 	}}, device)
 }
 
-func (e *env) registerPasskey(tok, name string) (*passkeytest.Authenticator, apigen.Passkey) {
+func (e *env) registerPasskey(tok, name string) (*passkeytest.Authenticator, coregen.Passkey) {
 	e.t.Helper()
 	a, err := passkeytest.New(testOrigin)
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	var st apigen.PasskeyRegistrationStartResponse
-	e.mustJSON(e.do("POST", "/api/v1/auth/passkeys/register/start", tok, nil), 200, &st)
-	var pk apigen.Passkey
-	e.mustJSON(e.do("POST", "/api/v1/auth/passkeys/register/finish", tok, registrationBody(e.t, a, st, name)), 201, &pk)
+	var st coregen.PasskeyRegistrationStartResponse
+	e.mustJSON(e.do("POST", "/core/v1/auth/passkeys/register/start", tok, nil), 200, &st)
+	var pk coregen.Passkey
+	e.mustJSON(e.do("POST", "/core/v1/auth/passkeys/register/finish", tok, registrationBody(e.t, a, st, name)), 201, &pk)
 	return a, pk
 }
 
 func (e *env) passkeyLogin(a *passkeytest.Authenticator) result {
 	e.t.Helper()
-	var st apigen.PasskeySignInStartResponse
-	e.mustJSON(e.do("POST", "/api/v1/auth/passkey/start", "", nil), 200, &st)
-	return e.do("POST", "/api/v1/auth/passkey/finish", "", assertionBody(e.t, a, st, "phone"))
+	var st coregen.PasskeySignInStartResponse
+	e.mustJSON(e.do("POST", "/core/v1/auth/passkey/start", "", nil), 200, &st)
+	return e.do("POST", "/core/v1/auth/passkey/finish", "", assertionBody(e.t, a, st, "phone"))
 }
 
 // sameProblem: two problem answers that must be indistinguishable (all but
@@ -176,11 +177,11 @@ func TestSignInMethodsInServerInfo(t *testing.T) {
 	if si.SignIn.Email || si.SignIn.Passkey {
 		t.Fatalf("sign_in %+v", si.SignIn)
 	}
-	off.problem(off.do("POST", "/api/v1/auth/email/start", "", map[string]any{"email": "a@example.com"}), 404, "email_disabled")
-	off.problem(off.do("POST", "/api/v1/auth/email/verify", "", cliDevice(map[string]any{"email": "a@example.com", "code": "12345678"}, "x")), 404, "email_disabled")
-	off.problem(off.do("POST", "/api/v1/auth/passkey/start", "", nil), 404, "passkeys_disabled")
+	off.problem(off.do("POST", "/core/v1/auth/email/start", "", map[string]any{"email": "a@example.com"}), 404, "email_disabled")
+	off.problem(off.do("POST", "/core/v1/auth/email/verify", "", cliDevice(map[string]any{"email": "a@example.com", "code": "12345678"}, "x")), 404, "email_disabled")
+	off.problem(off.do("POST", "/core/v1/auth/passkey/start", "", nil), 404, "passkeys_disabled")
 	tok := off.signIn("sub-x", "X", "")
-	off.problem(off.do("POST", "/api/v1/auth/passkeys/register/start", tok.AccessToken, nil), 404, "passkeys_disabled")
+	off.problem(off.do("POST", "/core/v1/auth/passkeys/register/start", tok.AccessToken, nil), 404, "passkeys_disabled")
 }
 
 func TestEmailSignInHTTP(t *testing.T) {
@@ -190,13 +191,13 @@ func TestEmailSignInHTTP(t *testing.T) {
 	if ts.User.ID != u.ID || ts.Device.Name != "laptop" || ts.AccessToken == "" {
 		t.Fatalf("tokens %+v", ts)
 	}
-	e.mustJSON(e.do("GET", "/api/v1/me", ts.AccessToken, nil), 200, nil)
+	e.mustJSON(e.do("GET", "/core/v1/me", ts.AccessToken, nil), 200, nil)
 
 	// The start answer has the same shape for an unknown address: only the
 	// request id differs, and it is as long.
-	known := e.do("POST", "/api/v1/auth/email/start", "", map[string]any{"email": "ada@example.com"})
-	unknown := e.do("POST", "/api/v1/auth/email/start", "", map[string]any{"email": "nobody@example.com"})
-	var ks, us apigen.EmailStartResponse
+	known := e.do("POST", "/core/v1/auth/email/start", "", map[string]any{"email": "ada@example.com"})
+	unknown := e.do("POST", "/core/v1/auth/email/start", "", map[string]any{"email": "nobody@example.com"})
+	var ks, us coregen.EmailStartResponse
 	if known.status != 202 || unknown.status != 202 || json.Unmarshal(known.body, &ks) != nil || json.Unmarshal(unknown.body, &us) != nil ||
 		len(ks.RequestID) != 43 || len(us.RequestID) != 43 || ks.RequestID == us.RequestID ||
 		strings.Replace(string(known.body), ks.RequestID, "", 1) != strings.Replace(string(unknown.body), us.RequestID, "", 1) {
@@ -207,25 +208,25 @@ func TestEmailSignInHTTP(t *testing.T) {
 	if e.mail.code("ada@example.com") == wrongCode {
 		wrongCode = "11111111"
 	}
-	a := e.do("POST", "/api/v1/auth/email/verify", "", cliDevice(map[string]any{"request_id": ks.RequestID, "email": "ada@example.com", "code": wrongCode}, "x"))
-	b := e.do("POST", "/api/v1/auth/email/verify", "", cliDevice(map[string]any{"request_id": us.RequestID, "email": "nobody@example.com", "code": "12345678"}, "x"))
-	c := e.do("POST", "/api/v1/auth/email/verify", "", cliDevice(map[string]any{"request_id": us.RequestID, "email": "never@example.com", "code": "12345678"}, "x"))
-	d := e.do("POST", "/api/v1/auth/email/verify", "", cliDevice(map[string]any{"request_id": "nope", "email": "ada@example.com", "code": e.mail.code("ada@example.com")}, "x"))
+	a := e.do("POST", "/core/v1/auth/email/verify", "", cliDevice(map[string]any{"request_id": ks.RequestID, "email": "ada@example.com", "code": wrongCode}, "x"))
+	b := e.do("POST", "/core/v1/auth/email/verify", "", cliDevice(map[string]any{"request_id": us.RequestID, "email": "nobody@example.com", "code": "12345678"}, "x"))
+	c := e.do("POST", "/core/v1/auth/email/verify", "", cliDevice(map[string]any{"request_id": us.RequestID, "email": "never@example.com", "code": "12345678"}, "x"))
+	d := e.do("POST", "/core/v1/auth/email/verify", "", cliDevice(map[string]any{"request_id": "nope", "email": "ada@example.com", "code": e.mail.code("ada@example.com")}, "x"))
 	e.problem(a, 401, "invalid_email_code")
 	sameProblem(t, a, b)
 	sameProblem(t, a, c)
 	sameProblem(t, a, d)
 	// Without the request id the code is refused like any wrong one.
-	sameProblem(t, a, e.do("POST", "/api/v1/auth/email/verify", "", cliDevice(map[string]any{"email": "ada@example.com", "code": e.mail.code("ada@example.com")}, "x")))
+	sameProblem(t, a, e.do("POST", "/core/v1/auth/email/verify", "", cliDevice(map[string]any{"email": "ada@example.com", "code": e.mail.code("ada@example.com")}, "x")))
 	// The right code under its request id works, from any client address.
-	ok := e.do("POST", "/api/v1/auth/email/verify", "", cliDevice(map[string]any{"request_id": ks.RequestID, "email": "ada@example.com", "code": e.mail.code("ada@example.com")}, "y"))
+	ok := e.do("POST", "/core/v1/auth/email/verify", "", cliDevice(map[string]any{"request_id": ks.RequestID, "email": "ada@example.com", "code": e.mail.code("ada@example.com")}, "y"))
 	e.mustJSON(ok, 200, nil)
 	if a.header.Get("WWW-Authenticate") != b.header.Get("WWW-Authenticate") {
 		t.Fatal("headers differ")
 	}
 	// A malformed body is a 400, not an oracle.
-	e.problem(e.do("POST", "/api/v1/auth/email/start", "", map[string]any{"email": "a@example.com", "extra": 1}), 400, "invalid_request")
-	e.problem(e.do("POST", "/api/v1/auth/email/start", "", map[string]any{"email": "a\r\nBcc: x@example.com"}), 400, "invalid_request")
+	e.problem(e.do("POST", "/core/v1/auth/email/start", "", map[string]any{"email": "a@example.com", "extra": 1}), 400, "invalid_request")
+	e.problem(e.do("POST", "/core/v1/auth/email/start", "", map[string]any{"email": "a\r\nBcc: x@example.com"}), 400, "invalid_request")
 }
 
 func TestEmailRateLimitsHTTP(t *testing.T) {
@@ -233,17 +234,17 @@ func TestEmailRateLimitsHTTP(t *testing.T) {
 	e := newEnv(t, envOpts{limits: &lim})
 	// Per IP: different addresses from one client.
 	for i := range 3 {
-		e.mustJSON(e.do("POST", "/api/v1/auth/email/start", "", map[string]any{"email": strings.Repeat("a", i+1) + "@example.com"}), 202, nil)
+		e.mustJSON(e.do("POST", "/core/v1/auth/email/start", "", map[string]any{"email": strings.Repeat("a", i+1) + "@example.com"}), 202, nil)
 	}
-	r := e.do("POST", "/api/v1/auth/email/start", "", map[string]any{"email": "z@example.com"})
+	r := e.do("POST", "/core/v1/auth/email/start", "", map[string]any{"email": "z@example.com"})
 	e.problem(r, 429, "rate_limited")
 	if r.header.Get("Retry-After") == "" {
 		t.Fatal("no Retry-After")
 	}
 	for range 3 {
-		e.do("POST", "/api/v1/auth/email/verify", "", cliDevice(map[string]any{"email": "q@example.com", "code": "1"}, "x"))
+		e.do("POST", "/core/v1/auth/email/verify", "", cliDevice(map[string]any{"email": "q@example.com", "code": "1"}, "x"))
 	}
-	e.problem(e.do("POST", "/api/v1/auth/email/verify", "", cliDevice(map[string]any{"email": "q@example.com", "code": "1"}, "x")), 429, "rate_limited")
+	e.problem(e.do("POST", "/core/v1/auth/email/verify", "", cliDevice(map[string]any{"email": "q@example.com", "code": "1"}, "x")), 429, "rate_limited")
 
 	// No limit per address: past the per-IP limit nothing answers 429,
 	// whatever is done to one address (its silent ceilings answer 202).
@@ -251,7 +252,7 @@ func TestEmailRateLimitsHTTP(t *testing.T) {
 	e2.emailUser("ada@example.com")
 	for _, addr := range []string{"ada@example.com", "ghost@example.com"} {
 		for range 40 {
-			e2.mustJSON(e2.do("POST", "/api/v1/auth/email/start", "", map[string]any{"email": addr}), 202, nil)
+			e2.mustJSON(e2.do("POST", "/core/v1/auth/email/start", "", map[string]any{"email": addr}), 202, nil)
 		}
 	}
 }
@@ -263,8 +264,8 @@ func TestPasskeyHTTP(t *testing.T) {
 	e.emailUser("bob@example.com")
 	bTok := e.emailLogin("bob@example.com", "laptop")
 
-	var st apigen.PasskeyRegistrationStartResponse
-	e.mustJSON(e.do("POST", "/api/v1/auth/passkeys/register/start", aTok.AccessToken, nil), 200, &st)
+	var st coregen.PasskeyRegistrationStartResponse
+	e.mustJSON(e.do("POST", "/core/v1/auth/passkeys/register/start", aTok.AccessToken, nil), 200, &st)
 	o := st.Options
 	if o.RpID != testRPID || o.ResidentKey != "required" || o.UserVerification != "preferred" || o.Attestation != "none" ||
 		len(o.Algorithms) == 0 || o.TimeoutMs != 300000 || o.UserID != passkeytest.B64([]byte(alice.ID)) || o.UserName != "alice@example.com" {
@@ -275,14 +276,14 @@ func TestPasskeyHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Bob cannot finish Alice's ceremony.
-	e.problem(e.do("POST", "/api/v1/auth/passkeys/register/finish", bTok.AccessToken, registrationBody(t, a, st, "")), 401, "passkey_failed")
+	e.problem(e.do("POST", "/core/v1/auth/passkeys/register/finish", bTok.AccessToken, registrationBody(t, a, st, "")), 401, "passkey_failed")
 	// The ceremony was used up by that attempt.
-	e.problem(e.do("POST", "/api/v1/auth/passkeys/register/finish", aTok.AccessToken, registrationBody(t, a, st, "")), 401, "passkey_failed")
+	e.problem(e.do("POST", "/core/v1/auth/passkeys/register/finish", aTok.AccessToken, registrationBody(t, a, st, "")), 401, "passkey_failed")
 	// Bad base64 is a 400 naming the field.
-	e.mustJSON(e.do("POST", "/api/v1/auth/passkeys/register/start", aTok.AccessToken, nil), 200, &st)
+	e.mustJSON(e.do("POST", "/core/v1/auth/passkeys/register/start", aTok.AccessToken, nil), 200, &st)
 	bad := registrationBody(t, a, st, "")
 	bad["credential"].(map[string]any)["attestation_object"] = "***"
-	if r := e.problem(e.do("POST", "/api/v1/auth/passkeys/register/finish", aTok.AccessToken, bad), 400, "invalid_request"); r.Detail == nil || !strings.Contains(*r.Detail, "attestation_object") {
+	if r := e.problem(e.do("POST", "/core/v1/auth/passkeys/register/finish", aTok.AccessToken, bad), 400, "invalid_request"); r.Detail == nil || !strings.Contains(*r.Detail, "attestation_object") {
 		t.Fatalf("detail %v", r.Detail)
 	}
 
@@ -292,7 +293,7 @@ func TestPasskeyHTTP(t *testing.T) {
 	}
 	b, _ := e.registerPasskey(bTok.AccessToken, "")
 
-	var ts apigen.TokenSet
+	var ts coregen.TokenSet
 	e.mustJSON(e.passkeyLogin(a), 200, &ts)
 	if ts.User.ID != alice.ID || ts.Device.Name != "phone" {
 		t.Fatalf("passkey sign-in %+v", ts.User)
@@ -303,16 +304,16 @@ func TestPasskeyHTTP(t *testing.T) {
 	}
 
 	// A's credential presented with B's user handle.
-	var ls apigen.PasskeySignInStartResponse
-	e.mustJSON(e.do("POST", "/api/v1/auth/passkey/start", "", nil), 200, &ls)
+	var ls coregen.PasskeySignInStartResponse
+	e.mustJSON(e.do("POST", "/core/v1/auth/passkey/start", "", nil), 200, &ls)
 	body := assertionBody(t, a, ls, "x")
 	body["credential"].(map[string]any)["user_handle"] = passkeytest.B64([]byte(ts.User.ID))
-	e.problem(e.do("POST", "/api/v1/auth/passkey/finish", "", body), 401, "passkey_failed")
+	e.problem(e.do("POST", "/core/v1/auth/passkey/finish", "", body), 401, "passkey_failed")
 	// Replay of a finished ceremony.
-	e.mustJSON(e.do("POST", "/api/v1/auth/passkey/start", "", nil), 200, &ls)
+	e.mustJSON(e.do("POST", "/core/v1/auth/passkey/start", "", nil), 200, &ls)
 	body = assertionBody(t, a, ls, "x")
-	e.mustJSON(e.do("POST", "/api/v1/auth/passkey/finish", "", body), 200, nil)
-	replay := e.do("POST", "/api/v1/auth/passkey/finish", "", body)
+	e.mustJSON(e.do("POST", "/core/v1/auth/passkey/finish", "", body), 200, nil)
+	replay := e.do("POST", "/core/v1/auth/passkey/finish", "", body)
 	e.problem(replay, 401, "passkey_failed")
 	// Wrong origin and a regressed counter answer the same.
 	a.Origin = "https://evil.test"
@@ -322,24 +323,24 @@ func TestPasskeyHTTP(t *testing.T) {
 	sameProblem(t, replay, e.passkeyLogin(a))
 
 	// List, rename and delete own passkeys only.
-	var page apigen.PasskeyPage
-	e.mustJSON(e.do("GET", "/api/v1/auth/passkeys", aTok.AccessToken, nil), 200, &page)
+	var page coregen.PasskeyPage
+	e.mustJSON(e.do("GET", "/core/v1/auth/passkeys", aTok.AccessToken, nil), 200, &page)
 	if len(page.Items) != 1 || page.Items[0].ID != pk.ID || page.Items[0].LastUsedAt == nil {
 		t.Fatalf("list %+v", page)
 	}
-	e.mustJSON(e.do("GET", "/api/v1/auth/passkeys", bTok.AccessToken, nil), 200, &page)
+	e.mustJSON(e.do("GET", "/core/v1/auth/passkeys", bTok.AccessToken, nil), 200, &page)
 	if len(page.Items) != 1 || page.Items[0].ID == pk.ID {
 		t.Fatalf("bob's list %+v", page)
 	}
-	e.problem(e.do("PATCH", "/api/v1/auth/passkeys/"+pk.ID, bTok.AccessToken, map[string]any{"name": "mine"}), 404, "not_found")
-	e.problem(e.do("DELETE", "/api/v1/auth/passkeys/"+pk.ID, bTok.AccessToken, nil), 404, "not_found")
-	e.problem(e.do("PATCH", "/api/v1/auth/passkeys/"+pk.ID, aTok.AccessToken, map[string]any{"name": " "}), 400, "invalid_request")
-	var renamed apigen.Passkey
-	e.mustJSON(e.do("PATCH", "/api/v1/auth/passkeys/"+pk.ID, aTok.AccessToken, map[string]any{"name": "Work laptop"}), 200, &renamed)
+	e.problem(e.do("PATCH", "/core/v1/auth/passkeys/"+pk.ID, bTok.AccessToken, map[string]any{"name": "mine"}), 404, "not_found")
+	e.problem(e.do("DELETE", "/core/v1/auth/passkeys/"+pk.ID, bTok.AccessToken, nil), 404, "not_found")
+	e.problem(e.do("PATCH", "/core/v1/auth/passkeys/"+pk.ID, aTok.AccessToken, map[string]any{"name": " "}), 400, "invalid_request")
+	var renamed coregen.Passkey
+	e.mustJSON(e.do("PATCH", "/core/v1/auth/passkeys/"+pk.ID, aTok.AccessToken, map[string]any{"name": "Work laptop"}), 200, &renamed)
 	if renamed.Name != "Work laptop" {
 		t.Fatalf("renamed %+v", renamed)
 	}
-	if r := e.do("DELETE", "/api/v1/auth/passkeys/"+pk.ID, aTok.AccessToken, nil); r.status != 204 {
+	if r := e.do("DELETE", "/core/v1/auth/passkeys/"+pk.ID, aTok.AccessToken, nil); r.status != 204 {
 		t.Fatalf("delete %d %s", r.status, r.body)
 	}
 	a.SignCount = 1000
@@ -353,15 +354,15 @@ func TestPairingHTTP(t *testing.T) {
 	e.emailUser("bob@example.com")
 	bTok := e.emailLogin("bob@example.com", "phone")
 
-	var st apigen.PairStartResponse
-	e.mustJSON(e.do("POST", "/api/v1/auth/pair/start", "", map[string]any{"device_name": "Living room", "device_platform": "tvos", "app_version": "1.2"}), 200, &st)
+	var st coregen.PairStartResponse
+	e.mustJSON(e.do("POST", "/core/v1/auth/pair/start", "", map[string]any{"device_name": "Living room", "device_platform": "tvos", "app_version": "1.2"}), 200, &st)
 	if len(st.UserCode) != 9 || st.ExpiresInMs != 600000 || st.IntervalMs != 50 || len(st.DeviceCode) != 43 {
 		t.Fatalf("start %+v", st)
 	}
 	poll := func() result {
-		return e.do("POST", "/api/v1/auth/pair/poll", "", map[string]any{"device_code": st.DeviceCode})
+		return e.do("POST", "/core/v1/auth/pair/poll", "", map[string]any{"device_code": st.DeviceCode})
 	}
-	var pr apigen.PairPollResponse
+	var pr coregen.PairPollResponse
 	e.mustJSON(poll(), 200, &pr)
 	if pr.Status != "pending" || pr.Tokens != nil {
 		t.Fatalf("poll %+v", pr)
@@ -371,32 +372,32 @@ func TestPairingHTTP(t *testing.T) {
 	if r.header.Get("Retry-After") == "" {
 		t.Fatal("no Retry-After on a fast poll")
 	}
-	var req apigen.PairRequest
-	e.mustJSON(e.do("POST", "/api/v1/auth/pair/lookup", aTok.AccessToken, map[string]any{"user_code": strings.ToLower(st.UserCode)}), 200, &req)
+	var req coregen.PairRequest
+	e.mustJSON(e.do("POST", "/core/v1/auth/pair/lookup", aTok.AccessToken, map[string]any{"user_code": strings.ToLower(st.UserCode)}), 200, &req)
 	if req.DeviceName != "Living room" || req.DevicePlatform != "tvos" || req.AppVersion == nil || *req.AppVersion != "1.2" {
 		t.Fatalf("lookup %+v", req)
 	}
-	if r := e.do("POST", "/api/v1/auth/pair/approve", aTok.AccessToken, map[string]any{"user_code": st.UserCode}); r.status != 204 {
+	if r := e.do("POST", "/core/v1/auth/pair/approve", aTok.AccessToken, map[string]any{"user_code": st.UserCode}); r.status != 204 {
 		t.Fatalf("approve %d %s", r.status, r.body)
 	}
-	e.problem(e.do("POST", "/api/v1/auth/pair/deny", bTok.AccessToken, map[string]any{"user_code": st.UserCode}), 404, "invalid_pairing_code")
+	e.problem(e.do("POST", "/core/v1/auth/pair/deny", bTok.AccessToken, map[string]any{"user_code": st.UserCode}), 404, "invalid_pairing_code")
 	time.Sleep(60 * time.Millisecond)
 	e.mustJSON(poll(), 200, &pr)
 	if pr.Status != "approved" || pr.Tokens == nil || pr.Tokens.User.ID != alice.ID || pr.Tokens.Device.Name != "Living room" || pr.Tokens.Device.ID == aTok.Device.ID {
 		t.Fatalf("approved %+v", pr)
 	}
-	e.mustJSON(e.do("GET", "/api/v1/me", pr.Tokens.AccessToken, nil), 200, nil)
+	e.mustJSON(e.do("GET", "/core/v1/me", pr.Tokens.AccessToken, nil), 200, nil)
 	// Delivered once.
 	time.Sleep(60 * time.Millisecond)
-	pr = apigen.PairPollResponse{}
+	pr = coregen.PairPollResponse{}
 	e.mustJSON(poll(), 200, &pr)
 	if pr.Status != "expired" || pr.Tokens != nil {
 		t.Fatalf("second delivery %+v", pr)
 	}
 
 	// Denied.
-	e.mustJSON(e.do("POST", "/api/v1/auth/pair/start", "", map[string]any{"device_name": "TV", "device_platform": "tvos"}), 200, &st)
-	if r := e.do("POST", "/api/v1/auth/pair/deny", bTok.AccessToken, map[string]any{"user_code": st.UserCode}); r.status != 204 {
+	e.mustJSON(e.do("POST", "/core/v1/auth/pair/start", "", map[string]any{"device_name": "TV", "device_platform": "tvos"}), 200, &st)
+	if r := e.do("POST", "/core/v1/auth/pair/deny", bTok.AccessToken, map[string]any{"user_code": st.UserCode}); r.status != 204 {
 		t.Fatalf("deny %d", r.status)
 	}
 	e.mustJSON(poll(), 200, &pr)
@@ -404,15 +405,15 @@ func TestPairingHTTP(t *testing.T) {
 		t.Fatalf("denied %+v", pr)
 	}
 	// Malformed device code.
-	e.problem(e.do("POST", "/api/v1/auth/pair/poll", "", map[string]any{"device_code": "nope"}), 400, "invalid_request")
+	e.problem(e.do("POST", "/core/v1/auth/pair/poll", "", map[string]any{"device_code": "nope"}), 400, "invalid_request")
 
 	// Wrong codes: Bob is limited, Alice still pairs.
-	e.mustJSON(e.do("POST", "/api/v1/auth/pair/start", "", map[string]any{"device_name": "TV", "device_platform": "tvos"}), 200, &st)
+	e.mustJSON(e.do("POST", "/core/v1/auth/pair/start", "", map[string]any{"device_name": "TV", "device_platform": "tvos"}), 200, &st)
 	// Bob's deny of the decided code above was his first miss.
 	for range 9 {
-		e.problem(e.do("POST", "/api/v1/auth/pair/lookup", bTok.AccessToken, map[string]any{"user_code": "CCCC-CCCC"}), 404, "invalid_pairing_code")
+		e.problem(e.do("POST", "/core/v1/auth/pair/lookup", bTok.AccessToken, map[string]any{"user_code": "CCCC-CCCC"}), 404, "invalid_pairing_code")
 	}
-	e.problem(e.do("POST", "/api/v1/auth/pair/approve", bTok.AccessToken, map[string]any{"user_code": st.UserCode}), 429, "rate_limited")
+	e.problem(e.do("POST", "/core/v1/auth/pair/approve", bTok.AccessToken, map[string]any{"user_code": st.UserCode}), 429, "rate_limited")
 	// The pairing survives the guesses (auth tests check that another
 	// user on another address is not limited).
 	var n int

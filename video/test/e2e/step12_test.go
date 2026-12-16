@@ -252,8 +252,8 @@ func stepEmailCodes(t *testing.T, st *stack) {
 		}
 		// The same start answer but for the request id, which is as long
 		// (a third code for erin).
-		known := st.rawAPI("", "POST", "/api/v1/auth/email/start", map[string]string{"email": addr})
-		unknown := st.rawAPI("", "POST", "/api/v1/auth/email/start", map[string]string{"email": nobody})
+		known := st.rawAPI("", "POST", "/core/v1/auth/email/start", map[string]string{"email": addr})
+		unknown := st.rawAPI("", "POST", "/core/v1/auth/email/start", map[string]string{"email": nobody})
 		var ks, us struct {
 			RequestID string `json:"request_id"`
 		}

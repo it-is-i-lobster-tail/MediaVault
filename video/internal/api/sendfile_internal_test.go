@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
 )
 
 // readFromRecorder is a ResponseWriter whose ReadFrom records what it was
@@ -52,15 +54,15 @@ func TestDirectPlayReachesSendfile(t *testing.T) {
 			}
 			defer f.Close()
 			base := &readFromRecorder{ResponseRecorder: httptest.NewRecorder()}
-			rec := &statusRecorder{ResponseWriter: base}
+			rec := httpapi.NewRecorder(base)
 			dw := &deadlineWriter{ResponseWriter: rec, rc: http.NewResponseController(rec)}
 			req := httptest.NewRequest("GET", "/x", nil)
 			if rng.header != "" {
 				req.Header.Set("Range", rng.header)
 			}
 			http.ServeContent(dw, req, "", time.Unix(1, 0), f)
-			if base.Code != rng.status || rec.status != rng.status {
-				t.Fatalf("status %d (recorded %d), want %d", base.Code, rec.status, rng.status)
+			if base.Code != rng.status || rec.Status() != rng.status {
+				t.Fatalf("status %d (recorded %d), want %d", base.Code, rec.Status(), rng.status)
 			}
 			if len(base.sources) < 2 {
 				t.Fatalf("%d ReadFrom calls, want the file in directChunk pieces", len(base.sources))
@@ -78,8 +80,8 @@ func TestDirectPlayReachesSendfile(t *testing.T) {
 			if got := base.Body.Bytes(); string(got) != string(want) {
 				t.Fatalf("body is %d bytes, want %d (the requested range)", len(got), len(want))
 			}
-			if dw.written.Load() != int64(len(want)) || rec.bytes != int64(len(want)) {
-				t.Fatalf("counted %d / %d bytes, want %d", dw.written.Load(), rec.bytes, len(want))
+			if dw.written.Load() != int64(len(want)) || rec.Bytes() != int64(len(want)) {
+				t.Fatalf("counted %d / %d bytes, want %d", dw.written.Load(), rec.Bytes(), len(want))
 			}
 		})
 	}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
 	"github.com/it-is-i-lobster-tail/mediavault/core/mail"
 	"github.com/it-is-i-lobster-tail/mediavault/core/mail/mailtest"
 	"github.com/it-is-i-lobster-tail/mediavault/core/passkey/passkeytest"
@@ -79,11 +80,11 @@ func TestX6EmailNoEnumerationOracle(t *testing.T) {
 	var first result
 	ids := map[string]string{}
 	for i, a := range addrs {
-		r := e.do("POST", "/api/v1/auth/email/start", "", map[string]any{"email": a})
+		r := e.do("POST", "/core/v1/auth/email/start", "", map[string]any{"email": a})
 		if r.status != 202 {
 			t.Fatalf("%s: %d %s", a, r.status, r.body)
 		}
-		var sr apigen.EmailStartResponse
+		var sr coregen.EmailStartResponse
 		if err := json.Unmarshal(r.body, &sr); err != nil || len(sr.RequestID) != 43 {
 			t.Fatalf("%s: request id %q %v", a, sr.RequestID, err)
 		}
@@ -114,7 +115,7 @@ func TestX6EmailNoEnumerationOracle(t *testing.T) {
 		if id == "" {
 			id = ids["known@example.com"] // another address under a real request id
 		}
-		r := e.do("POST", "/api/v1/auth/email/verify", "", cliDevice(map[string]any{"request_id": id, "email": a, "code": c}, "x"))
+		r := e.do("POST", "/core/v1/auth/email/verify", "", cliDevice(map[string]any{"request_id": id, "email": a, "code": c}, "x"))
 		e.problem(r, 401, "invalid_email_code")
 		if i == 0 {
 			ref = r
@@ -126,7 +127,7 @@ func TestX6EmailNoEnumerationOracle(t *testing.T) {
 	}
 	// Code formats that are never valid answer the same, not 400.
 	for i, c := range []string{"", " ", "1234567", "123456789", "abcdefgh", "１２３４５６７８", "1234-5678", strings.Repeat("9", 5000)} {
-		r := e.do("POST", "/api/v1/auth/email/verify", "", cliDevice(map[string]any{"request_id": ids["ghost@example.com"], "email": fmt.Sprintf("fmt%d@example.com", i), "code": c}, "x"))
+		r := e.do("POST", "/core/v1/auth/email/verify", "", cliDevice(map[string]any{"request_id": ids["ghost@example.com"], "email": fmt.Sprintf("fmt%d@example.com", i), "code": c}, "x"))
 		if r.status != 401 && r.status != 400 {
 			t.Errorf("code %.10q: %d", c, r.status)
 		}
@@ -135,7 +136,7 @@ func TestX6EmailNoEnumerationOracle(t *testing.T) {
 		}
 	}
 	// Disabled user's valid code: consumed, same 401.
-	e.mustJSON(e.do("POST", "/api/v1/auth/email/start", "", map[string]any{"email": "known@example.com"}), 202, nil)
+	e.mustJSON(e.do("POST", "/core/v1/auth/email/start", "", map[string]any{"email": "known@example.com"}), 202, nil)
 }
 
 // Gross timing: known and unknown addresses cost the same to within a
@@ -148,7 +149,7 @@ func TestX6EmailTimingEnvelope(t *testing.T) {
 		for range 3 {
 			s := time.Now()
 			for range 40 {
-				e.do("POST", "/api/v1/auth/email/start", "", map[string]any{"email": addr})
+				e.do("POST", "/core/v1/auth/email/start", "", map[string]any{"email": addr})
 			}
 			if d := time.Since(s); d < best {
 				best = d
@@ -165,7 +166,7 @@ func TestX6EmailTimingEnvelope(t *testing.T) {
 		for range 3 {
 			s := time.Now()
 			for range 40 {
-				e.do("POST", "/api/v1/auth/email/verify", "", cliDevice(map[string]any{"request_id": id, "email": addr, "code": "00000000"}, "x"))
+				e.do("POST", "/core/v1/auth/email/verify", "", cliDevice(map[string]any{"request_id": id, "email": addr, "code": "00000000"}, "x"))
 			}
 			if d := time.Since(s); d < best {
 				best = d
@@ -177,8 +178,8 @@ func TestX6EmailTimingEnvelope(t *testing.T) {
 	// without rows: the cheap path, for both addresses alike) and a real
 	// row for each, made before the ceiling by a second env.
 	startID := func(e *env, addr string) string {
-		var sr apigen.EmailStartResponse
-		e.mustJSON(e.do("POST", "/api/v1/auth/email/start", "", map[string]any{"email": addr}), 202, &sr)
+		var sr coregen.EmailStartResponse
+		e.mustJSON(e.do("POST", "/core/v1/auth/email/start", "", map[string]any{"email": addr}), 202, &sr)
 		return sr.RequestID
 	}
 	e2 := newEnv(t, envOpts{limits: noLimits()})
@@ -220,7 +221,7 @@ func TestX6EmailRelayTroubleDoesNotShowInAnswers(t *testing.T) {
 	var ref result
 	for i := range 40 {
 		addr := fmt.Sprintf("u%d@example.com", i%12) // some known, some not
-		r := e.do("POST", "/api/v1/auth/email/start", "", map[string]any{"email": addr})
+		r := e.do("POST", "/core/v1/auth/email/start", "", map[string]any{"email": addr})
 		if r.status != 202 {
 			t.Fatalf("start %d: %d %s", i, r.status, r.body)
 		}
@@ -284,18 +285,18 @@ func TestX6PasskeyResponsesFreeOfKeyMaterial(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var st apigen.PasskeyRegistrationStartResponse
-	startR := e.do("POST", "/api/v1/auth/passkeys/register/start", tok.AccessToken, nil)
+	var st coregen.PasskeyRegistrationStartResponse
+	startR := e.do("POST", "/core/v1/auth/passkeys/register/start", tok.AccessToken, nil)
 	e.mustJSON(startR, 200, &st)
-	finish := e.do("POST", "/api/v1/auth/passkeys/register/finish", tok.AccessToken, registrationBody(t, a, st, "k"))
+	finish := e.do("POST", "/core/v1/auth/passkeys/register/finish", tok.AccessToken, registrationBody(t, a, st, "k"))
 	if finish.status != 201 {
 		t.Fatalf("%d %s", finish.status, finish.body)
 	}
-	list := e.do("GET", "/api/v1/auth/passkeys", tok.AccessToken, nil)
-	var ss apigen.PasskeySignInStartResponse
-	startL := e.do("POST", "/api/v1/auth/passkey/start", "", nil)
+	list := e.do("GET", "/core/v1/auth/passkeys", tok.AccessToken, nil)
+	var ss coregen.PasskeySignInStartResponse
+	startL := e.do("POST", "/core/v1/auth/passkey/start", "", nil)
 	e.mustJSON(startL, 200, &ss)
-	signin := e.do("POST", "/api/v1/auth/passkey/finish", "", assertionBody(t, a, ss, "phone"))
+	signin := e.do("POST", "/core/v1/auth/passkey/finish", "", assertionBody(t, a, ss, "phone"))
 	pub, _ := a.Key.PublicKey.ECDH()
 	raw := pub.Bytes()
 	needles := [][]byte{[]byte(passkeytest.B64(raw[1:33])), []byte(passkeytest.B64(raw[33:65])), []byte(passkeytest.B64(raw)), raw[1:33]}
@@ -324,7 +325,7 @@ func TestX6PasskeyHostileInputs(t *testing.T) {
 	// Garbage ids are 404 (not 400 or 500) for other people's and none.
 	for _, id := range []string{"x", strings.Repeat("a", 500), "%00", "..%2f..", "00000000-0000-4000-8000-000000000000", "' OR 1=1 --"} {
 		for _, m := range []string{"PATCH", "DELETE"} {
-			r := e.do(m, "/api/v1/auth/passkeys/"+id, tok.AccessToken, map[string]any{"name": "n"})
+			r := e.do(m, "/core/v1/auth/passkeys/"+id, tok.AccessToken, map[string]any{"name": "n"})
 			if r.status != 404 {
 				t.Errorf("%s %.20q: %d %s", m, id, r.status, r.body)
 			}
@@ -332,7 +333,7 @@ func TestX6PasskeyHostileInputs(t *testing.T) {
 	}
 	// Hostile names over HTTP.
 	for _, n := range []string{"a\nb", "a\u0000b", strings.Repeat("x", 65), strings.Repeat("é", 100)} {
-		r := e.do("PATCH", "/api/v1/auth/passkeys/"+pk.ID, tok.AccessToken, map[string]any{"name": n})
+		r := e.do("PATCH", "/core/v1/auth/passkeys/"+pk.ID, tok.AccessToken, map[string]any{"name": n})
 		if r.status != 400 {
 			t.Errorf("name %.10q: %d", n, r.status)
 		}
@@ -343,7 +344,7 @@ func TestX6PasskeyHostileInputs(t *testing.T) {
 		map[string]any{"ceremony_id": strings.Repeat("c", 100000), "credential": map[string]any{}},
 		map[string]any{"ceremony_id": "x", "credential": map[string]any{"id": strings.Repeat("A", 100000), "client_data_json": "", "attestation_object": ""}},
 	} {
-		for _, path := range []string{"/api/v1/auth/passkeys/register/finish", "/api/v1/auth/passkey/finish"} {
+		for _, path := range []string{"/core/v1/auth/passkeys/register/finish", "/core/v1/auth/passkey/finish"} {
 			r := e.do("POST", path, tok.AccessToken, b)
 			if r.status >= 500 {
 				t.Errorf("%s: %d %.80s", path, r.status, r.body)
@@ -352,12 +353,12 @@ func TestX6PasskeyHostileInputs(t *testing.T) {
 	}
 	// Truncated and mangled registration.
 	a, _ := passkeytest.New(testOrigin)
-	var st apigen.PasskeyRegistrationStartResponse
-	e.mustJSON(e.do("POST", "/api/v1/auth/passkeys/register/start", tok.AccessToken, nil), 200, &st)
+	var st coregen.PasskeyRegistrationStartResponse
+	e.mustJSON(e.do("POST", "/core/v1/auth/passkeys/register/start", tok.AccessToken, nil), 200, &st)
 	body := registrationBody(t, a, st, "")
 	att := body["credential"].(map[string]any)["attestation_object"].(string)
 	body["credential"].(map[string]any)["attestation_object"] = att[:len(att)/2]
-	if r := e.do("POST", "/api/v1/auth/passkeys/register/finish", tok.AccessToken, body); r.status != 401 {
+	if r := e.do("POST", "/core/v1/auth/passkeys/register/finish", tok.AccessToken, body); r.status != 401 {
 		t.Errorf("truncated attestation: %d %s", r.status, r.body)
 	}
 }
@@ -374,20 +375,20 @@ func TestX6AccessMatrixNewRoutes(t *testing.T) {
 		anon, user   []int // acceptable statuses
 	}
 	routes := []rt{
-		{"POST", "/api/v1/auth/email/start", map[string]any{"email": "z@example.com"}, true, []int{202}, []int{202}},
-		{"POST", "/api/v1/auth/email/verify", cliDevice(map[string]any{"email": "z@example.com", "code": "12345678"}, "x"), true, []int{401}, []int{401}},
-		{"POST", "/api/v1/auth/passkey/start", nil, true, []int{200}, []int{200}},
-		{"POST", "/api/v1/auth/passkey/finish", map[string]any{"ceremony_id": "x", "credential": map[string]any{"id": "AA", "client_data_json": "AA", "authenticator_data": "AA", "signature": "AA", "user_handle": "AA"}, "device_name": "d", "device_platform": "cli"}, true, []int{401}, []int{401}},
-		{"POST", "/api/v1/auth/passkeys/register/start", nil, false, []int{401}, []int{200}},
-		{"POST", "/api/v1/auth/passkeys/register/finish", map[string]any{"ceremony_id": "x", "credential": map[string]any{"id": "AA", "client_data_json": "AA", "attestation_object": "AA"}}, false, []int{401}, []int{401}},
-		{"GET", "/api/v1/auth/passkeys", nil, false, []int{401}, []int{200}},
-		{"PATCH", "/api/v1/auth/passkeys/" + id, map[string]any{"name": "n"}, false, []int{401}, []int{404}},
-		{"DELETE", "/api/v1/auth/passkeys/" + id, nil, false, []int{401}, []int{404}},
-		{"POST", "/api/v1/auth/pair/start", map[string]any{"device_name": "tv", "device_platform": "tvos"}, true, []int{200}, []int{200}},
-		{"POST", "/api/v1/auth/pair/poll", map[string]any{"device_code": strings.Repeat("A", 43)}, true, []int{200}, []int{200}},
-		{"POST", "/api/v1/auth/pair/lookup", map[string]any{"user_code": "CCCC-CCCC"}, false, []int{401}, []int{404}},
-		{"POST", "/api/v1/auth/pair/approve", map[string]any{"user_code": "CCCC-CCCC"}, false, []int{401}, []int{404}},
-		{"POST", "/api/v1/auth/pair/deny", map[string]any{"user_code": "CCCC-CCCC"}, false, []int{401}, []int{404}},
+		{"POST", "/core/v1/auth/email/start", map[string]any{"email": "z@example.com"}, true, []int{202}, []int{202}},
+		{"POST", "/core/v1/auth/email/verify", cliDevice(map[string]any{"email": "z@example.com", "code": "12345678"}, "x"), true, []int{401}, []int{401}},
+		{"POST", "/core/v1/auth/passkey/start", nil, true, []int{200}, []int{200}},
+		{"POST", "/core/v1/auth/passkey/finish", map[string]any{"ceremony_id": "x", "credential": map[string]any{"id": "AA", "client_data_json": "AA", "authenticator_data": "AA", "signature": "AA", "user_handle": "AA"}, "device_name": "d", "device_platform": "cli"}, true, []int{401}, []int{401}},
+		{"POST", "/core/v1/auth/passkeys/register/start", nil, false, []int{401}, []int{200}},
+		{"POST", "/core/v1/auth/passkeys/register/finish", map[string]any{"ceremony_id": "x", "credential": map[string]any{"id": "AA", "client_data_json": "AA", "attestation_object": "AA"}}, false, []int{401}, []int{401}},
+		{"GET", "/core/v1/auth/passkeys", nil, false, []int{401}, []int{200}},
+		{"PATCH", "/core/v1/auth/passkeys/" + id, map[string]any{"name": "n"}, false, []int{401}, []int{404}},
+		{"DELETE", "/core/v1/auth/passkeys/" + id, nil, false, []int{401}, []int{404}},
+		{"POST", "/core/v1/auth/pair/start", map[string]any{"device_name": "tv", "device_platform": "tvos"}, true, []int{200}, []int{200}},
+		{"POST", "/core/v1/auth/pair/poll", map[string]any{"device_code": strings.Repeat("A", 43)}, true, []int{200}, []int{200}},
+		{"POST", "/core/v1/auth/pair/lookup", map[string]any{"user_code": "CCCC-CCCC"}, false, []int{401}, []int{404}},
+		{"POST", "/core/v1/auth/pair/approve", map[string]any{"user_code": "CCCC-CCCC"}, false, []int{401}, []int{404}},
+		{"POST", "/core/v1/auth/pair/deny", map[string]any{"user_code": "CCCC-CCCC"}, false, []int{401}, []int{404}},
 		{"GET", "/.well-known/apple-app-site-association", nil, true, []int{200}, []int{200}},
 	}
 	in := func(v int, set []int) bool {
@@ -417,12 +418,12 @@ func TestX6AccessMatrixNewRoutes(t *testing.T) {
 		}
 	}
 	// A protected passkey id of another user is the same 404 whoever asks.
-	adm := e.do("DELETE", "/api/v1/auth/passkeys/"+pk.ID, admin.AccessToken, nil)
+	adm := e.do("DELETE", "/core/v1/auth/passkeys/"+pk.ID, admin.AccessToken, nil)
 	if adm.status != 404 {
 		t.Errorf("admin deleting another's passkey: %d", adm.status)
 	}
 	// Methods the spec does not define are not routed to handlers.
-	for _, p := range []string{"/api/v1/auth/email/start", "/api/v1/auth/pair/poll", "/api/v1/auth/passkeys"} {
+	for _, p := range []string{"/core/v1/auth/email/start", "/core/v1/auth/pair/poll", "/core/v1/auth/passkeys"} {
 		if r := e.do("PUT", p, bob.AccessToken, map[string]any{}); r.status != 404 && r.status != 405 && r.status != 401 {
 			t.Errorf("PUT %s: %d", p, r.status)
 		}
@@ -474,7 +475,7 @@ func TestX6AdminCreateUserEmailRules(t *testing.T) {
 	e.problem(e.do("PATCH", "/api/v1/admin/users/"+otherID, admin.AccessToken, map[string]any{"email": "ADA@example.com"}), 409, "email_taken")
 	// Clearing an email removes email sign-in for that user.
 	e.mustJSON(e.do("PATCH", "/api/v1/admin/users/"+adaID, admin.AccessToken, map[string]any{"email": ""}), 200, nil)
-	e.mustJSON(e.do("POST", "/api/v1/auth/email/start", "", map[string]any{"email": "ada@example.com"}), 202, nil)
+	e.mustJSON(e.do("POST", "/core/v1/auth/email/start", "", map[string]any{"email": "ada@example.com"}), 202, nil)
 	if e.mail.code("ada@example.com") != "" {
 		t.Fatal("mail sent after the email was cleared")
 	}
@@ -492,9 +493,9 @@ func TestX6FirstAdminViaEmailAndSetupCode(t *testing.T) {
 		t.Fatalf("setup code: %v %v", ok, err)
 	}
 	e.problem(e.do("GET", "/api/v1/admin/users", tok.AccessToken, nil), 403, "forbidden")
-	e.problem(e.do("POST", "/api/v1/setup/claim", tok.AccessToken, map[string]string{"code": "wrong"}), 403, "invalid_setup_code")
-	var me apigen.User
-	e.mustJSON(e.do("POST", "/api/v1/setup/claim", tok.AccessToken, map[string]string{"code": code}), 200, &me)
+	e.problem(e.do("POST", "/core/v1/setup/claim", tok.AccessToken, map[string]string{"code": "wrong"}), 403, "invalid_setup_code")
+	var me coregen.User
+	e.mustJSON(e.do("POST", "/core/v1/setup/claim", tok.AccessToken, map[string]string{"code": code}), 200, &me)
 	if !me.IsAdmin {
 		t.Fatal("not admin after claim")
 	}
@@ -502,24 +503,24 @@ func TestX6FirstAdminViaEmailAndSetupCode(t *testing.T) {
 	// A second email user cannot claim (or reuse) it.
 	e.emailUser("second@example.com")
 	t2 := e.emailLogin("second@example.com", "laptop")
-	e.problem(e.do("POST", "/api/v1/setup/claim", t2.AccessToken, map[string]string{"code": code}), 409, "admin_exists")
+	e.problem(e.do("POST", "/core/v1/setup/claim", t2.AccessToken, map[string]string{"code": code}), 409, "admin_exists")
 }
 
 func TestX6PairingHTTPOracles(t *testing.T) {
 	e := newEnv(t, envOpts{limits: noLimits()})
 	e.emailUser("a@example.com")
 	a := e.emailLogin("a@example.com", "phone")
-	var st apigen.PairStartResponse
-	e.mustJSON(e.do("POST", "/api/v1/auth/pair/start", "", map[string]any{"device_name": "TV", "device_platform": "tvos"}), 200, &st)
+	var st coregen.PairStartResponse
+	e.mustJSON(e.do("POST", "/core/v1/auth/pair/start", "", map[string]any{"device_name": "TV", "device_platform": "tvos"}), 200, &st)
 	// The TV's secrets are not in any decision response or the lookup.
-	look := e.do("POST", "/api/v1/auth/pair/lookup", a.AccessToken, map[string]any{"user_code": st.UserCode})
+	look := e.do("POST", "/core/v1/auth/pair/lookup", a.AccessToken, map[string]any{"user_code": st.UserCode})
 	if strings.Contains(string(look.body), st.DeviceCode) || strings.Contains(string(look.body), st.UserCode) {
 		t.Fatalf("lookup echoes a code: %s", look.body)
 	}
 	// Wrong and malformed user codes share one answer.
 	var ref result
 	for i, c := range []string{"CCCC-CCCC", "cccc cccc", "0000-0000", "", "x", strings.Repeat("C", 100)} {
-		r := e.do("POST", "/api/v1/auth/pair/lookup", a.AccessToken, map[string]any{"user_code": c})
+		r := e.do("POST", "/core/v1/auth/pair/lookup", a.AccessToken, map[string]any{"user_code": c})
 		if i == 0 {
 			ref = r
 			continue
@@ -529,20 +530,20 @@ func TestX6PairingHTTPOracles(t *testing.T) {
 		}
 	}
 	// Poll answers for a never-issued device code and for a malformed one.
-	r := e.do("POST", "/api/v1/auth/pair/poll", "", map[string]any{"device_code": strings.Repeat("B", 43)})
-	var pr apigen.PairPollResponse
+	r := e.do("POST", "/core/v1/auth/pair/poll", "", map[string]any{"device_code": strings.Repeat("B", 43)})
+	var pr coregen.PairPollResponse
 	e.mustJSON(r, 200, &pr)
 	if pr.Status != "expired" {
 		t.Fatalf("%+v", pr)
 	}
 	// The device code is only ever in a POST body: a GET with it is no
 	// route, and the code in a query string is ignored.
-	g := e.do("GET", "/api/v1/auth/pair/poll?device_code="+st.DeviceCode, "", nil)
+	g := e.do("GET", "/core/v1/auth/pair/poll?device_code="+st.DeviceCode, "", nil)
 	if g.status == 200 {
 		t.Fatal("poll by GET")
 	}
 	// Pair start details: hostile text is refused.
-	r = e.do("POST", "/api/v1/auth/pair/start", "", map[string]any{"device_name": "TV\n\x1b[31mred", "device_platform": "tvos"})
+	r = e.do("POST", "/core/v1/auth/pair/start", "", map[string]any{"device_name": "TV\n\x1b[31mred", "device_platform": "tvos"})
 	if r.status == 200 {
 		t.Errorf("pair start accepted a device name with control characters")
 	}

@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api/apigen"
 )
 
@@ -192,6 +193,8 @@ type session struct {
 	prof  *profile
 	anon  bool // never send a token
 	plain *apigen.ClientWithResponses
+	// plainCore is the core API (sign-in, accounts) without a token.
+	plainCore *coregen.ClientWithResponses
 }
 
 func (c *cmdCtx) serverURL(p *profile) (string, error) {
@@ -257,6 +260,10 @@ func (c *cmdCtx) session() (*session, error) {
 	if err != nil {
 		return nil, err
 	}
+	s.plainCore, err = coregen.NewClientWithResponses(base+coreBase, coregen.WithHTTPClient(logDoer{c: c}))
+	if err != nil {
+		return nil, err
+	}
 	c.sess = s
 	return s, nil
 }
@@ -268,6 +275,28 @@ func (c *cmdCtx) client() (*apigen.ClientWithResponses, error) {
 		return nil, err
 	}
 	return apigen.NewClientWithResponses(s.base+"/api/v1", apigen.WithHTTPClient(s))
+}
+
+// coreBase is the core API's path: sign-in, the account and its devices.
+const coreBase = "/core/v1"
+
+// coreClient returns the generated core API client for the signed-in
+// profile.
+func (c *cmdCtx) coreClient() (*coregen.ClientWithResponses, error) {
+	s, err := c.session()
+	if err != nil {
+		return nil, err
+	}
+	return coregen.NewClientWithResponses(s.base+coreBase, coregen.WithHTTPClient(s))
+}
+
+// anonCoreClient returns a core API client that never sends a token.
+func (c *cmdCtx) anonCoreClient() (*coregen.ClientWithResponses, error) {
+	s, err := c.session()
+	if err != nil {
+		return nil, err
+	}
+	return s.plainCore, nil
 }
 
 // anonClient returns a client that never sends a token.
@@ -372,7 +401,7 @@ func (s *session) refresh(ctx context.Context, used string) error {
 	if p.RefreshToken == "" {
 		return authError{"not signed in; run `cuemarkdctl login`"}
 	}
-	r, err := s.plain.RefreshTokensWithResponse(ctx, apigen.RefreshRequest{RefreshToken: p.RefreshToken})
+	r, err := s.plainCore.RefreshTokensWithResponse(ctx, coregen.RefreshRequest{RefreshToken: p.RefreshToken})
 	if err := check(r, err); err != nil {
 		var pe *ProblemError
 		if errors.As(err, &pe) && pe.Status == http.StatusUnauthorized {
@@ -397,7 +426,7 @@ func (s *session) setProfile(p *profile) {
 	s.mu.Unlock()
 }
 
-func applyTokens(p *profile, t *apigen.TokenSet) {
+func applyTokens(p *profile, t *coregen.TokenSet) {
 	p.AccessToken, p.AccessExpiresAt = t.AccessToken, t.AccessExpiresAt
 	p.RefreshToken, p.RefreshExpiresAt = t.RefreshToken, t.RefreshExpiresAt
 	if t.ServerTime > 0 {

@@ -91,6 +91,9 @@ route() {
 }
 route /v1/libraries server
 route /v1 server
+route /core/v1/auth/oidc/start server
+route /core/v1 server
+route /core/v1x web
 route /.well-known/apple-app-site-association server
 route /admin web
 route /v1x web

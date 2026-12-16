@@ -154,7 +154,7 @@ login_email() {
 step "server info, sign-in options and apple-app-site-association"
 [ "$(ctl --json server info | jget sign_in.passkey)" = true ] || fail "server info does not report passkeys on"
 [ "$(ctl --json server info | jget sign_in.email)" = true ] || fail "server info does not report email on"
-RP=$(docker exec "$P-client" curl -fsS --cacert /shared/ca.pem -X POST "https://$HOST/api/v1/auth/passkey/start" | jget options.rp_id)
+RP=$(docker exec "$P-client" curl -fsS --cacert /shared/ca.pem -X POST "https://$HOST/core/v1/auth/passkey/start" | jget options.rp_id)
 [ "$RP" = "$HOST" ] || fail "sign-in options name rp id $RP"
 echo "passkeys on, rp id $RP"
 APPS=$(docker exec "$P-client" curl -fsS --cacert /shared/ca.pem "https://$HOST/.well-known/apple-app-site-association" | jget webcredentials.apps)

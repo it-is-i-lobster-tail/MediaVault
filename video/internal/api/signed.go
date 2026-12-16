@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
 	"io"
 	"net/http"
 	"os"
@@ -48,7 +49,7 @@ const (
 // signedNotFound writes the uniform 404: the same bytes for every cause,
 // without a request id (which would differ per request).
 func signedNotFound(w http.ResponseWriter) {
-	writeProblem(w, "", errNotFound)
+	httpapi.WriteProblem(w, "", errNotFound)
 }
 
 // signedRangeNotSatisfiable answers a range past the end of a segment
@@ -101,12 +102,12 @@ func (s *Server) serveSigned(w http.ResponseWriter, r *http.Request) {
 	sess, err := s.d.Playback.ResolveSigned(r.Context(), r.PathValue("play_session_id"), r.PathValue("token"))
 	if err != nil {
 		if !errors.Is(err, playback.ErrNotFound) {
-			s.log.ErrorContext(r.Context(), "api: resolve signed url", "request_id", infoFrom(r.Context()).id, "err", err)
+			s.log.ErrorContext(r.Context(), "api: resolve signed url", "request_id", httpapi.RequestID(r.Context()), "err", err)
 		}
 		signedNotFound(w)
 		return
 	}
-	infoFrom(r.Context()).userID = sess.UserID
+	httpapi.SetUserID(r.Context(), sess.UserID)
 	parts := strings.Split(r.PathValue("resource"), "/")
 	if len(parts) == 1 && parts[0] == "file" {
 		s.serveDirect(w, r, sess)
@@ -289,7 +290,7 @@ func (s *Server) serveRendition(w http.ResponseWriter, r *http.Request, sess pla
 			}
 		}
 		if err != nil && ctx.Err() == nil {
-			s.log.WarnContext(ctx, "api: send segment", "request_id", infoFrom(ctx).id, "err", err)
+			s.log.WarnContext(ctx, "api: send segment", "request_id", httpapi.RequestID(ctx), "err", err)
 		}
 	default:
 		signedNotFound(w)
@@ -589,3 +590,7 @@ func (d *deadlineWriter) ReadFrom(src io.Reader) (int64, error) {
 
 // Unwrap lets http.ResponseController reach the connection.
 func (d *deadlineWriter) Unwrap() http.ResponseWriter { return d.ResponseWriter }
+
+// writerOnly hides every method but Write, so io.Copy does not call
+// ReadFrom back on the writer it wraps.
+type writerOnly struct{ io.Writer }

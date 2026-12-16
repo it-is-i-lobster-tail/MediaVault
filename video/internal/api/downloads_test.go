@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api/apigen"
@@ -188,7 +189,7 @@ func TestDownloadRouteUniform404(t *testing.T) {
 	if r := e.do("GET", *d2.URL, "", nil); r.status != 200 {
 		t.Fatalf("second grant: %d", r.status)
 	}
-	e.mustJSON(e.do("POST", "/api/v1/auth/sign-out", alice.AccessToken, nil), 204, nil)
+	e.mustJSON(e.do("POST", "/core/v1/auth/sign-out", alice.AccessToken, nil), 204, nil)
 	check("signed out", *d2.URL)
 }
 
@@ -366,8 +367,8 @@ func TestDownloadProblems(t *testing.T) {
 
 	// Users provisioned at sign-in may download; an admin can create one
 	// who may not.
-	var me apigen.User
-	e.mustJSON(e.do("GET", "/api/v1/me", alice.AccessToken, nil), 200, &me)
+	var me coregen.User
+	e.mustJSON(e.do("GET", "/core/v1/me", alice.AccessToken, nil), 200, &me)
 	if !me.MayDownload {
 		t.Error("a user provisioned at sign-in may not download")
 	}
@@ -429,7 +430,7 @@ func TestDownloadProblems(t *testing.T) {
 		"item_id": e.f.MatrixID, "capabilities": capsJSON(),
 	}), http.StatusForbidden, "downloads_not_permitted")
 	e.problem(e.do("POST", "/api/v1/downloads/"+d.ID+"/renew", alice.AccessToken, nil), http.StatusForbidden, "downloads_not_permitted")
-	e.mustJSON(e.do("GET", "/api/v1/me", alice.AccessToken, nil), 200, &me)
+	e.mustJSON(e.do("GET", "/core/v1/me", alice.AccessToken, nil), 200, &me)
 	if me.MayDownload {
 		t.Error("me: may_download true")
 	}

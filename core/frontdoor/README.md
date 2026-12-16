@@ -43,7 +43,8 @@ front door's address and nothing else.
 
 | Path | Service |
 | --- | --- |
-| `/api/v1`, `/api/v1/…`, `/.well-known/apple-app-site-association` | the mediavault server's video API (`MV_SERVER_ADDR`) |
+| `/core/v1`, `/core/v1/…`, `/.well-known/apple-app-site-association` | the mediavault server's core API: sign-in, the account and its devices (`MV_SERVER_ADDR`) |
+| `/api/v1`, `/api/v1/…` | the mediavault server's video API (`MV_SERVER_ADDR`) |
 | `/v1`, `/v1/…` | the mediavault server's music, audiobook and podcast API, with access tokens (`MV_SERVER_ADDR`) |
 | everything else | web app (`MV_WEB_ADDR`) |
 
