@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/core/mail"
+	"github.com/it-is-i-lobster-tail/mediavault/core/mail/mailtest"
+	"github.com/it-is-i-lobster-tail/mediavault/core/passkey/passkeytest"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api/apigen"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/auth"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/mail"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/mail/mailtest"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/passkey/passkeytest"
 )
 
 // x6headers is the response headers that may legitimately differ.

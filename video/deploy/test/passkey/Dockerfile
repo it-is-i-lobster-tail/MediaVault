@@ -9,6 +9,8 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY video ./video
+COPY core ./core
+COPY media ./media
 WORKDIR /src/video
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 go build -o /usr/local/bin/passkey-tools ./deploy/test/passkey

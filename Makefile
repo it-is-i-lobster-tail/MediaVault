@@ -32,7 +32,7 @@ GO ?= go
 
 # The audio side of MediaVault (music, audiobooks, podcasts and what they
 # share). video/ has its own Makefile.
-AUDIO_PKGS := ./audio/... ./music/... ./audiobooks/... ./podcasts/... ./shared/... ./webApp/server/...
+AUDIO_PKGS := ./audio/... ./music/... ./audiobooks/... ./podcasts/... ./shared/... ./media/audiotranscode/... ./webApp/server/...
 
 .PHONY: help
 help: ## Show this help
@@ -96,7 +96,7 @@ SCALE ?= 50000
 .PHONY: test-scale
 test-scale: toolbox go-cache-volume ## Music import and query bounds at SCALE generated tracks (default 50000)
 	$(call RUN_TOOLBOX,scale) sh -c 'NEPTONE_SCALE=$(SCALE) NEPTONE_SCALE_PLANS=1 go test -count=1 -v -timeout 30m -run "^TestImportScale$$" ./music && \
-		NEPTONE_SCALE_MANIFEST=1 NEPTONE_SCALE_SCAN=1 go test -count=1 -v -timeout 20m -run "AtScale$$" ./audio/catalog'
+		NEPTONE_SCALE_MANIFEST=1 NEPTONE_SCALE_SCAN=1 go test -count=1 -v -timeout 20m -run "AtScale$$" ./shared/catalog'
 
 # Music against a fixture corpus (CORPUS_SET=real by default, from `make
 # fixtures`; synthetic works too): the scanner + module test and the music

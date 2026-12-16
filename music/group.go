@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/catalog"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
 )
 
 // Deterministic identities: artists, albums and genres are named by a hash of

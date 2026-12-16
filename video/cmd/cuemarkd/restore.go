@@ -15,9 +15,10 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/backup"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/db"
+	"github.com/it-is-i-lobster-tail/mediavault/video/server"
 )
 
 const restoreLine = "restore --from FILE"
@@ -46,7 +47,7 @@ func restoreCmd(args []string, getenv func(string) string, stdout, stderr io.Wri
 	if err != nil {
 		return usageError{msg: fmt.Sprintf("restore: --from %q: %v", *from, err)}
 	}
-	restrictUmask()
+	server.RestrictUmask()
 	cfg, err := loadBackupConfig(getenv)
 	if err != nil {
 		return configError{err}
@@ -98,7 +99,7 @@ type restoreTarget struct {
 func openRestoreTarget(ctx context.Context, cfg backupConfig, version int) (restoreTarget, error) {
 	if cfg.Database.Kind == config.DatabasePostgres {
 		dsn := cfg.Database.PostgresURL.Reveal()
-		probe, err := db.OpenPostgresExisting(ctx, dsn, pgOptions(cfg.Database)...)
+		probe, err := db.OpenPostgresExisting(ctx, dsn, server.PGOptions(cfg.Database)...)
 		if err != nil {
 			return restoreTarget{}, err
 		}
@@ -110,7 +111,7 @@ func openRestoreTarget(ctx context.Context, cfg backupConfig, version int) (rest
 		if v != 0 && v != version {
 			return restoreTarget{}, fmt.Errorf("the postgres database already holds cuemarkd's schema (version %d); restore loads only into an empty database", v)
 		}
-		d, err := db.OpenPostgresAt(ctx, dsn, version, pgOptions(cfg.Database)...)
+		d, err := db.OpenPostgresAt(ctx, dsn, version, server.PGOptions(cfg.Database)...)
 		return restoreTarget{db: d, name: "the postgres database"}, err
 	}
 	path := config.Server{DataDir: cfg.DataDir}.DBPath()
@@ -147,7 +148,7 @@ func migrateRestored(ctx context.Context, cfg backupConfig) (int, error) {
 	var d *sql.DB
 	var err error
 	if cfg.Database.Kind == config.DatabasePostgres {
-		d, err = db.OpenPostgres(ctx, cfg.Database.PostgresURL.Reveal(), pgOptions(cfg.Database)...)
+		d, err = db.OpenPostgres(ctx, cfg.Database.PostgresURL.Reveal(), server.PGOptions(cfg.Database)...)
 	} else {
 		d, err = db.Open(ctx, config.Server{DataDir: cfg.DataDir}.DBPath())
 	}

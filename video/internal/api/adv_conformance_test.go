@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/core/auth/oidctest"
+	"github.com/it-is-i-lobster-tail/mediavault/core/passkey/passkeytest"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api/apigen"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/auth"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/auth/oidctest"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/passkey/passkeytest"
 )
 
 // TestSpecConformance runs the happy path of every operation and checks the

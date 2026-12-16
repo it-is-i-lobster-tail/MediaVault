@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/ctl"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/worker"
 )
 
 // x4Ctl signs cuemarkdctl in as Alice against the test server.

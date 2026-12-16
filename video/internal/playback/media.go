@@ -14,10 +14,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/db"
+	"github.com/it-is-i-lobster-tail/mediavault/core/db"
+	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/playback/playbackdb"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/worker"
 )
 
 // Media resolution for the signed routes. A handler first calls

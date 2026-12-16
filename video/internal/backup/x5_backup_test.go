@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/db"
+	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 )
 
 var x5T0 = time.Date(2030, 5, 6, 7, 8, 9, 0, time.UTC)

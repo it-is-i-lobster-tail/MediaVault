@@ -16,7 +16,7 @@ import (
 // and core depends on no module.
 // A media module is any audio-side package (other than audio/core, its
 // helpers and the audio/server composition root) that imports audio/core.
-// audio/transcode is a kind-neutral shared service (like core) that
+// media/audiotranscode is a kind-neutral shared service (like core) that
 // modules may use. Test files may compose modules (as server does), so
 // their imports are exempt from the media-to-media rule.
 func TestModuleImportRule(t *testing.T) {
@@ -70,7 +70,7 @@ func TestModuleImportRule(t *testing.T) {
 		t.Fatal(e)
 	}
 	infra := func(p string) bool {
-		return p == "audio/core" || strings.HasPrefix(p, "audio/core/") || p == "audio/server" || p == "audio/transcode" || strings.HasPrefix(p, "audio/transcode/")
+		return p == "audio/core" || strings.HasPrefix(p, "audio/core/") || p == "audio/server" || p == "media/audiotranscode" || strings.HasPrefix(p, "media/audiotranscode/")
 	}
 	media := map[string]bool{"audiobooks": true, "podcasts": true, "music": true}
 	for p, deps := range imports {

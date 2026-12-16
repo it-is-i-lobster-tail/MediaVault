@@ -437,13 +437,13 @@ func TestServerInfoShowsSignInMethods(t *testing.T) {
 }
 
 // TestCuemarkdctlDoesNotImportWebAuthn walks every package of this module
-// that cuemarkdctl imports, directly or not: none may be internal/passkey
+// that cuemarkdctl imports, directly or not: none may be core/passkey
 // (which wraps the WebAuthn library) or import the library or the modules
 // it brings. The software authenticator cuemarkdctl uses is passkeytest,
 // standard library only.
 func TestCuemarkdctlDoesNotImportWebAuthn(t *testing.T) {
-	const module = "github.com/it-is-i-lobster-tail/mediavault/video/"
-	root, err := filepath.Abs("../..")
+	const module = "github.com/it-is-i-lobster-tail/mediavault/"
+	root, err := filepath.Abs("../../..")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -453,7 +453,7 @@ func TestCuemarkdctlDoesNotImportWebAuthn(t *testing.T) {
 		"github.com/go-viper/mapstructure/v2", "github.com/x448/float16", "golang.org/x/crypto"})
 	fset := token.NewFileSet()
 	seen := map[string]bool{}
-	queue := []string{"cmd/cuemarkdctl"}
+	queue := []string{"video/cmd/cuemarkdctl"}
 	for len(queue) > 0 {
 		dir := queue[0]
 		queue = queue[1:]
@@ -461,8 +461,8 @@ func TestCuemarkdctlDoesNotImportWebAuthn(t *testing.T) {
 			continue
 		}
 		seen[dir] = true
-		if dir == "internal/passkey" {
-			t.Errorf("cuemarkdctl imports internal/passkey")
+		if dir == "core/passkey" {
+			t.Errorf("cuemarkdctl imports core/passkey")
 			continue
 		}
 		ents, err := os.ReadDir(filepath.Join(root, dir))
@@ -491,7 +491,7 @@ func TestCuemarkdctlDoesNotImportWebAuthn(t *testing.T) {
 			}
 		}
 	}
-	if !seen["internal/passkey/passkeytest"] || !seen["internal/ctl"] {
+	if !seen["core/passkey/passkeytest"] || !seen["video/internal/ctl"] {
 		t.Errorf("the walk did not reach the packages it should (saw %v); check the test", seen)
 	}
 
@@ -501,14 +501,14 @@ func TestCuemarkdctlDoesNotImportWebAuthn(t *testing.T) {
 		t.Log("no go command: only the source walk ran")
 		return
 	}
-	cmd := exec.Command(goBin, "list", "-deps", "-f", "{{.ImportPath}}", "./cmd/cuemarkdctl")
+	cmd := exec.Command(goBin, "list", "-deps", "-f", "{{.ImportPath}}", "./video/cmd/cuemarkdctl")
 	cmd.Dir = root
 	out, err := cmd.Output()
 	if err != nil {
 		t.Fatalf("go list: %v", err)
 	}
 	for _, p := range strings.Fields(string(out)) {
-		if p == module+"internal/passkey" {
+		if p == module+"core/passkey" {
 			t.Errorf("cuemarkdctl depends on %s", p)
 		}
 		for _, b := range banned {
@@ -519,14 +519,14 @@ func TestCuemarkdctlDoesNotImportWebAuthn(t *testing.T) {
 	}
 }
 
-// webauthnModules is the set of modules no package but internal/passkey
+// webauthnModules is the set of modules no package but core/passkey
 // may import: the fixed fallback list (the WebAuthn library and the
 // modules it brought, golang.org/x/crypto among them) always, plus, when
 // the go command is there, every module that `go list -deps
-// ./internal/passkey/...` builds and that nothing else of this module
+// ./core/passkey/...` builds and that nothing else of this module
 // needs: the modules built for the direct imports of every other package
-// of the module (its tests' included; internal/passkey's own tests
-// count as internal/passkey) are subtracted. Derived from what is
+// of the module (its tests' included; core/passkey's own tests
+// count as core/passkey) are subtracted. Derived from what is
 // actually built, so a new transitive dependency of the library is
 // banned without anyone editing a list, and a module the rest of the
 // build also needs is not.
@@ -578,7 +578,7 @@ func webauthnModules(t *testing.T, root string, fallback []string) []string {
 		t.Fatal("go list ./... listed nothing: check the test")
 	}
 	self := own[0].module
-	passkeyPkg := self + "/internal/passkey"
+	passkeyPkg := self + "/core/passkey"
 	var direct []string // what the module's other packages import
 	for _, p := range own {
 		if p.path == passkeyPkg {
@@ -591,9 +591,9 @@ func webauthnModules(t *testing.T, root string, fallback []string) []string {
 		}
 	}
 	others := modules(list(append([]string{"-deps"}, direct...)...))
-	derived := modules(list("-deps", "./internal/passkey/..."))
+	derived := modules(list("-deps", "./core/passkey/..."))
 	if !derived[lib] {
-		t.Fatalf("go list -deps ./internal/passkey/... does not build %s: check the test", lib)
+		t.Fatalf("go list -deps ./core/passkey/... does not build %s: check the test", lib)
 	}
 	for m := range derived {
 		if m != self && !others[m] && !slices.Contains(banned, m) {

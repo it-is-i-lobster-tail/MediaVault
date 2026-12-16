@@ -12,9 +12,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/catalog"
 	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
 	"github.com/it-is-i-lobster-tail/mediavault/audio/core/coretest"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
 )
 
 // TestCorpus scans the fixture corpus's music-main root with the real

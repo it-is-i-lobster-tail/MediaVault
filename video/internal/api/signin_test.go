@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/core/passkey"
+	"github.com/it-is-i-lobster-tail/mediavault/core/passkey/passkeytest"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api/apigen"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/auth"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/passkey"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/passkey/passkeytest"
 )
 
 // The relying party of the test servers. It is decoupled from the test

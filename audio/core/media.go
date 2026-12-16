@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/catalog"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
 )
 
 // ContextReader stops reading once ctx ends.

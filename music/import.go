@@ -15,8 +15,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/catalog"
 	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
 )
 
 // Import applies the library's published music manifest. A rejected

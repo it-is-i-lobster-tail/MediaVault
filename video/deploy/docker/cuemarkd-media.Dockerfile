@@ -4,7 +4,7 @@
 #
 # ffmpeg is built from pinned, checksum-verified upstream sources with
 # --disable-everything and then exactly the components the worker uses
-# (internal/mediaworker: tools.go, args*.go and the goldens). The worker's
+# (media/mediaworker: tools.go, args*.go and the goldens). The worker's
 # own start-up check (tools.go) is the authority: it refuses to start
 # without a required piece and logs what else is missing.
 #
@@ -296,6 +296,8 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY video ./video
+COPY core ./core
+COPY media ./media
 WORKDIR /src/video
 ARG TARGETOS TARGETARCH
 # The version stamp, as for the server image (no .git in the context).
@@ -358,10 +360,11 @@ WORKDIR /home/tester/src
 COPY --chown=tester go.mod go.sum ./
 RUN go mod download
 COPY --chown=tester video ./video
-WORKDIR /home/tester/src/video
-RUN go test -c -o /home/tester/mediaworker.test ./internal/mediaworker
+COPY --chown=tester core ./core
+COPY --chown=tester media ./media
+RUN go test -c -o /home/tester/mediaworker.test ./media/mediaworker
 ARG GOTEST_FLAGS="-test.timeout=40m"
-RUN cd internal/mediaworker \
+RUN cd media/mediaworker \
  && /opt/trimmed/ffmpeg -hide_banner -version | head -1 \
  && echo "== product run: the worker on this ffmpeg, fixtures on Debian's $(/usr/bin/ffmpeg -hide_banner -version | head -1)" \
  && PATH=/opt/route:$PATH /home/tester/mediaworker.test $GOTEST_FLAGS -test.v > /tmp/product.log 2>&1; rc=$?; \
@@ -369,7 +372,7 @@ RUN cd internal/mediaworker \
     echo "skipped:"; grep -E '^ *--- SKIP' /tmp/product.log | sed -E 's/^ *--- SKIP: //; s/ \(.*//' | sort -u | tr '\n' ' '; echo; \
     echo "skip reasons:"; grep -ohE '[a-z0-9_]+_test\.go:[0-9]+: .*' /tmp/product.log | grep -E 'lacks|cannot|needs|CUEMARKD_TEST|not installed' | sort | uniq -c; \
     if [ $rc -ne 0 ]; then grep -E -B2 -A25 '^ *--- FAIL' /tmp/product.log | grep -vE ' INFO | WARN '; exit $rc; fi
-RUN cd internal/mediaworker \
+RUN cd media/mediaworker \
  && echo "== trimmed run: this ffmpeg for everything (informative)" \
  && PATH=/opt/trimmed:$PATH /home/tester/mediaworker.test $GOTEST_FLAGS -test.v > /tmp/trimmed.log 2>&1; \
     echo "exit $?"; \

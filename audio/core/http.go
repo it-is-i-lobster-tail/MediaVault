@@ -272,12 +272,20 @@ func (a *App) AdminHandler() http.Handler {
 	return a.handler(true)
 }
 
-func (a *App) handler(admin bool) http.Handler {
+func (a *App) handler(admin bool) http.Handler { return a.handlerFor(admin, nil) }
+
+func (a *App) handlerFor(admin bool, tokens TokenCheck) http.Handler {
 	m := http.NewServeMux()
 	rates := newRateLimiter()
 	rt := &Router{mux: m, wrap: func(method, path string, access Access, fn Handler) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
-			p, e := a.authenticate(r, access, rates, admin)
+			var p Principal
+			var e error
+			if tokens != nil {
+				p, e = a.authenticateToken(r, tokens, access, rates)
+			} else {
+				p, e = a.authenticate(r, access, rates, admin)
+			}
 			if e == nil {
 				if a.C.Storage.ActiveActive && p.Role == "listener" {
 					r = r.WithContext(context.WithValue(r.Context(), listenerWriteKey{}, p.AccountID))

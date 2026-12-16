@@ -14,7 +14,7 @@ cleanup() {
 trap cleanup EXIT
 mkdir "$d"/{bin,state,backup,exchange,scratch,tls,media,music,cache}
 for app in api indexer pki; do go build -o "$d/bin/$app" "./audio/cmd/neptone-$app"; done
-go build -o "$d/bin/pilot" ./audio/transcode/pilot
+go build -o "$d/bin/pilot" ./media/audiotranscode/pilot
 # PATH ffmpeg/ffprobe make and analyse the media; the server and indexer run
 # NEPTONE_FFMPEG/NEPTONE_FFPROBE (in the Linux toolbox: the production static
 # build at /usr/bin), else the PATH tools.

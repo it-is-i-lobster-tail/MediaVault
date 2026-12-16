@@ -20,7 +20,7 @@
 #              /opt/lab/bin, first on PATH: it only synthesizes and analyses
 #              test media (MP3, Vorbis and ALAC sources need its encoders).
 #   devtools - toolbox + neptone-pki, neptone-player and neptone-http (the
-#              header-capable test client, audio/transcode/pilot). Used by the
+#              header-capable test client, media/audiotranscode/pilot). Used by the
 #              compose `prep` (throwaway PKI, volume ownership), podcast bundle
 #              publisher and smoke client.
 ARG GO_IMAGE
@@ -56,9 +56,10 @@ COPY music ./music
 COPY audiobooks ./audiobooks
 COPY podcasts ./podcasts
 COPY shared ./shared
+COPY media ./media
 COPY webApp/server ./webApp/server
 RUN --network=none go build -mod=readonly -trimpath -buildvcs=false -o /out/ ./audio/cmd/neptone-pki ./audio/cmd/neptone-player \
- && go build -mod=readonly -trimpath -buildvcs=false -o /out/neptone-http ./audio/transcode/pilot
+ && go build -mod=readonly -trimpath -buildvcs=false -o /out/neptone-http ./media/audiotranscode/pilot
 
 FROM toolbox AS devtools
 COPY --from=devtools-build /out/ /usr/local/bin/

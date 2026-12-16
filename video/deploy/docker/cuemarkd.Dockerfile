@@ -12,6 +12,8 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY video ./video
+COPY core ./core
+COPY media ./media
 WORKDIR /src/video
 ARG TARGETOS TARGETARCH
 # The version stamp (no .git in the context, so no VCS stamp).

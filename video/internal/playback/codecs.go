@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/worker"
+	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 )
 
 // RFC 6381 codec strings for HLS CODECS, computed from the probe.

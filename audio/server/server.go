@@ -6,11 +6,11 @@ import (
 	"context"
 
 	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
-	"github.com/it-is-i-lobster-tail/mediavault/audio/downloads"
 	"github.com/it-is-i-lobster-tail/mediavault/audio/enroll"
 	"github.com/it-is-i-lobster-tail/mediavault/audiobooks"
 	"github.com/it-is-i-lobster-tail/mediavault/music"
 	"github.com/it-is-i-lobster-tail/mediavault/podcasts"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/downloads"
 )
 
 type (

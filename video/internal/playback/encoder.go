@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/playback/playbackdb"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/worker"
 )
 
 // The encoder of a transcode is fixed per play session (phase 4). libx264

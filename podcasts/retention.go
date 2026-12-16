@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/catalog"
 	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
 )
 
 func (m *Module) reconcilePodcasts(ctx context.Context) error {

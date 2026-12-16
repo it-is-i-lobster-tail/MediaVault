@@ -45,7 +45,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/db"
+	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 )
 
 // DefaultKeep is how many backups Run keeps when Options.Keep is 0.

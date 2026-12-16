@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/core/auth/oidctest"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/auth"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/auth/oidctest"
 )
 
 type startResp struct {

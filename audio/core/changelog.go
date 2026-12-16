@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/catalog"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
 )
 
 // ChangeLog is a reusable ChangeFeed for modules whose items belong to one

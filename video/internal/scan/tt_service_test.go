@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/naming"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/worker"
 )
 
 // ttGate holds every probe until released and counts arrivals.

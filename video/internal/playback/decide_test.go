@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/worker"
+	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 )
 
 // appleTV is a capable client: everything Apple decodes, surround up to 8.

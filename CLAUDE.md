@@ -20,6 +20,8 @@ podcasts) Apple apps, plus the web app. See `README.md` for the layout.
 - **Package boundaries.** `music`, `audiobooks` and `podcasts` never import
   one another (`audio/core/imports_test.go`); `video/internal` is private
   to `video/`.
+  `core` imports no product (`core/db/core_imports_test.go`); its
+  packages keep the video service's rules (`video/CLAUDE.md`).
 - Go 1.27.5 everywhere (go.mod, the Makefile's `GO_IMAGE`, every
   Dockerfile). `gofmt` and `go vet` clean.
 - Comments say why, not what. No model names or AI mentions in code.
@@ -27,4 +29,4 @@ podcasts) Apple apps, plus the web app. See `README.md` for the layout.
 ## Testing
 
 `go build ./... && go vet ./...`, then `make test` (audio) and
-`make -C video test` (video). Tests that need ffmpeg skip without it.
+`make -C video test` (video and core). Tests that need ffmpeg skip without it.

@@ -12,7 +12,7 @@ import (
 	"sort"
 	"syscall"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/catalog"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
 )
 
 // config reads the indexer's members of the shared configuration: every

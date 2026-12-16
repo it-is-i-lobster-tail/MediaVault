@@ -11,11 +11,11 @@ import (
 	"slices"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/auth"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/db"
+	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/core/db"
+	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/playback/playbackdb"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/worker"
 )
 
 // Download grants (docs/downloads.md): a grant lets one device fetch one
@@ -1252,6 +1252,13 @@ func (s *Service) grantFile(ctx context.Context, mediaFileID string) (library.Fi
 		return loc, fmt.Errorf("playback: read missing files: %w", merr)
 	case len(missing) == 1:
 		return loc, ErrMediaUnavailable
+	}
+	// Neither visible nor marked missing: a scan may have found the file
+	// again between the two reads. Only a file still not visible has been
+	// removed; a grant answered 404 for a file that came back would make
+	// the downloader give up.
+	if loc, err = s.lib.GetMediaFile(ctx, library.SystemAccess, mediaFileID); err == nil {
+		return loc, nil
 	}
 	return loc, fmt.Errorf("%w: %w", ErrNotFound, err)
 }
