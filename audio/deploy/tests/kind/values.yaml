@@ -1,0 +1,74 @@
+# make chart-kind: the compose layout on a throwaway kind cluster. run.sh
+# adds the image tag and the kind network range at install time.
+serverName: localhost
+images:
+  allowTagOnly: true
+  pullPolicy: Never
+  api: {repository: neptone-api, digest: "", tag: dev}
+  indexer: {repository: neptone-indexer, digest: "", tag: dev}
+  podcastIndexer: {repository: neptone-podcast-indexer, digest: "", tag: dev}
+  podcastCollector: {repository: neptone-podcast-collector, digest: "", tag: dev}
+  console: {repository: neptone-console, digest: "", tag: dev}
+tls:
+  serverSecret: neptone-server-tls
+  trustSecret: neptone-trust
+  issuingSecret: neptone-issuing
+api:
+  enrollment:
+    enrollAddress: localhost:8444
+    apiAddress: localhost:8443
+    leafValidityDays: 30
+  # NodePorts equal to the container ports (the kind API server allows
+  # 8000-32767), so the compose smoke script's fixed ports work unchanged.
+  service:
+    type: NodePort
+    externalTrafficPolicy: Local
+    nodePorts: {api: 8443, enrollment: 8444}
+  resources:
+    requests: {cpu: 100m, memory: 128Mi, ephemeral-storage: 32Mi}
+    limits: {cpu: "1", memory: 768Mi, ephemeral-storage: 256Mi}
+# Media from a static read-only claim (run.sh binds it to the node's fixture
+# directory), so every pod passes the Restricted Pod Security level.
+libraries:
+  - id: music-main
+    kind: music
+    root: {mountPath: /media/music-main, existingClaim: {claimName: kind-media, subPath: music-main}}
+  - id: books-main
+    root: {mountPath: /media/books-main, existingClaim: {claimName: kind-media, subPath: books-main}}
+  - id: mixed
+    root: {mountPath: /media/mixed, existingClaim: {claimName: kind-media, subPath: mixed}}
+    musicRoot: {mountPath: /media/mixed-music, existingClaim: {claimName: kind-media, subPath: mixed-music}}
+transcode:
+  cacheMaxBytes: 1073741824
+  workers: 2
+  liveStreams: 4
+persistence:
+  # local-path (kind's default class) is ReadWriteOnce only.
+  state: {existingClaim: "", storageClass: "", size: 1Gi, accessModes: [ReadWriteOnce], annotations: {}}
+  backups: {existingClaim: "", storageClass: "", size: 1Gi, accessModes: [ReadWriteOnce], annotations: {}}
+  exchange: {existingClaim: "", storageClass: "", size: 256Mi, accessModes: [ReadWriteOnce], annotations: {}}
+  transcodeCache: {type: pvc, existingClaim: "", storageClass: "", size: 2Gi, accessModes: [ReadWriteOnce], annotations: {}}
+  # Pre-published offline bundles from the host (run.sh creates this claim).
+  podcastStaging: {existingClaim: kind-podcast-staging, storageClass: "", size: 1Gi, accessModes: [ReadWriteOnce], annotations: {}}
+  podcastReports: {existingClaim: "", storageClass: "", size: 64Mi, accessModes: [ReadWriteOnce], annotations: {}}
+  podcastStore: {existingClaim: "", storageClass: "", size: 256Mi, accessModes: [ReadWriteOnce], annotations: {}}
+podcasts:
+  enabled: true
+  libraries: [podcasts]
+  sources:
+    - {id: librivox-community, library: podcasts, title: LibriVox Community Podcast}
+  indexer:
+    suspend: true
+scan:
+  suspend: true
+admin:
+  profile: public
+  service: {type: NodePort, nodePort: 8446}
+console:
+  enabled: true
+  name: localhost
+  tls:
+    webSecret: neptone-console-web
+    webCAKey: ca.crt
+    apiClientSecret: neptone-console-api
+  bootstrapSecret: neptone-console-bootstrap

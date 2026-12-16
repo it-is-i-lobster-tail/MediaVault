@@ -1,0 +1,26 @@
+{
+  "libraries": {
+    "music-main": "/media/music-main",
+    "books-main": "/media/books-main",
+    "mixed": "/media/mixed",
+    "lab-music": "/media/lab-music/music",
+    "lab-hostile": "/media/lab-hostile/books",
+    "lab-dl": "/media/lab-music/dl",
+    "lab-long": "/media/lab-music/long"
+  },
+  "library_kinds": {
+    "music-main": "music",
+    "lab-music": "music",
+    "lab-dl": "music",
+    "lab-long": "music"
+  },
+  "library_roots": {
+    "mixed": {
+      "music": "/media/mixed-music"
+    },
+    "lab-hostile": {
+      "music": "/media/lab-hostile/music"
+    }
+  },
+  "exchange_dir": "/var/lib/neptone/exchange"
+}

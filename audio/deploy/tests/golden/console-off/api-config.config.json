@@ -1,0 +1,55 @@
+{
+  "backup_dir": "/var/lib/neptone/backup",
+  "backup_interval_seconds": 3600,
+  "enrollment": {
+    "api_address": "localhost:18443",
+    "code_ttl_seconds": 600,
+    "enroll_address": "localhost:18444",
+    "leaf_validity_days": 30,
+    "listen": ":8444"
+  },
+  "exchange_dir": "/var/lib/neptone/exchange",
+  "ffmpeg": "/usr/bin/ffmpeg",
+  "libraries": {
+    "books-main": "/media/books-main",
+    "mixed": "/media/mixed",
+    "music-main": "/media/music-main",
+    "podcasts": ""
+  },
+  "library_kinds": {
+    "music-main": "music"
+  },
+  "library_roots": {
+    "mixed": {
+      "music": "/media/mixed-music"
+    }
+  },
+  "listen": ":8443",
+  "podcasts": {
+    "maxBytes": 2147483648,
+    "reports": "/srv/podcasts/reports",
+    "sources": [
+      {
+        "id": "librivox-community",
+        "library": "podcasts",
+        "title": "LibriVox Community Podcast"
+      }
+    ],
+    "staging": "/srv/podcasts/staging",
+    "store": "/var/lib/neptone/podcast-store"
+  },
+  "scratch_dir": "/var/run/neptone",
+  "server_name": "localhost",
+  "state_dir": "/var/lib/neptone/state",
+  "tls_dir": "/etc/neptone/tls",
+  "transcode": {
+    "cache_dir": "/var/cache/neptone/transcode",
+    "cache_max_bytes": 4294967296,
+    "codec": "opus-mp4",
+    "ffmpeg": "/usr/bin/ffmpeg",
+    "ffprobe": "/usr/bin/ffprobe",
+    "live_streams": 4,
+    "lossless": "flac-mp4",
+    "workers": 2
+  }
+}

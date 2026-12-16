@@ -1,0 +1,26 @@
+{
+  "backup_dir": "/var/lib/neptone/backup",
+  "backup_interval_seconds": 3600,
+  "exchange_dir": "/var/lib/neptone/exchange",
+  "ffmpeg": "/usr/bin/ffmpeg",
+  "libraries": {
+    "tunes": "/media/tunes"
+  },
+  "library_kinds": {
+    "tunes": "music"
+  },
+  "listen": ":8443",
+  "scratch_dir": "/var/run/neptone",
+  "server_name": "neptone.example.net",
+  "state_dir": "/var/lib/neptone/state",
+  "tls_dir": "/etc/neptone/tls",
+  "transcode": {
+    "cache_dir": "/var/cache/neptone/transcode",
+    "cache_max_bytes": 3865470566,
+    "codec": "aac",
+    "ffmpeg": "/usr/bin/ffmpeg",
+    "ffprobe": "/usr/bin/ffprobe",
+    "lossless": "flac",
+    "uncached_original_only": true
+  }
+}

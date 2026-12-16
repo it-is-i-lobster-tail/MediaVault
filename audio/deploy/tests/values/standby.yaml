@@ -1,0 +1,12 @@
+# Layer over minimal + postgresql for a disposable two-pod deployment.
+persistence:
+  backups: {accessModes: [ReadWriteMany]}
+  exchange: {accessModes: [ReadWriteMany]}
+  transcodeCache: {type: emptyDir, size: 1Gi}
+transcode:
+  enabled: true
+api:
+  mode: standby
+  replicas: 2
+  resources:
+    limits: {ephemeral-storage: 2Gi}

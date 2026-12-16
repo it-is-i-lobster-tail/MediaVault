@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+<movie>
+  <title>Das Leben der Anderen</title>
+  <originaltitle>Das Leben der Anderen</originaltitle>
+  <sorttitle></sorttitle>
+  <year>2006</year>
+  <ratings>
+    <rating name="default" max="10" default="true">
+      <value>8.4</value>
+      <votes>400000</votes>
+    </rating>
+  </ratings>
+  <userrating>0.0</userrating>
+  <top250>0</top250>
+  <set>
+  </set>
+  <plot>Ost-Berlin, 1984. Hauptmann Wiesler &amp; sein Team &ndash; ein Spitzel.</plot>
+  <outline>Kurz.</outline>
+  <tagline>Das Leben der Anderen</tagline>
+  <runtime>137</runtime>
+  <mpaa>DE:FSK 12</mpaa>
+  <certification>DE:FSK 12</certification>
+  <id>tt0405094</id>
+  <tmdbid>582</tmdbid>
+  <uniqueid default="false" type="tmdb">582</uniqueid>
+  <uniqueid default="true" type="imdb">tt0405094</uniqueid>
+  <country>Deutschland</country>
+  <premiered>2006-03-23</premiered>
+  <watched>false</watched>
+  <playcount>0</playcount>
+  <genre>Drama / Thriller</genre>
+  <studio>Wiedemann &amp; Berg Filmproduktion / Bayerischer Rundfunk</studio>
+  <credits>Florian Henckel von Donnersmarck</credits>
+  <director>Florian Henckel von Donnersmarck</director>
+  <tag>stasi</tag>
+  <tag>ddr</tag>
+  <actor>
+    <name>Ulrich Mühe</name>
+    <role>Hauptmann Gerd Wiesler</role>
+    <thumb>https://image.tmdb.org/a.jpg</thumb>
+    <profile>https://www.themoviedb.org/person/1</profile>
+    <tmdbid>1</tmdbid>
+  </actor>
+  <actor>
+    <name>Martina Gedeck</name>
+    <role>Christa-Maria Sieland</role>
+  </actor>
+  <source>BLURAY</source>
+  <edition>NONE</edition>
+  <original_filename>Das Leben der Anderen.mkv</original_filename>
+  <user_note></user_note>
+  <languages>de</languages>
+  <dateadded>2020-01-01 10:00:00</dateadded>
+  <fileinfo/>
+</movie>

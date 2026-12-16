@@ -1,0 +1,143 @@
+{{- $np := .Values.networkPolicy -}}
+# Default deny: every pod of the release (server, worker, backup job) gets
+# no traffic in or out beyond what the policies below allow. With
+# networkPolicy.enabled=false the server is left out of it (and has no
+# policy of its own); the worker and the backup job never are.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ printf "%s-default-deny" (include "cuemarkd.fullname" .) | quote }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "cuemarkd.labels" (dict "ctx" $ "component" "server") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "cuemarkd.releaseSelector" . | nindent 6 }}
+    {{- if not $np.enabled }}
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: NotIn
+        values: ["server"]
+    {{- end }}
+  policyTypes:
+    - Ingress
+    - Egress
+{{- if $np.enabled }}
+---
+# The server: in from the ingress controller (and any extra peers); out to
+# the worker, DNS, the OIDC issuer, the SMTP relay and the Postgres server.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "cuemarkd.fullname" . | quote }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "cuemarkd.labels" (dict "ctx" $ "component" "server") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "cuemarkd.selectorLabels" (dict "ctx" $ "component" "server") | nindent 6 }}
+  policyTypes:
+    - Ingress
+    - Egress
+  {{- $ic := $np.ingressController | default dict }}
+  {{- $from := list }}
+  {{- if or $ic.namespaceSelector $ic.podSelector }}
+  {{- $peer := dict }}
+  {{- with $ic.namespaceSelector }}{{ $_ := set $peer "namespaceSelector" . }}{{ end }}
+  {{- with $ic.podSelector }}{{ $_ := set $peer "podSelector" . }}{{ end }}
+  {{- $from = append $from $peer }}
+  {{- end }}
+  {{- $from = concat $from ($np.extraIngressFrom | default list) }}
+  {{- if $from }}
+  ingress:
+    - from:
+        {{- toYaml $from | nindent 8 }}
+      ports:
+        - port: http
+          protocol: TCP
+  {{- else }}
+  ingress: []
+  {{- end }}
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "cuemarkd.selectorLabels" (dict "ctx" $ "component" "media") | nindent 14 }}
+      ports:
+        - port: {{ int .Values.worker.port }}
+          protocol: TCP
+    {{- include "cuemarkd.dnsEgress" . | nindent 4 }}
+    {{- range $name, $dest := dict "oidc" $np.oidc "smtp" $np.smtp }}
+    {{- if $dest.cidrs }}
+    # {{ $name }}
+    - to:
+        {{- range $dest.cidrs }}
+        - ipBlock:
+            cidr: {{ toString . | quote }}
+        {{- end }}
+      ports:
+        {{- range $dest.ports }}
+        - port: {{ int . }}
+          protocol: TCP
+        {{- end }}
+    {{- end }}
+    {{- end }}
+    {{- with include "cuemarkd.postgresEgress" . }}
+    {{- . | nindent 4 }}
+    {{- end }}
+    {{- with $np.extraEgress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}
+{{- if and .Values.backup.enabled (eq (toString .Values.database.type) "postgres") }}
+---
+# The backup job with database.type postgres: nothing in; out to DNS and
+# the Postgres server only. Rendered whatever networkPolicy.enabled says,
+# since the default deny always covers the job.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "cuemarkd.backupName" . | quote }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "cuemarkd.labels" (dict "ctx" $ "component" "backup") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "cuemarkd.selectorLabels" (dict "ctx" $ "component" "backup") | nindent 6 }}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress: []
+  egress:
+    {{- include "cuemarkd.dnsEgress" . | nindent 4 }}
+    {{- include "cuemarkd.postgresEgress" . | nindent 4 }}
+{{- end }}
+---
+# The worker: in from the server's pods on the worker port only; no egress
+# rule at all, so nothing out (not DNS, not the API server, not the server).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "cuemarkd.workerName" . | quote }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "cuemarkd.labels" (dict "ctx" $ "component" "media") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "cuemarkd.selectorLabels" (dict "ctx" $ "component" "media") | nindent 6 }}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "cuemarkd.selectorLabels" (dict "ctx" $ "component" "server") | nindent 14 }}
+      ports:
+        - port: worker
+          protocol: TCP
+  egress: []

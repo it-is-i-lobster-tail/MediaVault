@@ -1,0 +1,135 @@
+# System-test overlay (test-only). `audio/e2e/stack.sh` adds it to compose.yaml
+# through NEPTONE_COMPOSE_EXTRA; `make dev` never uses it. It adds:
+#
+#   - the online podcast path: a requests volume shared by the API and the
+#     podcast indexer, a collector-state volume and a one-shot
+#     podcast-collector that reads a registry the tests write;
+#   - feedhost, a controllable strict-profile podcast publisher on the stack
+#     network (ML-DSA-65 server certificate, collector client certificate
+#     required), driven by files the tests write under E2E_FEEDS;
+#   - probe-a / probe-b, idle containers on the stack network from which the
+#     tests run in-network checks with their own source addresses (enrollment
+#     abuse and lockout must not poison the host's budget);
+#   - two lab libraries (lab-music, lab-hostile) that only the library-change
+#     and hostile-input scenarios mutate.
+#
+# Nothing here weakens the transport profile: every Neptone listener keeps
+# the strict profile and the publisher itself is strict.
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  user: "65532:65532"
+
+x-lab-music: &lab-music
+  type: bind
+  source: ${E2E_LAB:?run via audio/e2e/stack.sh}/lab-music
+  target: /media/lab-music
+  read_only: true
+x-lab-hostile: &lab-hostile
+  type: bind
+  source: ${E2E_LAB:?run via audio/e2e/stack.sh}/lab-hostile
+  target: /media/lab-hostile
+  read_only: true
+
+services:
+  prep:
+    # prep.sh, then ownership of the overlay's extra service volumes.
+    command: ["bash", "-c", "bash /opt/neptone/prep.sh && for v in podcast-requests collector-state; do chown 65532:65532 /vol/$$v && chmod 0700 /vol/$$v; done"]
+    volumes:
+      - podcast-requests:/vol/podcast-requests
+      - collector-state:/vol/collector-state
+
+  indexer:
+    volumes:
+      - ${E2E_CONFIG:?run via audio/e2e/stack.sh}/indexer.json:/etc/neptone/indexer.json:ro
+      - *lab-music
+      - *lab-hostile
+
+  podcast-indexer:
+    command: ["-staging", "/srv/podcasts/staging", "-reports", "/srv/podcasts/reports", "-requests", "/srv/podcasts/requests", "-ffprobe", "/usr/bin/ffprobe"]
+    volumes:
+      - podcast-requests:/srv/podcasts/requests:ro
+
+  api:
+    volumes:
+      - podcast-requests:/srv/podcasts/requests
+      - *lab-music
+      - *lab-hostile
+
+  api-init:
+    volumes:
+      - podcast-requests:/srv/podcasts/requests:ro
+
+  podcast-collector:
+    <<: *hardening
+    image: neptone-podcast-collector:${NEPTONE_IMAGE_TAG:-dev}
+    profiles: [tools]
+    networks: [neptone]
+    command: ["-registry", "/config/registry.json", "-staging", "/staging", "-state", "/collector-state", "-requests", "/requests"]
+    tmpfs: ["/tmp:mode=0700,uid=65532,gid=65532"]
+    # Public-looking names that resolve (through /etc/hosts) to addresses a
+    # public source must never reach: the SSRF checks of scenario 20.
+    # rebind.* answers with several forbidden addresses at once.
+    extra_hosts:
+      - "loopback.systest-public.net:127.0.0.1"
+      - "metadata.systest-public.net:169.254.169.254"
+      - "private10.systest-public.net:10.20.30.40"
+      - "private192.systest-public.net:192.168.1.10"
+      - "cgnat.systest-public.net:100.64.0.10"
+      - "v6loop.systest-public.net:::1"
+      - "ula.systest-public.net:fd00::10"
+      - "rebind.systest-public.net:10.1.2.3"
+      - "rebind.systest-public.net:127.0.0.2"
+      - "rebind.systest-public.net:169.254.169.254"
+    volumes:
+      - ${E2E_COLLECTOR:?run via audio/e2e/stack.sh}:/config:ro
+      - podcast-staging:/staging
+      - collector-state:/collector-state
+      - podcast-requests:/requests:ro
+
+  feedhost:
+    image: neptone-devtools:${NEPTONE_IMAGE_TAG:-dev}
+    user: "${HOST_UID:-65532}:${HOST_GID:-65532}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks:
+      neptone:
+        # Names the public-mode scenarios resolve: they point at this
+        # container's private address, which public mode must refuse.
+        aliases: [feeds.systest-public.net]
+    command: ["/out/bin/feedhost", "-dir", "/feeds", "-strict", ":8443", "-plain", ":8080"]
+    volumes:
+      - ${NEPTONE_DEV_OUT:-./.dev}:/out:ro
+      - ${E2E_FEEDS:?run via audio/e2e/stack.sh}:/feeds
+
+  probe-a: &probe
+    image: neptone-devtools:${NEPTONE_IMAGE_TAG:-dev}
+    user: "${HOST_UID:-65532}:${HOST_GID:-65532}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [neptone]
+    environment:
+      HOME: /tmp
+    tmpfs: ["/tmp:mode=1777"]
+    command: ["sleep", "infinity"]
+    init: true
+    volumes:
+      - ${NEPTONE_DEV_OUT:-./.dev}:/out:ro
+  probe-b: *probe
+
+volumes:
+  podcast-requests:
+  collector-state:
+
+# The tests start one-shot containers at chosen addresses on the stack
+# network (harness.FreshSource: docker run --ip), which Docker before 29
+# allows only on a network whose subnet was configured, not allocated.
+networks:
+  neptone:
+    ipam:
+      config:
+        - subnet: ${NEPTONE_E2E_SUBNET:-10.217.0.0/20}

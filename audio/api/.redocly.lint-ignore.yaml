@@ -1,0 +1,5 @@
+# ProblemCode is intentionally unreferenced: Problem.code stays an open string
+# for forward compatibility, and clients decode it into ProblemCode with a fallback.
+neptone.yaml:
+  no-unused-components:
+    - '#/components/schemas/ProblemCode'

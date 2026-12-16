@@ -1,0 +1,34 @@
+{{- /* Claims the chart creates when no existingClaim is named. Kept on
+uninstall (persistence.retainOnUninstall) so state and backups survive. */ -}}
+{{- $keys := include "neptone.volumeKeys" . | fromJsonArray -}}
+{{- range $keys }}
+{{- $p := index $.Values.persistence . }}
+{{- if not $p.existingClaim }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "neptone.claimName" (dict "root" $ "key" .) }}
+  labels:
+    {{- include "neptone.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ . | kebabcase | quote }}
+  {{- if or $.Values.persistence.retainOnUninstall $p.annotations }}
+  annotations:
+    {{- if $.Values.persistence.retainOnUninstall }}
+    helm.sh/resource-policy: keep
+    {{- end }}
+    {{- with $p.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- end }}
+spec:
+  accessModes:
+    {{- toYaml $p.accessModes | nindent 4 }}
+  {{- if $p.storageClass }}
+  storageClassName: {{ if eq $p.storageClass "-" }}""{{ else }}{{ $p.storageClass | quote }}{{ end }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $p.size | quote }}
+{{- end }}
+{{- end }}

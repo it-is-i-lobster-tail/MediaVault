@@ -1,0 +1,2 @@
+go test fuzz v1
+string("__Host-neptone-console=0000000000000000000000000000000000000000000;0__Host-neptone-console=")

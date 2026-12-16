@@ -1,0 +1,976 @@
+package music
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
+)
+
+// Per-account state is private to the account and revision-checked like the
+// podcast queue: writes take If-Match "<revision>" (or If-None-Match: * to
+// create a queue); a stale revision is 412.
+
+const (
+	maxPlaylists     = 1000
+	maxPlaylistItems = 5000
+	maxQueue         = 1000
+	maxFavourites    = 10000
+	// maxPlaySkew bounds how far in the future a play may start (client
+	// clock skew). There is no lower bound: a device may stay offline
+	// indefinitely and replay its whole backlog.
+	maxPlaySkew = time.Hour
+)
+
+var stale = core.Problem{Status: 412, Code: "stale_revision"}
+
+// condition parses the single write precondition.
+func condition(r *http.Request, createAllowed bool) (rev string, create bool, err error) {
+	match, none := r.Header.Get("If-Match"), r.Header.Get("If-None-Match")
+	if match == "" && none == "" {
+		return "", false, core.Problem{Status: 428, Code: "precondition_required"}
+	}
+	if match != "" && none != "" || none != "" && (none != "*" || !createAllowed) {
+		return "", false, invalid
+	}
+	if none == "*" {
+		return "", true, nil
+	}
+	if len(match) != 34 || match[0] != '"' || match[33] != '"' || !core.ValidID(match[1:33]) {
+		return "", false, invalid
+	}
+	return match[1:33], false, nil
+}
+
+// visibleTrack checks a track exists in a granted library.
+func visibleTrack(ctx context.Context, q core.RowQuery, p core.Principal, id string) error {
+	var one int
+	if !core.ValidID(id) {
+		return core.ErrNotFound
+	}
+	return q.QueryRowContext(ctx, "SELECT 1 FROM music_tracks t JOIN grants g ON g.library_id=t.library_id WHERE t.id=? AND g.account_id=?", id, p.AccountID).Scan(&one)
+}
+
+func validText(s string, max int, required bool) bool {
+	return utf8.ValidString(s) && len(s) <= max && (!required || strings.TrimSpace(s) != "") && !strings.ContainsAny(s, "\x00")
+}
+
+type Entry struct {
+	ID        string `json:"entry_id"`
+	TrackID   string `json:"track_id"`
+	AddedAt   string `json:"added_at"`
+	Available bool   `json:"available"`
+}
+
+type Playlist struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Revision    string   `json:"revision"`
+	ItemCount   int      `json:"item_count"`
+	DurationMS  int64    `json:"duration_ms"`
+	Artwork     []string `json:"artwork_hashes"`
+	CreatedAt   string   `json:"created_at"`
+	UpdatedAt   string   `json:"updated_at"`
+	Entries     *[]Entry `json:"entries,omitempty"`
+}
+
+const playlistCols = `p.id,p.name,p.description,p.revision,p.created_ns,p.updated_ns,
+ (SELECT count(*) FROM music_playlist_entries e WHERE e.playlist_id=p.id),
+ (SELECT coalesce(sum(t.duration_ms),0) FROM music_playlist_entries e JOIN music_tracks t ON t.id=e.track_id JOIN grants g ON g.library_id=t.library_id AND g.account_id=p.account_id WHERE e.playlist_id=p.id AND t.available=1),
+ coalesce((SELECT group_concat(artwork) FROM (SELECT t.artwork FROM music_playlist_entries e JOIN music_tracks t ON t.id=e.track_id JOIN grants g ON g.library_id=t.library_id AND g.account_id=p.account_id
+   WHERE e.playlist_id=p.id AND t.available=1 AND t.artwork<>'' GROUP BY t.artwork ORDER BY min(e.ordinal) LIMIT 4)),'')`
+
+func scanPlaylist(row interface{ Scan(...any) error }) (Playlist, error) {
+	var v Playlist
+	var created, updated int64
+	var art string
+	e := row.Scan(&v.ID, &v.Name, &v.Description, &v.Revision, &created, &updated, &v.ItemCount, &v.DurationMS, &art)
+	v.CreatedAt, v.UpdatedAt, v.Artwork = core.Timestamp(created), core.Timestamp(updated), []string{}
+	if art != "" {
+		v.Artwork = strings.Split(art, ",")
+	}
+	return v, e
+}
+
+func (m *Module) loadPlaylist(ctx context.Context, q querier, p core.Principal, id string) (Playlist, error) {
+	if !core.ValidID(id) {
+		return Playlist{}, core.ErrNotFound
+	}
+	v, e := scanPlaylist(q.QueryRowContext(ctx, "SELECT "+playlistCols+" FROM music_playlists p WHERE p.id=? AND p.account_id=?", id, p.AccountID))
+	if e != nil {
+		return v, e
+	}
+	rows, e := q.QueryContext(ctx, `SELECT e.id,e.track_id,e.added_ns,coalesce(t.available,0) AND g.account_id IS NOT NULL FROM music_playlist_entries e JOIN music_tracks t ON t.id=e.track_id
+ LEFT JOIN grants g ON g.library_id=t.library_id AND g.account_id=? WHERE e.playlist_id=? ORDER BY e.ordinal`, p.AccountID, id)
+	if e != nil {
+		return v, e
+	}
+	defer rows.Close()
+	entries := []Entry{}
+	for rows.Next() {
+		var x Entry
+		var added int64
+		if e = rows.Scan(&x.ID, &x.TrackID, &added, &x.Available); e != nil {
+			return v, e
+		}
+		x.AddedAt = core.Timestamp(added)
+		entries = append(entries, x)
+	}
+	v.Entries = &entries
+	return v, rows.Err()
+}
+
+func (m *Module) playlists(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+	l, e := parseList(r, []string{"name", "updated"}, "name", 100, 50)
+	if e != nil {
+		return e
+	}
+	tail, e := l.page("p.id", map[string]string{"name": "p.name", "updated": "p.updated_ns"}, map[string]bool{"name": true})
+	if e != nil {
+		return e
+	}
+	rows, e := m.app.Read().QueryContext(r.Context(), "SELECT "+playlistCols+" FROM music_playlists p WHERE p.account_id=?"+tail, append([]any{p.AccountID}, l.args...)...)
+	if e != nil {
+		return e
+	}
+	defer rows.Close()
+	out := []Playlist{}
+	updated := []int64{}
+	for rows.Next() {
+		v, e := scanPlaylist(rows)
+		if e != nil {
+			return e
+		}
+		out = append(out, v)
+		t, _ := time.Parse(time.RFC3339, v.UpdatedAt)
+		updated = append(updated, t.UnixNano())
+	}
+	if e = rows.Err(); e != nil {
+		return e
+	}
+	next := l.next(len(out), func(i int) (any, string) {
+		if l.sort == "updated" {
+			return m.sortKey(r, l, "SELECT updated_ns FROM music_playlists WHERE id=?", out[i].ID), out[i].ID
+		}
+		return out[i].Name, out[i].ID
+	})
+	writeJSON(w, r, map[string]any{"playlists": out[:min(len(out), l.limit)], "next_cursor": next})
+	return nil
+}
+
+func (m *Module) playlist(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+	v, e := m.loadPlaylist(r.Context(), m.app.Read(), p, r.PathValue("id"))
+	if e != nil {
+		return e
+	}
+	tag := core.RevETag(v.Revision)
+	w.Header().Set("ETag", tag)
+	if r.Header.Get("If-None-Match") == tag {
+		w.WriteHeader(304)
+		return nil
+	}
+	core.JSON(w, 200, v)
+	return nil
+}
+
+// insertEntries puts track IDs into a playlist at index (or the end).
+func insertEntries(ctx context.Context, tx *sql.Tx, p core.Principal, playlist string, ids []string, index int) error {
+	var n int
+	if e := tx.QueryRowContext(ctx, "SELECT count(*) FROM music_playlist_entries WHERE playlist_id=?", playlist).Scan(&n); e != nil {
+		return e
+	}
+	if n+len(ids) > maxPlaylistItems {
+		return core.Problem{Status: 409, Code: "playlist_item_limit"}
+	}
+	for _, id := range ids {
+		if e := visibleTrack(ctx, tx, p, id); e != nil {
+			return e
+		}
+	}
+	if index < 0 || index > n {
+		index = n
+	}
+	// Ordinals are kept dense: shift the tail, then insert.
+	if _, e := tx.ExecContext(ctx, "UPDATE music_playlist_entries SET ordinal=ordinal+? WHERE playlist_id=? AND ordinal>=?", len(ids)+maxPlaylistItems*2, playlist, index); e != nil {
+		return e
+	}
+	now := time.Now().UnixNano()
+	for i, id := range ids {
+		if _, e := tx.ExecContext(ctx, "INSERT INTO music_playlist_entries VALUES(?,?,?,?,?)", core.NewID(), playlist, index+i, id, now); e != nil {
+			return e
+		}
+	}
+	return renumber(ctx, tx, playlist)
+}
+
+func renumber(ctx context.Context, tx *sql.Tx, playlist string) error {
+	rows, e := tx.QueryContext(ctx, "SELECT id FROM music_playlist_entries WHERE playlist_id=? ORDER BY ordinal", playlist)
+	if e != nil {
+		return e
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if e = rows.Scan(&id); e != nil {
+			rows.Close()
+			return e
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	for i, id := range ids {
+		if _, e = tx.ExecContext(ctx, "UPDATE music_playlist_entries SET ordinal=? WHERE id=?", i, id); e != nil {
+			return e
+		}
+	}
+	return nil
+}
+
+type playlistBody struct {
+	Name        *string   `json:"name"`
+	Description *string   `json:"description"`
+	TrackIDs    *[]string `json:"track_ids"`
+}
+
+func (b playlistBody) valid(update bool) bool {
+	if b.Name == nil || !validText(*b.Name, 200, true) || (update && b.Description == nil) || (b.Description != nil && !validText(*b.Description, 2000, false)) {
+		return false
+	}
+	return b.TrackIDs == nil || len(*b.TrackIDs) <= maxPlaylistItems
+}
+
+// mutate runs fn for an owned playlist at the If-Match revision and responds
+// with the playlist after the change and its new revision.
+func (m *Module) mutate(w http.ResponseWriter, r *http.Request, p core.Principal, fn func(ctx context.Context, tx *sql.Tx, id string) error) error {
+	rev, _, e := condition(r, false)
+	if e != nil {
+		return e
+	}
+	ctx, id := r.Context(), r.PathValue("id")
+	if !core.ValidID(id) {
+		return core.ErrNotFound
+	}
+	next := core.NewID()
+	var v Playlist
+	e = m.app.Write(ctx, func(tx *sql.Tx) error {
+		if e := core.Alive(ctx, tx, p); e != nil {
+			return e
+		}
+		var cur string
+		if e := tx.QueryRowContext(ctx, "SELECT revision FROM music_playlists WHERE id=? AND account_id=?", id, p.AccountID).Scan(&cur); e != nil {
+			return e
+		}
+		if cur != rev {
+			m.app.Metrics.Conflicts.Add(1)
+			return stale
+		}
+		if e := fn(ctx, tx, id); e != nil {
+			return e
+		}
+		if e := logAccount(ctx, tx, p.AccountID, "playlist", id); e != nil {
+			return e
+		}
+		res, e := tx.ExecContext(ctx, "UPDATE music_playlists SET revision=?,updated_ns=? WHERE id=?", next, time.Now().UnixNano(), id)
+		if e != nil {
+			return e
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return nil // deleted
+		}
+		v, e = m.loadPlaylist(ctx, tx, p, id)
+		return e
+	})
+	if e != nil {
+		return e
+	}
+	if v.ID == "" {
+		w.WriteHeader(204)
+		return nil
+	}
+	w.Header().Set("ETag", core.RevETag(v.Revision))
+	core.JSON(w, 200, v)
+	return nil
+}
+
+func (m *Module) createPlaylist(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+	var b playlistBody
+	if e := core.DecodeBody(r, &b); e != nil || !b.valid(false) {
+		return invalid
+	}
+	ctx, id, rev, now := r.Context(), core.NewID(), core.NewID(), time.Now().UnixNano()
+	desc := ""
+	if b.Description != nil {
+		desc = *b.Description
+	}
+	var v Playlist
+	return m.app.WriteCreation(ctx, w, m.Name(), id, func(tx *sql.Tx, w http.ResponseWriter) error {
+		if e := core.Alive(ctx, tx, p); e != nil {
+			return e
+		}
+		var n int
+		if e := tx.QueryRowContext(ctx, "SELECT count(*) FROM music_playlists WHERE account_id=?", p.AccountID).Scan(&n); e != nil {
+			return e
+		}
+		if n >= maxPlaylists {
+			return core.Problem{Status: 409, Code: "playlist_limit"}
+		}
+		if _, e := tx.ExecContext(ctx, "INSERT INTO music_playlists VALUES(?,?,?,?,?,?,?)", id, p.AccountID, *b.Name, desc, rev, now, now); e != nil {
+			return e
+		}
+		if b.TrackIDs != nil {
+			if e := insertEntries(ctx, tx, p, id, *b.TrackIDs, -1); e != nil {
+				return e
+			}
+		}
+		if e := logAccount(ctx, tx, p.AccountID, "playlist", id); e != nil {
+			return e
+		}
+		var e error
+		v, e = m.loadPlaylist(ctx, tx, p, id)
+		if e != nil {
+			return e
+		}
+		w.Header().Set("ETag", core.RevETag(rev))
+		w.Header().Set("Location", "/v1/me/playlists/"+id)
+		core.JSON(w, 201, v)
+		return nil
+	})
+}
+
+func (m *Module) putPlaylist(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+	var b playlistBody
+	if e := core.DecodeBody(r, &b); e != nil || !b.valid(true) {
+		return invalid
+	}
+	return m.mutate(w, r, p, func(ctx context.Context, tx *sql.Tx, id string) error {
+		if _, e := tx.ExecContext(ctx, "UPDATE music_playlists SET name=?,description=? WHERE id=?", *b.Name, *b.Description, id); e != nil {
+			return e
+		}
+		if b.TrackIDs == nil {
+			return nil
+		}
+		if _, e := tx.ExecContext(ctx, "DELETE FROM music_playlist_entries WHERE playlist_id=?", id); e != nil {
+			return e
+		}
+		return insertEntries(ctx, tx, p, id, *b.TrackIDs, -1)
+	})
+}
+
+func (m *Module) deletePlaylist(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+	return m.mutate(w, r, p, func(ctx context.Context, tx *sql.Tx, id string) error {
+		_, e := tx.ExecContext(ctx, "DELETE FROM music_playlists WHERE id=?", id)
+		return e
+	})
+}
+
+func (m *Module) addItems(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+	var b struct {
+		TrackIDs []string `json:"track_ids"`
+		Index    *int     `json:"index"`
+	}
+	if e := core.DecodeBody(r, &b); e != nil || len(b.TrackIDs) == 0 || len(b.TrackIDs) > 500 || (b.Index != nil && *b.Index < 0) {
+		return invalid
+	}
+	index := -1
+	if b.Index != nil {
+		index = *b.Index
+	}
+	return m.mutate(w, r, p, func(ctx context.Context, tx *sql.Tx, id string) error {
+		return insertEntries(ctx, tx, p, id, b.TrackIDs, index)
+	})
+}
+
+func uniqueIDs(ids []string, max int, allowEmpty bool) bool {
+	if len(ids) > max || (!allowEmpty && len(ids) == 0) {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, id := range ids {
+		if !core.ValidID(id) || seen[id] {
+			return false
+		}
+		seen[id] = true
+	}
+	return true
+}
+
+func (m *Module) removeItems(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+	var b struct {
+		EntryIDs []string `json:"entry_ids"`
+	}
+	if e := core.DecodeBody(r, &b); e != nil || !uniqueIDs(b.EntryIDs, 500, false) {
+		return invalid
+	}
+	return m.mutate(w, r, p, func(ctx context.Context, tx *sql.Tx, id string) error {
+		for _, entry := range b.EntryIDs {
+			if _, e := tx.ExecContext(ctx, "DELETE FROM music_playlist_entries WHERE playlist_id=? AND id=?", id, entry); e != nil {
+				return e
+			}
+		}
+		return renumber(ctx, tx, id)
+	})
+}
+
+// moveItem moves one entry before or after another, so reordering a long
+// playlist never needs the whole order in one request.
+func (m *Module) moveItem(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+	var b struct {
+		EntryID string `json:"entry_id"`
+		Before  string `json:"before"`
+		After   string `json:"after"`
+	}
+	if e := core.DecodeBody(r, &b); e != nil || !core.ValidID(b.EntryID) || (b.Before == "") == (b.After == "") {
+		return invalid
+	}
+	anchor := b.Before + b.After
+	if !core.ValidID(anchor) || anchor == b.EntryID {
+		return invalid
+	}
+	return m.mutate(w, r, p, func(ctx context.Context, tx *sql.Tx, id string) error {
+		rows, e := tx.QueryContext(ctx, "SELECT id FROM music_playlist_entries WHERE playlist_id=? ORDER BY ordinal", id)
+		if e != nil {
+			return e
+		}
+		var order []string
+		from, at := -1, -1
+		for rows.Next() {
+			var x string
+			if e = rows.Scan(&x); e != nil {
+				rows.Close()
+				return e
+			}
+			if x == b.EntryID {
+				from = len(order)
+			}
+			order = append(order, x)
+		}
+		rows.Close()
+		if e = rows.Err(); e != nil {
+			return e
+		}
+		if from < 0 {
+			return core.Problem{Status: 409, Code: "playlist_entry_missing"}
+		}
+		order = slices.Delete(order, from, from+1)
+		if at = slices.Index(order, anchor); at < 0 {
+			return core.Problem{Status: 409, Code: "playlist_entry_missing"}
+		}
+		if b.After != "" {
+			at++
+		}
+		order = slices.Insert(order, at, b.EntryID)
+		for i := min(from, at); i <= max(from, at); i++ {
+			if _, e = tx.ExecContext(ctx, "UPDATE music_playlist_entries SET ordinal=? WHERE id=?", i, order[i]); e != nil {
+				return e
+			}
+		}
+		return nil
+	})
+}
+
+func (m *Module) orderItems(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+	var b struct {
+		EntryIDs []string `json:"entry_ids"`
+	}
+	if e := core.DecodeBody(r, &b); e != nil || !uniqueIDs(b.EntryIDs, maxPlaylistItems, true) {
+		return invalid
+	}
+	return m.mutate(w, r, p, func(ctx context.Context, tx *sql.Tx, id string) error {
+		var n int
+		if e := tx.QueryRowContext(ctx, "SELECT count(*) FROM music_playlist_entries WHERE playlist_id=?", id).Scan(&n); e != nil {
+			return e
+		}
+		if n != len(b.EntryIDs) {
+			return core.Problem{Status: 409, Code: "playlist_order_mismatch"}
+		}
+		for i, entry := range b.EntryIDs {
+			res, e := tx.ExecContext(ctx, "UPDATE music_playlist_entries SET ordinal=? WHERE playlist_id=? AND id=?", maxPlaylistItems*2+i, id, entry)
+			if e != nil {
+				return e
+			}
+			if k, _ := res.RowsAffected(); k != 1 {
+				return core.Problem{Status: 409, Code: "playlist_order_mismatch"}
+			}
+		}
+		return renumber(ctx, tx, id)
+	})
+}
+
+// Favourites and ratings.
+
+func favouriteKind(k string) (string, bool) {
+	switch k {
+	case "artist", "album", "music_track":
+		return k, true
+	case "track":
+		return "music_track", true
+	}
+	return "", false
+}
+
+// visibleItem checks an artist, album or track is visible to p.
+func visibleItem(ctx context.Context, q querier, p core.Principal, kind, id string) error {
+	if !core.ValidID(id) {
+		return core.ErrNotFound
+	}
+	var one int
+	switch kind {
+	case "music_track":
+		return visibleTrack(ctx, q, p, id)
+	case "album":
+		return q.QueryRowContext(ctx, "SELECT 1 FROM music_albums al JOIN grants g ON g.library_id=al.library_id WHERE al.id=? AND g.account_id=? AND al.available=1", id, p.AccountID).Scan(&one)
+	case "artist":
+		return q.QueryRowContext(ctx, "SELECT 1 FROM music_artists a WHERE a.id=?2 AND "+visibleArtist, p.AccountID, id).Scan(&one)
+	}
+	return core.ErrNotFound
+}
+
+func (m *Module) putFavourite(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+	kind, ok := favouriteKind(r.PathValue("kind"))
+	if !ok {
+		return invalid
+	}
+	ctx, id := r.Context(), r.PathValue("id")
+	e := m.app.Write(ctx, func(tx *sql.Tx) error {
+		if e := core.Alive(ctx, tx, p); e != nil {
+			return e
+		}
+		if e := visibleItem(ctx, tx, p, kind, id); e != nil {
+			return e
+		}
+		var n int
+		if e := tx.QueryRowContext(ctx, "SELECT count(*) FROM music_favourites WHERE account_id=?", p.AccountID).Scan(&n); e != nil {
+			return e
+		}
+		if n >= maxFavourites {
+			return core.Problem{Status: 409, Code: "favourite_limit"}
+		}
+		res, e := tx.ExecContext(ctx, "INSERT INTO music_favourites VALUES(?,?,?,?) ON CONFLICT DO NOTHING", p.AccountID, kind, id, time.Now().UnixNano())
+		if e != nil {
+			return e
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return nil // already a favourite
+		}
+		return logAccount(ctx, tx, p.AccountID, "favourite", kind+":"+id)
+	})
+	if e != nil {
+		return e
+	}
+	w.WriteHeader(204)
+	return nil
+}
+
+func (m *Module) deleteFavourite(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+	kind, ok := favouriteKind(r.PathValue("kind"))
+	if !ok {
+		return invalid
+	}
+	ctx, id := r.Context(), r.PathValue("id")
+	e := m.app.Write(ctx, func(tx *sql.Tx) error {
+		if e := core.Alive(ctx, tx, p); e != nil {
+			return e
+		}
+		// Absent is success; an unknown or invisible item is just absent,
+		// so nothing about other libraries is revealed.
+		if !core.ValidID(id) {
+			return invalid
+		}
+		res, e := tx.ExecContext(ctx, "DELETE FROM music_favourites WHERE account_id=? AND kind=? AND item_id=?", p.AccountID, kind, id)
+		if e != nil {
+			return e
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return nil
+		}
+		return logAccount(ctx, tx, p.AccountID, "favourite", kind+":"+id)
+	})
+	if e != nil {
+		return e
+	}
+	w.WriteHeader(204)
+	return nil
+}
+
+func (m *Module) favourites(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+	l, e := parseList(r, []string{"added"}, "added", 100, 50)
+	if e != nil {
+		return e
+	}
+	l.desc = true
+	if k := l.q.Get("kind"); k != "" {
+		kind, ok := favouriteKind(k)
+		if !ok {
+			return invalid
+		}
+		l.where("f.kind=?", kind)
+	}
+	// Only favourites in granted libraries are listed; hidden ones reappear
+	// when access returns. A track whose files are gone stays listed with
+	// available: false; albums and artists are listed while they have
+	// available music.
+	l.where(`((f.kind='music_track' AND EXISTS(SELECT 1 FROM music_tracks t JOIN grants g ON g.library_id=t.library_id AND g.account_id=f.account_id WHERE t.id=f.item_id))
+ OR (f.kind='album' AND EXISTS(SELECT 1 FROM music_albums al JOIN grants g ON g.library_id=al.library_id AND g.account_id=f.account_id WHERE al.id=f.item_id AND al.available=1))
+ OR (f.kind='artist' AND EXISTS(SELECT 1 FROM music_artists a WHERE a.id=f.item_id AND ` + strings.ReplaceAll(visibleArtist, "?1", "f.account_id") + `)))`)
+	tail, e := l.page("f.item_id", map[string]string{"added": "f.created_ns"}, nil)
+	if e != nil {
+		return e
+	}
+	rows, e := m.app.Read().QueryContext(r.Context(), "SELECT f.kind,f.item_id,f.created_ns FROM music_favourites f WHERE f.account_id=?"+tail, append([]any{p.AccountID}, l.args...)...)
+	if e != nil {
+		return e
+	}
+	type fav struct {
+		Kind string `json:"kind"`
+		ID   string `json:"id"`
+		At   string `json:"favourited_at"`
+		Item any    `json:"item,omitempty"`
+		ns   int64
+	}
+	out := []fav{}
+	for rows.Next() {
+		var f fav
+		if e = rows.Scan(&f.Kind, &f.ID, &f.ns); e != nil {
+			rows.Close()
+			return e
+		}
+		f.At = core.Timestamp(f.ns)
+		out = append(out, f)
+	}
+	rows.Close()
+	next := l.next(len(out), func(i int) (any, string) { return out[i].ns, out[i].ID })
+	out = out[:min(len(out), l.limit)]
+	byKind := map[string][]string{}
+	for _, f := range out {
+		byKind[f.Kind] = append(byKind[f.Kind], f.ID)
+	}
+	for kind, ids := range byKind {
+		items, e := m.itemsWith(r.Context(), m.app.Read(), p, kind, ids, true)
+		if e != nil {
+			return e
+		}
+		for i := range out {
+			if out[i].Kind == kind {
+				out[i].Item = items[out[i].ID]
+			}
+		}
+	}
+	writeJSON(w, r, map[string]any{"favourites": out, "next_cursor": next})
+	return nil
+}
+
+type rating struct {
+	Kind    string  `json:"kind"`
+	ID      string  `json:"id"`
+	Rating  *int    `json:"rating"`
+	RatedAt *string `json:"rated_at"`
+}
+
+func ratingKind(k string) (string, bool) {
+	switch k {
+	case "album", "music_track":
+		return k, true
+	case "track":
+		return "music_track", true
+	}
+	return "", false
+}
+
+func readRating(ctx context.Context, q core.RowQuery, p core.Principal, kind, id string) (rating, error) {
+	v := rating{Kind: kind, ID: id}
+	var n int
+	var at int64
+	e := q.QueryRowContext(ctx, "SELECT rating,updated_ns FROM music_ratings WHERE account_id=? AND kind=? AND item_id=?", p.AccountID, kind, id).Scan(&n, &at)
+	if errors.Is(e, sql.ErrNoRows) {
+		return v, nil
+	}
+	ts := core.Timestamp(at)
+	v.Rating, v.RatedAt = &n, &ts
+	return v, e
+}
+
+func (m *Module) rating(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+	kind, ok := ratingKind(r.PathValue("kind"))
+	if !ok {
+		return invalid
+	}
+	ctx, id := r.Context(), r.PathValue("id")
+	if e := visibleItem(ctx, m.app.Read(), p, kind, id); e != nil {
+		return e
+	}
+	v, e := readRating(ctx, m.app.Read(), p, kind, id)
+	if e != nil {
+		return e
+	}
+	core.JSON(w, 200, v)
+	return nil
+}
+
+func (m *Module) putRating(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+	kind, ok := ratingKind(r.PathValue("kind"))
+	if !ok {
+		return invalid
+	}
+	var b struct {
+		Rating *int `json:"rating"`
+	}
+	raw := map[string]json.RawMessage{}
+	if e := core.DecodeBody(r, &raw); e != nil {
+		return e
+	}
+	if _, present := raw["rating"]; !present || len(raw) != 1 || json.Unmarshal(raw["rating"], &b.Rating) != nil {
+		return invalid
+	}
+	if b.Rating != nil && (*b.Rating < 1 || *b.Rating > 5) {
+		return invalid
+	}
+	ctx, id := r.Context(), r.PathValue("id")
+	var v rating
+	e := m.app.Write(ctx, func(tx *sql.Tx) error {
+		if e := core.Alive(ctx, tx, p); e != nil {
+			return e
+		}
+		if e := visibleItem(ctx, tx, p, kind, id); e != nil {
+			return e
+		}
+		var e error
+		if b.Rating == nil {
+			_, e = tx.ExecContext(ctx, "DELETE FROM music_ratings WHERE account_id=? AND kind=? AND item_id=?", p.AccountID, kind, id)
+		} else {
+			_, e = tx.ExecContext(ctx, "INSERT INTO music_ratings VALUES(?,?,?,?,?) ON CONFLICT(account_id,kind,item_id) DO UPDATE SET rating=excluded.rating,updated_ns=excluded.updated_ns", p.AccountID, kind, id, *b.Rating, time.Now().UnixNano())
+		}
+		if e != nil {
+			return e
+		}
+		v, e = readRating(ctx, tx, p, kind, id)
+		return e
+	})
+	if e != nil {
+		return e
+	}
+	core.JSON(w, 200, v)
+	return nil
+}
+
+// The music queue.
+
+type queueContext struct {
+	Kind string `json:"kind"`
+	ID   string `json:"id,omitempty"`
+}
+
+type queueState struct {
+	TrackIDs     []string      `json:"track_ids"`
+	CurrentIndex *int          `json:"current_index"`
+	PositionMS   int64         `json:"position_ms"`
+	Shuffle      bool          `json:"shuffle"`
+	Repeat       string        `json:"repeat"`
+	Context      *queueContext `json:"context,omitempty"`
+}
+
+type queueView struct {
+	queueState
+	Revision  string `json:"revision,omitempty"`
+	UpdatedAt string `json:"updated_at,omitempty"`
+	UpdatedBy string `json:"updated_by_device_id,omitempty"`
+}
+
+var contextKinds = map[string]bool{"album": true, "artist": true, "genre": true, "playlist": true, "search": true, "library": true, "favourites": true}
+
+func (m *Module) readQueue(ctx context.Context, q core.RowQuery, p core.Principal) (queueView, error) {
+	v := queueView{queueState: queueState{TrackIDs: []string{}, Repeat: "off"}}
+	var state string
+	var at int64
+	e := q.QueryRowContext(ctx, "SELECT revision,state,updated_ns,device_id FROM music_queues WHERE account_id=?", p.AccountID).Scan(&v.Revision, &state, &at, &v.UpdatedBy)
+	if errors.Is(e, sql.ErrNoRows) {
+		return v, nil
+	}
+	if e != nil {
+		return v, e
+	}
+	v.UpdatedAt = core.Timestamp(at)
+	return v, json.Unmarshal([]byte(state), &v.queueState)
+}
+
+func (m *Module) queue(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+	v, e := m.readQueue(r.Context(), m.app.Read(), p)
+	if e != nil {
+		return e
+	}
+	if v.Revision != "" {
+		w.Header().Set("ETag", core.RevETag(v.Revision))
+	}
+	core.JSON(w, 200, v)
+	return nil
+}
+
+func (m *Module) putQueue(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+	var s queueState
+	if e := core.DecodeBody(r, &s); e != nil || s.TrackIDs == nil || len(s.TrackIDs) > maxQueue || s.PositionMS < 0 {
+		return invalid
+	}
+	if s.Repeat != "off" && s.Repeat != "one" && s.Repeat != "all" {
+		return invalid
+	}
+	if s.CurrentIndex != nil && (*s.CurrentIndex < 0 || *s.CurrentIndex >= len(s.TrackIDs)) {
+		return invalid
+	}
+	if c := s.Context; c != nil && (!contextKinds[c.Kind] || len(c.ID) > 128 || !utf8.ValidString(c.ID)) {
+		return invalid
+	}
+	for _, id := range s.TrackIDs {
+		if !core.ValidID(id) {
+			return invalid
+		}
+	}
+	old, create, e := condition(r, true)
+	if e != nil {
+		return e
+	}
+	ctx, rev := r.Context(), core.NewID()
+	var v queueView
+	e = m.app.Write(ctx, func(tx *sql.Tx) error {
+		if e := core.Alive(ctx, tx, p); e != nil {
+			return e
+		}
+		var prior string
+		err := tx.QueryRowContext(ctx, "SELECT revision FROM music_queues WHERE account_id=?", p.AccountID).Scan(&prior)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if create && err == nil || !create && prior != old {
+			m.app.Metrics.Conflicts.Add(1)
+			return stale
+		}
+		seen := map[string]bool{}
+		for _, id := range s.TrackIDs {
+			if !seen[id] {
+				if e := visibleTrack(ctx, tx, p, id); e != nil {
+					return e
+				}
+			}
+			seen[id] = true
+		}
+		b, _ := json.Marshal(s)
+		if _, e := tx.ExecContext(ctx, "INSERT INTO music_queues VALUES(?,?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET revision=excluded.revision,state=excluded.state,updated_ns=excluded.updated_ns,device_id=excluded.device_id",
+			p.AccountID, rev, string(b), time.Now().UnixNano(), p.DeviceID); e != nil {
+			return e
+		}
+		var e error
+		v, e = m.readQueue(ctx, tx, p)
+		return e
+	})
+	if e != nil {
+		return e
+	}
+	w.Header().Set("ETag", core.RevETag(rev))
+	core.JSON(w, 200, v)
+	return nil
+}
+
+// Plays.
+
+var uuidPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+type play struct {
+	PlayID    string          `json:"play_id"`
+	Kind      string          `json:"kind"`
+	ItemID    string          `json:"item_id"`
+	TrackID   string          `json:"track_id,omitempty"`
+	StartedAt string          `json:"started_at"`
+	PlayedMS  int64           `json:"played_ms"`
+	Completed bool            `json:"completed"`
+	Profile   string          `json:"profile"`
+	Source    string          `json:"source"`
+	Context   json.RawMessage `json:"context,omitempty"`
+}
+
+func (m *Module) plays(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+	var b struct {
+		Plays []play `json:"plays"`
+	}
+	if e := core.DecodeBody(r, &b); e != nil || len(b.Plays) == 0 || len(b.Plays) > 500 {
+		return invalid
+	}
+	type rejected struct {
+		PlayID string `json:"play_id"`
+		Code   string `json:"code"`
+	}
+	result := struct {
+		Accepted   int        `json:"accepted"`
+		Duplicates int        `json:"duplicates"`
+		Rejected   []rejected `json:"rejected"`
+	}{Rejected: []rejected{}}
+	ctx, now := r.Context(), time.Now()
+	e := m.app.Write(ctx, func(tx *sql.Tx) error {
+		if e := core.Alive(ctx, tx, p); e != nil {
+			return e
+		}
+		for _, x := range b.Plays {
+			if !uuidPattern.MatchString(x.PlayID) {
+				return invalid
+			}
+			started, err := time.Parse(time.RFC3339, x.StartedAt)
+			reject := func(code string) { result.Rejected = append(result.Rejected, rejected{x.PlayID, code}) }
+			switch {
+			case err != nil || x.PlayedMS < 0 || x.Kind != "music_track" || x.TrackID != "" || x.Source != "stream" && x.Source != "download" || x.Profile == "" || len(x.Profile) > 16:
+				reject("invalid_request")
+				continue
+			case started.After(now.Add(maxPlaySkew)):
+				reject("invalid_request")
+				continue
+			}
+			if visibleTrack(ctx, tx, p, x.ItemID) != nil {
+				reject("not_found")
+				continue
+			}
+			canon, _ := json.Marshal(x)
+			sum := sha256.Sum256(canon)
+			fp := hex.EncodeToString(sum[:])
+			var prior string
+			err = tx.QueryRowContext(ctx, "SELECT fingerprint FROM music_plays WHERE account_id=? AND play_id=?", p.AccountID, x.PlayID).Scan(&prior)
+			switch {
+			case err == nil && prior == fp:
+				result.Duplicates++
+			case err == nil:
+				reject("idempotency_key_reused")
+			case errors.Is(err, sql.ErrNoRows):
+				if _, e := tx.ExecContext(ctx, "INSERT INTO music_plays VALUES(?,?,?,?,?,?,?,?)", p.AccountID, x.PlayID, x.ItemID, started.UnixNano(), x.PlayedMS, x.Completed, fp, now.UnixNano()); e != nil {
+					return e
+				}
+				result.Accepted++
+			default:
+				return err
+			}
+		}
+		return nil
+	})
+	if e != nil {
+		return e
+	}
+	core.JSON(w, 200, result)
+	return nil
+}
+
+// ReplayCreation reads the current revision, including edits on another device.
+func (m *Module) ReplayCreation(ctx context.Context, tx *sql.Tx, w http.ResponseWriter, p core.Principal, id string) error {
+	v, err := m.loadPlaylist(ctx, tx, p, id)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("ETag", core.RevETag(v.Revision))
+	w.Header().Set("Location", "/v1/me/playlists/"+id)
+	core.JSON(w, 201, v)
+	return nil
+}

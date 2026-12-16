@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<movie>
+  <title>Inception</title>
+  <originaltitle>Inception</originaltitle>
+  <sorttitle>Inception</sorttitle>
+  <ratings>
+    <rating name="imdb" max="10" default="true">
+      <value>8.8</value>
+      <votes>2400000</votes>
+    </rating>
+    <rating name="themoviedb" max="10" default="false">
+      <value>8.369</value>
+      <votes>35000</votes>
+    </rating>
+    <rating name="tomatometerallcritics" max="100" default="false">
+      <value>87</value>
+    </rating>
+  </ratings>
+  <userrating>0</userrating>
+  <top250>0</top250>
+  <outline></outline>
+  <plot>Cobb, a skilled thief who commits corporate espionage by infiltrating the subconscious of his targets, is offered a chance to regain his old life.
+
+He must perform the reverse: inception.</plot>
+  <tagline>Your mind is the scene of the crime.</tagline>
+  <runtime>148</runtime>
+  <thumb aspect="poster">https://image.tmdb.org/t/p/original/poster.jpg</thumb>
+  <fanart>
+    <thumb>https://image.tmdb.org/t/p/original/fanart.jpg</thumb>
+  </fanart>
+  <mpaa>PG-13</mpaa>
+  <playcount>0</playcount>
+  <id>tt1375666</id>
+  <uniqueid type="imdb" default="true">tt1375666</uniqueid>
+  <uniqueid type="tmdb">27205</uniqueid>
+  <genre>Action</genre>
+  <genre>Science Fiction</genre>
+  <genre>Adventure</genre>
+  <country>United States of America</country>
+  <set>
+    <name>Inception Collection</name>
+    <overview></overview>
+  </set>
+  <credits>Christopher Nolan</credits>
+  <director>Christopher Nolan</director>
+  <premiered>2010-07-15</premiered>
+  <year>2010</year>
+  <studio>Legendary Pictures</studio>
+  <studio>Syncopy</studio>
+  <trailer>plugin://plugin.video.youtube/?action=play_video&amp;videoid=YoutubeID</trailer>
+  <fileinfo>
+    <streamdetails>
+      <video><codec>h264</codec><durationinseconds>8880</durationinseconds></video>
+    </streamdetails>
+  </fileinfo>
+  <actor>
+    <name>Leonardo DiCaprio</name>
+    <role>Cobb</role>
+    <order>0</order>
+    <thumb>https://image.tmdb.org/t/p/original/a.jpg</thumb>
+  </actor>
+  <actor>
+    <name>Joseph Gordon-Levitt</name>
+    <role>Arthur</role>
+    <order>1</order>
+  </actor>
+  <actor>
+    <name>Elliot Page</name>
+    <role>Ariadne</role>
+    <order>2</order>
+  </actor>
+  <dateadded>2021-03-04 12:00:00</dateadded>
+</movie>

@@ -1,0 +1,67 @@
+{
+  "backup_dir": "/var/lib/neptone/backup",
+  "backup_interval_seconds": 3600,
+  "enrollment": {
+    "api_address": "neptone.example.net:8443",
+    "code_ttl_seconds": 600,
+    "enroll_address": "neptone.example.net:8444",
+    "leaf_validity_days": 30,
+    "listen": ":8444",
+    "per_ip_per_minute": 6
+  },
+  "exchange_dir": "/var/lib/neptone/exchange",
+  "ffmpeg": "/usr/bin/ffmpeg",
+  "libraries": {
+    "books-main": "/media/books-main",
+    "mixed": "/media/mixed",
+    "music-main": "/media/music-main",
+    "podcasts": ""
+  },
+  "library_kinds": {
+    "music-main": "music"
+  },
+  "library_roots": {
+    "mixed": {
+      "music": "/media/mixed-music"
+    }
+  },
+  "listen": ":8443",
+  "max_connections": 256,
+  "max_new_connections_per_second": 64,
+  "podcasts": {
+    "maxBytes": 2147483648,
+    "reports": "/srv/podcasts/reports",
+    "requests": "/srv/podcasts/requests",
+    "sources": [
+      {
+        "id": "huck-finn",
+        "library": "podcasts",
+        "online": true,
+        "title": "Huckleberry Finn"
+      },
+      {
+        "id": "odd-port-show",
+        "library": "podcasts",
+        "online": true,
+        "title": "Odd Port Show"
+      }
+    ],
+    "staging": "/srv/podcasts/staging",
+    "store": "/var/lib/neptone/podcast-store"
+  },
+  "scratch_dir": "/var/run/neptone",
+  "server_name": "neptone.example.net",
+  "state_dir": "/var/lib/neptone/state",
+  "tls_dir": "/etc/neptone/tls",
+  "transcode": {
+    "cache_dir": "/var/cache/neptone/transcode",
+    "cache_max_bytes": 96636764160,
+    "codec": "opus-mp4",
+    "ffmpeg": "/usr/bin/ffmpeg",
+    "ffprobe": "/usr/bin/ffprobe",
+    "job_timeout_factor": 0.2,
+    "live_streams": 6,
+    "lossless": "flac-mp4",
+    "workers": 3
+  }
+}

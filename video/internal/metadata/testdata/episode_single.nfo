@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<episodedetails>
+  <title>Ozymandias</title>
+  <originaltitle></originaltitle>
+  <showtitle>Breaking Bad</showtitle>
+  <season>5</season>
+  <episode>14</episode>
+  <displayseason>-1</displayseason>
+  <displayepisode>-1</displayepisode>
+  <ratings>
+    <rating name="tvdb" max="10" default="true"><value>10</value><votes>9999</votes></rating>
+  </ratings>
+  <plot>Walt's attempts to protect his family reach a breaking point.</plot>
+  <runtime>47</runtime>
+  <uniqueid type="tvdb" default="true">4349131</uniqueid>
+  <aired>2013-09-15</aired>
+  <premiered>2013-09-15</premiered>
+  <credits>Moira Walley-Beckett</credits>
+  <director>Rian Johnson</director>
+  <actor>
+    <name>Dean Norris</name>
+    <role>Hank Schrader</role>
+    <type>Actor</type>
+  </actor>
+</episodedetails>

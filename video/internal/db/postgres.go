@@ -1,0 +1,463 @@
+package db
+
+import (
+	"context"
+	"database/sql"
+	"database/sql/driver"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
+)
+
+// Postgres support. cuemarkd has one set of queries, written for SQLite and
+// compiled by sqlc; on Postgres they run through the connector below, which
+// changes only what the two dialects spell differently and cannot be
+// written once:
+//
+//   - parameters: SQLite's ?, ?NNN and @name become $N (named arguments are
+//     bound by name, as the SQLite driver does);
+//   - json_each(x) over a JSON array of strings becomes the schema's
+//     cm_json_each(x) (Postgres's own json_each reads objects);
+//   - the type INTEGER (in a CAST) becomes BIGINT: SQLite's INTEGER is 64
+//     bits wide, Postgres's 32; BLOB becomes BYTEA, and a blob literal
+//     x'0A1B' becomes '\x0A1B'::bytea;
+//   - a boolean in a result row is returned as the integer 0 or 1, and a
+//     boolean argument is sent as one, because the schema keeps booleans as
+//     integers in both databases;
+//   - a string argument that is not valid UTF-8 or holds a NUL has those
+//     bytes replaced (pgText).
+//
+// The other SQLite functions the queries use (instr, printf, group_concat,
+// json_extract) exist in the Postgres schema under the same names, defined
+// by its 0001 migration for exactly the uses cuemarkd has. Statements that
+// differ more than that (full-text search) are chosen per dialect by the
+// code that runs them (DialectOf).
+
+// Dialect names the SQL database behind a *sql.DB.
+type Dialect int
+
+const (
+	// SQLite is the default: one file in the data directory.
+	SQLite Dialect = iota
+	// Postgres is an external PostgreSQL server (18 or newer).
+	Postgres
+)
+
+func (d Dialect) String() string {
+	if d == Postgres {
+		return "postgres"
+	}
+	return "sqlite"
+}
+
+// DialectOf reports which database d talks to.
+func DialectOf(d *sql.DB) Dialect {
+	if _, ok := d.Driver().(pgDriver); ok {
+		return Postgres
+	}
+	return SQLite
+}
+
+// pgDriver is the driver of every Postgres handle opened here; its type is
+// how DialectOf tells them apart. Open by name is not supported: handles
+// come from a connector.
+type pgDriver struct{}
+
+func (pgDriver) Open(string) (driver.Conn, error) {
+	return nil, errors.New("db: the postgres driver opens only through db.OpenPostgres")
+}
+
+type pgConnector struct {
+	inner   driver.Connector
+	onClose func() // test schemas are dropped when their handle closes
+}
+
+// Close is called by sql.DB.Close.
+func (c pgConnector) Close() error {
+	if c.onClose != nil {
+		c.onClose()
+	}
+	return nil
+}
+
+func (c pgConnector) Connect(ctx context.Context) (driver.Conn, error) {
+	conn, err := c.inner.Connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &pgConn{Conn: conn.(*stdlib.Conn)}, nil
+}
+
+func (pgConnector) Driver() driver.Driver { return pgDriver{} }
+
+// newPGConnector parses a Postgres connection string (URL or key=value
+// form) for the connector.
+func newPGConnector(dsn string, opts ...PostgresOption) (driver.Connector, error) {
+	cfg, err := pgx.ParseConfig(dsn)
+	if err != nil {
+		// pgx quotes the connection string, password included, in some of
+		// its parse errors: say only that it is malformed.
+		return nil, errors.New("db: postgres connection string is malformed")
+	}
+	var o pgOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
+	applyTLS(&cfg.Config, o)
+	return pgConnector{inner: stdlib.GetConnector(*cfg)}, nil
+}
+
+// pgConn is a pgx connection that rewrites each statement and its
+// arguments on the way in and booleans on the way out.
+type pgConn struct {
+	*stdlib.Conn
+}
+
+func (c *pgConn) Prepare(query string) (driver.Stmt, error) {
+	return c.PrepareContext(context.Background(), query)
+}
+
+func (c *pgConn) PrepareContext(ctx context.Context, query string) (driver.Stmt, error) {
+	q, plan, err := rewrite(query)
+	if err != nil {
+		return nil, err
+	}
+	st, err := c.Conn.PrepareContext(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	return &pgStmt{inner: st.(*stdlib.Stmt), plan: plan}, nil
+}
+
+func (c *pgConn) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
+	q, plan, err := rewrite(query)
+	if err != nil {
+		return nil, err
+	}
+	a, err := plan.bind(args)
+	if err != nil {
+		return nil, err
+	}
+	return c.Conn.ExecContext(ctx, q, a)
+}
+
+func (c *pgConn) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
+	q, plan, err := rewrite(query)
+	if err != nil {
+		return nil, err
+	}
+	a, err := plan.bind(args)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := c.Conn.QueryContext(ctx, q, a)
+	if err != nil {
+		return nil, err
+	}
+	return pgRows{rows}, nil
+}
+
+type pgStmt struct {
+	inner *stdlib.Stmt
+	plan  bindPlan
+}
+
+func (s *pgStmt) Close() error  { return s.inner.Close() }
+func (s *pgStmt) NumInput() int { return -1 }
+
+func (s *pgStmt) Exec(args []driver.Value) (driver.Result, error) {
+	return s.ExecContext(context.Background(), valuesToNamed(args))
+}
+
+func (s *pgStmt) Query(args []driver.Value) (driver.Rows, error) {
+	return s.QueryContext(context.Background(), valuesToNamed(args))
+}
+
+func (s *pgStmt) ExecContext(ctx context.Context, args []driver.NamedValue) (driver.Result, error) {
+	a, err := s.plan.bind(args)
+	if err != nil {
+		return nil, err
+	}
+	return s.inner.ExecContext(ctx, a)
+}
+
+func (s *pgStmt) QueryContext(ctx context.Context, args []driver.NamedValue) (driver.Rows, error) {
+	a, err := s.plan.bind(args)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.inner.QueryContext(ctx, a)
+	if err != nil {
+		return nil, err
+	}
+	return pgRows{rows}, nil
+}
+
+func valuesToNamed(args []driver.Value) []driver.NamedValue {
+	out := make([]driver.NamedValue, len(args))
+	for i, v := range args {
+		out[i] = driver.NamedValue{Ordinal: i + 1, Value: v}
+	}
+	return out
+}
+
+// pgRows returns booleans as 0 or 1.
+type pgRows struct{ driver.Rows }
+
+func (r pgRows) Next(dest []driver.Value) error {
+	if err := r.Rows.Next(dest); err != nil {
+		return err
+	}
+	for i, v := range dest {
+		if b, ok := v.(bool); ok {
+			dest[i] = boolInt(b)
+		}
+	}
+	return nil
+}
+
+// pgText makes s storable as Postgres text, which holds only valid UTF-8
+// and never a NUL (SQLite's holds any bytes): each invalid sequence and NUL
+// becomes U+FFFD. What cuemarkd stores is valid UTF-8 without NUL already
+// (file names that are not UTF-8 are skipped by the scan, names refuse
+// control characters), so this changes only request values compared with
+// stored ones, which then match nothing, as on SQLite.
+func pgText(s string) string {
+	if utf8.ValidString(s) && strings.IndexByte(s, 0) < 0 {
+		return s
+	}
+	return strings.ReplaceAll(strings.ToValidUTF8(s, "\uFFFD"), "\x00", "\uFFFD")
+}
+
+func boolInt(b bool) int64 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// bindPlan says which argument each $N of a rewritten statement takes:
+// a name (from @name) or the position among the unnamed arguments.
+type bindPlan []bindRef
+
+type bindRef struct {
+	name string // "" for a positional parameter
+	pos  int    // 1-based, among the unnamed arguments
+}
+
+// bind orders args for the rewritten statement.
+func (p bindPlan) bind(args []driver.NamedValue) ([]driver.NamedValue, error) {
+	if len(p) == 0 {
+		if len(args) > 0 {
+			return nil, fmt.Errorf("db: statement has no parameters but %d arguments", len(args))
+		}
+		return nil, nil
+	}
+	var positional []driver.NamedValue
+	named := map[string]driver.NamedValue{}
+	for _, a := range args {
+		if a.Name != "" {
+			named[a.Name] = a
+		} else {
+			positional = append(positional, a)
+		}
+	}
+	out := make([]driver.NamedValue, len(p))
+	for i, r := range p {
+		var a driver.NamedValue
+		if r.name != "" {
+			v, ok := named[r.name]
+			if !ok {
+				return nil, fmt.Errorf("db: missing named argument @%s", r.name)
+			}
+			a = v
+		} else {
+			if r.pos > len(positional) {
+				return nil, fmt.Errorf("db: missing argument %d", r.pos)
+			}
+			a = positional[r.pos-1]
+		}
+		v := a.Value
+		switch x := v.(type) {
+		case bool:
+			v = boolInt(x)
+		case string:
+			v = pgText(x)
+		}
+		out[i] = driver.NamedValue{Ordinal: i + 1, Value: v}
+	}
+	return out, nil
+}
+
+// rewrite turns a statement written for SQLite into Postgres's spelling
+// (see the package comment above). It reads the text as tokens: nothing
+// inside a string, a quoted identifier, a dollar-quoted body or a comment
+// is changed.
+//
+// Parameters are numbered as SQLite numbers them: ?NNN is NNN; a plain ?
+// or a new @name is one more than the largest number so far; a repeated
+// @name keeps its number.
+func rewrite(query string) (string, bindPlan, error) {
+	var (
+		b       strings.Builder
+		refs    = map[int]bindRef{}
+		names   = map[string]int{}
+		largest int
+		posNext = 1 // next positional argument for a plain ?
+	)
+	b.Grow(len(query) + 16)
+	n := len(query)
+	for i := 0; i < n; {
+		ch := query[i]
+		switch {
+		case ch == '\'' || ch == '"':
+			j := skipQuoted(query, i, ch)
+			b.WriteString(query[i:j])
+			i = j
+		case ch == '-' && i+1 < n && query[i+1] == '-':
+			j := strings.IndexByte(query[i:], '\n')
+			if j < 0 {
+				j = n - i
+			}
+			b.WriteString(query[i : i+j])
+			i += j
+		case ch == '/' && i+1 < n && query[i+1] == '*':
+			j := strings.Index(query[i+2:], "*/")
+			end := n
+			if j >= 0 {
+				end = i + 2 + j + 2
+			}
+			b.WriteString(query[i:end])
+			i = end
+		case ch == '$' && (i == 0 || !isIdent(query[i-1])):
+			// A dollar-quoted body ($$...$$ or $tag$...$tag$) is copied as it
+			// is; $N is already Postgres's.
+			j := i + 1
+			for j < n && isIdent(query[j]) && !(query[j] >= '0' && query[j] <= '9' && j == i+1) {
+				j++
+			}
+			if j < n && query[j] == '$' {
+				tag := query[i : j+1]
+				end := strings.Index(query[j+1:], tag)
+				if end < 0 {
+					b.WriteString(query[i:])
+					i = n
+				} else {
+					stop := j + 1 + end + len(tag)
+					b.WriteString(query[i:stop])
+					i = stop
+				}
+				continue
+			}
+			b.WriteByte(ch)
+			i++
+		case ch == '?':
+			j := i + 1
+			for j < n && query[j] >= '0' && query[j] <= '9' {
+				j++
+			}
+			num := largest + 1
+			if j > i+1 {
+				v, err := strconv.Atoi(query[i+1 : j])
+				if err != nil || v < 1 {
+					return "", nil, fmt.Errorf("db: bad parameter %q", query[i:j])
+				}
+				num = v
+				refs[num] = bindRef{pos: num}
+			} else {
+				refs[num] = bindRef{pos: posNext}
+				posNext++
+			}
+			largest = max(largest, num)
+			b.WriteString("$" + strconv.Itoa(num))
+			i = j
+		case ch == '@' && i+1 < n && query[i+1] == '@':
+			b.WriteString("@@")
+			i += 2
+		case ch == '@' && i+1 < n && isIdentStart(query[i+1]):
+			j := i + 1
+			for j < n && isIdent(query[j]) {
+				j++
+			}
+			name := query[i+1 : j]
+			num, ok := names[name]
+			if !ok {
+				largest++
+				num = largest
+				names[name] = num
+				refs[num] = bindRef{name: name}
+			}
+			b.WriteString("$" + strconv.Itoa(num))
+			i = j
+		case (ch == 'x' || ch == 'X') && i+1 < n && query[i+1] == '\'' && (i == 0 || !isIdent(query[i-1])):
+			// A blob literal, x'0A1B': SQLite's spelling of what Postgres
+			// writes '\x0A1B'::bytea (its x'..' is a bit string).
+			end := strings.IndexByte(query[i+2:], '\'')
+			if end < 0 {
+				return "", nil, fmt.Errorf("db: unterminated blob literal")
+			}
+			hex := query[i+2 : i+2+end]
+			for k := 0; k < len(hex); k++ {
+				if !strings.ContainsRune("0123456789abcdefABCDEF", rune(hex[k])) {
+					return "", nil, fmt.Errorf("db: bad blob literal")
+				}
+			}
+			b.WriteString(`'\x` + hex + `'::bytea`)
+			i += 2 + end + 1
+		case isIdentStart(ch) && (i == 0 || !isIdent(query[i-1])):
+			j := i
+			for j < n && isIdent(query[j]) {
+				j++
+			}
+			word := query[i:j]
+			switch {
+			case strings.EqualFold(word, "json_each") && j < n && query[j] == '(':
+				word = "cm_json_each"
+			case strings.EqualFold(word, "integer"):
+				word = "BIGINT"
+			case strings.EqualFold(word, "blob"):
+				word = "BYTEA"
+			}
+			b.WriteString(word)
+			i = j
+		default:
+			b.WriteByte(ch)
+			i++
+		}
+	}
+	plan := make(bindPlan, largest)
+	for k := 1; k <= largest; k++ {
+		r, ok := refs[k]
+		if !ok {
+			return "", nil, fmt.Errorf("db: parameter $%d is never used", k)
+		}
+		plan[k-1] = r
+	}
+	return b.String(), plan, nil
+}
+
+// skipQuoted returns the index just past the quoted run starting at i
+// (a doubled quote stays inside it).
+func skipQuoted(s string, i int, q byte) int {
+	for j := i + 1; j < len(s); j++ {
+		if s[j] == q {
+			if j+1 < len(s) && s[j+1] == q {
+				j++
+				continue
+			}
+			return j + 1
+		}
+	}
+	return len(s)
+}
+
+func isIdentStart(c byte) bool {
+	return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c >= 0x80
+}
+
+func isIdent(c byte) bool { return isIdentStart(c) || (c >= '0' && c <= '9') }

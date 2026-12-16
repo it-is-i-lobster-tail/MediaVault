@@ -1,0 +1,25 @@
+# Every service volume on a pre-provisioned claim (no PVC rendered).
+libraries:
+  - id: books
+    root: {mountPath: /media/books, existingClaim: {claimName: media-books}}
+podcasts:
+  enabled: true
+  libraries: [shows]
+  sources:
+    - {id: example-show, library: shows, title: Example Show}
+  collector:
+    enabled: true
+    registrySecret: neptone-podcast-origins
+persistence:
+  retainOnUninstall: false
+  state: {existingClaim: nt-state, storageClass: "", size: 10Gi, accessModes: [ReadWriteOncePod], annotations: {}}
+  backups: {existingClaim: nt-backups, storageClass: "", size: 20Gi, accessModes: [ReadWriteOnce], annotations: {}}
+  exchange: {existingClaim: nt-exchange, storageClass: "", size: 2Gi, accessModes: [ReadWriteMany], annotations: {}}
+  transcodeCache: {type: pvc, existingClaim: nt-cache, storageClass: "", size: 50Gi, accessModes: [ReadWriteOnce], annotations: {}}
+  podcastStaging: {existingClaim: nt-pstaging, storageClass: "", size: 20Gi, accessModes: [ReadWriteMany], annotations: {}}
+  podcastReports: {existingClaim: nt-preports, storageClass: "", size: 1Gi, accessModes: [ReadWriteMany], annotations: {}}
+  podcastStore: {existingClaim: nt-pstore, storageClass: "", size: 50Gi, accessModes: [ReadWriteOnce], annotations: {}}
+  podcastRequests: {existingClaim: nt-prequests, storageClass: "", size: 1Gi, accessModes: [ReadWriteMany], annotations: {}}
+  collectorState: {existingClaim: nt-cstate, storageClass: "", size: 1Gi, accessModes: [ReadWriteOnce], annotations: {}}
+jobs:
+  colocateWithApi: false

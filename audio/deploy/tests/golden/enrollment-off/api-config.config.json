@@ -1,0 +1,28 @@
+{
+  "backup_dir": "/var/lib/neptone/backup",
+  "backup_interval_seconds": 3600,
+  "exchange_dir": "/var/lib/neptone/exchange",
+  "ffmpeg": "/usr/bin/ffmpeg",
+  "libraries": {
+    "books-main": "/media/books-main",
+    "mixed": "/media/mixed"
+  },
+  "library_roots": {
+    "mixed": {
+      "music": "/media/mixed-music"
+    }
+  },
+  "listen": ":8443",
+  "scratch_dir": "/var/run/neptone",
+  "server_name": "neptone.example.net",
+  "state_dir": "/var/lib/neptone/state",
+  "tls_dir": "/etc/neptone/tls",
+  "transcode": {
+    "cache_dir": "/var/cache/neptone/transcode",
+    "cache_max_bytes": 19327352832,
+    "codec": "opus-mp4",
+    "ffmpeg": "/usr/bin/ffmpeg",
+    "ffprobe": "/usr/bin/ffprobe",
+    "lossless": "flac-mp4"
+  }
+}

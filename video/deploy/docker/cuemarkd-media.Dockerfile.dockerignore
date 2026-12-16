@@ -1,0 +1,17 @@
+# Build context is the MediaVault repository root; only video/ and the module files matter.
+**
+!go.mod
+!go.sum
+!video/
+!video/**
+video/.git
+video/.github
+video/bin
+video/clients
+video/deploy
+!video/deploy/docker/ffmpeg-route.sh
+video/docs
+video/fixtures
+video/dist
+**/*.test
+**/.DS_Store

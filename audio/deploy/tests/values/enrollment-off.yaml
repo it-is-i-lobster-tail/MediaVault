@@ -1,0 +1,11 @@
+# Compose libraries without the enrollment listener: no enroll port, Service
+# or NetworkPolicy rule; the issuing pair is still mounted for renewal.
+api:
+  enrollment:
+    enabled: false
+libraries:
+  - id: books-main
+    root: {mountPath: /media/books-main, existingClaim: {claimName: media, subPath: books-main}}
+  - id: mixed
+    root: {mountPath: /media/mixed, existingClaim: {claimName: media, subPath: mixed}}
+    musicRoot: {mountPath: /media/mixed-music, existingClaim: {claimName: media, subPath: mixed-music}}

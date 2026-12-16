@@ -1,0 +1,296 @@
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { ApiError } from '../api/client';
+
+/** Bidirectional embedding and isolate controls (U+202A–202E, U+2066–2069). */
+const BIDI_CONTROLS = /[\u202A-\u202E\u2066-\u2069]/g;
+
+/**
+ * Text for places that cannot isolate (dialog titles, confirm phrases,
+ * accessible names): bidi controls removed, so a name cannot reorder the
+ * sentence around it.
+ */
+export function plain(text: string): string {
+  return text.replace(BIDI_CONTROLS, '');
+}
+
+/**
+ * A user-supplied name (display names, titles, audit fields) rendered in an
+ * isolate: right-to-left text or embedded controls cannot reorder the text
+ * around it, and long unbroken names wrap.
+ */
+export function Name({ children, className }: { children: string; className?: string }) {
+  return <bdi className={className ? `name ${className}` : 'name'}>{children}</bdi>;
+}
+
+export function Page({ title, actions, children }: { title: ReactNode; actions?: ReactNode; children: ReactNode }) {
+  return (
+    <>
+      <header className="page-head">
+        <h1 tabIndex={-1}>{title}</h1>
+        {actions && <div className="page-actions">{actions}</div>}
+      </header>
+      {children}
+    </>
+  );
+}
+
+export function Section({ title, actions, children, id }: { title: string; actions?: ReactNode; children: ReactNode; id?: string }) {
+  const hid = useId();
+  return (
+    <section className="card" aria-labelledby={hid} id={id}>
+      <div className="card-head">
+        <h2 id={hid}>{title}</h2>
+        {actions}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+export function Badge({ tone = 'neutral', children }: { tone?: 'neutral' | 'ok' | 'warn' | 'bad' | 'info'; children: ReactNode }) {
+  return <span className={`badge badge-${tone}`}>{children}</span>;
+}
+
+export function Loading({ label = 'Loading' }: { label?: string }) {
+  return (
+    <p className="muted" role="status">
+      {label}…
+    </p>
+  );
+}
+
+/** The state shown when a planned route answers 404 on this server. */
+export function NotAvailable({ what }: { what: string }) {
+  return (
+    <div className="notice notice-info" role="status">
+      <strong>Not available on this server.</strong> {what} is part of the API contract but this server does not implement it yet.
+    </div>
+  );
+}
+
+export function ErrorNote({ error, onRetry }: { error: Error | undefined; onRetry?: () => void }) {
+  if (!error) return null;
+  const api = error instanceof ApiError ? error : undefined;
+  return (
+    <div className="notice notice-bad" role="alert">
+      <strong>{api ? describe(api.code) : 'Something went wrong.'}</strong>
+      {api && (
+        <span className="muted small">
+          {' '}
+          ({api.code}
+          {api.requestId ? `, request ${api.requestId}` : ''})
+        </span>
+      )}
+      {onRetry && (
+        <button type="button" className="link" onClick={onRetry}>
+          Retry
+        </button>
+      )}
+    </div>
+  );
+}
+
+const messages: Record<string, string> = {
+  account_exists: 'An account with that id already exists.',
+  account_disabled: 'The account is disabled.',
+  account_role_mismatch: 'That account is not a listener account.',
+  device_label_in_use: 'That device label is in use.',
+  enrollment_not_configured: 'Enrollment is not configured on this server.',
+  issuer_unavailable: 'No issuing certificate is loaded, so codes cannot be issued.',
+  enrollment_not_pending: 'That enrollment is no longer pending.',
+  last_operator: 'This would remove the last operator.',
+  self_lockout: 'The console cannot disable, regrant or revoke its own account or device.',
+  scan_in_progress: 'A scan of this library is already running.',
+  link_conflict: 'Those tracks cannot be linked.',
+  source_exists: 'A source with that id already exists.',
+  source_config_managed: 'That source is defined in the server configuration.',
+  invalid_request: 'The server refused the request as invalid.',
+  not_found: 'Not found.',
+  upstream_unavailable: 'The console cannot reach the API.',
+  csrf_refused: 'The request was refused (CSRF). Reload the page.',
+  origin_refused: 'The request was refused (origin). Reload the page.',
+  signed_out: 'Your session has ended.',
+  request_limit: 'Too many requests. Wait a minute.',
+};
+
+export function describe(code: string): string {
+  return messages[code] ?? 'The request failed.';
+}
+
+export function Field({ label, hint, children }: { label: string; hint?: string; children: (id: string, describedBy?: string) => ReactNode }) {
+  const id = useId();
+  const hid = useId();
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      {children(id, hint ? hid : undefined)}
+      {hint && (
+        <p className="hint" id={hid}>
+          {hint}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Copies text with a visible confirmation. */
+export function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      type="button"
+      className="secondary"
+      onClick={() => {
+        void navigator.clipboard?.writeText(text).then(
+          () => setDone(true),
+          () => setDone(false),
+        );
+      }}
+    >
+      {done ? 'Copied' : label}
+      <span className="visually-hidden" aria-live="polite">
+        {done ? ' to clipboard' : ''}
+      </span>
+    </button>
+  );
+}
+
+/**
+ * A modal confirmation. With `phrase`, the confirm button stays disabled
+ * until the operator types the phrase exactly (type-to-confirm).
+ */
+export function Confirm({
+  title,
+  children,
+  confirmLabel,
+  phrase,
+  danger = true,
+  busy = false,
+  onConfirm,
+  onCancel,
+}: {
+  title: string;
+  children: ReactNode;
+  confirmLabel: string;
+  phrase?: string;
+  danger?: boolean;
+  busy?: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const [typed, setTyped] = useState('');
+  const ref = useRef<HTMLDivElement>(null);
+  const tid = useId();
+  const iid = useId();
+  useEffect(() => {
+    const prev = document.activeElement as HTMLElement | null;
+    // Everything outside the dialog is inert while it is open: not
+    // focusable, not clickable, hidden from assistive technology.
+    const host = ref.current?.closest<HTMLElement>('.backdrop');
+    const others = Array.from(document.body.children).filter((el): el is HTMLElement => el instanceof HTMLElement && el !== host && !el.inert);
+    others.forEach((el) => (el.inert = true));
+    ref.current?.querySelector<HTMLElement>('input, button')?.focus();
+    return () => {
+      others.forEach((el) => (el.inert = false));
+      prev?.focus?.();
+    };
+  }, []);
+  const ok = !phrase || typed === plain(phrase);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (ok && !busy) onConfirm();
+  };
+  return createPortal(
+    <div className="backdrop">
+      <div
+        className="dialog"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby={tid}
+        ref={ref}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') onCancel();
+          if (e.key === 'Tab') trapFocus(e, ref.current);
+        }}
+      >
+        <h2 id={tid}>{plain(title)}</h2>
+        <form onSubmit={submit}>
+          <div className="dialog-body">{children}</div>
+          {phrase && (
+            <div className="field">
+              <label htmlFor={iid}>
+                Type <code>{plain(phrase)}</code> to confirm
+              </label>
+              <input id={iid} value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} />
+            </div>
+          )}
+          <div className="dialog-actions">
+            <button type="button" className="secondary" onClick={onCancel}>
+              Cancel
+            </button>
+            <button type="submit" className={danger ? 'danger' : ''} disabled={!ok || busy}>
+              {busy ? 'Working…' : confirmLabel}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+function trapFocus(e: React.KeyboardEvent, root: HTMLElement | null) {
+  if (!root) return;
+  const items = Array.from(root.querySelectorAll<HTMLElement>('input, button, select, textarea, a[href]')).filter((el) => !el.hasAttribute('disabled'));
+  if (items.length === 0) return;
+  const first = items[0]!;
+  const last = items[items.length - 1]!;
+  if (e.shiftKey && document.activeElement === first) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && document.activeElement === last) {
+    e.preventDefault();
+    first.focus();
+  }
+}
+
+export function Table({ caption, head, children, empty }: { caption: string; head: ReactNode[]; children: ReactNode; empty?: string }) {
+  const rows = Array.isArray(children) ? children.flat().filter(Boolean) : children ? [children] : [];
+  return (
+    <div className="table-wrap">
+      <table>
+        <caption className="visually-hidden">{caption}</caption>
+        <thead>
+          <tr>
+            {head.map((h, i) => (
+              <th scope="col" key={i}>
+                {h === '' ? <span className="visually-hidden">Actions</span> : h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.length === 0 ? (
+            <tr>
+              <td colSpan={head.length} className="muted">
+                {empty ?? 'Nothing yet.'}
+              </td>
+            </tr>
+          ) : (
+            children
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function Stat({ label, value, tone }: { label: string; value: ReactNode; tone?: 'ok' | 'warn' | 'bad' }) {
+  return (
+    <div className={`stat${tone ? ` stat-${tone}` : ''}`}>
+      <div className="stat-value">{value}</div>
+      <div className="stat-label">{label}</div>
+    </div>
+  );
+}

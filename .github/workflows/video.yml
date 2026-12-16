@@ -1,0 +1,328 @@
+name: video
+
+on:
+  pull_request:
+    paths:
+      - go.mod
+      - go.sum
+      - video/**
+      - .github/workflows/video.yml
+  push:
+    branches: [main]
+    paths:
+      - go.mod
+      - go.sum
+      - video/**
+      - .github/workflows/video.yml
+
+permissions:
+  contents: read
+
+# The video service lives in video/; the Go module is the repository root.
+defaults:
+  run:
+    working-directory: video
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Go version from go.mod
+        # The go.mod minor version at its latest patch release: an old patch
+        # (an old go.mod patch) would fail govulncheck on fixed stdlib issues.
+        id: go
+        run: echo "version=$(sed -nE 's/^go ([0-9]+\.[0-9]+).*/\1/p' ../go.mod).x" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ steps.go.outputs.version }}
+          check-latest: true
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: ffmpeg has what the tests need
+        # The worker's own start-up check (run by every mediaworker test that
+        # starts a worker, and by the e2e suite) fails on a missing piece it
+        # requires. Tests skip, rather than fail, when a fixture encoder is
+        # missing, so those are required here: a skip must not pass CI.
+        run: |
+          ffmpeg -hide_banner -version | head -1
+          enc="$(ffmpeg -hide_banner -encoders)"
+          for e in libx264 libx265 aac ac3 eac3 mjpeg webvtt; do
+            echo "$enc" | grep -qE "^ [A-Z.]{6} $e( |$)" || { echo "ffmpeg lacks the $e encoder"; exit 1; }
+          done
+      - name: Build
+        run: CGO_ENABLED=0 go build ./...
+      - name: Vet
+        run: go vet ./...
+      - name: gofmt
+        run: |
+          out="$(gofmt -l .)"
+          if [ -n "$out" ]; then
+            echo "gofmt -l reports:"; echo "$out"; exit 1
+          fi
+      - name: staticcheck
+        run: go tool staticcheck ./...
+      - name: govulncheck
+        run: go tool govulncheck ./...
+      - name: Test
+        # -race needs cgo; the shipped binaries are built without it above.
+        # The real-playback run has its own job.
+        run: go test -race -timeout 50m -skip '^TestXRealPlayback$' ./...
+
+  real-playback:
+    # test/e2e TestXRealPlayback: every playable fixture with every device
+    # profile, downloaded and decoded, transcodes included (software x264,
+    # every variant). Its AVFoundation step skips off macOS.
+    runs-on: ubuntu-latest
+    timeout-minutes: 130
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Go version from go.mod
+        id: go
+        run: echo "version=$(sed -nE 's/^go ([0-9]+\.[0-9]+).*/\1/p' ../go.mod).x" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ steps.go.outputs.version }}
+          check-latest: true
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Real playback
+        run: go test -count=1 -timeout 120m -run '^TestXRealPlayback$' -v ./test/e2e
+
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Go version from go.mod
+        # The go.mod minor version at its latest patch release: an old patch
+        # (an old go.mod patch) would fail govulncheck on fixed stdlib issues.
+        id: go
+        run: echo "version=$(sed -nE 's/^go ([0-9]+\.[0-9]+).*/\1/p' ../go.mod).x" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ steps.go.outputs.version }}
+          check-latest: true
+      - name: go generate
+        run: go generate ./...
+      - name: sqlc generate
+        run: |
+          for f in internal/*/sqlc.yaml; do
+            echo "sqlc generate -f $f"
+            go tool sqlc generate -f "$f"
+          done
+      - name: Generated code is up to date
+        run: |
+          git diff --exit-code
+          untracked="$(git status --porcelain --untracked-files=all)"
+          if [ -n "$untracked" ]; then
+            echo "generation left changes:"; echo "$untracked"; exit 1
+          fi
+
+  reproducible:
+    # Phase 0 check: two builds of the same commit in different directories,
+    # with separate build caches, must be byte for byte identical.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: first
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: second/elsewhere
+      - name: Go version from go.mod
+        id: go
+        run: echo "version=$(sed -nE 's/^go ([0-9]+\.[0-9]+).*/\1/p' first/go.mod).x" >> "$GITHUB_OUTPUT"
+        working-directory: .
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ steps.go.outputs.version }}
+          check-latest: true
+          cache: false
+      - name: Build twice
+        working-directory: .
+        run: |
+          GOCACHE="$RUNNER_TEMP/cache-1" make -C first/video build
+          GOCACHE="$RUNNER_TEMP/cache-2" make -C second/elsewhere/video build
+      - name: Compare SHA-256 sums
+        working-directory: .
+        run: |
+          (cd first/video/bin && sha256sum cuemarkd cuemarkd-media cuemarkdctl) > "$RUNNER_TEMP/first.sum"
+          (cd second/elsewhere/video/bin && sha256sum cuemarkd cuemarkd-media cuemarkdctl) > "$RUNNER_TEMP/second.sum"
+          cat "$RUNNER_TEMP/first.sum"
+          diff "$RUNNER_TEMP/first.sum" "$RUNNER_TEMP/second.sum"
+
+  images:
+    # Both images for the runner's platform, with the worker's ffmpeg built
+    # from source (cached between runs), then deploy/test/images-smoke.sh:
+    # the hardened containers together, the worker's start-up check and a
+    # cuemarkdctl smoke (probe, artwork, direct play, HLS copy, software
+    # transcode); then the mediaworker tests against the image's ffmpeg.
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: cuemarkd image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: video/deploy/docker/cuemarkd.Dockerfile
+          build-args: VERSION=ci-${{ github.sha }}
+          tags: cuemarkd:ci
+          load: true
+          cache-from: type=gha,scope=ci-cuemarkd
+          cache-to: type=gha,mode=max,scope=ci-cuemarkd
+      - name: cuemarkd-media image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: video/deploy/docker/cuemarkd-media.Dockerfile
+          build-args: VERSION=ci-${{ github.sha }}
+          tags: cuemarkd-media:ci
+          load: true
+          cache-from: type=gha,scope=ci-cuemarkd-media
+          cache-to: type=gha,mode=max,scope=ci-cuemarkd-media
+      - name: Image sizes
+        run: docker image ls --format '{{.Repository}}:{{.Tag}} {{.Size}}' | grep ':ci '
+      - name: Smoke
+        run: deploy/test/images-smoke.sh cuemarkd:ci cuemarkd-media:ci
+      - name: mediaworker tests on the image's ffmpeg
+        # The gotest stage: reuses the cached ffmpeg stage; fails if a test
+        # fails with the worker on this ffmpeg.
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: video/deploy/docker/cuemarkd-media.Dockerfile
+          target: gotest
+          cache-from: type=gha,scope=ci-cuemarkd-media
+
+  passkey:
+    # Passkeys end to end under a real host name (WebAuthn refuses IP
+    # addresses): the cuemarkd image behind a TLS proxy as
+    # https://cuemarkd.test on an internal Docker network, email sign-in
+    # through a fake relay, cuemarkdctl's software authenticator from a
+    # second container (deploy/test/passkey.sh).
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: cuemarkd image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: video/deploy/docker/cuemarkd.Dockerfile
+          build-args: VERSION=ci-${{ github.sha }}
+          tags: cuemarkd:ci
+          load: true
+          cache-from: type=gha,scope=ci-cuemarkd
+      - name: Passkeys under cuemarkd.test
+        run: deploy/test/passkey.sh cuemarkd:ci
+
+  chart:
+    # The chart: helm lint, golden renders and kubeconform
+    # (deploy/test/render), then deploy/test/kind.sh on a kind cluster under
+    # the restricted Pod Security Standard: install of the previous release
+    # (the merge base with main), smoke, upgrade to this commit, smoke again
+    # with the data checked, isolation probes, a backup. helm, kubectl and
+    # kind come from the cuemarkd-k8s-tools image, not the runner's, so the
+    # renders match the goldens (Helm 4) and a local run uses the same
+    # versions. The images are built here with the images job's cache.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The merge base with main is the "previous release".
+          fetch-depth: 0
+      - name: Go version from go.mod
+        id: go
+        run: echo "version=$(sed -nE 's/^go ([0-9]+\.[0-9]+).*/\1/p' ../go.mod).x" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ steps.go.outputs.version }}
+          check-latest: true
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Tooling image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: video/deploy/test/k8s-tools
+          tags: cuemarkd-k8s-tools
+          load: true
+          cache-from: type=gha,scope=ci-k8s-tools
+          cache-to: type=gha,mode=max,scope=ci-k8s-tools
+      - name: Render tests
+        # Must run, not skip: the image is there.
+        run: |
+          set -o pipefail
+          go test -count=1 -v ./deploy/test/render 2>&1 | tee "$RUNNER_TEMP/render.log"
+          if grep -- '--- SKIP' "$RUNNER_TEMP/render.log"; then echo "render tests skipped"; exit 1; fi
+      - name: Previous release source
+        id: prev
+        run: echo "commit=$(deploy/test/kind.sh --prepare-prev "$RUNNER_TEMP/prev")" >> "$GITHUB_OUTPUT"
+      - name: cuemarkd image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: video/deploy/docker/cuemarkd.Dockerfile
+          build-args: VERSION=ci-${{ github.sha }}
+          tags: cuemarkd:ci
+          load: true
+          cache-from: type=gha,scope=ci-cuemarkd
+      - name: cuemarkd-media image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: video/deploy/docker/cuemarkd-media.Dockerfile
+          build-args: VERSION=ci-${{ github.sha }}
+          tags: cuemarkd-media:ci
+          load: true
+          # The ffmpeg stage is most of the job's time on a cold cache.
+          cache-from: type=gha,scope=ci-cuemarkd-media
+          cache-to: type=gha,mode=max,scope=ci-cuemarkd-media
+      - name: cuemarkd image, previous release
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ runner.temp }}/prev
+          file: ${{ runner.temp }}/prev/video/deploy/docker/cuemarkd.Dockerfile
+          build-args: VERSION=ci-prev-${{ steps.prev.outputs.commit }}
+          tags: cuemarkd:ci-prev
+          load: true
+          cache-from: type=gha,scope=ci-cuemarkd
+      - name: cuemarkd-media image, previous release
+        # Same Dockerfile, so the ffmpeg stage comes from the build above.
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ runner.temp }}/prev
+          file: ${{ runner.temp }}/prev/video/deploy/docker/cuemarkd-media.Dockerfile
+          build-args: VERSION=ci-prev-${{ steps.prev.outputs.commit }}
+          tags: cuemarkd-media:ci-prev
+          load: true
+          cache-from: type=gha,scope=ci-cuemarkd-media
+      - name: Cluster test
+        env:
+          KIND_PREBUILT: "1"
+          KIND_TOOLS_IMAGE: cuemarkd-k8s-tools
+          SERVER_IMAGE: cuemarkd:ci
+          WORKER_IMAGE: cuemarkd-media:ci
+          PREV_SERVER_IMAGE: cuemarkd:ci-prev
+          PREV_WORKER_IMAGE: cuemarkd-media:ci-prev
+        run: deploy/test/kind.sh
+
+  swift-client:
+    # The spec must stay consumable by Apple's swift-openapi-generator.
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Copy the spec into the target
+        # api/cuemarkd.yaml is the one source of truth; the copy is not committed.
+        run: cp api/cuemarkd.yaml clients/swift/Sources/CueMarkDClient/openapi.yaml
+      - name: swift build
+        working-directory: video/clients/swift
+        run: |
+          swift --version
+          swift build

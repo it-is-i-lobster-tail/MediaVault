@@ -1,0 +1,833 @@
+---
+# Source: cuemarkd/templates/networkpolicy.yaml
+# Default deny: every pod of the release (server, worker, backup job) gets
+# no traffic in or out beyond what the policies below allow. With
+# networkPolicy.enabled=false the server is left out of it (and has no
+# policy of its own); the worker and the backup job never are.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: "cm-cuemarkd-default-deny"
+  namespace: "media"
+  labels:
+    app.kubernetes.io/name: "cuemarkd"
+    app.kubernetes.io/instance: "cm"
+    app.kubernetes.io/component: "server"
+    app.kubernetes.io/part-of: cuemarkd
+    app.kubernetes.io/version: "0.1.0"
+    app.kubernetes.io/managed-by: "Helm"
+    helm.sh/chart: "cuemarkd-0.1.0"
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: "cuemarkd"
+      app.kubernetes.io/instance: "cm"
+  policyTypes:
+    - Ingress
+    - Egress
+
+---
+# Source: cuemarkd/templates/networkpolicy.yaml
+# The server: in from the ingress controller (and any extra peers); out to
+# the worker, DNS, the OIDC issuer, the SMTP relay and the Postgres server.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: "cm-cuemarkd"
+  namespace: "media"
+  labels:
+    app.kubernetes.io/name: "cuemarkd"
+    app.kubernetes.io/instance: "cm"
+    app.kubernetes.io/component: "server"
+    app.kubernetes.io/part-of: cuemarkd
+    app.kubernetes.io/version: "0.1.0"
+    app.kubernetes.io/managed-by: "Helm"
+    helm.sh/chart: "cuemarkd-0.1.0"
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: "cuemarkd"
+      app.kubernetes.io/instance: "cm"
+      app.kubernetes.io/component: "server"
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ingress-nginx
+      ports:
+        - port: http
+          protocol: TCP
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: "cuemarkd"
+              app.kubernetes.io/instance: "cm"
+              app.kubernetes.io/component: "media"
+      ports:
+        - port: 8081
+          protocol: TCP
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    
+    # postgres
+    - to:
+        - ipBlock:
+            cidr: "10.20.0.15/32"
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: db
+          podSelector:
+            matchLabels:
+              cnpg.io/cluster: cuemarkd
+      ports:
+        - port: 5432
+          protocol: TCP
+
+---
+# Source: cuemarkd/templates/networkpolicy.yaml
+# The backup job with database.type postgres: nothing in; out to DNS and
+# the Postgres server only. Rendered whatever networkPolicy.enabled says,
+# since the default deny always covers the job.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: "cm-cuemarkd-backup"
+  namespace: "media"
+  labels:
+    app.kubernetes.io/name: "cuemarkd"
+    app.kubernetes.io/instance: "cm"
+    app.kubernetes.io/component: "backup"
+    app.kubernetes.io/part-of: cuemarkd
+    app.kubernetes.io/version: "0.1.0"
+    app.kubernetes.io/managed-by: "Helm"
+    helm.sh/chart: "cuemarkd-0.1.0"
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: "cuemarkd"
+      app.kubernetes.io/instance: "cm"
+      app.kubernetes.io/component: "backup"
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress: []
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    
+    # postgres
+    - to:
+        - ipBlock:
+            cidr: "10.20.0.15/32"
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: db
+          podSelector:
+            matchLabels:
+              cnpg.io/cluster: cuemarkd
+      ports:
+        - port: 5432
+          protocol: TCP
+
+---
+# Source: cuemarkd/templates/networkpolicy.yaml
+# The worker: in from the server's pods on the worker port only; no egress
+# rule at all, so nothing out (not DNS, not the API server, not the server).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: "cm-cuemarkd-media"
+  namespace: "media"
+  labels:
+    app.kubernetes.io/name: "cuemarkd"
+    app.kubernetes.io/instance: "cm"
+    app.kubernetes.io/component: "media"
+    app.kubernetes.io/part-of: cuemarkd
+    app.kubernetes.io/version: "0.1.0"
+    app.kubernetes.io/managed-by: "Helm"
+    helm.sh/chart: "cuemarkd-0.1.0"
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: "cuemarkd"
+      app.kubernetes.io/instance: "cm"
+      app.kubernetes.io/component: "media"
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: "cuemarkd"
+              app.kubernetes.io/instance: "cm"
+              app.kubernetes.io/component: "server"
+      ports:
+        - port: worker
+          protocol: TCP
+  egress: []
+
+---
+# Source: cuemarkd/templates/serviceaccounts.yaml
+# Own service accounts with no role bindings and no token mounted.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: "cm-cuemarkd"
+  namespace: "media"
+  labels:
+    app.kubernetes.io/name: "cuemarkd"
+    app.kubernetes.io/instance: "cm"
+    app.kubernetes.io/component: "server"
+    app.kubernetes.io/part-of: cuemarkd
+    app.kubernetes.io/version: "0.1.0"
+    app.kubernetes.io/managed-by: "Helm"
+    helm.sh/chart: "cuemarkd-0.1.0"
+automountServiceAccountToken: false
+
+---
+# Source: cuemarkd/templates/serviceaccounts.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: "cm-cuemarkd-media"
+  namespace: "media"
+  labels:
+    app.kubernetes.io/name: "cuemarkd"
+    app.kubernetes.io/instance: "cm"
+    app.kubernetes.io/component: "media"
+    app.kubernetes.io/part-of: cuemarkd
+    app.kubernetes.io/version: "0.1.0"
+    app.kubernetes.io/managed-by: "Helm"
+    helm.sh/chart: "cuemarkd-0.1.0"
+automountServiceAccountToken: false
+
+---
+# Source: cuemarkd/templates/server-configmap.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: "cm-cuemarkd"
+  namespace: "media"
+  labels:
+    app.kubernetes.io/name: "cuemarkd"
+    app.kubernetes.io/instance: "cm"
+    app.kubernetes.io/component: "server"
+    app.kubernetes.io/part-of: cuemarkd
+    app.kubernetes.io/version: "0.1.0"
+    app.kubernetes.io/managed-by: "Helm"
+    helm.sh/chart: "cuemarkd-0.1.0"
+# Every CUEMARKD_* variable of `cuemarkd serve`. No secret values: the
+# secrets are files (the *_FILE paths below) mounted from existing Secrets.
+# An empty value is the server's default.
+data:
+  CUEMARKD_LISTEN: ":8080"
+  CUEMARKD_DATA_DIR: "/data/cuemarkd"
+  CUEMARKD_DATABASE: "postgres"
+  CUEMARKD_POSTGRES_URL_FILE: "/run/secrets/cuemarkd/postgres/postgres-url"
+  CUEMARKD_POSTGRES_PQC: "require"
+  CUEMARKD_MEDIA_ROOTS: "films=/media/films"
+  CUEMARKD_PUBLIC_URL: ""
+  CUEMARKD_SERVER_NAME: ""
+  CUEMARKD_WORKER_URL: "http://cm-cuemarkd-media.media.svc:8081"
+  CUEMARKD_OIDC_ISSUER: ""
+  CUEMARKD_OIDC_CLIENT_ID: ""
+  CUEMARKD_OIDC_CLIENT_SECRET_FILE: ""
+  CUEMARKD_OIDC_SCOPES: ""
+  CUEMARKD_OIDC_REDIRECTS: ""
+  CUEMARKD_OIDC_ADMIN_GROUP: ""
+  CUEMARKD_OIDC_GROUPS_CLAIM: ""
+  CUEMARKD_OIDC_AUTO_PROVISION: ""
+  CUEMARKD_URL_SIGNING_KEY_FILE: ""
+  CUEMARKD_AUTH_KEY_FILE: ""
+  CUEMARKD_SMTP_ADDR: ""
+  CUEMARKD_SMTP_FROM: ""
+  CUEMARKD_SMTP_USERNAME: ""
+  CUEMARKD_SMTP_PASSWORD_FILE: ""
+  CUEMARKD_SMTP_TLS: ""
+  CUEMARKD_SMTP_CA_FILE: ""
+  CUEMARKD_APPLE_APP_IDS: ""
+  CUEMARKD_WATCH: ""
+  CUEMARKD_WATCH_POLL_INTERVAL: ""
+  CUEMARKD_WATCH_QUIET: ""
+  CUEMARKD_WATCH_MAX_DIRS: ""
+  CUEMARKD_SCAN_INTERVAL: ""
+  CUEMARKD_SCAN_MISSING_GRACE: ""
+  CUEMARKD_DOWNLOADS: ""
+  CUEMARKD_DOWNLOADS_LEVELS: ""
+  CUEMARKD_DOWNLOADS_LOSSY_HDR: ""
+  CUEMARKD_DOWNLOADS_MAX_PER_DEVICE: ""
+  CUEMARKD_DOWNLOADS_LIFETIME: ""
+  CUEMARKD_TRUSTED_PROXIES: ""
+  CUEMARKD_LOG_LEVEL: ""
+  CUEMARKD_LOG_FORMAT: ""
+
+---
+# Source: cuemarkd/templates/worker-configmap.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: "cm-cuemarkd-media"
+  namespace: "media"
+  labels:
+    app.kubernetes.io/name: "cuemarkd"
+    app.kubernetes.io/instance: "cm"
+    app.kubernetes.io/component: "media"
+    app.kubernetes.io/part-of: cuemarkd
+    app.kubernetes.io/version: "0.1.0"
+    app.kubernetes.io/managed-by: "Helm"
+    helm.sh/chart: "cuemarkd-0.1.0"
+# Every CUEMARKD_* variable of cuemarkd-media. The worker has no secrets.
+# An empty value is the worker's default.
+data:
+  CUEMARKD_MEDIA_LISTEN: ":8081"
+  CUEMARKD_MEDIA_ROOTS: "films=/media/films"
+  CUEMARKD_MEDIA_SCRATCH: "/scratch"
+  CUEMARKD_MEDIA_MAX_CONCURRENT: "2"
+  CUEMARKD_MEDIA_MAX_INTERACTIVE: ""
+  CUEMARKD_MEDIA_MAX_HLS_JOBS: ""
+  CUEMARKD_MEDIA_DOWNLOAD_MAX_JOBS: ""
+  CUEMARKD_MEDIA_HLS_SCRATCH_BYTES: "4294967296"
+  CUEMARKD_MEDIA_HLS_TOTAL_SCRATCH_BYTES: "17179869184"
+  CUEMARKD_MEDIA_MAX_TRANSCODES: ""
+  CUEMARKD_MEDIA_X264_PRESET: ""
+  CUEMARKD_MEDIA_DOWNLOAD_MAX_ENCODES: ""
+  CUEMARKD_MEDIA_DOWNLOAD_X265_PRESET: ""
+  CUEMARKD_MEDIA_DOWNLOAD_CRF_HIGH: ""
+  CUEMARKD_MEDIA_DOWNLOAD_CRF_MEDIUM: ""
+  CUEMARKD_MEDIA_DOWNLOAD_CRF_LOW: ""
+  CUEMARKD_MEDIA_DOWNLOAD_MAXRATE_HIGH: ""
+  CUEMARKD_MEDIA_DOWNLOAD_MAXRATE_MEDIUM: ""
+  CUEMARKD_MEDIA_DOWNLOAD_MAXRATE_LOW: ""
+  CUEMARKD_MEDIA_DOWNLOAD_CACHE_BYTES: ""
+  CUEMARKD_MEDIA_HWACCEL: "none"
+  CUEMARKD_MEDIA_MAX_GPU_TRANSCODES: ""
+  CUEMARKD_MEDIA_NVENC_PRESET: ""
+  CUEMARKD_MEDIA_VAAPI_DEVICE: ""
+  CUEMARKD_FFMPEG: "/usr/local/bin/ffmpeg"
+  CUEMARKD_FFPROBE: "/usr/local/bin/ffprobe"
+
+---
+# Source: cuemarkd/templates/backup.yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: "cm-cuemarkd-backup"
+  namespace: "media"
+  labels:
+    app.kubernetes.io/name: "cuemarkd"
+    app.kubernetes.io/instance: "cm"
+    app.kubernetes.io/component: "backup"
+    app.kubernetes.io/part-of: cuemarkd
+    app.kubernetes.io/version: "0.1.0"
+    app.kubernetes.io/managed-by: "Helm"
+    helm.sh/chart: "cuemarkd-0.1.0"
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: "20Gi"
+
+---
+# Source: cuemarkd/templates/data-pvc.yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: "cm-cuemarkd-data"
+  namespace: "media"
+  labels:
+    app.kubernetes.io/name: "cuemarkd"
+    app.kubernetes.io/instance: "cm"
+    app.kubernetes.io/component: "server"
+    app.kubernetes.io/part-of: cuemarkd
+    app.kubernetes.io/version: "0.1.0"
+    app.kubernetes.io/managed-by: "Helm"
+    helm.sh/chart: "cuemarkd-0.1.0"
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: "10Gi"
+
+---
+# Source: cuemarkd/templates/services.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: "cm-cuemarkd"
+  namespace: "media"
+  labels:
+    app.kubernetes.io/name: "cuemarkd"
+    app.kubernetes.io/instance: "cm"
+    app.kubernetes.io/component: "server"
+    app.kubernetes.io/part-of: cuemarkd
+    app.kubernetes.io/version: "0.1.0"
+    app.kubernetes.io/managed-by: "Helm"
+    helm.sh/chart: "cuemarkd-0.1.0"
+spec:
+  type: "ClusterIP"
+  selector:
+    app.kubernetes.io/name: "cuemarkd"
+    app.kubernetes.io/instance: "cm"
+    app.kubernetes.io/component: "server"
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP
+
+---
+# Source: cuemarkd/templates/services.yaml
+# The worker, reachable from the server's pods only (NetworkPolicy). An HLS
+# job lives in one worker process, so the server sticks to one replica.
+apiVersion: v1
+kind: Service
+metadata:
+  name: "cm-cuemarkd-media"
+  namespace: "media"
+  labels:
+    app.kubernetes.io/name: "cuemarkd"
+    app.kubernetes.io/instance: "cm"
+    app.kubernetes.io/component: "media"
+    app.kubernetes.io/part-of: cuemarkd
+    app.kubernetes.io/version: "0.1.0"
+    app.kubernetes.io/managed-by: "Helm"
+    helm.sh/chart: "cuemarkd-0.1.0"
+spec:
+  type: ClusterIP
+  sessionAffinity: ClientIP
+  sessionAffinityConfig:
+    clientIP:
+      timeoutSeconds: 86400
+  selector:
+    app.kubernetes.io/name: "cuemarkd"
+    app.kubernetes.io/instance: "cm"
+    app.kubernetes.io/component: "media"
+  ports:
+    - name: worker
+      port: 8081
+      targetPort: worker
+      protocol: TCP
+
+---
+# Source: cuemarkd/templates/server-deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: "cm-cuemarkd"
+  namespace: "media"
+  labels:
+    app.kubernetes.io/name: "cuemarkd"
+    app.kubernetes.io/instance: "cm"
+    app.kubernetes.io/component: "server"
+    app.kubernetes.io/part-of: cuemarkd
+    app.kubernetes.io/version: "0.1.0"
+    app.kubernetes.io/managed-by: "Helm"
+    helm.sh/chart: "cuemarkd-0.1.0"
+spec:
+  # SQLite has one writer: exactly one replica, and the old pod is gone
+  # before the new one opens the database. With Postgres too: the data
+  # claim (artwork, caches, keys) is ReadWriteOnce, and the event hub and
+  # caches live in the server process.
+  replicas: 1
+  strategy:
+    type: Recreate
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: "cuemarkd"
+      app.kubernetes.io/instance: "cm"
+      app.kubernetes.io/component: "server"
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: "cuemarkd"
+        app.kubernetes.io/instance: "cm"
+        app.kubernetes.io/component: "server"
+        app.kubernetes.io/part-of: cuemarkd
+        app.kubernetes.io/version: "0.1.0"
+        app.kubernetes.io/managed-by: "Helm"
+        helm.sh/chart: "cuemarkd-0.1.0"
+      annotations:
+        checksum/config: d31bbc7879413d1f818208265db1957a05808cb42e5d5c9a6fe48b53866ad9b7
+    spec:
+      serviceAccountName: "cm-cuemarkd"
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: cuemarkd
+          image: "ghcr.io/it-is-i-lobster-tail/cuemarkd:0.1.0"
+          imagePullPolicy: "IfNotPresent"
+          args: ["serve"]
+          envFrom:
+            - configMapRef:
+                name: "cm-cuemarkd"
+          env:
+            - name: GOMEMLIMIT
+              value: "483183820"
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          startupProbe:
+            httpGet:
+              path: /api/v1/healthz
+              port: http
+            periodSeconds: 2
+            timeoutSeconds: 2
+            failureThreshold: 90
+          livenessProbe:
+            httpGet:
+              path: /api/v1/healthz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /api/v1/healthz
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 2
+          resources:
+            limits:
+              memory: 512Mi
+            requests:
+              cpu: 100m
+              memory: 128Mi
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            privileged: false
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: data
+              mountPath: "/data"
+            - name: tmp
+              mountPath: /tmp
+            - name: media-0
+              mountPath: "/media/films"
+              readOnly: true
+            - name: postgres-url
+              mountPath: /run/secrets/cuemarkd/postgres
+              readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: "cm-cuemarkd-data"
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+        - name: media-0
+          persistentVolumeClaim:
+            claimName: "films"
+            readOnly: true
+        - name: postgres-url
+          secret:
+            secretName: "cuemarkd-postgres"
+            defaultMode: 0440
+            items:
+              - key: "url"
+                path: postgres-url
+        - name: backup
+          persistentVolumeClaim:
+            claimName: "cm-cuemarkd-backup"
+            readOnly: true
+---
+# Source: cuemarkd/templates/worker-deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: "cm-cuemarkd-media"
+  namespace: "media"
+  labels:
+    app.kubernetes.io/name: "cuemarkd"
+    app.kubernetes.io/instance: "cm"
+    app.kubernetes.io/component: "media"
+    app.kubernetes.io/part-of: cuemarkd
+    app.kubernetes.io/version: "0.1.0"
+    app.kubernetes.io/managed-by: "Helm"
+    helm.sh/chart: "cuemarkd-0.1.0"
+spec:
+  replicas: 1
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: "cuemarkd"
+      app.kubernetes.io/instance: "cm"
+      app.kubernetes.io/component: "media"
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: "cuemarkd"
+        app.kubernetes.io/instance: "cm"
+        app.kubernetes.io/component: "media"
+        app.kubernetes.io/part-of: cuemarkd
+        app.kubernetes.io/version: "0.1.0"
+        app.kubernetes.io/managed-by: "Helm"
+        helm.sh/chart: "cuemarkd-0.1.0"
+      annotations:
+        checksum/config: 82e7522c5137ba9af10b964d413e59f501952e03eed21d135a55e0f2cb9a8e97
+    spec:
+      serviceAccountName: "cm-cuemarkd-media"
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: cuemarkd-media
+          image: "ghcr.io/it-is-i-lobster-tail/cuemarkd-media:0.1.0"
+          imagePullPolicy: "IfNotPresent"
+          envFrom:
+            - configMapRef:
+                name: "cm-cuemarkd-media"
+          env:
+            - name: GOMEMLIMIT
+              value: "3865470566"
+          ports:
+            - name: worker
+              containerPort: 8081
+              protocol: TCP
+          # The worker's start-up check encodes a test clip (and, with a GPU, one
+          # on the GPU) before it listens.
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: worker
+            periodSeconds: 2
+            timeoutSeconds: 2
+            failureThreshold: 90
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: worker
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: worker
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 2
+          resources:
+            limits:
+              cpu: "4"
+              memory: 4Gi
+            requests:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            privileged: false
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: scratch
+              mountPath: /scratch
+            - name: tmp
+              mountPath: /tmp
+            - name: media-0
+              mountPath: "/media/films"
+              readOnly: true
+      volumes:
+        - name: scratch
+          emptyDir:
+            sizeLimit: "20Gi"
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+        - name: media-0
+          persistentVolumeClaim:
+            claimName: "films"
+            readOnly: true
+---
+# Source: cuemarkd/templates/backup.yaml
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: "cm-cuemarkd-backup"
+  namespace: "media"
+  labels:
+    app.kubernetes.io/name: "cuemarkd"
+    app.kubernetes.io/instance: "cm"
+    app.kubernetes.io/component: "backup"
+    app.kubernetes.io/part-of: cuemarkd
+    app.kubernetes.io/version: "0.1.0"
+    app.kubernetes.io/managed-by: "Helm"
+    helm.sh/chart: "cuemarkd-0.1.0"
+spec:
+  schedule: "17 3 * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    metadata:
+      labels:
+        app.kubernetes.io/name: "cuemarkd"
+        app.kubernetes.io/instance: "cm"
+        app.kubernetes.io/component: "backup"
+        app.kubernetes.io/part-of: cuemarkd
+        app.kubernetes.io/version: "0.1.0"
+        app.kubernetes.io/managed-by: "Helm"
+        helm.sh/chart: "cuemarkd-0.1.0"
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 3600
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: "cuemarkd"
+            app.kubernetes.io/instance: "cm"
+            app.kubernetes.io/component: "backup"
+            app.kubernetes.io/part-of: cuemarkd
+            app.kubernetes.io/version: "0.1.0"
+            app.kubernetes.io/managed-by: "Helm"
+            helm.sh/chart: "cuemarkd-0.1.0"
+        spec:
+          serviceAccountName: "cm-cuemarkd"
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          restartPolicy: "Never"
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            fsGroup: 65532
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile:
+              type: RuntimeDefault
+          affinity:
+            podAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+              - labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/component: server
+                    app.kubernetes.io/instance: cm
+                    app.kubernetes.io/name: cuemarkd
+                topologyKey: kubernetes.io/hostname
+          containers:
+            - name: backup
+              image: "ghcr.io/it-is-i-lobster-tail/cuemarkd:0.1.0"
+              imagePullPolicy: "IfNotPresent"
+              # The server's ConfigMap gives the data directory, where the URL-signing
+              # key lives and the database. The backup reads no secret but the Postgres
+              # URL (database.type postgres), so no other is mounted.
+              args: ["backup", "--out", "/backup", "--keep", "7"]
+              envFrom:
+                - configMapRef:
+                    name: "cm-cuemarkd"
+              env:
+                - name: GOMEMLIMIT
+                  value: "241591910"
+              resources:
+                limits:
+                  memory: 256Mi
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 65532
+                runAsGroup: 65532
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                privileged: false
+                capabilities:
+                  drop:
+                    - ALL
+                seccompProfile:
+                  type: RuntimeDefault
+              volumeMounts:
+                - name: data
+                  mountPath: "/data"
+                - name: backup
+                  mountPath: "/backup"
+                - name: tmp
+                  mountPath: /tmp
+                - name: postgres-url
+                  mountPath: /run/secrets/cuemarkd/postgres
+                  readOnly: true
+          volumes:
+            - name: data
+              persistentVolumeClaim:
+                claimName: "cm-cuemarkd-data"
+            - name: backup
+              persistentVolumeClaim:
+                claimName: "cm-cuemarkd-backup"
+            - name: tmp
+              emptyDir:
+                sizeLimit: 256Mi
+            - name: postgres-url
+              secret:
+                secretName: "cuemarkd-postgres"
+                defaultMode: 0440
+                items:
+                  - key: "url"
+                    path: postgres-url

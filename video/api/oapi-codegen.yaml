@@ -1,0 +1,31 @@
+# Run from internal/api via `go generate ./internal/api/...`.
+package: apigen
+output: apigen/apigen.gen.go
+generate:
+  models: true
+  std-http-server: true
+  strict-server: true
+  client: true
+  # embedded-spec is off: it imports kin-openapi at runtime. The spec is
+  # embedded dependency-free by package cuemarkd/api (api/spec.go).
+compatibility:
+  # Puts BearerAuthScopes / AdminAuthScopes on the request context for
+  # operations that need them, so middleware can tell public, signed-in and
+  # admin operations apart straight from the spec.
+  enable-auth-scopes-on-context: true
+output-options:
+  # Keep every named schema even when no operation references it: the
+  # event payloads of streamEvents travel inside text/event-stream and are
+  # referenced only from prose, yet the server and the CLI use their types.
+  skip-prune: true
+  name-normalizer: ToCamelCaseWithInitialisms
+  additional-initialisms: [OIDC, SDH]
+  type-mapping:
+    string:
+      formats:
+        # IDs are TEXT in SQLite; keep them plain strings in Go.
+        uuid:
+          type: string
+        # premiered/ended are stored as 'YYYY-MM-DD' text.
+        date:
+          type: string

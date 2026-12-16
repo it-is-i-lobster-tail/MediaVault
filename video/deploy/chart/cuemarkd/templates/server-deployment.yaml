@@ -1,0 +1,118 @@
+{{- $s := .Values.server -}}
+{{- $containers := include "cuemarkd.serverContainers" . -}}
+{{- $volumes := include "cuemarkd.serverVolumes" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "cuemarkd.fullname" . | quote }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "cuemarkd.labels" (dict "ctx" $ "component" "server") | nindent 4 }}
+spec:
+  # SQLite has one writer: exactly one replica, and the old pod is gone
+  # before the new one opens the database. With Postgres too: the data
+  # claim (artwork, caches, keys) is ReadWriteOnce, and the event hub and
+  # caches live in the server process.
+  replicas: 1
+  strategy:
+    type: Recreate
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      {{- include "cuemarkd.selectorLabels" (dict "ctx" $ "component" "server") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "cuemarkd.labels" (dict "ctx" $ "component" "server") | nindent 8 }}
+        {{- with $s.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/server-configmap.yaml") . | sha256sum }}
+        {{- with include "cuemarkd.rolloutAnnotation" . }}
+        {{- . | nindent 8 }}
+        {{- end }}
+        {{- with $s.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- include "cuemarkd.podSpec" (dict "ctx" $ "p" (dict
+            "serviceAccountName" (include "cuemarkd.fullname" .)
+            "containers" $containers
+            "volumes" $volumes
+            "nodeSelector" $s.nodeSelector
+            "tolerations" $s.tolerations
+            "affinity" $s.affinity
+            "priorityClassName" $s.priorityClassName
+            "terminationGracePeriodSeconds" $s.terminationGracePeriodSeconds)) | nindent 6 }}
+{{- define "cuemarkd.serverContainers" -}}
+{{- $s := .Values.server -}}
+- name: cuemarkd
+  image: {{ include "cuemarkd.image" (dict "ctx" $ "image" $s.image "path" "server.image") | quote }}
+  imagePullPolicy: {{ $s.image.pullPolicy | quote }}
+  args: ["serve"]
+  envFrom:
+    - configMapRef:
+        name: {{ include "cuemarkd.fullname" . | quote }}
+  {{- with include "cuemarkd.gomemlimit" (dict "resources" $s.resources "path" "server") }}
+  env:
+    {{- . | nindent 4 }}
+  {{- end }}
+  ports:
+    - name: http
+      containerPort: {{ int $s.port }}
+      protocol: TCP
+  startupProbe:
+    httpGet:
+      path: /api/v1/healthz
+      port: http
+    periodSeconds: 2
+    timeoutSeconds: 2
+    failureThreshold: 90
+  livenessProbe:
+    httpGet:
+      path: /api/v1/healthz
+      port: http
+    periodSeconds: 10
+    timeoutSeconds: 2
+    failureThreshold: 3
+  readinessProbe:
+    httpGet:
+      path: /api/v1/healthz
+      port: http
+    periodSeconds: 5
+    timeoutSeconds: 2
+    failureThreshold: 2
+  resources:
+    {{- toYaml $s.resources | nindent 4 }}
+  securityContext:
+    {{- include "cuemarkd.containerSecurityContext" . | nindent 4 }}
+  volumeMounts:
+    - name: data
+      mountPath: {{ include "cuemarkd.dataMount" . | quote }}
+    - name: tmp
+      mountPath: /tmp
+    {{- include "cuemarkd.mediaMounts" . | replace "\n" "\n    " }}
+    {{- include "cuemarkd.serverSecretMounts" . | replace "\n" "\n    " }}
+{{- end -}}
+{{- define "cuemarkd.serverVolumes" -}}
+- name: data
+  persistentVolumeClaim:
+    claimName: {{ include "cuemarkd.dataClaim" . | quote }}
+- name: tmp
+  emptyDir:
+    sizeLimit: 256Mi
+{{- include "cuemarkd.mediaVolumes" . }}
+{{- include "cuemarkd.serverSecretVolumes" . }}
+{{- if .Values.backup.enabled }}
+{{- /*
+Never mounted by a container: carrying the backup claim makes it bind at
+install on WaitForFirstConsumer storage (helm install --wait) and keeps it
+on the server's node, where the backup job runs.
+*/}}
+- name: backup
+  persistentVolumeClaim:
+    claimName: {{ include "cuemarkd.backupClaim" . | quote }}
+    readOnly: true
+{{- end }}
+{{- end -}}
