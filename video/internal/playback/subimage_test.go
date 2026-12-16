@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/worker"
 )
 
 func readImage(t *testing.T, fx *fixture, sess Session, key, ext string) (string, error) {

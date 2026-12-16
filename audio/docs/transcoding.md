@@ -1,7 +1,7 @@
 # Transcoding, representations and downloads
 
-`audio/transcode` makes and caches alternative encodings
-("representations") of every kind's audio; `audio/downloads` is the
+`media/audiotranscode` makes and caches alternative encodings
+("representations") of every kind's audio; `shared/downloads` is the
 core module that owns the transcode tables, the representations routes, the
 downloads routes and the admin views. Both are kind-neutral: they reach
 audio only through core's `MediaResolver` and expand download items through
@@ -500,7 +500,7 @@ album download at `flac` takes lossy tracks as their `original`.
   download and live stream.
 - `scripts/transcode-pilot.sh` (part of `make pilots`): the real API,
   indexer and production ffmpeg over mTLS with a header-capable client
-  (`audio/transcode/pilot`), including a music leg (ladder, no upscale,
+  (`media/audiotranscode/pilot`), including a music leg (ladder, no upscale,
   live seek, album download with bit-exact FLAC-in-MP4).
 - Contract (`audio/contracttest`): every representations, transcoded
   audio, downloads and admin transcodes/downloads operation through its

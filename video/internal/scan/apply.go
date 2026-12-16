@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/metadata"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/worker"
 )
 
 // applier writes a plan. It holds the state of the database it needs (known

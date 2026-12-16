@@ -12,8 +12,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/playback"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/worker"
 )
 
 // Signed media routes: /api/v1/play/{play_session_id}/{token}/{resource}.

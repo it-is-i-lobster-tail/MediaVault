@@ -18,8 +18,8 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/mediaworker"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/worker"
+	"github.com/it-is-i-lobster-tail/mediavault/media/mediaworker"
+	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 )
 
 // Transcodes through the real media worker: what the decision plans (sizes,

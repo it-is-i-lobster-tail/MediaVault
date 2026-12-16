@@ -15,10 +15,10 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
 	"github.com/it-is-i-lobster-tail/mediavault/audio/core/coretest"
-	"github.com/it-is-i-lobster-tail/mediavault/audio/downloads"
 	"github.com/it-is-i-lobster-tail/mediavault/audiobooks"
 	"github.com/it-is-i-lobster-tail/mediavault/music"
 	"github.com/it-is-i-lobster-tail/mediavault/podcasts"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/downloads"
 )
 
 func legacySQL(t *testing.T, version int) string {

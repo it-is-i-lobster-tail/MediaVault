@@ -10,10 +10,10 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api/apigen"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/playback"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/worker"
 )
 
 // Problem codes. The list is documented on Problem.code in the spec.

@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/worker"
 )
 
 // x2Parts adds a movie of len(durs) parts (a duration of 0 is an unknown

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/worker"
+	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 )
 
 // transcodeCaps make the direct fixture (H.264 1080p at 5 Mb/s) a

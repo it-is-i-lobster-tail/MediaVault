@@ -26,6 +26,7 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
+	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/backup"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
@@ -33,7 +34,6 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/playback"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/scan"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/worker"
 )
 
 // version is set with -ldflags "-X main.version=v0.1.0"; otherwise the

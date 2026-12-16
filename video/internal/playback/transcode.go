@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/worker"
+	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 )
 
 // Video transcoding (phase 3). When the video cannot be copied for the client

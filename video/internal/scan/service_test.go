@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/worker"
 )
 
 // fakeWorker answers probes and image requests without ffmpeg. busy makes

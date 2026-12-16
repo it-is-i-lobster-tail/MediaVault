@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api/apigen"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/worker"
 )
 
 // createDownload creates a grant on The Matrix's "4K" file at level

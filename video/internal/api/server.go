@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	apispec "github.com/it-is-i-lobster-tail/mediavault/video/api"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api/apigen"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
@@ -27,7 +28,6 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/playback"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/scan"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/worker"
 )
 
 // Scanner starts and cancels scans (scan.Service).

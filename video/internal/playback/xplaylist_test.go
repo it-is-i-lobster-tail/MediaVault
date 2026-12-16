@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/worker"
+	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 )
 
 // xCheckSegments asserts the invariants of a segment plan and of the media

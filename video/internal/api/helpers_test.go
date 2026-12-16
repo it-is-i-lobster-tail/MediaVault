@@ -18,6 +18,7 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth/oidctest"
+	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api/apigen"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
@@ -27,7 +28,6 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/playback"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/playback/playbacktest"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/scan"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/worker"
 )
 
 // fakeScans records scans without running them, and the options of each

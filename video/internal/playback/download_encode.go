@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/playback/playbackdb"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/worker"
 )
 
 // EncodePlan is an encoded download's x265 settings. They are copied from

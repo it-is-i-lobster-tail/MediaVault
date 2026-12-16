@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/worker"
 )
 
 // TestSignedWorkerErrors: after a verified signed URL, a worker that breaks

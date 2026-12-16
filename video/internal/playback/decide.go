@@ -12,7 +12,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/worker"
+	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 )
 
 // Playback modes.

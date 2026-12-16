@@ -9,11 +9,12 @@ audiobooks and podcasts). This repository is the backend and the web app.
 | Directory | What it holds |
 | --- | --- |
 | `core/` | What every product runs on: sign-in and accounts (`core/auth`, `core/passkey`, `core/mail`), the database layer and its schema (`core/db`), and the strict TLS front door (`core/frontdoor`). See `core/README.md`. |
-| `video/` | The video service (formerly CueMarkD): `cuemarkd`, the `cuemarkd-media` worker, `cuemarkdctl`, its API spec, chart and tests. Its rules are in `video/CLAUDE.md`. |
-| `music/`, `audiobooks/`, `podcasts/` | The three audio modules (formerly NeptoneD's `internal/music`, `internal/audiobook`, `internal/podcast` and `internal/podfeed`). |
-| `audio/` | What the audio modules share and how they ship: the API host (`audio/core`), catalog, transcoding, downloads, enrollment, binaries (`audio/cmd`), API spec, deployment, docs and end-to-end suites. |
-| `shared/` | Code more than one product uses. `shared/transport` is the post-quantum TLS profile the Neptone app embeds. |
-| `webApp/` | The browser app: `webApp/client` (React) and `webApp/server` (the Go server that serves it and relays admin calls). |
+| `video/` | The video product (formerly CueMarkD): `cuemarkd`, `cuemarkdctl`, libraries, scanning, playback, its API spec, chart and tests. Its rules are in `video/CLAUDE.md`. |
+| `music/`, `audiobooks/`, `podcasts/` | The three audio products (formerly NeptoneD's modules). |
+| `media/` | Media processing any product can use: `media/audiotranscode` (audio transcoding, e.g. FLAC to AAC or MP3), `media/worker` (the media worker's protocol and client) and `media/mediaworker` (the worker itself: ffprobe and ffmpeg, video transcoding and remuxing, HLS). |
+| `shared/` | Other code more than one product uses, one folder per thing: `shared/catalog`, `shared/downloads`, `shared/transport` (the post-quantum TLS profile the Neptone app embeds until it moves to central sign-in). |
+| `webApp/` | The browser app: `webApp/client` (React) and `webApp/server`. |
+| `audio/` | Transitional: the music, audiobook and podcast API host from NeptoneD (`audio/core`, binaries, API spec, deployment, docs, end-to-end suites). It is folded into `core` and the products when MediaVault becomes one server. |
 
 One Go module (`github.com/it-is-i-lobster-tail/mediavault`, Go 1.27.5)
 holds everything.

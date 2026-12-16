@@ -21,9 +21,9 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
+	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/worker"
 )
 
 // ttWorker is a programmable fake media worker. Probe and Image behaviour

@@ -28,6 +28,7 @@ COPY music ./music
 COPY audiobooks ./audiobooks
 COPY podcasts ./podcasts
 COPY shared ./shared
+COPY media ./media
 COPY webApp/server ./webApp/server
 COPY --from=web /src/webApp/server/assets/dist ./webApp/server/assets/dist
 RUN --network=none test -f webApp/server/assets/dist/index.html && \

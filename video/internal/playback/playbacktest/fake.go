@@ -16,7 +16,7 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/worker"
+	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 )
 
 // FakeWorker implements playback.Worker.
@@ -220,7 +220,7 @@ func transcoding(req worker.HLSJobRequest) bool {
 // maxStartMS is the latest planned start the worker accepts.
 const maxStartMS = 7 * 24 * 3600 * 1000
 
-// checkJob applies the contract's rules for a job request (internal/worker
+// checkJob applies the contract's rules for a job request (media/worker
 // hls.go), so a server that sends a wrong one fails its test.
 func checkJob(req worker.HLSJobRequest) string {
 	n := len(req.SegmentStartsMS)

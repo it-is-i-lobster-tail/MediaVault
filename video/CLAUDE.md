@@ -220,6 +220,7 @@ internal/
                  versions, extras
   metadata/      pure: Kodi NFO, yt-dlp info.json, sidecar discovery (local
                  artwork, external subtitles)
+  (worker and mediaworker live in ../media: media/worker, media/mediaworker)
   worker/        the cuemarkd<->worker protocol types and the HTTP client
   mediaworker/   the worker's server side: ffprobe/ffmpeg invocations, HLS jobs
   scan/          the scan framework and the movie, show and YouTube classifiers
@@ -271,11 +272,11 @@ worker only. `POST /v1/probe {root, path}` returns a typed `ProbeResult`;
 `POST /v1/image {root, path, source, frame_at_ms, widths}` returns JPEGs. The
 worker resolves `(root, path)` through `os.Root`, enforces a per-job time
 limit and a concurrency cap, and holds no state beyond running HLS jobs.
-Only `internal/mediaworker` starts processes (a test enforces it). Phase 2
+Only `media/mediaworker` starts processes (a test enforces it). Phase 2
 adds `POST /v1/keyframes`, `POST /v1/subtitle`, `POST /v1/subtitles` (every
 embedded text track of a file in one call), `POST /v1/subtitle-image`
 (a PGS or VobSub track as raw bytes) and HLS jobs
-(`internal/worker/hls.go` is the contract). Calls a player waits on carry
+(`media/worker/hls.go` is the contract). Calls a player waits on carry
 `priority: interactive` and use their own pool of worker slots; HLS jobs
 carry the play session as their `group`. Any worker error without a typed
 code (a non-JSON reply included) is treated like `CodeProtocol`: retryable
@@ -702,7 +703,7 @@ the target (`worker.TranscodeBufSize`). The level is chosen once, by
 rate, MaxBR and MaxCPB), which the worker writes and CODECS
 (`avc1.6400xx`) names, so the two cannot disagree. The renditions are
 `v0` (highest) to `vN`, each its own worker job (`HLSVideo` in
-`internal/worker/hls.go`) cut on a fixed plan of 6 s segments (a tail
+`media/worker/hls.go`) cut on a fixed plan of 6 s segments (a tail
 under 3 s folded into the one before, so segments last 3 to under 9 s) ending at the video stream's end
 (start plus duration where the probe has them, else the file's duration:
 a planned segment without frames fails the job), so no keyframe index is
@@ -865,7 +866,7 @@ the auth session is valid.
 (the worker plus an ffmpeg built from pinned sources, checksummed or, for
 x264, checked by git commit and tree hash; x265 4.1 is built 8-bit and
 10-bit in one library, with `--disable-everything` and
-only what `internal/mediaworker` uses; build-stage apt packages are not
+only what `media/mediaworker` uses; build-stage apt packages are not
 pinned, so it is verified, not bit-reproducible; x264 and x265 make it
 GPL, and
 each release publishes the source tarballs and the Dockerfile; everything

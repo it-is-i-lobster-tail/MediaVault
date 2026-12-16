@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/catalog"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
 )
 
 // Kind-neutral routes composed from the module providers: search, home,

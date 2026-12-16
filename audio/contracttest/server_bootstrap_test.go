@@ -20,9 +20,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/catalog"
 	"github.com/it-is-i-lobster-tail/mediavault/audio/server"
 	"github.com/it-is-i-lobster-tail/mediavault/podcasts/feed"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/transport"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/transport/tlstest"
 )

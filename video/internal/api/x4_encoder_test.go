@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/ctl"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/worker"
 )
 
 // TestX4SessionEncoderJSON: the video member names the session's encoder,

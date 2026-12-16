@@ -12,6 +12,7 @@ COPY music ./music
 COPY audiobooks ./audiobooks
 COPY podcasts ./podcasts
 COPY shared ./shared
+COPY media ./media
 COPY webApp/server ./webApp/server
 
 FROM go-src AS api-build

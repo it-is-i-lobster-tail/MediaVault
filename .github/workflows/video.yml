@@ -7,6 +7,7 @@ on:
       - go.sum
       - video/**
       - core/**
+      - media/**
       - .github/workflows/video.yml
   push:
     branches: [main]
@@ -15,6 +16,7 @@ on:
       - go.sum
       - video/**
       - core/**
+      - media/**
       - .github/workflows/video.yml
 
 permissions:
@@ -54,9 +56,9 @@ jobs:
             echo "$enc" | grep -qE "^ [A-Z.]{6} $e( |$)" || { echo "ffmpeg lacks the $e encoder"; exit 1; }
           done
       - name: Build
-        run: CGO_ENABLED=0 go build ./... ../core/...
+        run: CGO_ENABLED=0 go build ./... ../core/... ../media/worker/... ../media/mediaworker/...
       - name: Vet
-        run: go vet ./... ../core/...
+        run: go vet ./... ../core/... ../media/worker/... ../media/mediaworker/...
       - name: gofmt
         run: |
           out="$(gofmt -l .)"
@@ -64,13 +66,13 @@ jobs:
             echo "gofmt -l reports:"; echo "$out"; exit 1
           fi
       - name: staticcheck
-        run: go tool staticcheck ./... ../core/...
+        run: go tool staticcheck ./... ../core/... ../media/worker/... ../media/mediaworker/...
       - name: govulncheck
-        run: go tool govulncheck ./... ../core/...
+        run: go tool govulncheck ./... ../core/... ../media/worker/... ../media/mediaworker/...
       - name: Test
         # -race needs cgo; the shipped binaries are built without it above.
         # The real-playback run has its own job.
-        run: go test -race -timeout 50m -skip '^TestXRealPlayback$' ./... ../core/...
+        run: go test -race -timeout 50m -skip '^TestXRealPlayback$' ./... ../core/... ../media/worker/... ../media/mediaworker/...
 
   real-playback:
     # test/e2e TestXRealPlayback: every playable fixture with every device

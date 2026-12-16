@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/worker"
+	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 )
 
 // rungs renders a ladder as "WxH@rate/max codecs" per variant.

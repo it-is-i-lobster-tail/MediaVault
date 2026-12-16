@@ -11,6 +11,8 @@
 !podcasts/**
 !shared/
 !shared/**
+!media/
+!media/**
 !webApp/
 !webApp/server/
 !webApp/server/**

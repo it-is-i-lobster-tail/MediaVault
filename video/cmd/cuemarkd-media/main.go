@@ -1,6 +1,6 @@
 // Command cuemarkd-media is the media worker: the only cuemarkd process that
 // opens media files with ffprobe and ffmpeg. It serves the worker protocol
-// (see internal/worker) to cuemarkd on the cluster-internal network and holds
+// (see media/worker) to cuemarkd on the cluster-internal network and holds
 // no database, no secrets and no state.
 package main
 
@@ -18,8 +18,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/media/mediaworker"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/mediaworker"
 )
 
 func main() {

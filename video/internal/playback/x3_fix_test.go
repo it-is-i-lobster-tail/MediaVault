@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/worker"
+	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 )
 
 func x3Reason(err error) string {

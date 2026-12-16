@@ -223,7 +223,7 @@ assert r and all(x["status"]==206 and x.get("body_bytes")==4096 for x in r), r' 
 }
 
 # ------------------------------------------------------------ transcoding --
-# neptone-http (audio/transcode/pilot) sends arbitrary headers and prints
+# neptone-http (media/audiotranscode/pilot) sends arbitrary headers and prints
 # "HTTP <status>" and the response headers to stderr.
 http() { local who=$1; shift; sleep 0.05; neptone-http -tls "/out/devices/$who" -name "$name" -endpoint "$(target "$who")" "$@" 2>"$work/h"; }
 status() { sed -n 's/^HTTP //p' "$work/h"; }
