@@ -12,8 +12,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
 	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
 )
 
 func mt(path string, artists []string, album string, f func(*catalog.MusicTrack)) catalog.MusicTrack {

@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
 	"github.com/it-is-i-lobster-tail/mediavault/audio/core/coretest"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
 )
 
 // TestImportScale imports a generated library, re-imports a changed
