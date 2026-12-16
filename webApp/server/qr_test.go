@@ -3,7 +3,6 @@ package console
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -317,6 +316,6 @@ func TestQRFixtureCurrent(t *testing.T) {
 		t.Skipf("fixture missing (%v); run with NEPTONE_UPDATE_QR_FIXTURES=1", e)
 	}
 	if !bytes.Equal(got, want) {
-		t.Fatal(fmt.Sprintf("%s is stale; run with NEPTONE_UPDATE_QR_FIXTURES=1", qrFixturePath))
+		t.Fatalf("%s is stale; run with NEPTONE_UPDATE_QR_FIXTURES=1", qrFixturePath)
 	}
 }

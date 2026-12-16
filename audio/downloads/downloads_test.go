@@ -542,10 +542,8 @@ func TestDownloadLifecycle(t *testing.T) {
 
 func TestDownloadListPaging(t *testing.T) {
 	f := newFx(t, nil, nil)
-	var books []string
 	for i := range 5 {
 		b, _ := f.addBook("Book "+string(rune('A'+i)), mp3(128+i, 10_000))
-		books = append(books, b)
 		created(t, f.mustStatus(f.as("POST", "/v1/me/downloads", bookItem(b, "original"), nil), 201))
 	}
 	seen := map[string]bool{}

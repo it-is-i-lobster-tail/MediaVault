@@ -109,7 +109,7 @@ type fetchError struct {
 
 func (e fetchError) Error() string { return e.code }
 
-var fetchUnavailable = errors.New("source_unavailable")
+var errFetchUnavailable = errors.New("source_unavailable")
 
 func validAddress(a netip.Addr, private bool) bool {
 	if !a.IsValid() || a.Is4In6() || !a.IsGlobalUnicast() || a.IsLoopback() || a.IsLinkLocalUnicast() || a.Zone() != "" {
@@ -231,7 +231,7 @@ func makeEndpoint(o Origin) (*endpoint, error) {
 					return dialPublisher(ctx, readIdle{raw}, cfg)
 				}
 			}
-			return nil, fetchUnavailable
+			return nil, errFetchUnavailable
 		},
 	}
 	return &endpoint{o, &http.Client{Transport: tr, Timeout: 30 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
@@ -271,7 +271,7 @@ func (ep *endpoint) get(ctx context.Context, u *url.URL, etag, modified string) 
 	}
 	resp, e := ep.client.Do(req)
 	if e != nil {
-		return nil, fetchUnavailable
+		return nil, errFetchUnavailable
 	}
 	switch resp.StatusCode {
 	case 200, 304:
