@@ -3651,6 +3651,7 @@ components:
         - token_expired
         - invalid_token
         - auth_unavailable
+        - service_unavailable
         - certificate_required
         - device_denied
         - device_expired

@@ -12,10 +12,12 @@ import (
 
 // TestCoreImportsNoProduct: core is what the products run on, so nothing
 // under core/ (tests included) imports a product's packages; a product
-// needing something of another goes through core instead.
+// needing something of another goes through core instead. core/cmd holds
+// the composition roots, which wire the products together, and is the
+// one exception.
 func TestCoreImportsNoProduct(t *testing.T) {
 	const module = "github.com/it-is-i-lobster-tail/mediavault/"
-	products := []string{"video", "audio", "music", "audiobooks", "podcasts", "webApp", "shared"}
+	products := []string{"video", "audio", "media", "music", "audiobooks", "podcasts", "webApp", "shared"}
 	core, err := filepath.Abs("..")
 	if err != nil {
 		t.Fatal(err)
@@ -27,7 +29,7 @@ func TestCoreImportsNoProduct(t *testing.T) {
 			return err
 		}
 		if d.IsDir() {
-			if path != core && (strings.HasPrefix(d.Name(), ".") || d.Name() == "testdata") {
+			if path != core && (strings.HasPrefix(d.Name(), ".") || d.Name() == "testdata" || path == filepath.Join(core, "cmd")) {
 				return filepath.SkipDir
 			}
 			return nil

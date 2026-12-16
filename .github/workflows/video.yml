@@ -8,6 +8,12 @@ on:
       - video/**
       - core/**
       - media/**
+      # core/cmd/mediavault, the combined server, builds the audio side too.
+      - audio/**
+      - music/**
+      - audiobooks/**
+      - podcasts/**
+      - shared/**
       - .github/workflows/video.yml
   push:
     branches: [main]
@@ -17,6 +23,12 @@ on:
       - video/**
       - core/**
       - media/**
+      # core/cmd/mediavault, the combined server, builds the audio side too.
+      - audio/**
+      - music/**
+      - audiobooks/**
+      - podcasts/**
+      - shared/**
       - .github/workflows/video.yml
 
 permissions:
