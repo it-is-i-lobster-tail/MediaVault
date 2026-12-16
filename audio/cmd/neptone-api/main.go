@@ -224,7 +224,7 @@ func serve(c server.Config) error {
 		defer ar.Close()
 		adminSrv, adminGate = newAPI(ar, "admin", a.AdminHandler())
 	}
-	done := make(chan error, 3)
+	done := make(chan error, 4)
 	// The enrollment listener is unauthenticated attack surface: one route,
 	// tight limits and timeouts, the same strict TLS profile without client
 	// certificates.
@@ -388,6 +388,21 @@ func serve(c server.Config) error {
 		}()
 		slog.Info("admin_listener_started", "listen", c.AdminListen)
 	}
+	// Behind the front door: plain HTTP on a private address, which
+	// terminates the client's TLS under the strict profile. Requests carry
+	// access tokens, never certificates.
+	var frontSrv *http.Server
+	if c.Front != nil {
+		fl, e := net.Listen("tcp", c.Front.Listen)
+		if e != nil {
+			return e
+		}
+		frontSrv = &http.Server{Handler: a.FrontHandler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10,
+			BaseContext: func(net.Listener) context.Context { return context.Background() },
+		}
+		go func() { done <- frontSrv.Serve(fl) }()
+		slog.Info("front_listener_started", "listen", c.Front.Listen)
+	}
 	go func() { done <- srv.Serve(tls.NewListener(transport.LingerListener(gate), srv.TLSConfig)) }()
 	slog.Info("serve_started", "listen", c.Listen, "schema", a.Schema())
 	var result error
@@ -411,6 +426,11 @@ func serve(c server.Config) error {
 			_ = adminSrv.Close()
 		}
 		adminGate.closeActive()
+	}
+	if frontSrv != nil {
+		if err := frontSrv.Shutdown(drain); err != nil {
+			_ = frontSrv.Close()
+		}
 	}
 	if e = srv.Shutdown(drain); e != nil {
 		_ = srv.Close()

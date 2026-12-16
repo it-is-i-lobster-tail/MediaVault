@@ -11,6 +11,9 @@
 !podcasts/**
 !shared/
 !shared/**
+!core/
+!core/introspect/
+!core/introspect/**
 !webApp/
 !webApp/server/
 !webApp/server/**

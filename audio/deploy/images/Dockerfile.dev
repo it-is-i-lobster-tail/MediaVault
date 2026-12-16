@@ -56,6 +56,7 @@ COPY music ./music
 COPY audiobooks ./audiobooks
 COPY podcasts ./podcasts
 COPY shared ./shared
+COPY core/introspect ./core/introspect
 COPY webApp/server ./webApp/server
 RUN --network=none go build -mod=readonly -trimpath -buildvcs=false -o /out/ ./audio/cmd/neptone-pki ./audio/cmd/neptone-player \
  && go build -mod=readonly -trimpath -buildvcs=false -o /out/neptone-http ./audio/transcode/pilot

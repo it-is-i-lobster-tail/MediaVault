@@ -571,9 +571,18 @@ func (m *Module) me(w http.ResponseWriter, r *http.Request, p core.Principal) er
 	if e = rows.Err(); e != nil {
 		return e
 	}
-	leaf := r.TLS.PeerCertificates[0]
-	life := leaf.NotAfter.Sub(leaf.NotBefore)
-	renewable := p.Role == "listener" && m.mat().issuer != nil
+	// A device signed in with an access token (behind the front door)
+	// has no certificate to describe or renew.
+	var certificate map[string]any
+	renewable := false
+	if r.TLS != nil && len(r.TLS.PeerCertificates) > 0 {
+		leaf := r.TLS.PeerCertificates[0]
+		life := leaf.NotAfter.Sub(leaf.NotBefore)
+		renewable = p.Role == "listener" && m.mat().issuer != nil
+		certificate = map[string]any{
+			"not_after": leaf.NotAfter.Unix(), "renew_after": leaf.NotBefore.Add(life / 2).Unix(), "renewal_available": renewable,
+		}
+	}
 	features := append([]string{}, m.app.EnabledModules()...)
 	if renewable {
 		features = append(features, "certificate_renewal")
@@ -586,20 +595,21 @@ func (m *Module) me(w http.ResponseWriter, r *http.Request, p core.Principal) er
 		}
 		transcoding = &t
 	}
-	core.JSON(w, 200, map[string]any{
+	body := map[string]any{
 		"account": map[string]string{"id": p.AccountID, "display_name": displayName, "role": p.Role},
 		"device":  map[string]any{"id": p.DeviceID, "uri": uri, "source": source, "created": created, "last_seen": lastSeen},
 		"role":    p.Role,
 		"grants":  grants,
-		"certificate": map[string]any{
-			"not_after": leaf.NotAfter.Unix(), "renew_after": leaf.NotBefore.Add(life / 2).Unix(), "renewal_available": renewable,
-		},
 		// The core limits each device's request rate and concurrent streams and
 		// every JSON request body.
 		"limits":      map[string]int{"requests_per_minute": 600, "streams_per_device": 4, "max_request_body_bytes": 16 << 10},
 		"features":    features,
 		"transcoding": transcoding,
-	})
+	}
+	if certificate != nil {
+		body["certificate"] = certificate
+	}
+	core.JSON(w, 200, body)
 	return nil
 }
 
@@ -628,6 +638,9 @@ func (m *Module) renew(w http.ResponseWriter, r *http.Request, p core.Principal)
 	}
 	if p.Role != "listener" {
 		return refuse(core.Problem{Status: 403, Code: "listener_required"})
+	}
+	if r.TLS == nil || len(r.TLS.PeerCertificates) == 0 {
+		return refuse(core.Problem{Status: 403, Code: "certificate_required"})
 	}
 	var v struct {
 		CSR string `json:"csr_pem"`
