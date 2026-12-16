@@ -1253,6 +1253,13 @@ func (s *Service) grantFile(ctx context.Context, mediaFileID string) (library.Fi
 	case len(missing) == 1:
 		return loc, ErrMediaUnavailable
 	}
+	// Neither visible nor marked missing: a scan may have found the file
+	// again between the two reads. Only a file still not visible has been
+	// removed; a grant answered 404 for a file that came back would make
+	// the downloader give up.
+	if loc, err = s.lib.GetMediaFile(ctx, library.SystemAccess, mediaFileID); err == nil {
+		return loc, nil
+	}
 	return loc, fmt.Errorf("%w: %w", ErrNotFound, err)
 }
 
