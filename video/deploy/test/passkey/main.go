@@ -37,7 +37,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/mail/mailtest"
+	"github.com/it-is-i-lobster-tail/mediavault/core/mail/mailtest"
 )
 
 func main() {

@@ -24,11 +24,11 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/backup"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/db"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/events"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/playback"

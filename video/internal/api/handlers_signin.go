@@ -6,9 +6,9 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/core/passkey"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api/apigen"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/auth"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/passkey"
 )
 
 // Sign-in without OIDC: email codes, passkeys and device pairing. Each

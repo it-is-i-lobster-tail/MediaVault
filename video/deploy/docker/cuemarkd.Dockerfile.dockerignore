@@ -4,6 +4,9 @@
 !go.sum
 !video/
 !video/**
+!core/
+!core/**
+core/frontdoor
 video/.git
 video/.github
 video/bin

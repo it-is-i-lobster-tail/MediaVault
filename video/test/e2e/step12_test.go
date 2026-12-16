@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/mail/mailtest"
+	"github.com/it-is-i-lobster-tail/mediavault/core/mail/mailtest"
 )
 
 // Phase 6: sign-in without a browser (email codes, passkeys, pairing), the

@@ -21,7 +21,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/auth/oidctest"
+	"github.com/it-is-i-lobster-tail/mediavault/core/auth/oidctest"
 )
 
 // issuerCmd serves the e2e fake issuer over TLS at -url, the issuer

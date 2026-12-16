@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/db"
+	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 )
 
 const x5Secret = "ZZ-SUPER-SECRET-KEY-MATERIAL-ZZ-0123456789"

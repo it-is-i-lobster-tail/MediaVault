@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/passkey/passkeytest"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api/apigen"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/passkey/passkeytest"
 )
 
 // Sign-in without a browser: emailed codes, passkeys and pairing.

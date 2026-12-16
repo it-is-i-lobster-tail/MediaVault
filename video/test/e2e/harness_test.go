@@ -25,9 +25,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/auth/oidctest"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/db"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/mail/mailtest"
+	"github.com/it-is-i-lobster-tail/mediavault/core/auth/oidctest"
+	"github.com/it-is-i-lobster-tail/mediavault/core/db"
+	"github.com/it-is-i-lobster-tail/mediavault/core/mail/mailtest"
 )
 
 // lockedBuf is a bytes.Buffer safe for a child's stdout/stderr copier and a

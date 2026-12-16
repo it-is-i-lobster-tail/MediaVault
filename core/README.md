@@ -1,10 +1,19 @@
 # core
 
-The control plane every MediaVault product shares: accounts and sign-in,
-devices and sessions, library grants, audit, and the admin API the web
-app's `/admin` drives.
+What every MediaVault product runs on.
 
-It is empty in the first import. Shared libraries (database, configuration
-and secrets, problem responses, deny-by-default routing, TLS profile) and
-then central authentication move here from `video/internal` and `audio/`
-in the following changes.
+| Package | What it holds |
+| --- | --- |
+| `auth` | Accounts, sign-in (OIDC through Keycloak or any issuer, email codes, passkeys, TV pairing), devices, sessions and rotating tokens, setup code, rate limits, library-access grants. Exposes `Principal`. |
+| `passkey` | The only importer of the WebAuthn library; `passkeytest` is a software authenticator for tests and the CLI. |
+| `mail` | The SMTP sender of sign-in codes; `mailtest` is a fake relay. |
+| `db` | Opens SQLite or PostgreSQL 18, migrations, the Postgres query rewriter, the single-writer gate (`db.Tx`), post-quantum TLS to Postgres. |
+| `frontdoor` | The strict TLS front door (HAProxy on OpenSSL 3.5): the only listener clients reach. |
+
+These came from the video server (CueMarkD) and keep its rules: see
+`video/CLAUDE.md` (Dependencies, Trust boundary, Data conventions,
+Sign-in methods, Tokens). The schema in `db/migrations` still holds the
+video tables too; they move out when the audio services join the same
+account directory.
+
+Tests run with the video suite: `make -C video test`.

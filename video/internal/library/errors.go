@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/db"
+	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 )
 
 // Sentinel errors. Handlers map these to problem responses; callers test with

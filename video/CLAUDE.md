@@ -24,16 +24,16 @@ say-so; do not run `go get` for anything else.
 
 - `modernc.org/sqlite` (pure Go; the build never needs cgo: `CGO_ENABLED=0`)
 - `github.com/jackc/pgx/v5` (pure Go; the PostgreSQL driver, added at the
-  owner's request for Postgres 18 support; imported only by `internal/db`,
+  owner's request for Postgres 18 support; imported only by `core/db`,
   through its `stdlib` package and `pgconn` for error codes)
 - `github.com/coreos/go-oidc/v3`, `golang.org/x/oauth2`
 - `golang.org/x/time/rate`
 - `github.com/oapi-codegen/runtime` (support code for the generated API)
 - `github.com/go-webauthn/webauthn` (in use since phase 6, imported only by
-  `internal/passkey`; neither it nor the modules it brought may be imported
+  `core/passkey`; neither it nor the modules it brought may be imported
   anywhere else, and `cuemarkdctl` depends on none of them: structural tests
-  in `internal/passkey` and `internal/ctl` check both, deriving "the modules
-  it brought" from `go list -deps` (the modules `internal/passkey` builds
+  in `core/passkey` and `internal/ctl` check both, deriving "the modules
+  it brought" from `go list -deps` (the modules `core/passkey` builds
   with that no other package's direct external imports pull in), always
   joined with a fixed list that includes `golang.org/x/crypto`)
 
@@ -78,13 +78,13 @@ Build tools are `tool` lines in go.mod and run as `go tool sqlc`,
   never an offset) and a `limit`.
 - Errors are `application/problem+json` (RFC 9457) with a stable machine
   `code` field.
-- The schema lives in `internal/db/migrations/NNNN_name.sql`, numbered without
+- The schema lives in `core/db/migrations/NNNN_name.sql`, numbered without
   gaps, embedded in the binary. Never edit a migration that has shipped; add a
   new one. Until v0.1 is tagged, `0001_init.sql` may still be edited.
 - Two databases, chosen by `CUEMARKD_DATABASE`: SQLite (the default, the
   file in the data directory) and PostgreSQL 18 (`CUEMARKD_POSTGRES_URL_FILE`).
   Every migration has a Postgres twin of the same name in
-  `internal/db/migrations_postgres/` (a test checks the names match); a new
+  `core/db/migrations_postgres/` (a test checks the names match); a new
   migration needs both. The Postgres schema keeps SQLite's shapes: text
   `COLLATE "C"` (byte order, like SQLite's BINARY), `BIGINT` integers,
   booleans as 0/1 integers, `BYTEA` blobs, foreign keys `DEFERRABLE`, and
@@ -92,7 +92,7 @@ Build tools are `tool` lines in go.mod and run as `go tool sqlc`,
   `printf`, `group_concat`, `json_extract`, `ifnull`). Never write `?` in
   a Postgres migration.
 - There is one query set, written in SQLite's dialect for sqlc. On Postgres
-  the connector in `internal/db/postgres.go` rewrites only spelling (`?`,
+  the connector in `core/db/postgres.go` rewrites only spelling (`?`,
   `?NNN`, `@name` to `$N`; `INTEGER` to `BIGINT`; `BLOB` to `BYTEA`;
   `x'..'` blob literals; `json_each` to `cm_json_each`) and maps booleans
   in results to 0/1. Write queries both databases read the same way:
@@ -109,7 +109,7 @@ Build tools are `tool` lines in go.mod and run as `go tool sqlc`,
   on in a transaction after a statement failed (a retry inside one uses a
   savepoint, as pair start's user-code retry does), tests included.
 - The link to Postgres is post-quantum when the server allows: every TLS
-  handshake offers the hybrid ML-KEM groups first (`internal/db/pqc.go`
+  handshake offers the hybrid ML-KEM groups first (`core/db/pqc.go`
   sets them explicitly, whatever Go's defaults or GODEBUG say), the
   server logs the agreed group at start-up, and
   `CUEMARKD_POSTGRES_PQC=require` refuses any connection, plain text
@@ -131,7 +131,7 @@ Build tools are `tool` lines in go.mod and run as `go tool sqlc`,
   `BEGIN IMMEDIATE`, and holds the gate until the commit, so the process's
   writers take turns instead of racing on SQLite's busy handler; reads use
   the pool and run in parallel. No package begins a transaction or writes
-  outside one (`internal/db/writers_structure_test.go` reads the source).
+  outside one (`core/db/writers_structure_test.go` reads the source).
   Keep write transactions short; never hold one across a worker call or file
   I/O, and never call `db.Tx`, or anything that writes, inside one: the gate
   is not re-entrant. `busy_timeout` (5 s) is only for another process
@@ -185,7 +185,7 @@ Build tools are `tool` lines in go.mod and run as `go tool sqlc`,
 - The fixture library is generated (`go run ./tools/fixtures -out <dir>`),
   never committed. End-to-end tests (`test/e2e`) drive the real binaries
   through `cuemarkdctl` flows against it, with a fake OIDC issuer and a fake
-  SMTP relay (`internal/mail/mailtest`) in the test process.
+  SMTP relay (`core/mail/mailtest`) in the test process.
 - Skips are for the environment only (no ffmpeg, `-short`, not Linux, running
   as root). A known-bad case is fixed, or documented as by design and turned
   into an assertion of the designed behaviour; no `BUG:` skips. A naming row
@@ -198,6 +198,8 @@ api/cuemarkd.yaml             the API spec
 cmd/cuemarkd  cmd/cuemarkd-media  cmd/cuemarkdctl
 internal/
   config/        env-based configuration for all three binaries
+  (auth, passkey, mail and db live in ../core: core/auth, core/passkey,
+  core/mail, core/db; the rest of this map is video/internal)
   db/            open SQLite or Postgres, migrations, the Postgres query
                  rewriter, search terms, copy between databases (no
                  queries of its own)

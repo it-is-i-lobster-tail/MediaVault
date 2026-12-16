@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/db"
+	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 )
 
 // The search statements are hand-written because sqlc cannot parse a MATCH

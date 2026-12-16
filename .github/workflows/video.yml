@@ -6,6 +6,7 @@ on:
       - go.mod
       - go.sum
       - video/**
+      - core/**
       - .github/workflows/video.yml
   push:
     branches: [main]
@@ -13,6 +14,7 @@ on:
       - go.mod
       - go.sum
       - video/**
+      - core/**
       - .github/workflows/video.yml
 
 permissions:
@@ -52,9 +54,9 @@ jobs:
             echo "$enc" | grep -qE "^ [A-Z.]{6} $e( |$)" || { echo "ffmpeg lacks the $e encoder"; exit 1; }
           done
       - name: Build
-        run: CGO_ENABLED=0 go build ./...
+        run: CGO_ENABLED=0 go build ./... ../core/...
       - name: Vet
-        run: go vet ./...
+        run: go vet ./... ../core/...
       - name: gofmt
         run: |
           out="$(gofmt -l .)"
@@ -62,13 +64,13 @@ jobs:
             echo "gofmt -l reports:"; echo "$out"; exit 1
           fi
       - name: staticcheck
-        run: go tool staticcheck ./...
+        run: go tool staticcheck ./... ../core/...
       - name: govulncheck
-        run: go tool govulncheck ./...
+        run: go tool govulncheck ./... ../core/...
       - name: Test
         # -race needs cgo; the shipped binaries are built without it above.
         # The real-playback run has its own job.
-        run: go test -race -timeout 50m -skip '^TestXRealPlayback$' ./...
+        run: go test -race -timeout 50m -skip '^TestXRealPlayback$' ./... ../core/...
 
   real-playback:
     # test/e2e TestXRealPlayback: every playable fixture with every device
@@ -108,7 +110,7 @@ jobs:
         run: go generate ./...
       - name: sqlc generate
         run: |
-          for f in internal/*/sqlc.yaml; do
+          for f in internal/*/sqlc.yaml ../core/*/sqlc.yaml; do
             echo "sqlc generate -f $f"
             go tool sqlc generate -f "$f"
           done

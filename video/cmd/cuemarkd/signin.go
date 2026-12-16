@@ -8,10 +8,10 @@ import (
 	"log/slog"
 	"os"
 
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/core/mail"
+	"github.com/it-is-i-lobster-tail/mediavault/core/passkey"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/mail"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/passkey"
 )
 
 // maxCAFile caps CUEMARKD_SMTP_CA_FILE.

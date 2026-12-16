@@ -15,9 +15,9 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/backup"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/db"
 )
 
 const restoreLine = "restore --from FILE"

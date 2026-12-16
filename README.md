@@ -8,7 +8,7 @@ audiobooks and podcasts). This repository is the backend and the web app.
 
 | Directory | What it holds |
 | --- | --- |
-| `core/` | Accounts, sign-in, devices, grants, audit and the admin API (being built; see `core/README.md`). |
+| `core/` | What every product runs on: sign-in and accounts (`core/auth`, `core/passkey`, `core/mail`), the database layer and its schema (`core/db`), and the strict TLS front door (`core/frontdoor`). See `core/README.md`. |
 | `video/` | The video service (formerly CueMarkD): `cuemarkd`, the `cuemarkd-media` worker, `cuemarkdctl`, its API spec, chart and tests. Its rules are in `video/CLAUDE.md`. |
 | `music/`, `audiobooks/`, `podcasts/` | The three audio modules (formerly NeptoneD's `internal/music`, `internal/audiobook`, `internal/podcast` and `internal/podfeed`). |
 | `audio/` | What the audio modules share and how they ship: the API host (`audio/core`), catalog, transcoding, downloads, enrollment, binaries (`audio/cmd`), API spec, deployment, docs and end-to-end suites. |
