@@ -1,0 +1,36 @@
+# MV-19 spike: Garage single node behind the strict front door.
+# Run ./setup.sh, not compose directly: it makes the certificate, the
+# Garage config and the bucket.
+name: mv19
+services:
+  garage:
+    image: mirror.gcr.io/dxflrs/garage:v2.6.0
+    restart: unless-stopped
+    volumes:
+      - ${MV19_DIR}/garage.toml:/etc/garage.toml:ro
+      - ${MV19_DIR}/garage/meta:/var/lib/garage/meta
+      - ${MV19_DIR}/garage/data:/var/lib/garage/data
+    # Only the front door reaches the S3 API; nothing is published.
+    networks: [s3]
+  frontdoor:
+    build: ../../../core/frontdoor
+    restart: unless-stopped
+    volumes:
+      - ./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - ${MV19_DIR}/certs:/certs:ro
+    ports:
+      - "${MV19_BIND:-0.0.0.0}:8443:8443"
+      - "${MV19_BIND:-0.0.0.0}:8444:8444"
+    networks: [s3]
+    depends_on: [garage]
+  seaweedfs:
+    profiles: [seaweed]
+    image: mirror.gcr.io/chrislusf/seaweedfs:4.48
+    restart: unless-stopped
+    command: ["server", "-dir=/data", "-s3", "-s3.config=/etc/seaweedfs/s3.json", "-volume.max=0"]
+    volumes:
+      - ${MV19_DIR}/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
+      - ${MV19_DIR}/seaweedfs/data:/data
+    networks: [s3]
+networks:
+  s3: {}
