@@ -115,4 +115,14 @@ refused "classical X25519 only" -tls1_3 -groups X25519
 refused "classical P-256 only" -tls1_3 -groups P-256
 refused "TLS 1.2" -tls1_2
 
+# Each refusal is logged with what the client offered: the X25519-only
+# client's groups are exactly 001d, the AES-128-only client's ciphers 1301.
+sleep 1
+logs=$(docker logs "$run-fd" 2>&1)
+n=$(grep -c 'tls_refused' <<<"$logs" || true)
+[ "$n" -ge 5 ] && pass "refusals logged ($n tls_refused lines)" || bad "refusal log lines: $n"
+grep -q 'tls_refused.* groups=001D ' <<<"$logs" && pass "refusal log names the offered groups" || bad "groups not logged: $(grep tls_refused <<<"$logs" | head -3)"
+grep -Eq 'ua="[^"]*" tls=TLSv1.3/TLS_AES_256_GCM_SHA384 group=X25519MLKEM768' <<<"$logs" && pass "requests logged with User-Agent and agreed group" || bad "request log: $(grep -v tls_refused <<<"$logs" | tail -2)"
+grep -q 'tls_refused.* ciphers=1301 ' <<<"$logs" && pass "refusal log names the offered ciphers" || bad "ciphers not logged: $(grep tls_refused <<<"$logs" | head -3)"
+
 exit $fail
