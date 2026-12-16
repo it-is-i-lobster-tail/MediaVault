@@ -46,7 +46,6 @@ var invalid, missing = core.ErrInvalid, core.ErrNotFound
 // configuration has a podcasts section; its tables always exist.
 type Module struct {
 	app *core.App
-	cfg core.Config
 	// podMu serializes report import against backup snapshots.
 	podMu sync.Mutex
 	// podStreams counts active streams per library/digest; guarded by app.LockStreams.

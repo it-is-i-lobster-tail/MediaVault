@@ -181,14 +181,6 @@ func portAllowed(n int, ports []int) bool {
 	return false
 }
 
-func urlPort(u *url.URL) int {
-	if p := u.Port(); p != "" {
-		n, _ := strconv.Atoi(p)
-		return n
-	}
-	return 443
-}
-
 // hostLimiter spaces requests to each host and remembers Retry-After backoff
 // for the rest of the run. Durable backoff lives in the source checkpoint and
 // the per-episode ledger.
@@ -221,7 +213,7 @@ func (l *hostLimiter) wait(ctx context.Context, host string) error {
 		defer t.Stop()
 		select {
 		case <-ctx.Done():
-			return fetchUnavailable
+			return errFetchUnavailable
 		case <-t.C:
 		}
 	}
@@ -463,7 +455,7 @@ func (f *publicFetcher) do(ctx context.Context, kind fetchKind, u *url.URL, etag
 				rec.Error = "source_timeout"
 			}
 			f.report.add(rec)
-			return nil, fetchUnavailable
+			return nil, errFetchUnavailable
 		}
 		rec.Status = resp.StatusCode
 		if resp.TLS != nil {
@@ -554,7 +546,7 @@ func sniff(resp *http.Response, check func(declared, sniffed string, head []byte
 	// error and must fail the fetch, never pass as a complete short file.
 	clean := errors.Is(e, io.EOF) && !errors.Is(e, io.ErrUnexpectedEOF)
 	if e != nil && !clean {
-		return fetchUnavailable
+		return errFetchUnavailable
 	}
 	head = head[:n]
 	if e := check(mediaType(resp.Header.Get("Content-Type")), http.DetectContentType(head), head); e != nil {

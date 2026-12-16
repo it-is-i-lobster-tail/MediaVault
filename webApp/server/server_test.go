@@ -889,7 +889,9 @@ func TestProxyBodyAndResponseLimits(t *testing.T) {
 			w.Header().Set("Content-Type", "text/html")
 			_, _ = io.WriteString(w, "<script>alert(1)</script>")
 		},
-		"redirect": func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "https://evil.example/", 302) },
+		"redirect": func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, "https://evil.example/", http.StatusFound)
+		},
 	} {
 		e.api.setRespond(fn)
 		resp, b := e.req("GET", "/api/admin/status", "", a, nil)

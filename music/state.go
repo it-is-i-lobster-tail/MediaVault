@@ -146,15 +146,12 @@ func (m *Module) playlists(w http.ResponseWriter, r *http.Request, p core.Princi
 	}
 	defer rows.Close()
 	out := []Playlist{}
-	updated := []int64{}
 	for rows.Next() {
 		v, e := scanPlaylist(rows)
 		if e != nil {
 			return e
 		}
 		out = append(out, v)
-		t, _ := time.Parse(time.RFC3339, v.UpdatedAt)
-		updated = append(updated, t.UnixNano())
 	}
 	if e = rows.Err(); e != nil {
 		return e

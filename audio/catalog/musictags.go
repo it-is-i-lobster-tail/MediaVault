@@ -70,9 +70,7 @@ func readTags(d *jsontext.Decoder, into Tags) error {
 		if len(into) >= 256 || len(into[key]) >= 64 {
 			continue
 		}
-		for _, part := range strings.Split(s, "\x00") {
-			into[key] = append(into[key], part)
-		}
+		into[key] = append(into[key], strings.Split(s, "\x00")...)
 	}
 	_, e = d.ReadToken()
 	return e

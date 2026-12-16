@@ -147,14 +147,6 @@ func poolOf(certs ...[]*x509.Certificate) *x509.CertPool {
 	return p
 }
 
-func loadPool(path string) (*x509.CertPool, map[[32]byte]bool, error) {
-	roots, e := loadRoots(path)
-	if e != nil {
-		return nil, nil, e
-	}
-	return poolOf(roots), spkiSet(roots), nil
-}
-
 // Load validates the local presented chain separately from the peer trust pool.
 // As a server it accepts device identities only (legacy single-pool use); as a
 // client it presents any API client identity (device, operator or console).

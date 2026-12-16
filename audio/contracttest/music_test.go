@@ -173,7 +173,7 @@ func musicScenarios(s *suite, listener *x509.Certificate) {
 
 	// Artwork.
 	if f.cfg.FFmpeg != "" {
-		w = s.do(call{cert: listener, method: "GET", target: "/v1/artwork/" + hash + "?size=300"}, 200)
+		s.do(call{cert: listener, method: "GET", target: "/v1/artwork/" + hash + "?size=300"}, 200)
 		s.do(call{cert: listener, method: "GET", target: "/v1/artwork/" + hash, headers: hdr("If-None-Match", `"`+hash+`-1200"`)}, 304)
 	} else {
 		t.Error("ffmpeg not found: artwork renditions cannot be produced")
