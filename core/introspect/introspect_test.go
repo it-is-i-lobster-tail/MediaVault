@@ -5,12 +5,11 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os/exec"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 )
 
 var secret = []byte(strings.Repeat("s", MinSecret))
@@ -20,24 +19,24 @@ type fakeDir struct {
 	fail  atomic.Bool
 }
 
-func (f *fakeDir) Authenticate(_ context.Context, tok string) (auth.Principal, error) {
+func (f *fakeDir) lookup(_ context.Context, tok string) (Answer, error) {
 	f.calls.Add(1)
 	if f.fail.Load() {
-		return auth.Principal{}, errors.New("database down")
+		return Answer{}, errors.New("database down")
 	}
 	switch tok {
 	case "good":
-		return auth.Principal{UserID: "u1", DeviceID: "d1", SessionID: "s1", IsAdmin: true, SignInMethod: auth.SignInOIDC}, nil
+		return Answer{Active: true, UserID: "u1", DeviceID: "d1", SessionID: "s1", IsAdmin: true, SignInMethod: "oidc"}, nil
 	case "old":
-		return auth.Principal{}, auth.ErrTokenExpired
+		return Answer{}, ErrExpired
 	}
-	return auth.Principal{}, auth.ErrUnauthenticated
+	return Answer{}, ErrUnauthenticated
 }
 
 func setup(t *testing.T) (*fakeDir, *httptest.Server, *Client) {
 	t.Helper()
 	dir := &fakeDir{}
-	h, err := Handler(dir, secret)
+	h, err := Handler(dir.lookup, secret)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +53,7 @@ func TestCheck(t *testing.T) {
 	_, _, c := setup(t)
 	ctx := context.Background()
 	a, err := c.Check(ctx, "good")
-	if err != nil || !a.Active || a.UserID != "u1" || a.DeviceID != "d1" || a.SessionID != "s1" || !a.IsAdmin || a.SignInMethod != auth.SignInOIDC {
+	if err != nil || !a.Active || a.UserID != "u1" || a.DeviceID != "d1" || a.SessionID != "s1" || !a.IsAdmin || a.SignInMethod != "oidc" {
 		t.Fatalf("good: %+v %v", a, err)
 	}
 	if _, err := c.Check(ctx, "old"); !errors.Is(err, ErrExpired) || !errors.Is(err, ErrUnauthenticated) {
@@ -141,7 +140,7 @@ func TestHandlerRefusals(t *testing.T) {
 
 func TestShortSecretRefused(t *testing.T) {
 	short := secret[:MinSecret-1]
-	if _, err := Handler(&fakeDir{}, short); err == nil {
+	if _, err := Handler((&fakeDir{}).lookup, short); err == nil {
 		t.Error("Handler took a short secret")
 	}
 	if _, err := NewClient("http://x", short, nil); err == nil {
@@ -149,5 +148,19 @@ func TestShortSecretRefused(t *testing.T) {
 	}
 	if _, err := NewClient("ftp://x", secret, nil); err == nil {
 		t.Error("NewClient took a non-http URL")
+	}
+}
+
+// The audio services link this package; it must not bring the account
+// directory (its database drivers and WebAuthn) into their binaries.
+func TestStandardLibraryOnly(t *testing.T) {
+	out, err := exec.Command("go", "list", "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}", ".").Output()
+	if err != nil {
+		t.Skipf("go list: %v", err)
+	}
+	for _, p := range strings.Fields(string(out)) {
+		if p != "github.com/it-is-i-lobster-tail/mediavault/core/introspect" {
+			t.Errorf("imports %s", p)
+		}
 	}
 }

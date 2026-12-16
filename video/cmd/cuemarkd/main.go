@@ -25,8 +25,8 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
-	"github.com/it-is-i-lobster-tail/mediavault/core/auth/introspect"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
+	"github.com/it-is-i-lobster-tail/mediavault/core/introspect"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/backup"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
@@ -480,7 +480,7 @@ func serve(args []string, getenv func(string) string, stderr io.Writer) error {
 	// never reach this listener (the front door routes nothing to it).
 	var internal *http.Server
 	if cfg.InternalListen != "" {
-		h, err := introspect.Handler(authSvc, []byte(cfg.InternalSecret.Reveal()))
+		h, err := introspect.Handler(tokenLookup(authSvc), []byte(cfg.InternalSecret.Reveal()))
 		if err != nil {
 			return fmt.Errorf("CUEMARKD_INTERNAL_SECRET_FILE: %w", err)
 		}
@@ -817,4 +817,21 @@ func backupCmd(args []string, getenv func(string) string, stdout, stderr io.Writ
 	fmt.Fprintf(stdout, "backup: %s (%d bytes, schema version %d, integrity ok); %s; pruned %d\n",
 		res.Path, res.Size, res.SchemaVersion, key, len(res.Pruned))
 	return nil
+}
+
+// tokenLookup answers the other services' token checks from the account
+// directory.
+func tokenLookup(svc *auth.Service) introspect.Lookup {
+	return func(ctx context.Context, token string) (introspect.Answer, error) {
+		p, err := svc.Authenticate(ctx, token)
+		switch {
+		case errors.Is(err, auth.ErrTokenExpired):
+			return introspect.Answer{}, introspect.ErrExpired
+		case errors.Is(err, auth.ErrUnauthenticated):
+			return introspect.Answer{}, introspect.ErrUnauthenticated
+		case err != nil:
+			return introspect.Answer{}, err
+		}
+		return introspect.Answer{Active: true, UserID: p.UserID, DeviceID: p.DeviceID, SessionID: p.SessionID, IsAdmin: p.IsAdmin, SignInMethod: p.SignInMethod}, nil
+	}
 }

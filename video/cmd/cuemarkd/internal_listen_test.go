@@ -3,7 +3,7 @@ package main
 import (
 	"testing"
 
-	"github.com/it-is-i-lobster-tail/mediavault/core/auth/introspect"
+	"github.com/it-is-i-lobster-tail/mediavault/core/introspect"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
 )
 

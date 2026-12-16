@@ -21,8 +21,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 )
 
 // Path is where the answering service serves Handler.
@@ -46,10 +44,11 @@ var ErrUnauthenticated = errors.New("introspect: token not accepted")
 // refresh. It wraps ErrUnauthenticated.
 var ErrExpired = fmt.Errorf("%w: expired", ErrUnauthenticated)
 
-// Authenticator is what Handler needs of the account directory.
-type Authenticator interface {
-	Authenticate(ctx context.Context, accessToken string) (auth.Principal, error)
-}
+// Lookup is what Handler needs of the account directory: the token's
+// principal (Active set), ErrExpired, ErrUnauthenticated, or another
+// error when it could not tell. The package imports nothing of the
+// directory, so the services that only ask build without it.
+type Lookup func(ctx context.Context, accessToken string) (Answer, error)
 
 // Answer is a lookup's result. Active is false for a token the
 // directory does not accept; then Expired tells a known one past its
@@ -69,7 +68,7 @@ type request struct {
 }
 
 // Handler answers POST Path for callers holding secret.
-func Handler(a Authenticator, secret []byte) (http.Handler, error) {
+func Handler(lookup Lookup, secret []byte) (http.Handler, error) {
 	if len(secret) < MinSecret {
 		return nil, fmt.Errorf("introspect: the shared secret must be at least %d bytes", MinSecret)
 	}
@@ -95,17 +94,15 @@ func Handler(a Authenticator, secret []byte) (http.Handler, error) {
 			http.Error(w, "bad request", http.StatusBadRequest)
 			return
 		}
-		var ans Answer
-		p, err := a.Authenticate(r.Context(), req.Token)
+		ans, err := lookup(r.Context(), req.Token)
 		switch {
-		case errors.Is(err, auth.ErrTokenExpired):
-			ans.Expired = true
-		case errors.Is(err, auth.ErrUnauthenticated):
-		case err != nil:
+		case errors.Is(err, ErrExpired):
+			ans = Answer{Expired: true}
+		case errors.Is(err, ErrUnauthenticated):
+			ans = Answer{}
+		case err != nil || !ans.Active || ans.UserID == "" || ans.DeviceID == "":
 			http.Error(w, "unavailable", http.StatusServiceUnavailable)
 			return
-		default:
-			ans = Answer{Active: true, UserID: p.UserID, DeviceID: p.DeviceID, SessionID: p.SessionID, IsAdmin: p.IsAdmin, SignInMethod: p.SignInMethod}
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
