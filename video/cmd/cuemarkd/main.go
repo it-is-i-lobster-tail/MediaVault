@@ -5,7 +5,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -25,15 +24,11 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
-	"github.com/it-is-i-lobster-tail/mediavault/core/db"
-	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/backup"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/events"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/playback"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/scan"
+	"github.com/it-is-i-lobster-tail/mediavault/video/server"
 )
 
 // version is set with -ldflags "-X main.version=v0.1.0"; otherwise the
@@ -186,117 +181,6 @@ func newLogger(cfg config.Server, w io.Writer) *slog.Logger {
 	return slog.New(slog.NewJSONHandler(w, opts))
 }
 
-func authConfig(cfg config.Server) auth.Config {
-	ac := auth.DefaultConfig()
-	ac.Issuer = cfg.OIDC.Issuer
-	ac.ClientID = cfg.OIDC.ClientID
-	ac.ClientSecret = cfg.OIDC.ClientSecret.Reveal()
-	ac.Scopes = cfg.OIDC.Scopes
-	ac.Redirects = cfg.OIDC.Redirects
-	ac.AdminGroup = cfg.OIDC.AdminGroup
-	ac.GroupsClaim = cfg.OIDC.GroupsClaim
-	ac.AutoProvision = cfg.OIDC.AutoProvision
-	if cfg.PublicURL != "" {
-		ac.CallbackURL = cfg.CallbackURL()
-	}
-	return ac
-}
-
-// openDB prepares the data directory and opens the database: the SQLite
-// file in it, or the configured Postgres. The data directory holds the
-// SQLite database (token hashes, sign-in links), artwork and generated
-// keys, so it is kept 0700: created so, and tightened when an operator or a
-// volume mount pre-created it wider and this process owns it.
-func openDB(ctx context.Context, cfg config.Server, log *slog.Logger) (*sql.DB, error) {
-	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
-		return nil, fmt.Errorf("CUEMARKD_DATA_DIR: create %s: %w", cfg.DataDir, err)
-	}
-	st, err := os.Stat(cfg.DataDir)
-	if err != nil {
-		return nil, fmt.Errorf("CUEMARKD_DATA_DIR: %w", err)
-	}
-	if !st.IsDir() {
-		return nil, fmt.Errorf("CUEMARKD_DATA_DIR: %s is not a directory", cfg.DataDir)
-	}
-	if perm := st.Mode().Perm(); perm&0o077 != 0 {
-		if ownedBySelf(st) {
-			if err := os.Chmod(cfg.DataDir, perm&0o700); err != nil {
-				log.Warn("could not restrict the data directory to its owner", "data_dir", cfg.DataDir, "mode", fmt.Sprintf("%04o", perm), "err", err)
-			}
-		} else {
-			log.Warn("the data directory is open to other users and owned by another user; restrict it to mode 0700", "data_dir", cfg.DataDir, "mode", fmt.Sprintf("%04o", perm))
-		}
-	}
-	var d *sql.DB
-	if cfg.Database.Kind == config.DatabasePostgres {
-		d, err = db.OpenPostgres(ctx, cfg.Database.PostgresURL.Reveal(), pgOptions(cfg.Database)...)
-	} else {
-		d, err = db.Open(ctx, cfg.DBPath())
-	}
-	if err != nil {
-		return nil, fmt.Errorf("open database: %w", err)
-	}
-	if cfg.Database.Kind == config.DatabasePostgres {
-		logPostgresTLS(ctx, d, log)
-	}
-	return d, nil
-}
-
-// logPostgresTLS says at start-up whether the link to Postgres is
-// encrypted and agreed a post-quantum key exchange, warning when it did
-// not (with CUEMARKD_POSTGRES_PQC=require such a connection never opens).
-func logPostgresTLS(ctx context.Context, d *sql.DB, log *slog.Logger) {
-	info, err := db.PostgresTLS(ctx, d)
-	switch {
-	case err != nil:
-		log.Warn("could not read the postgres connection's TLS state", "err", err)
-	case info.PostQuantum:
-		log.Info("postgres connection is post-quantum", "key_exchange", info.Group)
-	case info.TLS:
-		log.Warn("postgres connection is encrypted but not post-quantum; list X25519MLKEM768 in the server's ssl_groups (Postgres 18 with OpenSSL 3.5 or later)", "key_exchange", info.Group)
-	default:
-		log.Warn("postgres connection is not encrypted; use sslmode=verify-full and a post-quantum ssl_groups on the server")
-	}
-}
-
-// pgOptions turns the database settings into Postgres connection options.
-func pgOptions(c config.Database) []db.PostgresOption {
-	if c.RequirePQC() {
-		return []db.PostgresOption{db.RequirePQC()}
-	}
-	return nil
-}
-
-// schemaVersion reads the newest applied migration; db.Open has just
-// applied them, so it does not change while the server runs.
-func schemaVersion(ctx context.Context, d *sql.DB) (int, error) {
-	var v int
-	err := d.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&v)
-	return v, err
-}
-
-const (
-	purgeInterval = 10 * time.Minute
-	// sweepInterval is how often idle and over-age play sessions are ended.
-	sweepInterval = time.Minute
-)
-
-// signingKey returns the URL signing key: the configured one, else the key
-// generated once and kept in the data directory (0600), so signed URLs
-// survive a restart.
-func signingKey(cfg config.Server) ([]byte, error) {
-	root, err := os.OpenRoot(cfg.DataDir)
-	if err != nil {
-		return nil, fmt.Errorf("CUEMARKD_DATA_DIR: %w", err)
-	}
-	defer root.Close()
-	key, err := playback.LoadOrCreateKey(root, []byte(cfg.URLSigningKey.Reveal()))
-	if err != nil {
-		return nil, fmt.Errorf("url signing key: %w", err)
-	}
-	return key, nil
-}
-
 func serve(args []string, getenv func(string) string, stderr io.Writer) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -306,13 +190,8 @@ func serve(args []string, getenv func(string) string, stderr io.Writer) error {
 	if fs.NArg() > 0 {
 		return usageError{msg: "serve takes no arguments"}
 	}
-	restrictUmask()
-	cfg, err := config.LoadServer(getenv)
-	// Media roots must exist at start-up; report missing ones together with
-	// any other configuration problem.
-	if rerr := config.CheckRoots("CUEMARKD_MEDIA_ROOTS", cfg.Roots); rerr != nil {
-		err = errors.Join(err, rerr)
-	}
+	server.RestrictUmask()
+	cfg, err := server.LoadConfig(getenv)
 	if err != nil {
 		return configError{err}
 	}
@@ -324,137 +203,13 @@ func serve(args []string, getenv func(string) string, stderr io.Writer) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
 
-	d, err := openDB(ctx, cfg, log)
+	s, err := server.Start(ctx, cfg, ver, log)
 	if err != nil {
 		return err
 	}
-	defer d.Close()
-	sv, err := schemaVersion(ctx, d)
-	if err != nil {
-		return fmt.Errorf("read schema version: %w", err)
-	}
-	store := library.New(d, nil)
-	if n, err := store.FailInterruptedScans(ctx); err != nil {
-		return fmt.Errorf("fail interrupted scans: %w", err)
-	} else if n > 0 {
-		log.Warn("marked scans interrupted by the last shutdown as failed", "count", n)
-	}
-	ac := authConfig(cfg)
-	if err := setupSignIn(ctx, cfg, &ac, log); err != nil {
-		return err
-	}
-	authSvc, err := auth.New(d, ac, nil, log)
-	if err != nil {
-		return err
-	}
-	wc := worker.NewClient(cfg.WorkerURL, nil)
-	scans, err := scan.New(scan.Deps{Store: store, Worker: wc, Roots: cfg.RootMap(), DataDir: cfg.DataDir, Logger: log, MissingGrace: cfg.Watch.MissingGrace})
-	if err != nil {
-		return fmt.Errorf("scan service: %w", err)
-	}
-
-	// The setup code is the one secret logged on purpose: it is how the
-	// first admin is made, it is single use, and it expires. ClaimAdmin
-	// replaces it after too many wrong guesses and reports the new one here.
-	logSetupCode := func(code string, expiresAt time.Time) {
-		log.Warn("NO ADMIN EXISTS. Sign in, then claim admin with this one-time setup code (restart for a new one): cuemarkdctl setup claim CODE",
-			"setup_code", code, "expires_at", expiresAt.UTC().Format(time.RFC3339))
-	}
-	authSvc.OnSetupCode(logSetupCode)
-	code, issued, err := authSvc.EnsureSetupCode(ctx)
-	if err != nil {
-		return err
-	}
-	if issued {
-		logSetupCode(code, time.Now().Add(auth.SetupCodeTTL))
-	}
-	if cfg.OIDC.Issuer != "" {
-		go func() {
-			if err := authSvc.CheckIssuer(ctx); err != nil {
-				log.Warn("OIDC issuer not reachable yet; sign-in will retry", "issuer", cfg.OIDC.Issuer, "err", err)
-			}
-		}()
-	} else if !cfg.SignIn.EmailEnabled() {
-		log.Warn("neither CUEMARKD_OIDC_ISSUER nor CUEMARKD_SMTP_ADDR is set: nobody can sign in except by passkeys already registered and devices they pair")
-	}
-
-	key, err := signingKey(cfg)
-	if err != nil {
-		return err
-	}
-	signer, err := playback.NewSigner(key)
-	if err != nil {
-		return err
-	}
-	pb, err := playback.New(playback.Deps{
-		DB: d, Library: store, Worker: wc, Signer: signer, Roots: cfg.RootMap(), DataDir: cfg.DataDir, Logger: log,
-		Downloads: playback.DownloadSettings{
-			Enabled: cfg.Downloads.Enabled, Levels: cfg.Downloads.Levels, LossyHDR: cfg.Downloads.LossyHDR,
-			MaxPerDevice: cfg.Downloads.MaxPerDevice, Lifetime: cfg.Downloads.Lifetime,
-		},
-	})
-	if err != nil {
-		return fmt.Errorf("playback service: %w", err)
-	}
-	hub := events.New(events.Options{})
-
-	srv, err := api.New(api.Deps{
-		Auth: authSvc, Library: store, Scans: scans, Worker: wc, Playback: pb, Events: hub,
-		Roots: cfg.Roots, DataDir: cfg.DataDir, ServerName: cfg.ServerName, Version: ver,
-		OIDCEnabled: cfg.OIDC.Issuer != "", TrustedProxies: cfg.TrustedProxies,
-		AppleAppIDs:   cfg.SignIn.AppleAppIDs,
-		SchemaVersion: sv, Logger: log,
-	})
-	if err != nil {
-		return err
-	}
-	// The file watcher and the scan schedule start scans through the scan
-	// service, once the api server has hooked the store's scan events.
-	waitWatch, err := startWatching(ctx, cfg, store, scans, log)
-	if err != nil {
-		return err
-	}
-
-	go func() {
-		t := time.NewTicker(purgeInterval)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				if err := authSvc.Purge(ctx); err != nil && ctx.Err() == nil {
-					log.Warn("purge expired sessions", "err", err)
-				}
-			}
-		}
-	}()
-	go func() {
-		// Once at start: grants left preparing by the last run carry on,
-		// and with downloads turned off the live ones are revoked now.
-		if _, err := pb.SweepDownloads(ctx); err != nil && ctx.Err() == nil {
-			log.Warn("sweep download grants", "err", err)
-		}
-		t := time.NewTicker(sweepInterval)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				if _, err := pb.Sweep(ctx); err != nil && ctx.Err() == nil {
-					log.Warn("end idle play sessions", "err", err)
-				}
-				if _, err := pb.SweepDownloads(ctx); err != nil && ctx.Err() == nil {
-					log.Warn("sweep download grants", "err", err)
-				}
-			}
-		}
-	}()
-
 	hs := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           srv.Handler(),
+		Handler:           s.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
 		// No WriteTimeout: direct play and HLS will stream for hours. JSON
@@ -465,19 +220,24 @@ func serve(args []string, getenv func(string) string, stderr io.Writer) error {
 		BaseContext:    func(net.Listener) context.Context { return context.WithoutCancel(ctx) },
 		// Direct play reads the connection's send queue to see a slow
 		// client still taking data.
-		ConnContext: api.ConnContext,
+		ConnContext: server.ConnContext,
 	}
 	ln, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
+		// Close waits for the background jobs, which end with ctx.
+		stop()
+		s.Close(context.Background())
 		return fmt.Errorf("CUEMARKD_LISTEN: cannot listen on %s: %w", cfg.Listen, unwrapOpErr(err))
 	}
 	log.Info("cuemarkd listening", "addr", ln.Addr().String())
 	errc := make(chan error, 1)
 	go func() { errc <- hs.Serve(ln) }()
 
+	var serveErr error
 	select {
 	case err := <-errc:
-		return fmt.Errorf("serve: %w", err)
+		serveErr = fmt.Errorf("serve: %w", err)
+		stop()
 	case <-ctx.Done():
 	}
 	log.Info("cuemarkd shutting down")
@@ -485,22 +245,12 @@ func serve(args []string, getenv func(string) string, stderr io.Writer) error {
 	defer cancel()
 	// Event streams never finish on their own; end them so that Shutdown
 	// does not wait out its timeout. Clients reconnect to the next server.
-	hub.Shutdown()
+	s.EndStreams()
 	if err := hs.Shutdown(shutCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Warn("http shutdown", "err", err)
 	}
-	// No watcher or schedule starts a scan once the scans are closing.
-	waitWatch()
-	if err := scans.Close(shutCtx); err != nil {
-		log.Warn("stop scans", "err", err)
-	}
-	// Background playback work (keyframe indexes, subtitle conversions,
-	// worker job cleanup) is cancelled; what it had not stored is redone
-	// on demand.
-	if err := pb.Close(shutCtx); err != nil {
-		log.Warn("stop playback background work", "err", err)
-	}
-	return nil
+	s.Close(shutCtx)
+	return serveErr
 }
 
 func userCmd(args []string, getenv func(string) string, stdout, stderr io.Writer) error {
@@ -534,19 +284,19 @@ func userCmd(args []string, getenv func(string) string, stdout, stderr io.Writer
 	if err := parseFlags(fs, args, lines[sub]); err != nil {
 		return err
 	}
-	restrictUmask()
+	server.RestrictUmask()
 	cfg, err := config.LoadServer(getenv)
 	if err != nil {
 		return configError{err}
 	}
 	ctx := context.Background()
 	log := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
-	d, err := openDB(ctx, cfg, log)
+	d, err := server.OpenDB(ctx, cfg, log)
 	if err != nil {
 		return err
 	}
 	defer d.Close()
-	svc, err := auth.New(d, authConfig(cfg), nil, log)
+	svc, err := auth.New(d, server.AuthConfig(cfg), nil, log)
 	if err != nil {
 		return err
 	}
@@ -752,7 +502,7 @@ func backupCmd(args []string, getenv func(string) string, stdout, stderr io.Writ
 	if err != nil {
 		return usageError{msg: fmt.Sprintf("backup: --out %q: %v", *out, err)}
 	}
-	restrictUmask()
+	server.RestrictUmask()
 	cfg, err := loadBackupConfig(getenv)
 	if err != nil {
 		return configError{err}
@@ -764,7 +514,7 @@ func backupCmd(args []string, getenv func(string) string, stdout, stderr io.Writ
 		DataDir:         cfg.DataDir,
 		Database:        filepath.Base(config.Server{DataDir: cfg.DataDir}.DBPath()),
 		Postgres:        cfg.Database.PostgresURL.Reveal(),
-		PostgresOptions: pgOptions(cfg.Database),
+		PostgresOptions: server.PGOptions(cfg.Database),
 		KeyFile:         cfg.KeyFile,
 		OutDir:          dir,
 		Keep:            *keep,

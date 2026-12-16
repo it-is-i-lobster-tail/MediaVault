@@ -1,11 +1,11 @@
 //go:build !unix
 
-package main
+package server
 
 import "os"
 
-// restrictUmask is a no-op where there is no umask.
-func restrictUmask() {}
+// RestrictUmask is a no-op where there is no umask.
+func RestrictUmask() {}
 
 // ownedBySelf cannot be told without Unix ownership; assume so and let a
 // failing chmod be logged.

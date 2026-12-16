@@ -1,4 +1,4 @@
-package main
+package server
 
 import (
 	"bytes"
@@ -56,7 +56,7 @@ func TestWatchWiring(t *testing.T) {
 	}
 	defer d.Close()
 	store := library.New(d, nil)
-	authSvc, err := auth.New(d, authConfig(cfg), nil, log)
+	authSvc, err := auth.New(d, AuthConfig(cfg), nil, log)
 	if err != nil {
 		t.Fatal(err)
 	}
