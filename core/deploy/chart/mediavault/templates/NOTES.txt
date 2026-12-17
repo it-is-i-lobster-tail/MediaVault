@@ -1,0 +1,15 @@
+MediaVault {{ .Chart.AppVersion }} is installed as {{ include "mediavault.fullname" . }} in {{ .Release.Namespace }}.
+
+{{- if .Values.ingress.enabled }}
+URL: {{ .Values.server.publicURL | default (printf "https://%s" .Values.ingress.host) }}
+{{- else }}
+In-cluster: http://{{ include "mediavault.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.server.service.port }}
+{{- end }}
+{{- if not .Values.server.oidc.issuer }}
+
+server.oidc.issuer is not set: nobody can sign in until it is.
+{{- end }}
+
+First admin: while no admin exists the server logs a one-time setup code:
+  kubectl -n {{ .Release.Namespace }} logs deploy/{{ include "mediavault.fullname" . }} | grep -i setup
+Upgrades: back up first; migrations only go forward.

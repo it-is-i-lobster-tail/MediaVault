@@ -323,10 +323,10 @@ Two images, both on distroless (no shell), running as UID/GID 65532:
 
 | Image | Contents | Size (linux/arm64, local build) |
 | --- | --- | --- |
-| `cuemarkd` | `/cuemarkd` (entrypoint, default command `serve`) and `/cuemarkdctl`, static, on `distroless/static`. `HEALTHCHECK` runs `cuemarkd healthcheck`. | 37 MB |
+| `mediavault` (`core/deploy/docker`) | `/mediavault` (the one server; entrypoint, default command `serve`), `/cuemarkdctl` and the web app's build in `/web`, static, on `distroless/static`. `HEALTHCHECK` runs `mediavault healthcheck`. | not measured |
 | `cuemarkd-media` | `/cuemarkd-media`, `/usr/local/bin/ffmpeg` and `ffprobe`, on `distroless/cc` (glibc). | 104 MB |
 
-`make images` builds both for the local platform as `cuemarkd:dev` and
+`make images` builds both for the local platform as `mediavault:dev` and
 `cuemarkd-media:dev` (the first worker build compiles ffmpeg, about 10
 minutes; Docker's cache keeps it). The worker's ffmpeg is built from pinned,
 SHA-256-checked sources (FFmpeg 9.1, x264, x265 4.1 (8-bit and 10-bit in
@@ -379,7 +379,7 @@ runs it as a separate program.
 
 ### Helm chart
 
-`deploy/chart/cuemarkd` installs the server (one replica, `Recreate`: SQLite
+`../core/deploy/chart/mediavault` installs the server (one replica, `Recreate`: SQLite
 has one writer, and the data claim is ReadWriteOnce with either database), the worker (a Deployment and a ClusterIP Service only the
 server may reach), their ConfigMaps, the data claim, network policies and,
 optionally, an Ingress and the backup CronJob. Every pod passes the
@@ -390,7 +390,7 @@ derived; secrets come only from existing Secrets, mounted as files.
 
 ```sh
 kubectl create secret generic cuemarkd-oidc --from-file=client-secret=./client-secret
-helm install cm deploy/chart/cuemarkd -n media \
+helm install cm ../core/deploy/chart/mediavault -n media \
   --set server.publicURL=https://media.example.com \
   --set server.oidc.issuer=https://id.example.com \
   --set server.oidc.clientID=cuemarkd \
@@ -399,7 +399,7 @@ helm install cm deploy/chart/cuemarkd -n media \
   --set media.roots[0].name=films --set media.roots[0].existingClaim=films \
   --set ingress.enabled=true --set ingress.host=media.example.com \
   --set 'server.trustedProxies={10.244.0.0/16}'   # the ingress controller's pods
-kubectl -n media logs deploy/cm-cuemarkd | grep setup_code   # first admin
+kubectl -n media logs deploy/cm-mediavault | grep setup_code   # first admin
 ```
 
 The main values (`values.yaml` documents all of them; `values.schema.json`
@@ -407,7 +407,7 @@ and the chart's own checks fail the render with a message naming the value):
 
 | Value | Default | Meaning |
 | --- | --- | --- |
-| `server.image`, `worker.image` | `ghcr.io/it-is-i-lobster-tail/cuemarkd[-media]`, tag = appVersion | `repository`, `tag`, `digest` (`sha256:...`; used instead of the tag when set), `pullPolicy`. `imagePullSecrets` applies to both. |
+| `server.image`, `worker.image` | `ghcr.io/it-is-i-lobster-tail/mediavault` and `.../cuemarkd-media`, tag = appVersion | `repository`, `tag`, `digest` (`sha256:...`; used instead of the tag when set), `pullPolicy`. `imagePullSecrets` applies to both. |
 | `server.publicURL` | none | `CUEMARKD_PUBLIC_URL`; required with an issuer. Passkeys need it with https and a host name (an IP address renders, but the server then turns passkeys off). |
 | `server.oidc.*` | none | `issuer`, `clientID`, `clientSecret.existingSecret`/`key`, `scopes`, `redirects`, `adminGroup`, `groupsClaim`, `autoProvision`. |
 | `server.urlSigningKey.existingSecret` | none | URL-signing key from a Secret; empty = generated into the data directory (and backed up). |
@@ -419,7 +419,10 @@ and the chart's own checks fail the render with a message naming the value):
 | `server.downloads.*` | server defaults | Offline downloads: `enabled`, `levels` (a list of `highest`, `high`, `medium`, `low`), `lossyHDR`, `maxPerDevice` (1 to 10000), `lifetime` (`1h` to `8760h`): the `CUEMARKD_DOWNLOADS*` variables. `worker.config.maxDownloadJobs` is `CUEMARKD_MEDIA_DOWNLOAD_MAX_JOBS`; `worker.config.maxDownloadEncodes`, `downloadX265Preset`, `downloadCRFHigh`/`Medium`/`Low`, `downloadMaxRateHigh`/`Medium`/`Low` and `downloadCacheBytes` are the `CUEMARKD_MEDIA_DOWNLOAD_*` encode variables (the cache counts toward the worker's scratch `sizeLimit`). |
 | `server.trustedProxies` | `[]` | `CUEMARKD_TRUSTED_PROXIES`, e.g. the ingress controller's pod CIDR: addresses or CIDRs, at least /8 (IPv4) or /16 (IPv6), as the server requires. Required with `ingress.enabled`: behind an ingress without it every client looks like the controller, so per-IP limits become server-wide. |
 | `server.allowUntrustedProxy` | false | `true` accepts an Ingress without `server.trustedProxies`, with that consequence. |
-| `server.resources`, `worker.resources` | 128Mi/512Mi, 512Mi/4Gi and 4 CPUs | `GOMEMLIMIT` is set to 90% of the memory limit. The worker's job slots default to half its CPU limit. |
+| `server.goMemLimit`, `server.resources` | `2Gi`; 1Gi/8Gi | `GOMEMLIMIT` for the server is `goMemLimit`, its heap ceiling, not a share of the memory limit: the limit also holds the page cache of the files the server reads (artwork). It may not exceed `limits.memory`; empty derives it as 90% of the limit. |
+| `worker.resources` | 512Mi/4Gi and 4 CPUs | `GOMEMLIMIT` is set to 90% of the memory limit. The worker's job slots default to half its CPU limit. |
+| `worker.scratch.*` | 20Gi emptyDir | `sizeLimit`, `medium` (`Memory` counts against the memory limit), or `existingClaim` to put the scratch on a claim of yours (fast storage) instead of the node's disk. |
+| `frontdoor.*` | off | The strict TLS front door (`core/frontdoor`) as a second container of the server's pod, with its own Service (`service.type` LoadBalancer, `port` 443, `externalTrafficPolicy` Local): `enabled`, `image`, `tls.existingSecret`/`key` (the PEM bundle: ECDSA P-256 leaf, chain, key; required), `allowFrom` (who the network policy lets in; everyone), `resources`. The server then trusts the pod's loopback as its proxy. |
 | `worker.replicas` | 1 | Extra replicas are warm standbys (an HLS job lives in one worker process; the Service uses ClientIP affinity). With a GPU each replica holds its own GPUs, so more than one needs `worker.gpu.allowMultipleReplicas=true`. |
 | `worker.config.*` | worker defaults | The `CUEMARKD_MEDIA_*` settings, with the worker's own ranges; the HLS scratch caps default to 80% of `worker.scratch.sizeLimit` (20Gi emptyDir; with `medium: Memory` it may not exceed the memory limit). |
 | `worker.gpu.*` | disabled | See [GPU](#gpu). |
@@ -465,7 +468,7 @@ password from a Secret, and let the server reach the relay:
 
 ```sh
 kubectl create secret generic cuemarkd-smtp --from-file=password=./smtp-password
-helm upgrade cm deploy/chart/cuemarkd -n media --reuse-values \
+helm upgrade cm ../core/deploy/chart/mediavault -n media --reuse-values \
   --set server.smtp.addr=smtp.example.com:587 \
   --set 'server.smtp.from=cueMarkD <media@example.com>' \
   --set server.smtp.username=media@example.com \
@@ -570,7 +573,7 @@ data claim makes the backup job impossible (it can never mount it beside
 the server). The server pod carries the backup claim as an unused
 read-only volume, so the claim binds at install (`helm install --wait`
 works on storage that binds on first consumer) on the server's node. Run
-one now with `kubectl create job --from=cronjob/<release>-cuemarkd-backup
+one now with `kubectl create job --from=cronjob/<release>-mediavault-backup
 backup-now`. A backup that stops succeeding is silent: alert on the
 CronJob's last successful time (`status.lastSuccessfulTime`,
 kube-state-metrics' `kube_cronjob_status_last_successful_time`).
@@ -580,7 +583,7 @@ is the auth key (`auth.key`, the HMAC key of email and pairing codes):
 those codes live at most 10 minutes, so a restored server simply generates
 a new key and only codes still in flight stop working.
 
-Restore: stop the server (`kubectl scale deploy/<release>-cuemarkd
+Restore: stop the server (`kubectl scale deploy/<release>-mediavault
 --replicas=0`) and run `cuemarkd restore --from FILE` with the server's
 configuration. It checks the backup, loads it into the configured database
 (SQLite or Postgres, whichever the backup came from), migrates it to the
@@ -903,6 +906,6 @@ test/e2e                  end-to-end suite over the real binaries
 clients/swift             Swift package generated from the spec (CI build check)
 internal/backup           cuemarkd backup
 deploy/docker             the two images
-deploy/chart/cuemarkd     the Helm chart
+../core/deploy/chart/mediavault     the Helm chart
 deploy/test               render goldens, image smoke, kind cluster test, passkey test, tooling images
 ```

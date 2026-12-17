@@ -1,0 +1,115 @@
+{{- $b := .Values.backup -}}
+{{- if $b.enabled }}
+{{- if not $b.claim.existingClaim }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "mediavault.backupClaim" . | quote }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "mediavault.labels" (dict "ctx" $ "component" "backup") | nindent 4 }}
+  {{- if $b.claim.keep }}
+  annotations:
+    helm.sh/resource-policy: keep
+  {{- end }}
+spec:
+  accessModes:
+    {{- toYaml $b.claim.accessModes | nindent 4 }}
+  {{- with $b.claim.storageClass }}
+  storageClassName: {{ if eq (toString .) "-" }}""{{ else }}{{ toString . | quote }}{{ end }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ toString $b.claim.size | quote }}
+---
+{{- end }}
+{{- $s := .Values.server -}}
+{{- $containers := include "mediavault.backupContainers" . -}}
+{{- $volumes := include "mediavault.backupVolumes" . -}}
+{{- /*
+The data PVC is ReadWriteOnce: the job must run on the server pod's node,
+where the volume is already attached. Required pod affinity to the server
+pod does that (and the job waits, unscheduled, while no server pod runs).
+*/ -}}
+{{- $affinity := dict "podAffinity" (dict "requiredDuringSchedulingIgnoredDuringExecution" (list (dict
+      "labelSelector" (dict "matchLabels" (include "mediavault.selectorLabels" (dict "ctx" $ "component" "server") | fromYaml))
+      "topologyKey" "kubernetes.io/hostname"))) }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "mediavault.backupName" . | quote }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "mediavault.labels" (dict "ctx" $ "component" "backup") | nindent 4 }}
+spec:
+  schedule: {{ $b.schedule | quote }}
+  {{- with $b.timeZone }}
+  timeZone: {{ . | quote }}
+  {{- end }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 600
+  successfulJobsHistoryLimit: {{ int $b.successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ int $b.failedJobsHistoryLimit }}
+  jobTemplate:
+    metadata:
+      labels:
+        {{- include "mediavault.labels" (dict "ctx" $ "component" "backup") | nindent 8 }}
+    spec:
+      backoffLimit: {{ int $b.backoffLimit }}
+      activeDeadlineSeconds: {{ int $b.activeDeadlineSeconds }}
+      template:
+        metadata:
+          labels:
+            {{- include "mediavault.labels" (dict "ctx" $ "component" "backup") | nindent 12 }}
+        spec:
+          {{- include "mediavault.podSpec" (dict "ctx" $ "p" (dict
+                "serviceAccountName" (include "mediavault.fullname" .)
+                "containers" $containers
+                "volumes" $volumes
+                "nodeSelector" $s.nodeSelector
+                "tolerations" $s.tolerations
+                "affinity" $affinity
+                "restartPolicy" "Never")) | nindent 10 }}
+{{- end }}
+{{- define "mediavault.backupContainers" -}}
+{{- $b := .Values.backup -}}
+{{- $s := .Values.server -}}
+- name: backup
+  image: {{ include "mediavault.image" (dict "ctx" $ "image" $s.image "path" "server.image") | quote }}
+  imagePullPolicy: {{ $s.image.pullPolicy | quote }}
+  # The server's ConfigMap gives the data directory, where the URL-signing
+  # key lives and the database. The backup reads no secret but the Postgres
+  # URL (database.type postgres), so no other is mounted.
+  args: ["backup", "--out", "/backup", "--keep", {{ $b.keep | int | toString | quote }}]
+  envFrom:
+    - configMapRef:
+        name: {{ include "mediavault.fullname" . | quote }}
+  {{- with include "mediavault.gomemlimit" (dict "resources" $b.resources "path" "backup") }}
+  env:
+    {{- . | nindent 4 }}
+  {{- end }}
+  resources:
+    {{- toYaml $b.resources | nindent 4 }}
+  securityContext:
+    {{- include "mediavault.containerSecurityContext" . | nindent 4 }}
+  volumeMounts:
+    - name: data
+      mountPath: {{ include "mediavault.dataMount" . | quote }}
+    - name: backup
+      mountPath: {{ include "mediavault.backupMount" . | quote }}
+    - name: tmp
+      mountPath: /tmp
+    {{- include "mediavault.postgresMount" . | replace "\n" "\n    " }}
+{{- end -}}
+{{- define "mediavault.backupVolumes" -}}
+- name: data
+  persistentVolumeClaim:
+    claimName: {{ include "mediavault.dataClaim" . | quote }}
+- name: backup
+  persistentVolumeClaim:
+    claimName: {{ include "mediavault.backupClaim" . | quote }}
+- name: tmp
+  emptyDir:
+    sizeLimit: 256Mi
+{{- include "mediavault.postgresVolume" . }}
+{{- end -}}

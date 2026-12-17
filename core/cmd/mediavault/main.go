@@ -20,7 +20,6 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
-	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
@@ -31,19 +30,20 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audioserver"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/storagelayout"
 	video "github.com/it-is-i-lobster-tail/mediavault/video/server"
+	"github.com/it-is-i-lobster-tail/mediavault/video/servercmd"
 	webhost "github.com/it-is-i-lobster-tail/mediavault/webApp/host"
 )
 
+// The command line is the video server's (video/servercmd): the same
+// database and settings, so `mediavault user`, `backup`, `restore` and
+// `healthcheck` are its subcommands unchanged; only serve differs.
 func main() {
-	if err := run(os.Args[1:], os.Getenv, os.Stderr); err != nil {
-		fmt.Fprintln(os.Stderr, "mediavault:", err)
-		os.Exit(1)
-	}
+	os.Exit(servercmd.RunAs("mediavault", run, os.Args[1:], os.Getenv, os.Stdout, os.Stderr))
 }
 
 func run(args []string, getenv func(string) string, stderr io.Writer) error {
-	if len(args) > 0 && args[0] != "serve" || len(args) > 1 {
-		return errors.New("usage: mediavault [serve]")
+	if len(args) > 0 {
+		return errors.New("serve takes no arguments")
 	}
 	video.RestrictUmask()
 	vcfg, err := video.LoadConfig(getenv)
@@ -88,7 +88,7 @@ func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audios
 
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	vs, err := video.Start(ctx, vcfg, version(), log)
+	vs, err := video.Start(ctx, vcfg, servercmd.BuildVersion(), log)
 	if err != nil {
 		return err
 	}
@@ -205,14 +205,6 @@ func layoutDirs(vcfg video.Config, acfg *audioserver.Config) []storagelayout.Dir
 		dirs = append(dirs, acfg.LayoutDirs()...)
 	}
 	return dirs
-}
-
-// version is the module version the binary was built from.
-func version() string {
-	if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Version != "" {
-		return bi.Main.Version
-	}
-	return "devel"
 }
 
 // tokenCheck is the audio API's view of the account directory.

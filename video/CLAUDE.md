@@ -195,6 +195,9 @@ Build tools are `tool` lines in go.mod and run as `go tool sqlc`,
 ```
 api/cuemarkd.yaml             the API spec
 cmd/cuemarkd  cmd/cuemarkd-media  cmd/cuemarkdctl
+servercmd/       the server's command line (serve, user, backup, restore,
+                 version, healthcheck): cmd/cuemarkd runs it as it is,
+                 core/cmd/mediavault with its own serve
 internal/
   config/        env-based configuration for all three binaries
   (auth, passkey, mail and db live in ../core: core/auth, core/passkey,
@@ -240,8 +243,9 @@ internal/
                  pruning (os.Root on the output directory)
 tools/fixtures/  fixture library generator
 test/e2e/        end-to-end suite over the built binaries
-deploy/docker/   the two images (cuemarkd, cuemarkd-media with its ffmpeg)
-deploy/chart/cuemarkd/  the Helm chart
+deploy/docker/   the worker image (cuemarkd-media with its ffmpeg); the server
+                 image is core/deploy/docker (mediavault)
+../core/deploy/chart/mediavault/  the Helm chart
 deploy/test/     render goldens, the docker smoke, the kind cluster test
                  (kind.sh), the passkey test under https://cuemarkd.test
                  (passkey.sh) and their test-only images and drivers
@@ -878,7 +882,8 @@ event), a ping every 20 s. The stream outlives access-token expiry while
 the auth session is valid.
 
 **Deployment.** Two images, both distroless nonroot 65532 with no shell:
-`cuemarkd` (static; `cuemarkd` and `cuemarkdctl`) and `cuemarkd-media`
+`mediavault` (static; the one server, `cuemarkdctl` and the web app's
+build; `core/deploy/docker`) and `cuemarkd-media`
 (the worker plus an ffmpeg built from pinned sources, checksummed or, for
 x264, checked by git commit and tree hash; x265 4.1 is built 8-bit and
 10-bit in one library, with `--disable-everything` and
@@ -888,7 +893,7 @@ GPL, and
 each release publishes the source tarballs and the Dockerfile; everything
 static but glibc so the node's NVIDIA libraries load). The worker's
 start-up check is the authority on what that build must hold.
-The chart (`deploy/chart/cuemarkd`, self-contained, the pod spec in one
+The chart (`core/deploy/chart/mediavault`, self-contained, the pod spec in one
 named template) passes the restricted Pod Security Standard as shipped:
 one server replica with `Recreate` (SQLite has one writer), no
 service-account tokens, read-only roots, media roots mounted read-only

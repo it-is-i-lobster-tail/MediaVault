@@ -1,0 +1,62 @@
+{{- $s := .Values.server -}}
+{{- $sec := include "mediavault.secretsDir" . -}}
+{{- $m := $s.smtp -}}
+{{- $w := $s.watch -}}
+{{- $d := $s.downloads | default dict -}}
+{{- $pg := eq (toString .Values.database.type) "postgres" -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "mediavault.fullname" . | quote }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "mediavault.labels" (dict "ctx" $ "component" "server") | nindent 4 }}
+# Every CUEMARKD_* variable of `mediavault serve`. No secret values: the
+# secrets are files (the *_FILE paths below) mounted from existing Secrets.
+# An empty value is the server's default.
+data:
+  CUEMARKD_LISTEN: {{ printf ":%d" (int $s.port) | quote }}
+  CUEMARKD_DATA_DIR: {{ include "mediavault.dataDir" . | quote }}
+  CUEMARKD_DATABASE: {{ .Values.database.type | toString | quote }}
+  CUEMARKD_POSTGRES_URL_FILE: {{ ternary (printf "%s/postgres/postgres-url" $sec) "" $pg | quote }}
+  CUEMARKD_POSTGRES_PQC: {{ ternary (.Values.database.postgres.pqc | toString) "" $pg | quote }}
+  CUEMARKD_MEDIA_ROOTS: {{ include "mediavault.mediaRoots" . | quote }}
+  CUEMARKD_PUBLIC_URL: {{ $s.publicURL | default "" | quote }}
+  CUEMARKD_SERVER_NAME: {{ $s.serverName | default "" | toString | quote }}
+  CUEMARKD_WORKER_URL: {{ printf "http://%s.%s.svc:%d" (include "mediavault.workerName" .) .Release.Namespace (int .Values.worker.port) | quote }}
+  CUEMARKD_OIDC_ISSUER: {{ $s.oidc.issuer | default "" | quote }}
+  CUEMARKD_OIDC_CLIENT_ID: {{ $s.oidc.clientID | default "" | toString | quote }}
+  CUEMARKD_OIDC_CLIENT_SECRET_FILE: {{ ternary (printf "%s/oidc/oidc-client-secret" $sec) "" (not (empty $s.oidc.clientSecret.existingSecret)) | quote }}
+  CUEMARKD_OIDC_SCOPES: {{ join "," ($s.oidc.scopes | default list) | quote }}
+  CUEMARKD_OIDC_REDIRECTS: {{ join "," ($s.oidc.redirects | default list) | quote }}
+  CUEMARKD_OIDC_ADMIN_GROUP: {{ $s.oidc.adminGroup | default "" | toString | quote }}
+  CUEMARKD_OIDC_GROUPS_CLAIM: {{ $s.oidc.groupsClaim | default "" | toString | quote }}
+  CUEMARKD_OIDC_AUTO_PROVISION: {{ include "mediavault.str" $s.oidc.autoProvision | quote }}
+  CUEMARKD_URL_SIGNING_KEY_FILE: {{ ternary (printf "%s/url-signing/url-signing-key" $sec) "" (not (empty $s.urlSigningKey.existingSecret)) | quote }}
+  CUEMARKD_AUTH_KEY_FILE: {{ ternary (printf "%s/auth/auth-key" $sec) "" (not (empty $s.authKey.existingSecret)) | quote }}
+  CUEMARKD_SMTP_ADDR: {{ $m.addr | default "" | toString | quote }}
+  CUEMARKD_SMTP_FROM: {{ $m.from | default "" | toString | quote }}
+  CUEMARKD_SMTP_USERNAME: {{ $m.username | default "" | toString | quote }}
+  CUEMARKD_SMTP_PASSWORD_FILE: {{ ternary (printf "%s/smtp/smtp-password" $sec) "" (not (empty $m.password.existingSecret)) | quote }}
+  CUEMARKD_SMTP_TLS: {{ $m.tls | default "" | quote }}
+  CUEMARKD_SMTP_CA_FILE: {{ ternary (printf "%s/smtp-ca/ca.crt" $sec) "" (not (empty $m.caBundle.configMap)) | quote }}
+  CUEMARKD_APPLE_APP_IDS: {{ join "," ($s.appleAppIds | default list) | quote }}
+  CUEMARKD_WATCH: {{ $w.mode | default "" | quote }}
+  CUEMARKD_WATCH_POLL_INTERVAL: {{ include "mediavault.str" $w.pollInterval | quote }}
+  CUEMARKD_WATCH_QUIET: {{ include "mediavault.str" $w.quiet | quote }}
+  CUEMARKD_WATCH_MAX_DIRS: {{ include "mediavault.int" $w.maxDirs | quote }}
+  CUEMARKD_SCAN_INTERVAL: {{ include "mediavault.str" $s.scanInterval | quote }}
+  CUEMARKD_SCAN_MISSING_GRACE: {{ include "mediavault.str" $s.scanMissingGrace | quote }}
+  CUEMARKD_DOWNLOADS: {{ include "mediavault.str" $d.enabled | quote }}
+  CUEMARKD_DOWNLOADS_LEVELS: {{ join "," ($d.levels | default list) | quote }}
+  CUEMARKD_DOWNLOADS_LOSSY_HDR: {{ include "mediavault.str" $d.lossyHDR | quote }}
+  CUEMARKD_DOWNLOADS_MAX_PER_DEVICE: {{ include "mediavault.int" $d.maxPerDevice | quote }}
+  CUEMARKD_DOWNLOADS_LIFETIME: {{ include "mediavault.str" $d.lifetime | quote }}
+  {{- /* The front door shares the pod: it arrives from the loopback. */}}
+  CUEMARKD_TRUSTED_PROXIES: {{ join "," (concat ($s.trustedProxies | default list) (ternary (list "127.0.0.1") (list) .Values.frontdoor.enabled)) | quote }}
+  CUEMARKD_LOG_LEVEL: {{ $s.logLevel | default "" | quote }}
+  CUEMARKD_LOG_FORMAT: {{ $s.logFormat | default "" | quote }}
+  {{- if $s.caBundle.configMap }}
+  # Go reads the system roots and every file in SSL_CERT_DIR.
+  SSL_CERT_DIR: {{ include "mediavault.caDir" . | quote }}
+  {{- end }}

@@ -13,7 +13,8 @@ on:
       - audiobooks/**
       - podcasts/**
       - shared/**
-      - webApp/host/**
+      - webApp/**
+      - .dockerignore
       - .github/workflows/video.yml
   push:
     branches: [main]
@@ -28,7 +29,8 @@ on:
       - audiobooks/**
       - podcasts/**
       - shared/**
-      - webApp/host/**
+      - webApp/**
+      - .dockerignore
       - .github/workflows/video.yml
 
 permissions:
@@ -181,16 +183,16 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: cuemarkd image
+      - name: mediavault image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: video/deploy/docker/cuemarkd.Dockerfile
+          file: core/deploy/docker/mediavault.Dockerfile
           build-args: VERSION=ci-${{ github.sha }}
-          tags: cuemarkd:ci
+          tags: mediavault:ci
           load: true
-          cache-from: type=gha,scope=ci-cuemarkd
-          cache-to: type=gha,mode=max,scope=ci-cuemarkd
+          cache-from: type=gha,scope=ci-mediavault
+          cache-to: type=gha,mode=max,scope=ci-mediavault
       - name: cuemarkd-media image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -204,7 +206,7 @@ jobs:
       - name: Image sizes
         run: docker image ls --format '{{.Repository}}:{{.Tag}} {{.Size}}' | grep ':ci '
       - name: Smoke
-        run: deploy/test/images-smoke.sh cuemarkd:ci cuemarkd-media:ci
+        run: deploy/test/images-smoke.sh mediavault:ci cuemarkd-media:ci
       - name: mediaworker tests on the image's ffmpeg
         # The gotest stage: reuses the cached ffmpeg stage; fails if a test
         # fails with the worker on this ffmpeg.
@@ -226,17 +228,17 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: cuemarkd image
+      - name: mediavault image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: video/deploy/docker/cuemarkd.Dockerfile
+          file: core/deploy/docker/mediavault.Dockerfile
           build-args: VERSION=ci-${{ github.sha }}
-          tags: cuemarkd:ci
+          tags: mediavault:ci
           load: true
-          cache-from: type=gha,scope=ci-cuemarkd
+          cache-from: type=gha,scope=ci-mediavault
       - name: Passkeys under cuemarkd.test
-        run: deploy/test/passkey.sh cuemarkd:ci
+        run: deploy/test/passkey.sh mediavault:ci
 
   chart:
     # The chart: helm lint, golden renders and kubeconform
@@ -279,15 +281,15 @@ jobs:
       - name: Previous release source
         id: prev
         run: echo "commit=$(deploy/test/kind.sh --prepare-prev "$RUNNER_TEMP/prev")" >> "$GITHUB_OUTPUT"
-      - name: cuemarkd image
+      - name: mediavault image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: video/deploy/docker/cuemarkd.Dockerfile
+          file: core/deploy/docker/mediavault.Dockerfile
           build-args: VERSION=ci-${{ github.sha }}
-          tags: cuemarkd:ci
+          tags: mediavault:ci
           load: true
-          cache-from: type=gha,scope=ci-cuemarkd
+          cache-from: type=gha,scope=ci-mediavault
       - name: cuemarkd-media image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -299,15 +301,15 @@ jobs:
           # The ffmpeg stage is most of the job's time on a cold cache.
           cache-from: type=gha,scope=ci-cuemarkd-media
           cache-to: type=gha,mode=max,scope=ci-cuemarkd-media
-      - name: cuemarkd image, previous release
+      - name: mediavault image, previous release
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ${{ runner.temp }}/prev
-          file: ${{ runner.temp }}/prev/video/deploy/docker/cuemarkd.Dockerfile
+          file: ${{ runner.temp }}/prev/core/deploy/docker/mediavault.Dockerfile
           build-args: VERSION=ci-prev-${{ steps.prev.outputs.commit }}
-          tags: cuemarkd:ci-prev
+          tags: mediavault:ci-prev
           load: true
-          cache-from: type=gha,scope=ci-cuemarkd
+          cache-from: type=gha,scope=ci-mediavault
       - name: cuemarkd-media image, previous release
         # Same Dockerfile, so the ffmpeg stage comes from the build above.
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -322,9 +324,9 @@ jobs:
         env:
           KIND_PREBUILT: "1"
           KIND_TOOLS_IMAGE: cuemarkd-k8s-tools
-          SERVER_IMAGE: cuemarkd:ci
+          SERVER_IMAGE: mediavault:ci
           WORKER_IMAGE: cuemarkd-media:ci
-          PREV_SERVER_IMAGE: cuemarkd:ci-prev
+          PREV_SERVER_IMAGE: mediavault:ci-prev
           PREV_WORKER_IMAGE: cuemarkd-media:ci-prev
         run: deploy/test/kind.sh
 

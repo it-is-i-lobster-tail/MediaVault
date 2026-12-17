@@ -1,0 +1,23 @@
+# MediaVault on a PostgreSQL 18 you already run, instead of the SQLite
+# file:
+#   docker compose -f compose.yaml -f postgres.yaml up -d
+# Add COMPOSE_FILE=compose.yaml:postgres.yaml to .env to make it the
+# default. Compose does not start a database: put the connection string
+# (postgres://user:password@host:5432/db?sslmode=verify-full) into
+# secrets/postgres-url, readable by user 65532. Choose before the first
+# start: moving later is a backup and a restore (see README.md).
+services:
+  server: &postgres
+    environment:
+      CUEMARKD_DATABASE: postgres
+      CUEMARKD_POSTGRES_URL_FILE: /run/mediavault/secrets/postgres-url
+      # `require` refuses a database link that is not TLS with a hybrid
+      # post-quantum key exchange; `prefer` connects either way and warns.
+      CUEMARKD_POSTGRES_PQC: ${MEDIAVAULT_POSTGRES_PQC:-prefer}
+
+  backup:
+    <<: *postgres
+    # The database is outside the internal network.
+    networks: [edge]
+    volumes:
+      - ${MEDIAVAULT_SECRETS_DIR:-./secrets}:/run/mediavault/secrets:ro
