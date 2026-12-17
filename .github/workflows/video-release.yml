@@ -2,7 +2,7 @@ name: video-release
 
 # On a version tag only (vX.Y.Z), and only for a commit the ci workflow
 # passed on, with Chart.yaml's appVersion equal to the tag without its v:
-# both images for linux/amd64 and linux/arm64, each built natively, pushed
+# the three images for linux/amd64 and linux/arm64, each built natively, pushed
 # to ghcr by digest with BuildKit's SBOM and provenance attestation
 # manifests, merged into one multi-arch index per image tagged X.Y.Z (what
 # the chart pulls by default) and vX.Y.Z, and signed with cosign (keyless,
@@ -37,7 +37,7 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          app="$(sed -nE 's/^appVersion: *"?([^"]*)"?$/\1/p' deploy/chart/cuemarkd/Chart.yaml)"
+          app="$(sed -nE 's/^appVersion: *"?([^"]*)"?$/\1/p' ../core/deploy/chart/mediavault/Chart.yaml)"
           if [ "$app" != "${TAG#v}" ]; then
             echo "::error::tag $TAG but Chart.yaml appVersion is \"$app\"; the chart would pull another image"
             exit 1
@@ -59,8 +59,12 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        image: [cuemarkd, cuemarkd-media]
+        image: [mediavault, mediavault-frontdoor, cuemarkd-media]
         arch: [amd64, arm64]
+        include:
+          - {image: mediavault, context: ., file: core/deploy/docker/mediavault.Dockerfile}
+          - {image: mediavault-frontdoor, context: core/frontdoor, file: core/frontdoor/Dockerfile}
+          - {image: cuemarkd-media, context: ., file: video/deploy/docker/cuemarkd-media.Dockerfile}
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 60
     permissions:
@@ -77,8 +81,8 @@ jobs:
       - id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: .
-          file: video/deploy/docker/${{ matrix.image }}.Dockerfile
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
           platforms: linux/${{ matrix.arch }}
           build-args: VERSION=${{ github.ref_name }}
           outputs: type=image,name=ghcr.io/${{ github.repository_owner }}/${{ matrix.image }},push-by-digest=true,name-canonical=true,push=true
@@ -101,7 +105,7 @@ jobs:
     needs: build
     strategy:
       matrix:
-        image: [cuemarkd, cuemarkd-media]
+        image: [mediavault, mediavault-frontdoor, cuemarkd-media]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -166,6 +170,6 @@ jobs:
         run: |
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --verify-tag --title "$TAG" \
-              --notes "Images: ghcr.io/${{ github.repository_owner }}/cuemarkd and cuemarkd-media, tags ${TAG#v} and $TAG. The assets are the corresponding source of the GPL-2.0-or-later ffmpeg in cuemarkd-media (see /usr/share/licenses/NOTICE in the image)."
+              --notes "Images: ghcr.io/${{ github.repository_owner }}/mediavault, mediavault-frontdoor and cuemarkd-media, tags ${TAG#v} and $TAG. The assets are the corresponding source of the GPL-2.0-or-later ffmpeg in cuemarkd-media (see /usr/share/licenses/NOTICE in the image)."
           fi
           gh release upload "$TAG" dist/sources/* --clobber

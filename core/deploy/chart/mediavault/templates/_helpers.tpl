@@ -1,9 +1,9 @@
 {{/* Names */}}
-{{- define "cuemarkd.name" -}}
+{{- define "mediavault.name" -}}
 {{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 
-{{- define "cuemarkd.fullname" -}}
+{{- define "mediavault.fullname" -}}
 {{- if .Values.fullnameOverride -}}
 {{- .Values.fullnameOverride | trunc 50 | trimSuffix "-" -}}
 {{- else -}}
@@ -16,27 +16,27 @@
 {{- end -}}
 {{- end -}}
 
-{{- define "cuemarkd.workerName" -}}{{ include "cuemarkd.fullname" . }}-media{{- end -}}
+{{- define "mediavault.workerName" -}}{{ include "mediavault.fullname" . }}-media{{- end -}}
 {{- /* A CronJob name may be 52 characters (its Jobs append 11). */ -}}
-{{- define "cuemarkd.backupName" -}}{{ include "cuemarkd.fullname" . | trunc 45 | trimSuffix "-" }}-backup{{- end -}}
-{{- define "cuemarkd.dataClaim" -}}{{ .Values.persistence.data.existingClaim | default (printf "%s-data" (include "cuemarkd.fullname" .)) }}{{- end -}}
-{{- define "cuemarkd.backupClaim" -}}{{ .Values.backup.claim.existingClaim | default (printf "%s-backup" (include "cuemarkd.fullname" .)) }}{{- end -}}
+{{- define "mediavault.backupName" -}}{{ include "mediavault.fullname" . | trunc 45 | trimSuffix "-" }}-backup{{- end -}}
+{{- define "mediavault.dataClaim" -}}{{ .Values.persistence.data.existingClaim | default (printf "%s-data" (include "mediavault.fullname" .)) }}{{- end -}}
+{{- define "mediavault.backupClaim" -}}{{ .Values.backup.claim.existingClaim | default (printf "%s-backup" (include "mediavault.fullname" .)) }}{{- end -}}
 
 {{/* Labels. Call with (dict "ctx" $ "component" "server"). */}}
-{{- define "cuemarkd.selectorLabels" -}}
-app.kubernetes.io/name: {{ include "cuemarkd.name" .ctx | quote }}
+{{- define "mediavault.selectorLabels" -}}
+app.kubernetes.io/name: {{ include "mediavault.name" .ctx | quote }}
 app.kubernetes.io/instance: {{ .ctx.Release.Name | quote }}
 app.kubernetes.io/component: {{ .component | quote }}
 {{- end -}}
 
 {{/* The labels the chart sets itself; commonLabels and podLabels may not. */}}
-{{- define "cuemarkd.reservedLabels" -}}
+{{- define "mediavault.reservedLabels" -}}
 app.kubernetes.io/name app.kubernetes.io/instance app.kubernetes.io/component app.kubernetes.io/part-of app.kubernetes.io/version app.kubernetes.io/managed-by helm.sh/chart
 {{- end -}}
 
-{{- define "cuemarkd.labels" -}}
-{{ include "cuemarkd.selectorLabels" . }}
-app.kubernetes.io/part-of: cuemarkd
+{{- define "mediavault.labels" -}}
+{{ include "mediavault.selectorLabels" . }}
+app.kubernetes.io/part-of: mediavault
 app.kubernetes.io/version: {{ .ctx.Chart.AppVersion | quote }}
 app.kubernetes.io/managed-by: {{ .ctx.Release.Service | quote }}
 helm.sh/chart: {{ printf "%s-%s" .ctx.Chart.Name .ctx.Chart.Version | replace "+" "_" | quote }}
@@ -46,20 +46,20 @@ helm.sh/chart: {{ printf "%s-%s" .ctx.Chart.Name .ctx.Chart.Version | replace "+
 {{- end -}}
 
 {{/* Every pod of the release, for the default-deny policy. */}}
-{{- define "cuemarkd.releaseSelector" -}}
-app.kubernetes.io/name: {{ include "cuemarkd.name" . | quote }}
+{{- define "mediavault.releaseSelector" -}}
+app.kubernetes.io/name: {{ include "mediavault.name" . | quote }}
 app.kubernetes.io/instance: {{ .Release.Name | quote }}
 {{- end -}}
 
 {{/* Pod annotations every workload's pods carry (rolloutToken). */}}
-{{- define "cuemarkd.rolloutAnnotation" -}}
+{{- define "mediavault.rolloutAnnotation" -}}
 {{- with .Values.rolloutToken -}}
-cuemarkd/rollout-token: {{ toString . | quote }}
+mediavault/rollout-token: {{ toString . | quote }}
 {{- end -}}
 {{- end -}}
 
 {{/* Image reference: repository@digest when a digest is given, else :tag. */}}
-{{- define "cuemarkd.image" -}}
+{{- define "mediavault.image" -}}
 {{- $img := .image -}}
 {{- $repo := toString $img.repository -}}
 {{- if or (contains "@" $repo) (contains ":" (regexReplaceAll "^[^/]*/" $repo "")) -}}
@@ -79,7 +79,7 @@ cuemarkd/rollout-token: {{ toString . | quote }}
 Bytes of a Kubernetes quantity: plain bytes or a whole number with Ki, Mi,
 Gi, Ti, k, M, G or T. Call with (dict "v" value "path" "worker.x").
 */}}
-{{- define "cuemarkd.bytes" -}}
+{{- define "mediavault.bytes" -}}
 {{- $v := .v -}}
 {{- if kindIs "float64" $v -}}{{- $v = printf "%.0f" $v -}}{{- end -}}
 {{- $q := toString $v -}}
@@ -97,7 +97,7 @@ Gi, Ti, k, M, G or T. Call with (dict "v" value "path" "worker.x").
 {{- end -}}
 
 {{/* floor(n * num / 10) for n up to the int64 maximum without overflow. */}}
-{{- define "cuemarkd.tenths" -}}
+{{- define "mediavault.tenths" -}}
 {{- $n := .n | int64 -}}
 {{- add (mul (div $n 10) .num) (div (mul (mod $n 10) .num) 10) -}}
 {{- end -}}
@@ -106,7 +106,7 @@ Gi, Ti, k, M, G or T. Call with (dict "v" value "path" "worker.x").
 Millicores of a CPU quantity (2, "1.5", "500m"). Call with (dict "v" value
 "path" "worker.resources.limits.cpu").
 */}}
-{{- define "cuemarkd.millicores" -}}
+{{- define "mediavault.millicores" -}}
 {{- $q := toString .v -}}
 {{- if regexMatch "^[0-9]+m$" $q -}}
 {{- trimSuffix "m" $q | int64 -}}
@@ -123,30 +123,58 @@ without a limit. A limit of 0 or "" is refused (Go would collect
 continuously; the apiserver refuses ""), as is one that overflows int64. Call with (dict "resources" r
 "path" "server").
 */}}
-{{- define "cuemarkd.gomemlimit" -}}
+{{- define "mediavault.gomemlimit" -}}
 {{- $lim := dig "limits" "memory" nil (.resources | default dict) -}}
 {{- if not (kindIs "invalid" $lim) -}}
 {{- $path := printf "%s.resources.limits.memory" .path -}}
-{{- $b := include "cuemarkd.bytes" (dict "v" $lim "path" $path) | int64 -}}
+{{- $b := include "mediavault.bytes" (dict "v" $lim "path" $path) | int64 -}}
 {{- if lt $b 1 -}}
 {{- fail (printf "%s: %q is no limit Go can use (GOMEMLIMIT=0 collects continuously); remove the limit (null) instead" $path (toString $lim)) -}}
 {{- end -}}
 - name: GOMEMLIMIT
-  value: {{ include "cuemarkd.tenths" (dict "n" $b "num" 9) | quote }}
+  value: {{ include "mediavault.tenths" (dict "n" $b "num" 9) | quote }}
+{{- end -}}
+{{- end -}}
+
+{{/*
+The server's GOMEMLIMIT: server.goMemLimit when set (its heap ceiling,
+which is not derived from the memory limit: the limit also has to hold the
+page cache of the files the server reads), never above limits.memory;
+otherwise 90% of the limit like every other container.
+*/}}
+{{- define "mediavault.serverGomemlimit" -}}
+{{- $s := .Values.server -}}
+{{- $g := include "mediavault.str" $s.goMemLimit -}}
+{{- if eq $g "" -}}
+{{- include "mediavault.gomemlimit" (dict "resources" $s.resources "path" "server") -}}
+{{- else -}}
+{{- $b := include "mediavault.bytes" (dict "v" $s.goMemLimit "path" "server.goMemLimit") | int64 -}}
+{{- if lt $b 1 -}}
+{{- fail (printf "server.goMemLimit: %q is no limit Go can use (GOMEMLIMIT=0 collects continuously); leave it empty to derive it from limits.memory" $g) -}}
+{{- end -}}
+{{- $lim := dig "limits" "memory" nil ($s.resources | default dict) -}}
+{{- if not (kindIs "invalid" $lim) -}}
+{{- $l := include "mediavault.bytes" (dict "v" $lim "path" "server.resources.limits.memory") | int64 -}}
+{{- if gt $b $l -}}
+{{- fail (printf "server.goMemLimit (%s) is above server.resources.limits.memory (%s): the heap ceiling must fit in the container's limit, which also holds the page cache" $g (toString $lim)) -}}
+{{- end -}}
+{{- end -}}
+- name: GOMEMLIMIT
+  value: {{ $b | toString | quote }}
 {{- end -}}
 {{- end -}}
 
 {{/* CUEMARKD_MEDIA_ROOTS, the same for the server and the worker. */}}
-{{- define "cuemarkd.mediaRoots" -}}
+{{- define "mediavault.mediaRoots" -}}
 {{- $parts := list -}}
 {{- range .Values.media.roots -}}
-{{- $parts = append $parts (printf "%s=%s" .name (include "cuemarkd.mediaPath" (dict "ctx" $ "root" .))) -}}
+{{- $parts = append $parts (printf "%s=%s" .name (include "mediavault.mediaPath" (dict "ctx" $ "root" .))) -}}
 {{- end -}}
 {{- join "," $parts -}}
 {{- end -}}
 
 {{/* Where a media root is mounted. Call with (dict "ctx" $ "root" .). */}}
-{{- define "cuemarkd.mediaPath" -}}
+{{- define "mediavault.mediaPath" -}}
 {{- printf "%s/%s" (trimSuffix "/" (toString .ctx.Values.media.mountBase)) .root.name -}}
 {{- end -}}
 
@@ -156,13 +184,13 @@ The claim a media root is mounted from. A generated name is
 shortened, 8 hex digits of the root name's SHA-256 are appended, so two
 roots never share a claim. Call with (dict "ctx" $ "root" .).
 */}}
-{{- define "cuemarkd.mediaClaim" -}}
+{{- define "mediavault.mediaClaim" -}}
 {{- if .root.existingClaim -}}
 {{- toString .root.existingClaim -}}
 {{- else -}}
 {{- $name := toString .root.name -}}
 {{- $clean := replace "_" "-" $name -}}
-{{- $full := printf "%s-media-%s" (include "cuemarkd.fullname" .ctx) $clean -}}
+{{- $full := printf "%s-media-%s" (include "mediavault.fullname" .ctx) $clean -}}
 {{- if and (eq $clean $name) (le (len $full) 63) -}}
 {{- $full -}}
 {{- else -}}
@@ -172,19 +200,19 @@ roots never share a claim. Call with (dict "ctx" $ "root" .).
 {{- end -}}
 
 {{/* Media volumes and read-only mounts, identical in both pods. */}}
-{{- define "cuemarkd.mediaVolumes" -}}
+{{- define "mediavault.mediaVolumes" -}}
 {{- range $i, $r := .Values.media.roots }}
 - name: media-{{ $i }}
   persistentVolumeClaim:
-    claimName: {{ include "cuemarkd.mediaClaim" (dict "ctx" $ "root" $r) | quote }}
+    claimName: {{ include "mediavault.mediaClaim" (dict "ctx" $ "root" $r) | quote }}
     readOnly: true
 {{- end -}}
 {{- end -}}
 
-{{- define "cuemarkd.mediaMounts" -}}
+{{- define "mediavault.mediaMounts" -}}
 {{- range $i, $r := .Values.media.roots }}
 - name: media-{{ $i }}
-  mountPath: {{ include "cuemarkd.mediaPath" (dict "ctx" $ "root" $r) | quote }}
+  mountPath: {{ include "mediavault.mediaPath" (dict "ctx" $ "root" $r) | quote }}
   readOnly: true
   {{- with $r.subPath }}
   subPath: {{ toString . | quote }}
@@ -193,18 +221,18 @@ roots never share a claim. Call with (dict "ctx" $ "root" .).
 {{- end -}}
 
 {{/* Fixed paths inside the server pod. */}}
-{{- define "cuemarkd.dataMount" -}}/data{{- end -}}
-{{- define "cuemarkd.dataDir" -}}/data/cuemarkd{{- end -}}
-{{- define "cuemarkd.secretsDir" -}}/run/secrets/cuemarkd{{- end -}}
-{{- define "cuemarkd.caDir" -}}/etc/cuemarkd/ca{{- end -}}
-{{- define "cuemarkd.backupMount" -}}/backup{{- end -}}
+{{- define "mediavault.dataMount" -}}/data{{- end -}}
+{{- define "mediavault.dataDir" -}}/data/mediavault{{- end -}}
+{{- define "mediavault.secretsDir" -}}/run/secrets/mediavault{{- end -}}
+{{- define "mediavault.caDir" -}}/etc/mediavault/ca{{- end -}}
+{{- define "mediavault.backupMount" -}}/backup{{- end -}}
 {{/* Paths no media mount may be, contain or sit under. */}}
-{{- define "cuemarkd.reservedPaths" -}}
-/data /scratch /tmp /backup /run/secrets/cuemarkd /etc/cuemarkd /proc /sys /dev /etc /usr /bin /sbin /lib /lib64 /run /var/run
+{{- define "mediavault.reservedPaths" -}}
+/data /scratch /tmp /backup /run/secrets/mediavault /etc/mediavault /proc /sys /dev /etc /usr /bin /sbin /lib /lib64 /run /var/run
 {{- end -}}
 
 {{/* Secret and CA volumes/mounts/env of the server (shared with the backup job). */}}
-{{- define "cuemarkd.serverSecretVolumes" -}}
+{{- define "mediavault.serverSecretVolumes" -}}
 {{- $s := .Values.server -}}
 {{- if $s.oidc.clientSecret.existingSecret }}
 - name: oidc-client-secret
@@ -233,7 +261,7 @@ roots never share a claim. Call with (dict "ctx" $ "root" .).
       - key: {{ $s.authKey.key | toString | quote }}
         path: auth-key
 {{- end }}
-{{- include "cuemarkd.postgresVolume" . }}
+{{- include "mediavault.postgresVolume" . }}
 {{- if $s.smtp.password.existingSecret }}
 - name: smtp-password
   secret:
@@ -263,38 +291,38 @@ roots never share a claim. Call with (dict "ctx" $ "root" .).
 {{- end }}
 {{- end -}}
 
-{{- define "cuemarkd.serverSecretMounts" -}}
+{{- define "mediavault.serverSecretMounts" -}}
 {{- $s := .Values.server -}}
 {{- if $s.oidc.clientSecret.existingSecret }}
 - name: oidc-client-secret
-  mountPath: {{ include "cuemarkd.secretsDir" . }}/oidc
+  mountPath: {{ include "mediavault.secretsDir" . }}/oidc
   readOnly: true
 {{- end }}
 {{- if $s.urlSigningKey.existingSecret }}
 - name: url-signing-key
-  mountPath: {{ include "cuemarkd.secretsDir" . }}/url-signing
+  mountPath: {{ include "mediavault.secretsDir" . }}/url-signing
   readOnly: true
 {{- end }}
 {{- if $s.authKey.existingSecret }}
 - name: auth-key
-  mountPath: {{ include "cuemarkd.secretsDir" . }}/auth
+  mountPath: {{ include "mediavault.secretsDir" . }}/auth
   readOnly: true
 {{- end }}
-{{- include "cuemarkd.postgresMount" . }}
+{{- include "mediavault.postgresMount" . }}
 {{- if $s.smtp.password.existingSecret }}
 - name: smtp-password
-  mountPath: {{ include "cuemarkd.secretsDir" . }}/smtp
+  mountPath: {{ include "mediavault.secretsDir" . }}/smtp
   readOnly: true
 {{- end }}
 {{- if $s.caBundle.configMap }}
 - name: ca-bundle
-  mountPath: {{ include "cuemarkd.caDir" . }}
+  mountPath: {{ include "mediavault.caDir" . }}
   readOnly: true
 {{- end }}
 {{- /* Not a secret, but CUEMARKD_SMTP_CA_FILE is a _FILE like the others. */}}
 {{- if $s.smtp.caBundle.configMap }}
 - name: smtp-ca-bundle
-  mountPath: {{ include "cuemarkd.secretsDir" . }}/smtp-ca
+  mountPath: {{ include "mediavault.secretsDir" . }}/smtp-ca
   readOnly: true
 {{- end }}
 {{- end -}}
@@ -304,7 +332,7 @@ The Postgres connection URL (database.type postgres), for the server and
 the backup job alike: CUEMARKD_POSTGRES_URL_FILE in the shared ConfigMap
 names this path.
 */}}
-{{- define "cuemarkd.postgresVolume" -}}
+{{- define "mediavault.postgresVolume" -}}
 {{- if eq (toString .Values.database.type) "postgres" }}
 - name: postgres-url
   secret:
@@ -315,10 +343,10 @@ names this path.
         path: postgres-url
 {{- end }}
 {{- end -}}
-{{- define "cuemarkd.postgresMount" -}}
+{{- define "mediavault.postgresMount" -}}
 {{- if eq (toString .Values.database.type) "postgres" }}
 - name: postgres-url
-  mountPath: {{ include "cuemarkd.secretsDir" . }}/postgres
+  mountPath: {{ include "mediavault.secretsDir" . }}/postgres
   readOnly: true
 {{- end }}
 {{- end -}}
@@ -327,7 +355,7 @@ names this path.
 Egress rules shared by the server's and the backup job's policies: cluster
 DNS, and the Postgres server when database.type is postgres.
 */}}
-{{- define "cuemarkd.dnsEgress" -}}
+{{- define "mediavault.dnsEgress" -}}
 {{- $np := .Values.networkPolicy -}}
 - to:
     - namespaceSelector:
@@ -344,7 +372,7 @@ DNS, and the Postgres server when database.type is postgres.
     - port: {{ int $np.dns.port }}
       protocol: TCP
 {{- end -}}
-{{- define "cuemarkd.postgresEgress" -}}
+{{- define "mediavault.postgresEgress" -}}
 {{- $p := .Values.networkPolicy.postgres -}}
 {{- if and (eq (toString .Values.database.type) "postgres") (or $p.cidrs $p.peers) }}
 # postgres
@@ -365,7 +393,7 @@ DNS, and the Postgres server when database.type is postgres.
 {{- end -}}
 
 {{/* Hardened container securityContext, the same for every container. */}}
-{{- define "cuemarkd.containerSecurityContext" -}}
+{{- define "mediavault.containerSecurityContext" -}}
 runAsNonRoot: true
 runAsUser: 65532
 runAsGroup: 65532
@@ -385,7 +413,7 @@ the render or renders nothing. Call with (dict "v" value "path" "x[0]"
 "min4" 0 "min6" 0 "bare" false): bare allows an address without /bits,
 min4/min6 are the shortest prefixes accepted.
 */}}
-{{- define "cuemarkd.checkIP" -}}
+{{- define "mediavault.checkIP" -}}
 {{- $v := toString .v -}}
 {{- $parts := splitList "/" $v -}}
 {{- $what := ternary "an IP address or CIDR" "a CIDR (address/bits)" (eq .bare true) -}}
@@ -397,7 +425,7 @@ min4/min6 are the shortest prefixes accepted.
 {{- $is4 := regexMatch (printf "^%s(\\.%s){3}$" $oct $oct) $addr -}}
 {{- $mapped := false -}}
 {{- if not $is4 -}}
-{{- if ne (include "cuemarkd.isIPv6" $addr) "true" -}}
+{{- if ne (include "mediavault.isIPv6" $addr) "true" -}}
 {{- fail (printf "%s: %q is not %s" .path $v $what) -}}
 {{- end -}}
 {{- $mapped = regexMatch (printf "^::[fF]{4}:(%s(\\.%s){3}|[0-9a-fA-F]{1,4}:[0-9a-fA-F]{1,4})$" $oct $oct) $addr -}}
@@ -422,7 +450,7 @@ min4/min6 are the shortest prefixes accepted.
 {{- end -}}
 
 {{/* "true" when the argument is an IPv6 address as netip parses it (no zone). */}}
-{{- define "cuemarkd.isIPv6" -}}
+{{- define "mediavault.isIPv6" -}}
 {{- $a := toString . -}}
 {{- $ok := and (regexMatch "^[0-9a-fA-F:.]+$" $a) (contains ":" $a) (not (contains ":::" $a)) -}}
 {{- $halves := splitList "::" $a -}}
@@ -455,13 +483,13 @@ min4/min6 are the shortest prefixes accepted.
 {{- end -}}
 
 {{/* A value as text, with null (a deleted default) as "" rather than "<nil>". */}}
-{{- define "cuemarkd.str" -}}
+{{- define "mediavault.str" -}}
 {{- if not (kindIs "invalid" .) -}}{{- toString . -}}{{- end -}}
 {{- end -}}
 
 {{/* A whole number as text: null is "", and a YAML number is printed in full
 (toString would print a large float64 as 1e+07). */}}
-{{- define "cuemarkd.int" -}}
+{{- define "mediavault.int" -}}
 {{- if kindIs "float64" . -}}{{- printf "%.0f" . -}}{{- else if not (kindIs "invalid" .) -}}{{- toString . -}}{{- end -}}
 {{- end -}}
 
@@ -470,8 +498,8 @@ A Go duration (time.ParseDuration: 1h30m, 90s, 0.5s, 0) in seconds, as a
 float. Fails the render for text the server would refuse. Call with (dict
 "v" value "path" "server.watch.quiet").
 */}}
-{{- define "cuemarkd.durationSeconds" -}}
-{{- $d := include "cuemarkd.int" .v -}}
+{{- define "mediavault.durationSeconds" -}}
+{{- $d := include "mediavault.int" .v -}}
 {{- if not (regexMatch "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$" $d) -}}
 {{- fail (printf "%s: cannot read %q as a duration; use a Go duration such as 30s, 10m, 1h30m or 0" .path $d) -}}
 {{- end -}}

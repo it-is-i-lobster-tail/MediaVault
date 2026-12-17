@@ -9,7 +9,7 @@ audiobooks and podcasts). This repository is the backend and the web app.
 | Directory | What it holds |
 | --- | --- |
 | `core/` | What every product runs on: sign-in and accounts (`core/auth`, `core/passkey`, `core/mail`), the database layer and its schema (`core/db`), the strict TLS front door (`core/frontdoor`), the `mediavault` server binary (`core/cmd/mediavault`) and its image and Compose files (`core/deploy`). See `core/README.md`. |
-| `video/` | The video product (formerly CueMarkD): `video/server` (what the combined server mounts), `cuemarkd`, `cuemarkdctl`, libraries, scanning, playback, its API spec, chart and tests. Its rules are in `video/CLAUDE.md`. |
+| `video/` | The video product (formerly CueMarkD): `video/server` (what the combined server mounts), `cuemarkd`, `cuemarkdctl`, libraries, scanning, playback, its API spec and tests. Its rules are in `video/CLAUDE.md`. |
 | `music/`, `audiobooks/`, `podcasts/` | The three audio products (formerly NeptoneD's modules), each with its own docs. `podcasts/` also holds the feed collector (`podcasts/feed`, the only part with outbound network access), its TLS profile (`podcasts/collectortls`) and the collector and indexer tools (`podcasts/cmd`). |
 | `media/` | Media processing any product can use: `media/audiotranscode` (audio transcoding, e.g. FLAC to AAC or MP3), `media/worker` (the media worker's protocol and client) and `media/mediaworker` (the worker itself: ffprobe and ffmpeg, video transcoding and remuxing, HLS). |
 | `shared/` | Code more than one product uses, one folder per thing: `shared/audiocore` (the `/v1` API host of the three audio products, its spec `shared/audiocore/api/neptone.yaml` and conventions in `shared/audiocore/docs`), `shared/audioserver` (the three products composed, as `mediavault` mounts them, and the contract tests), `shared/catalog` (library scanning and manifests, with the `neptone-indexer` tool), `shared/downloads`, `shared/audiofixtures` (the pinned test corpus) and `shared/fuzzsmoke`. |
@@ -78,8 +78,14 @@ npm --prefix webApp/client ci && npm --prefix webApp/client test   # the web app
 Compose: the front door, the server image (`core/deploy/docker`, with the
 web app built in) and the media worker, on SQLite or a PostgreSQL 18
 you already run. See
-its `README.md`. The Helm chart for the one server is not written yet:
-`video/deploy` still holds the video server's chart, which it replaces.
+its `README.md`.
+
+`core/deploy/chart/mediavault` is the Helm chart, for one node: the same
+server image, the worker, a data claim with its own storage class, the
+media roots as separate claims, backups, network policies and, with
+`frontdoor.enabled`, the front door in the server's pod with its own
+Service. Its values are in `video/README.md`. It still carries the video
+server's name.
 
 ## Apple clients
 

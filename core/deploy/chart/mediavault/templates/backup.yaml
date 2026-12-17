@@ -4,10 +4,10 @@
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: {{ include "cuemarkd.backupClaim" . | quote }}
+  name: {{ include "mediavault.backupClaim" . | quote }}
   namespace: {{ .Release.Namespace | quote }}
   labels:
-    {{- include "cuemarkd.labels" (dict "ctx" $ "component" "backup") | nindent 4 }}
+    {{- include "mediavault.labels" (dict "ctx" $ "component" "backup") | nindent 4 }}
   {{- if $b.claim.keep }}
   annotations:
     helm.sh/resource-policy: keep
@@ -24,23 +24,23 @@ spec:
 ---
 {{- end }}
 {{- $s := .Values.server -}}
-{{- $containers := include "cuemarkd.backupContainers" . -}}
-{{- $volumes := include "cuemarkd.backupVolumes" . -}}
+{{- $containers := include "mediavault.backupContainers" . -}}
+{{- $volumes := include "mediavault.backupVolumes" . -}}
 {{- /*
 The data PVC is ReadWriteOnce: the job must run on the server pod's node,
 where the volume is already attached. Required pod affinity to the server
 pod does that (and the job waits, unscheduled, while no server pod runs).
 */ -}}
 {{- $affinity := dict "podAffinity" (dict "requiredDuringSchedulingIgnoredDuringExecution" (list (dict
-      "labelSelector" (dict "matchLabels" (include "cuemarkd.selectorLabels" (dict "ctx" $ "component" "server") | fromYaml))
+      "labelSelector" (dict "matchLabels" (include "mediavault.selectorLabels" (dict "ctx" $ "component" "server") | fromYaml))
       "topologyKey" "kubernetes.io/hostname"))) }}
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: {{ include "cuemarkd.backupName" . | quote }}
+  name: {{ include "mediavault.backupName" . | quote }}
   namespace: {{ .Release.Namespace | quote }}
   labels:
-    {{- include "cuemarkd.labels" (dict "ctx" $ "component" "backup") | nindent 4 }}
+    {{- include "mediavault.labels" (dict "ctx" $ "component" "backup") | nindent 4 }}
 spec:
   schedule: {{ $b.schedule | quote }}
   {{- with $b.timeZone }}
@@ -53,17 +53,17 @@ spec:
   jobTemplate:
     metadata:
       labels:
-        {{- include "cuemarkd.labels" (dict "ctx" $ "component" "backup") | nindent 8 }}
+        {{- include "mediavault.labels" (dict "ctx" $ "component" "backup") | nindent 8 }}
     spec:
       backoffLimit: {{ int $b.backoffLimit }}
       activeDeadlineSeconds: {{ int $b.activeDeadlineSeconds }}
       template:
         metadata:
           labels:
-            {{- include "cuemarkd.labels" (dict "ctx" $ "component" "backup") | nindent 12 }}
+            {{- include "mediavault.labels" (dict "ctx" $ "component" "backup") | nindent 12 }}
         spec:
-          {{- include "cuemarkd.podSpec" (dict "ctx" $ "p" (dict
-                "serviceAccountName" (include "cuemarkd.fullname" .)
+          {{- include "mediavault.podSpec" (dict "ctx" $ "p" (dict
+                "serviceAccountName" (include "mediavault.fullname" .)
                 "containers" $containers
                 "volumes" $volumes
                 "nodeSelector" $s.nodeSelector
@@ -71,11 +71,11 @@ spec:
                 "affinity" $affinity
                 "restartPolicy" "Never")) | nindent 10 }}
 {{- end }}
-{{- define "cuemarkd.backupContainers" -}}
+{{- define "mediavault.backupContainers" -}}
 {{- $b := .Values.backup -}}
 {{- $s := .Values.server -}}
 - name: backup
-  image: {{ include "cuemarkd.image" (dict "ctx" $ "image" $s.image "path" "server.image") | quote }}
+  image: {{ include "mediavault.image" (dict "ctx" $ "image" $s.image "path" "server.image") | quote }}
   imagePullPolicy: {{ $s.image.pullPolicy | quote }}
   # The server's ConfigMap gives the data directory, where the URL-signing
   # key lives and the database. The backup reads no secret but the Postgres
@@ -83,33 +83,33 @@ spec:
   args: ["backup", "--out", "/backup", "--keep", {{ $b.keep | int | toString | quote }}]
   envFrom:
     - configMapRef:
-        name: {{ include "cuemarkd.fullname" . | quote }}
-  {{- with include "cuemarkd.gomemlimit" (dict "resources" $b.resources "path" "backup") }}
+        name: {{ include "mediavault.fullname" . | quote }}
+  {{- with include "mediavault.gomemlimit" (dict "resources" $b.resources "path" "backup") }}
   env:
     {{- . | nindent 4 }}
   {{- end }}
   resources:
     {{- toYaml $b.resources | nindent 4 }}
   securityContext:
-    {{- include "cuemarkd.containerSecurityContext" . | nindent 4 }}
+    {{- include "mediavault.containerSecurityContext" . | nindent 4 }}
   volumeMounts:
     - name: data
-      mountPath: {{ include "cuemarkd.dataMount" . | quote }}
+      mountPath: {{ include "mediavault.dataMount" . | quote }}
     - name: backup
-      mountPath: {{ include "cuemarkd.backupMount" . | quote }}
+      mountPath: {{ include "mediavault.backupMount" . | quote }}
     - name: tmp
       mountPath: /tmp
-    {{- include "cuemarkd.postgresMount" . | replace "\n" "\n    " }}
+    {{- include "mediavault.postgresMount" . | replace "\n" "\n    " }}
 {{- end -}}
-{{- define "cuemarkd.backupVolumes" -}}
+{{- define "mediavault.backupVolumes" -}}
 - name: data
   persistentVolumeClaim:
-    claimName: {{ include "cuemarkd.dataClaim" . | quote }}
+    claimName: {{ include "mediavault.dataClaim" . | quote }}
 - name: backup
   persistentVolumeClaim:
-    claimName: {{ include "cuemarkd.backupClaim" . | quote }}
+    claimName: {{ include "mediavault.backupClaim" . | quote }}
 - name: tmp
   emptyDir:
     sizeLimit: 256Mi
-{{- include "cuemarkd.postgresVolume" . }}
+{{- include "mediavault.postgresVolume" . }}
 {{- end -}}

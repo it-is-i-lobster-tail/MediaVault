@@ -1,4 +1,4 @@
-// Package render tests the Helm chart in deploy/chart/cuemarkd without a
+// Package render tests the Helm chart in core/deploy/chart/mediavault without a
 // cluster: it lints and renders the chart for the default, GPU and full
 // values, compares each render with its golden file, validates it with
 // kubeconform, and asserts the security properties on the rendered objects.
@@ -33,8 +33,8 @@ var update = flag.Bool("update", false, "rewrite the golden renders")
 
 const (
 	toolsImage = "cuemarkd-k8s-tools"
-	chartDir   = "deploy/chart/cuemarkd"
-	valuesDir  = "deploy/test/render/testdata"
+	chartDir   = "core/deploy/chart/mediavault"
+	valuesDir  = "video/deploy/test/render/testdata"
 	release    = "cm"
 	namespace  = "media"
 	k8sVersion = "1.37.4"
@@ -54,7 +54,7 @@ func newToolbox(t *testing.T) *toolbox {
 		t.Skip("environment: -short")
 	}
 	_, file, _, _ := runtime.Caller(0)
-	root, err := filepath.Abs(filepath.Join(filepath.Dir(file), "..", "..", ".."))
+	root, err := filepath.Abs(filepath.Join(filepath.Dir(file), "..", "..", "..", ".."))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,7 +386,8 @@ func checkPods(t *testing.T, r render) {
 					hasGoMem = true
 				}
 			}
-			if !hasGoMem {
+			// The front door is HAProxy, not a Go program.
+			if !hasGoMem && cn != "frontdoor" {
 				bad("container %s: no GOMEMLIMIT", cn)
 			}
 		}
@@ -431,7 +432,7 @@ func checkNoSecretValues(t *testing.T, r render) {
 
 func checkNetwork(t *testing.T, r render) {
 	t.Helper()
-	server := release + "-cuemarkd"
+	server := release + "-mediavault"
 	worker := server + "-media"
 	deny := r.find("NetworkPolicy", server+"-default-deny")
 	if deny == nil {
@@ -524,7 +525,7 @@ func containerEnv(r render, c any) map[string]string {
 
 func TestWiring(t *testing.T) {
 	tb := newToolbox(t)
-	server := release + "-cuemarkd"
+	server := release + "-mediavault"
 	worker := server + "-media"
 	for _, name := range scenarios {
 		t.Run(name, func(t *testing.T) {
@@ -617,20 +618,20 @@ func mapValues(m map[string]string) []string {
 
 func checkFull(t *testing.T, r render, senv, wenv map[string]string, sd, wd obj) {
 	t.Helper()
-	server := release + "-cuemarkd"
+	server := release + "-mediavault"
 	want := map[string]string{
-		"CUEMARKD_OIDC_CLIENT_SECRET_FILE":  "/run/secrets/cuemarkd/oidc/oidc-client-secret",
-		"CUEMARKD_URL_SIGNING_KEY_FILE":     "/run/secrets/cuemarkd/url-signing/url-signing-key",
-		"CUEMARKD_TRUSTED_PROXIES":          "10.244.0.0/16,192.168.10.5",
+		"CUEMARKD_OIDC_CLIENT_SECRET_FILE":  "/run/secrets/mediavault/oidc/oidc-client-secret",
+		"CUEMARKD_URL_SIGNING_KEY_FILE":     "/run/secrets/mediavault/url-signing/url-signing-key",
+		"CUEMARKD_TRUSTED_PROXIES":          "10.244.0.0/16,192.168.10.5,127.0.0.1",
 		"CUEMARKD_PUBLIC_URL":               "https://media.example.com",
-		"SSL_CERT_DIR":                      "/etc/cuemarkd/ca",
-		"CUEMARKD_AUTH_KEY_FILE":            "/run/secrets/cuemarkd/auth/auth-key",
+		"SSL_CERT_DIR":                      "/etc/mediavault/ca",
+		"CUEMARKD_AUTH_KEY_FILE":            "/run/secrets/mediavault/auth/auth-key",
 		"CUEMARKD_SMTP_ADDR":                "smtp.example.com:465",
-		"CUEMARKD_SMTP_FROM":                "cueMarkD <media@example.com>",
+		"CUEMARKD_SMTP_FROM":                "MediaVault <media@example.com>",
 		"CUEMARKD_SMTP_USERNAME":            "media@example.com",
-		"CUEMARKD_SMTP_PASSWORD_FILE":       "/run/secrets/cuemarkd/smtp/smtp-password",
+		"CUEMARKD_SMTP_PASSWORD_FILE":       "/run/secrets/mediavault/smtp/smtp-password",
 		"CUEMARKD_SMTP_TLS":                 "tls",
-		"CUEMARKD_SMTP_CA_FILE":             "/run/secrets/cuemarkd/smtp-ca/ca.crt",
+		"CUEMARKD_SMTP_CA_FILE":             "/run/secrets/mediavault/smtp-ca/ca.crt",
 		"CUEMARKD_APPLE_APP_IDS":            "ABCDE12345.com.example.cuemark,ABCDE12345.com.example.cuemark.tv",
 		"CUEMARKD_WATCH":                    "poll",
 		"CUEMARKD_WATCH_POLL_INTERVAL":      "2m30s",
@@ -725,14 +726,14 @@ func checkFull(t *testing.T, r render, senv, wenv map[string]string, sd, wd obj)
 		t.Error("no egress rule to the SMTP relay on port 465")
 	}
 	// The API under a prefix, the app list at the host's root.
-	if got := ingressPaths(r); fmt.Sprint(got) != "[/cuemarkd /.well-known/apple-app-site-association]" {
+	if got := ingressPaths(r); fmt.Sprint(got) != "[/mediavault /.well-known/apple-app-site-association]" {
 		t.Errorf("ingress paths %v", got)
 	}
 }
 
 // hasEgress reports whether the server's policy lets it reach cidr on port.
 func hasEgress(r render, cidr string, port int) bool {
-	sp := r.find("NetworkPolicy", release+"-cuemarkd")
+	sp := r.find("NetworkPolicy", release+"-mediavault")
 	for _, rule := range list(sp, "spec", "egress") {
 		toOK, portOK := false, false
 		for _, to := range list(rule, "to") {
@@ -751,8 +752,8 @@ func hasEgress(r render, cidr string, port int) bool {
 // ingressPaths lists the server Ingress's paths, in order.
 func ingressPaths(r render) []string {
 	var out []string
-	for _, p := range list(r.find("Ingress", release+"-cuemarkd"), "spec", "rules", "0", "http", "paths") {
-		if str(p, "backend", "service", "name") != release+"-cuemarkd" || str(p, "backend", "service", "port", "name") != "http" {
+	for _, p := range list(r.find("Ingress", release+"-mediavault"), "spec", "rules", "0", "http", "paths") {
+		if str(p, "backend", "service", "name") != release+"-mediavault" || str(p, "backend", "service", "port", "name") != "http" {
 			continue
 		}
 		out = append(out, str(p, "path"))
@@ -874,9 +875,9 @@ func TestRequiredValues(t *testing.T) {
 func TestPostgresValues(t *testing.T) {
 	tb := newToolbox(t)
 	r := tb.render(t, "postgres")
-	server := release + "-cuemarkd"
+	server := release + "-mediavault"
 	env := serverEnv(t, r)
-	if env["CUEMARKD_DATABASE"] != "postgres" || env["CUEMARKD_POSTGRES_URL_FILE"] != "/run/secrets/cuemarkd/postgres/postgres-url" || env["CUEMARKD_POSTGRES_PQC"] != "require" {
+	if env["CUEMARKD_DATABASE"] != "postgres" || env["CUEMARKD_POSTGRES_URL_FILE"] != "/run/secrets/mediavault/postgres/postgres-url" || env["CUEMARKD_POSTGRES_PQC"] != "require" {
 		t.Errorf("server database env %q, %q, %q", env["CUEMARKD_DATABASE"], env["CUEMARKD_POSTGRES_URL_FILE"], env["CUEMARKD_POSTGRES_PQC"])
 	}
 	secretAt := func(spec map[string]any, c any) string {
@@ -884,7 +885,7 @@ func TestPostgresValues(t *testing.T) {
 			if str(v, "name") != "postgres-url" {
 				continue
 			}
-			if str(v, "secret", "secretName") != "cuemarkd-postgres" || str(v, "secret", "items", "0", "key") != "url" ||
+			if str(v, "secret", "secretName") != "mediavault-postgres" || str(v, "secret", "items", "0", "key") != "url" ||
 				str(v, "secret", "items", "0", "path") != "postgres-url" {
 				t.Errorf("postgres-url volume %v", v)
 			}
@@ -897,13 +898,13 @@ func TestPostgresValues(t *testing.T) {
 		return ""
 	}
 	ss := mapOf(r.find("Deployment", server), "spec", "template", "spec")
-	if at := secretAt(ss, list(ss, "containers")[0]); at != "/run/secrets/cuemarkd/postgres" {
+	if at := secretAt(ss, list(ss, "containers")[0]); at != "/run/secrets/mediavault/postgres" {
 		t.Errorf("server mounts the URL at %q", at)
 	}
 	cj := r.find("CronJob", server+"-backup")
 	js := mapOf(cj, "spec", "jobTemplate", "spec", "template", "spec")
 	bc := list(js, "containers")[0]
-	if at := secretAt(js, bc); at != "/run/secrets/cuemarkd/postgres" {
+	if at := secretAt(js, bc); at != "/run/secrets/mediavault/postgres" {
 		t.Errorf("backup job mounts the URL at %q", at)
 	}
 	if e := containerEnv(r, bc); e["CUEMARKD_DATABASE"] != "postgres" {
@@ -944,7 +945,7 @@ func TestPostgresValues(t *testing.T) {
 // serverEnv is the server container's environment in a render.
 func serverEnv(t *testing.T, r render) map[string]string {
 	t.Helper()
-	sd := r.find("Deployment", release+"-cuemarkd")
+	sd := r.find("Deployment", release+"-mediavault")
 	if sd == nil {
 		t.Fatal("no server Deployment")
 	}
@@ -975,7 +976,7 @@ func TestSignInAndWatchValues(t *testing.T) {
 	})
 	t.Run("smtp without the server's policy", func(t *testing.T) {
 		r := tb.render(t, "default", append(relay, "networkPolicy.enabled=false")...)
-		if r.find("NetworkPolicy", release+"-cuemarkd") != nil {
+		if r.find("NetworkPolicy", release+"-mediavault") != nil {
 			t.Error("server policy rendered with networkPolicy.enabled=false")
 		}
 	})
@@ -1031,10 +1032,10 @@ func TestServerAcceptsRenderedConfig(t *testing.T) {
 			env := serverEnv(t, tb.render(t, name))
 			dir := t.TempDir()
 			for k, v := range env {
-				if !strings.HasPrefix(v, "/run/secrets/cuemarkd/") {
+				if !strings.HasPrefix(v, "/run/secrets/mediavault/") {
 					continue
 				}
-				f := filepath.Join(dir, strings.ReplaceAll(strings.TrimPrefix(v, "/run/secrets/cuemarkd/"), "/", "_"))
+				f := filepath.Join(dir, strings.ReplaceAll(strings.TrimPrefix(v, "/run/secrets/mediavault/"), "/", "_"))
 				if err := os.WriteFile(f, []byte(strings.Repeat("k", 48)+"\n"), 0o600); err != nil {
 					t.Fatal(err)
 				}

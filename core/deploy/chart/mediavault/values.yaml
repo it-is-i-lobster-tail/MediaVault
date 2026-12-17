@@ -1,4 +1,4 @@
-# cueMarkD chart values. Every CUEMARKD_* variable of both binaries is set
+# MediaVault chart values. Every CUEMARKD_* variable of both binaries is set
 # by the chart, either from a value here or derived (listen addresses, data
 # directory, media roots, worker URL, secret file paths). An empty value
 # means "the binary's own default" (see the README's configuration tables).
@@ -21,14 +21,14 @@ commonLabels: {}
 # start. A ConfigMap change rolls the pods by itself (checksum/config);
 # a Secret's does not. Set any new value here (e.g.
 # --set rolloutToken=$(date +%s)) to restart the server and worker pods
-# after rotating a Secret. Rendered as the cuemarkd/rollout-token pod
+# after rotating a Secret. Rendered as the mediavault/rollout-token pod
 # annotation.
 rolloutToken: ""
 
 # ---------------------------------------------------------------- server
 server:
   image:
-    repository: ghcr.io/it-is-i-lobster-tail/cuemarkd
+    repository: ghcr.io/it-is-i-lobster-tail/mediavault
     # Defaults to the chart's appVersion.
     tag: ""
     # sha256:... ; when set, the image is pulled by digest and tag is ignored.
@@ -116,7 +116,7 @@ server:
     # CUEMARKD_SMTP_ADDR: host:port of the relay (smtp.example.com:587).
     addr: ""
     # CUEMARKD_SMTP_FROM: the sender, an RFC 5322 address
-    # ('cueMarkD <media@example.com>'); required with addr.
+    # ('MediaVault <media@example.com>'); required with addr.
     from: ""
     # CUEMARKD_SMTP_USERNAME for SMTP AUTH; goes with password.
     username: ""
@@ -197,14 +197,22 @@ server:
     port: 8080
     annotations: {}
 
-  # GOMEMLIMIT is set to 90% of limits.memory (none without a memory
-  # limit; limits.memory: null removes the default one).
+  # GOMEMLIMIT, the ceiling of the server's Go heap (a quantity such as
+  # 2Gi), set apart from the container's memory limit on purpose: the
+  # search indexes live on the heap, while the artwork and other files the
+  # server reads stay in the page cache, which counts against the
+  # container's limit too. So the limit below is heap plus room for that
+  # cache, and the heap ceiling is this. It may not exceed
+  # limits.memory. Empty: 90% of limits.memory (none without a limit).
+  goMemLimit: 2Gi
+  # requests.memory is sized for the heap; limits.memory for the heap and
+  # the page cache (limits.memory: null removes it).
   resources:
     requests:
       cpu: 100m
-      memory: 128Mi
+      memory: 1Gi
     limits:
-      memory: 512Mi
+      memory: 8Gi
 
   podAnnotations: {}
   podLabels: {}
@@ -222,7 +230,7 @@ worker:
     digest: ""
     pullPolicy: IfNotPresent
 
-  # One cuemarkd talks to the worker Service with ClientIP session affinity
+  # One mediavault talks to the worker Service with ClientIP session affinity
   # (an HLS job lives in one worker process), so extra replicas are warm
   # standbys, not extra capacity. With gpu.enabled each replica requests
   # its own GPU(s): more than one needs gpu.allowMultipleReplicas.
@@ -298,9 +306,14 @@ worker:
   # The worker's scratch directory (CUEMARKD_MEDIA_SCRATCH), an emptyDir.
   # medium: "" (node disk) or Memory (counts against the memory limit, so
   # sizeLimit may not exceed limits.memory).
+  # existingClaim puts it on a claim of yours instead (fast storage: the
+  # node disk an emptyDir uses is wherever the kubelet's directory is);
+  # sizeLimit then still sets the worker's own scratch caps, and medium
+  # must be empty. The worker empties its scratch at every start.
   scratch:
     sizeLimit: 20Gi
     medium: ""
+    existingClaim: ""
 
   gpu:
     enabled: false
@@ -389,7 +402,7 @@ worker:
 #
 # mountBase is an absolute path without . or .. segments; no media mount
 # may be, contain or sit under the chart's own mounts (/data, /scratch,
-# /tmp, /backup, /run/secrets/cuemarkd, /etc/cuemarkd) or a system
+# /tmp, /backup, /run/secrets/mediavault, /etc/mediavault) or a system
 # directory (/proc, /sys, /dev, /etc, /usr, /bin, /sbin, /lib, /lib64,
 # /run, /var/run).
 media:
@@ -420,7 +433,7 @@ persistence:
 # Where the server keeps its database (CUEMARKD_DATABASE).
 #   sqlite:   a file in the data PVC (the default).
 #   postgres: an external PostgreSQL 18 database. The connection URL
-#             (postgres://user:password@host:5432/cuemarkd?sslmode=verify-full)
+#             (postgres://user:password@host:5432/mediavault?sslmode=verify-full)
 #             comes from an existing Secret, mounted as
 #             CUEMARKD_POSTGRES_URL_FILE into the server and the backup job.
 #             The database must exist; the server creates its tables in the
@@ -445,9 +458,9 @@ database:
     pqc: prefer
 
 # ---------------------------------------------------------------- backup
-# A CronJob running `cuemarkd backup --out /backup --keep N`. With
+# A CronJob running `mediavault backup --out /backup --keep N`. With
 # database.type postgres it writes a SQLite file from one consistent
-# snapshot of the database (`cuemarkd restore --from FILE` loads one into an
+# snapshot of the database (`mediavault restore --from FILE` loads one into an
 # empty database of either kind). It mounts the data PVC and is pinned to the server pod's node (pod affinity), since the
 # data PVC is ReadWriteOnce (a ReadWriteOncePod data claim makes the backup
 # job impossible). The server pod also carries the backup claim as an
@@ -531,7 +544,7 @@ networkPolicy:
   # backup job: by CIDR, and/or by NetworkPolicyPeer entries for an
   # in-cluster database, e.g.
   #  - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: db}}
-  #    podSelector: {matchLabels: {cnpg.io/cluster: cuemarkd}}
+  #    podSelector: {matchLabels: {cnpg.io/cluster: mediavault}}
   # One of the two is required with postgres (extraEgress covers only the
   # server, not the backup job).
   postgres:
@@ -541,6 +554,48 @@ networkPolicy:
   # More NetworkPolicyEgressRule entries for the server, e.g. an in-cluster
   # issuer selected by pod labels.
   extraEgress: []
+
+# ---------------------------------------------------------------- front door
+# The strict TLS front door (core/frontdoor: TLS 1.3, X25519MLKEM768,
+# AES-256-GCM, nothing weaker), as a second container in the server's pod
+# with a Service of its own. It reaches the server over the pod's
+# loopback, which is then the server's one trusted proxy. The way in for a
+# single node; an Ingress (below) is the other, with whatever TLS the
+# controller speaks.
+frontdoor:
+  enabled: false
+  image:
+    repository: ghcr.io/it-is-i-lobster-tail/mediavault-frontdoor
+    # Defaults to the chart's appVersion.
+    tag: ""
+    digest: ""
+    pullPolicy: IfNotPresent
+  # Required when enabled: a Secret whose key holds the PEM bundle (ECDSA
+  # P-256 leaf, its chain, then the key).
+  tls:
+    existingSecret: ""
+    key: bundle.pem
+  service:
+    type: LoadBalancer
+    port: 443
+    # Local keeps the client's address (what the per-IP limits and the
+    # refusal log need); Cluster reaches the pod from every node but
+    # shows a node address instead.
+    externalTrafficPolicy: Local
+    annotations: {}
+  # NetworkPolicyPeer entries allowed to reach the front door's port, when
+  # the server's policy is on. Everyone: it is the public door.
+  allowFrom:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+    - ipBlock:
+        cidr: ::/0
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
 
 # ---------------------------------------------------------------- ingress
 ingress:

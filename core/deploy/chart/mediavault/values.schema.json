@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "cuemarkd chart values",
+  "title": "mediavault chart values",
   "type": "object",
   "additionalProperties": false,
   "definitions": {
@@ -228,7 +228,7 @@
       "anyOf": [
         {
           "type": "string",
-          "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)?$"
+          "pattern": "^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|\u00b5s|\u03bcs|ms|s|m|h))+)?$"
         },
         {
           "type": "integer",
@@ -316,7 +316,7 @@
         "string",
         "integer"
       ],
-      "description": "any new value restarts the server and worker pods (pod annotation cuemarkd/rollout-token)"
+      "description": "any new value restarts the server and worker pods (pod annotation mediavault/rollout-token)"
     },
     "server": {
       "type": "object",
@@ -333,6 +333,12 @@
         "serverName": {
           "type": "string",
           "maxLength": 100
+        },
+        "goMemLimit": {
+          "type": [
+            "string",
+            "integer"
+          ]
         },
         "logLevel": {
           "enum": [
@@ -776,6 +782,9 @@
                 "",
                 "Memory"
               ]
+            },
+            "existingClaim": {
+              "type": "string"
             }
           }
         },
@@ -1246,6 +1255,84 @@
         "enabled",
         "path",
         "pathType"
+      ]
+    },
+    "frontdoor": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "image": {
+          "$ref": "#/definitions/image"
+        },
+        "tls": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "existingSecret": {
+              "type": "string"
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "existingSecret",
+            "key"
+          ]
+        },
+        "service": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "enum": [
+                "ClusterIP",
+                "NodePort",
+                "LoadBalancer"
+              ]
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "externalTrafficPolicy": {
+              "enum": [
+                "Local",
+                "Cluster"
+              ]
+            },
+            "annotations": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "type",
+            "port",
+            "externalTrafficPolicy"
+          ]
+        },
+        "allowFrom": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "resources": {
+          "$ref": "#/definitions/resources"
+        }
+      },
+      "required": [
+        "enabled",
+        "image",
+        "tls",
+        "service",
+        "allowFrom",
+        "resources"
       ]
     }
   },

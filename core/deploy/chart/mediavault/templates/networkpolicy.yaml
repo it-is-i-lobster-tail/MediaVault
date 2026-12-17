@@ -6,14 +6,14 @@
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: {{ printf "%s-default-deny" (include "cuemarkd.fullname" .) | quote }}
+  name: {{ printf "%s-default-deny" (include "mediavault.fullname" .) | quote }}
   namespace: {{ .Release.Namespace | quote }}
   labels:
-    {{- include "cuemarkd.labels" (dict "ctx" $ "component" "server") | nindent 4 }}
+    {{- include "mediavault.labels" (dict "ctx" $ "component" "server") | nindent 4 }}
 spec:
   podSelector:
     matchLabels:
-      {{- include "cuemarkd.releaseSelector" . | nindent 6 }}
+      {{- include "mediavault.releaseSelector" . | nindent 6 }}
     {{- if not $np.enabled }}
     matchExpressions:
       - key: app.kubernetes.io/component
@@ -30,14 +30,14 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: {{ include "cuemarkd.fullname" . | quote }}
+  name: {{ include "mediavault.fullname" . | quote }}
   namespace: {{ .Release.Namespace | quote }}
   labels:
-    {{- include "cuemarkd.labels" (dict "ctx" $ "component" "server") | nindent 4 }}
+    {{- include "mediavault.labels" (dict "ctx" $ "component" "server") | nindent 4 }}
 spec:
   podSelector:
     matchLabels:
-      {{- include "cuemarkd.selectorLabels" (dict "ctx" $ "component" "server") | nindent 6 }}
+      {{- include "mediavault.selectorLabels" (dict "ctx" $ "component" "server") | nindent 6 }}
   policyTypes:
     - Ingress
     - Egress
@@ -50,13 +50,24 @@ spec:
   {{- $from = append $from $peer }}
   {{- end }}
   {{- $from = concat $from ($np.extraIngressFrom | default list) }}
-  {{- if $from }}
+  {{- $fd := .Values.frontdoor }}
+  {{- if or $from $fd.enabled }}
   ingress:
+    {{- if $from }}
     - from:
         {{- toYaml $from | nindent 8 }}
       ports:
         - port: http
           protocol: TCP
+    {{- end }}
+    {{- if $fd.enabled }}
+    # The front door, the public way in.
+    - from:
+        {{- toYaml $fd.allowFrom | nindent 8 }}
+      ports:
+        - port: https
+          protocol: TCP
+    {{- end }}
   {{- else }}
   ingress: []
   {{- end }}
@@ -64,11 +75,11 @@ spec:
     - to:
         - podSelector:
             matchLabels:
-              {{- include "cuemarkd.selectorLabels" (dict "ctx" $ "component" "media") | nindent 14 }}
+              {{- include "mediavault.selectorLabels" (dict "ctx" $ "component" "media") | nindent 14 }}
       ports:
         - port: {{ int .Values.worker.port }}
           protocol: TCP
-    {{- include "cuemarkd.dnsEgress" . | nindent 4 }}
+    {{- include "mediavault.dnsEgress" . | nindent 4 }}
     {{- range $name, $dest := dict "oidc" $np.oidc "smtp" $np.smtp }}
     {{- if $dest.cidrs }}
     # {{ $name }}
@@ -84,7 +95,7 @@ spec:
         {{- end }}
     {{- end }}
     {{- end }}
-    {{- with include "cuemarkd.postgresEgress" . }}
+    {{- with include "mediavault.postgresEgress" . }}
     {{- . | nindent 4 }}
     {{- end }}
     {{- with $np.extraEgress }}
@@ -99,21 +110,21 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: {{ include "cuemarkd.backupName" . | quote }}
+  name: {{ include "mediavault.backupName" . | quote }}
   namespace: {{ .Release.Namespace | quote }}
   labels:
-    {{- include "cuemarkd.labels" (dict "ctx" $ "component" "backup") | nindent 4 }}
+    {{- include "mediavault.labels" (dict "ctx" $ "component" "backup") | nindent 4 }}
 spec:
   podSelector:
     matchLabels:
-      {{- include "cuemarkd.selectorLabels" (dict "ctx" $ "component" "backup") | nindent 6 }}
+      {{- include "mediavault.selectorLabels" (dict "ctx" $ "component" "backup") | nindent 6 }}
   policyTypes:
     - Ingress
     - Egress
   ingress: []
   egress:
-    {{- include "cuemarkd.dnsEgress" . | nindent 4 }}
-    {{- include "cuemarkd.postgresEgress" . | nindent 4 }}
+    {{- include "mediavault.dnsEgress" . | nindent 4 }}
+    {{- include "mediavault.postgresEgress" . | nindent 4 }}
 {{- end }}
 ---
 # The worker: in from the server's pods on the worker port only; no egress
@@ -121,14 +132,14 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: {{ include "cuemarkd.workerName" . | quote }}
+  name: {{ include "mediavault.workerName" . | quote }}
   namespace: {{ .Release.Namespace | quote }}
   labels:
-    {{- include "cuemarkd.labels" (dict "ctx" $ "component" "media") | nindent 4 }}
+    {{- include "mediavault.labels" (dict "ctx" $ "component" "media") | nindent 4 }}
 spec:
   podSelector:
     matchLabels:
-      {{- include "cuemarkd.selectorLabels" (dict "ctx" $ "component" "media") | nindent 6 }}
+      {{- include "mediavault.selectorLabels" (dict "ctx" $ "component" "media") | nindent 6 }}
   policyTypes:
     - Ingress
     - Egress
@@ -136,7 +147,7 @@ spec:
     - from:
         - podSelector:
             matchLabels:
-              {{- include "cuemarkd.selectorLabels" (dict "ctx" $ "component" "server") | nindent 14 }}
+              {{- include "mediavault.selectorLabels" (dict "ctx" $ "component" "server") | nindent 14 }}
       ports:
         - port: worker
           protocol: TCP

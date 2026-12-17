@@ -1,7 +1,7 @@
 {{/*
 The hardened pod spec every workload of the chart uses: non-root 65532,
 RuntimeDefault seccomp, no service-account token, no service links, and the
-caller's containers (each with cuemarkd.containerSecurityContext) and
+caller's containers (each with mediavault.containerSecurityContext) and
 volumes. Kept in one template so it can move to a shared library chart.
 
 Call with (dict "ctx" $ "p" (dict
@@ -10,7 +10,7 @@ Call with (dict "ctx" $ "p" (dict
   "supplementalGroups" [] "priorityClassName" "" "restartPolicy" ""
   "terminationGracePeriodSeconds" n))
 */}}
-{{- define "cuemarkd.podSpec" -}}
+{{- define "mediavault.podSpec" -}}
 {{- $p := .p -}}
 serviceAccountName: {{ $p.serviceAccountName | quote }}
 automountServiceAccountToken: false

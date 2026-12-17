@@ -3,10 +3,10 @@
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: {{ include "cuemarkd.dataClaim" . | quote }}
+  name: {{ include "mediavault.dataClaim" . | quote }}
   namespace: {{ .Release.Namespace | quote }}
   labels:
-    {{- include "cuemarkd.labels" (dict "ctx" $ "component" "server") | nindent 4 }}
+    {{- include "mediavault.labels" (dict "ctx" $ "component" "server") | nindent 4 }}
   {{- if or $d.keep $d.annotations }}
   annotations:
     {{- if $d.keep }}

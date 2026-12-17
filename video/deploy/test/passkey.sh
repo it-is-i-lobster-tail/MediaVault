@@ -27,7 +27,7 @@
 # and plain http to a non-loopback address is refused at start-up.
 set -euo pipefail
 
-SERVER_IMAGE=${1:-cuemarkd:dev}
+SERVER_IMAGE=${1:-mediavault:dev}
 cd "$(dirname "$0")/../.."
 
 P=cmpasskey-$$
@@ -105,11 +105,11 @@ docker run --rm --network "container:$P-backend" "${harden[@]}" -v "$P-data:/dat
 docker run -d --name "$P-server" --network "container:$P-backend" "${harden[@]}" \
 	-v "$P-data:/data" -v "$P-shared:/shared:ro" "${server_env[@]}" "$SERVER_IMAGE" >/dev/null
 for _ in $(seq 60); do
-	docker exec "$P-server" /cuemarkd healthcheck >/dev/null 2>&1 && break
+	docker exec "$P-server" /mediavault healthcheck >/dev/null 2>&1 && break
 	[ "$(docker inspect -f '{{.State.Running}}' "$P-server")" = true ] || fail "the server exited"
 	sleep 0.5
 done
-docker exec "$P-server" /cuemarkd healthcheck >/dev/null 2>&1 || fail "the server is not healthy"
+docker exec "$P-server" /mediavault healthcheck >/dev/null 2>&1 || fail "the server is not healthy"
 grep -q '"passkeys enabled".*"rp_id":"cuemarkd.test"' <<<"$(logs "$P-server")" || fail "the server did not enable passkeys for $HOST"
 
 step "TLS proxy as $HOST and $OTHER"
@@ -208,7 +208,7 @@ echo "CUEMARKD_PUBLIC_URL=http://$IP:8080 refused at start-up (exit $rc)"
 docker run -d --name "$P-ipserver" --network "container:$P-ipholder" "${harden[@]}" -v "$P-data2:/data" "${ip_env[@]}" \
 	-e CUEMARKD_PUBLIC_URL="https://$IP" "$SERVER_IMAGE" >/dev/null
 for _ in $(seq 60); do
-	docker exec "$P-ipserver" /cuemarkd healthcheck >/dev/null 2>&1 && break
+	docker exec "$P-ipserver" /mediavault healthcheck >/dev/null 2>&1 && break
 	sleep 0.5
 done
 [ "$(ctl --server "http://$IP:8080" --json server info | jget sign_in.passkey)" = false ] || fail "https://$IP reports passkeys on"
