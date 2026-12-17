@@ -614,7 +614,7 @@ the host's Docker through its socket; the script re-runs itself there, so
 nothing is installed on the host. It:
 
 1. builds the current images and the "previous release" (`PREV_REF`, else
-   the newest `v*` tag, else the merge base with `main`), installed with
+   the newest `v*` tag, else HEAD until one exists), installed with
    its own chart and images when its tree has them; otherwise its images
    run under the current chart and the script says the upgrade covered
    images only, or was vacuous when the previous release is HEAD,

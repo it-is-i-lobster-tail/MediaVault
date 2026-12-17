@@ -913,7 +913,7 @@ go forward, a database from a newer binary is refused at open, back up
 first. `deploy/test/kind.sh` is the proof of all this on a cluster on
 Calico (kindnet passes DNS and pod-to-own-node traffic whatever the
 policy): it installs the previous release (the newest `v*` tag, else the
-merge base with main) with its own chart and images when its tree has
+branch itself until one exists) with its own chart and images when its tree has
 them, else main's images under the current chart, and upgrades to the
 branch, saying when the upgrade covered images only or was vacuous and
 whether it migrated the schema, then checks the watcher on the node.
