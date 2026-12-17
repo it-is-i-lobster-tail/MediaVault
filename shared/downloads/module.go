@@ -14,19 +14,6 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/media/audiotranscode"
 )
 
-const schema = `
-CREATE TABLE downloads(id TEXT PRIMARY KEY,account TEXT NOT NULL REFERENCES accounts,device TEXT NOT NULL REFERENCES devices,kind TEXT NOT NULL,item_id TEXT NOT NULL,
- profile TEXT NOT NULL,state TEXT NOT NULL,revision TEXT NOT NULL,created_ns INTEGER NOT NULL,updated_ns INTEGER NOT NULL);
-CREATE INDEX downloads_by_device ON downloads(device,kind,item_id,profile);
-CREATE INDEX downloads_by_account ON downloads(account,created_ns);
-CREATE TABLE download_files(id TEXT PRIMARY KEY,download_id TEXT NOT NULL REFERENCES downloads ON DELETE CASCADE,ordinal INTEGER NOT NULL,kind TEXT NOT NULL,
- media_kind TEXT NOT NULL,item_id TEXT NOT NULL,library_id TEXT NOT NULL,source_digest TEXT NOT NULL,profile TEXT NOT NULL,codec TEXT NOT NULL,container TEXT NOT NULL,
- mime TEXT NOT NULL,bitrate_kbps INTEGER NOT NULL,estimated_bytes INTEGER NOT NULL,cache_key TEXT NOT NULL,
- state TEXT NOT NULL CHECK(state IN ('queued','transcoding','ready','failed','stale')),failure_code TEXT NOT NULL DEFAULT '',bytes INTEGER NOT NULL DEFAULT 0,
- sha256 TEXT NOT NULL DEFAULT '',confirmed_ns INTEGER NOT NULL DEFAULT 0,UNIQUE(download_id,ordinal));
-CREATE INDEX download_files_by_key ON download_files(cache_key);
-`
-
 // Module implements core.Module, core.ProfileServer, core.DeviceObserver
 // and core.Closer.
 type Module struct {
@@ -48,12 +35,6 @@ func New() *Module { return &Module{} }
 func NewWithRunner(f func() audiotranscode.Runner) *Module { return &Module{newRunner: f} }
 
 func (m *Module) Name() string { return "downloads" }
-
-func (m *Module) Migrations() []core.Migration {
-	return []core.Migration{{Version: 1, Name: "baseline", SQL: audiotranscode.SchemaSQL + schema},
-		{Version: 2, Name: "episode edition", SQL: "ALTER TABLE download_files ADD COLUMN edition_id TEXT NOT NULL DEFAULT '';"},
-		{Version: 3, Name: "transcode policy", SQL: "CREATE TABLE transcode_policy(id INTEGER PRIMARY KEY CHECK(id=1),revision TEXT NOT NULL,body TEXT NOT NULL);"}}
-}
 
 func (m *Module) Open(app *core.App) error {
 	m.app = app
@@ -117,7 +98,7 @@ func (m *Module) Register(r *core.Router) {
 // DeviceRevoked clears the device's holdings inside the revocation
 // transaction and drops their transcode holds.
 func (m *Module) DeviceRevoked(ctx context.Context, tx *sql.Tx, device string) error {
-	rows, e := tx.QueryContext(ctx, "SELECT f.id FROM download_files f JOIN downloads d ON d.id=f.download_id WHERE d.device=?", device)
+	rows, e := tx.QueryContext(ctx, "SELECT f.id FROM download_files f JOIN audio_downloads d ON d.id=f.download_id WHERE d.device=?", device)
 	if e != nil {
 		return e
 	}
@@ -134,7 +115,7 @@ func (m *Module) DeviceRevoked(ctx context.Context, tx *sql.Tx, device string) e
 	if e = rows.Err(); e != nil {
 		return e
 	}
-	if _, e = tx.ExecContext(ctx, "DELETE FROM downloads WHERE device=?", device); e != nil {
+	if _, e = tx.ExecContext(ctx, "DELETE FROM audio_downloads WHERE device=?", device); e != nil {
 		return e
 	}
 	// Holds are released after this transaction (releasing writes to the

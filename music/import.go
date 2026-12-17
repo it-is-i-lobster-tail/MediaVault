@@ -286,7 +286,7 @@ func (m *Module) importManifest(ctx context.Context, lib string, status *string)
 			return e
 		}
 		if primary {
-			if _, e = tx.ExecContext(ctx, `INSERT INTO scans(library_id,generation,digest,accepted_ns,files,errors,media_kind) VALUES(?,?,?,?,?,?,'music') ON CONFLICT(library_id) DO UPDATE SET generation=excluded.generation,digest=excluded.digest,accepted_ns=excluded.accepted_ns,files=excluded.files,errors=excluded.errors,media_kind=excluded.media_kind`,
+			if _, e = tx.ExecContext(ctx, `INSERT INTO audio_scans(library_id,generation,digest,accepted_ns,files,errors,media_kind) VALUES(?,?,?,?,?,?,'music') ON CONFLICT(library_id) DO UPDATE SET generation=excluded.generation,digest=excluded.digest,accepted_ns=excluded.accepted_ns,files=excluded.files,errors=excluded.errors,media_kind=excluded.media_kind`,
 				lib, mf.Generation, manifestDigest, time.Now().UnixNano(), len(mf.Tracks), len(mf.Errors)); e != nil {
 				return e
 			}

@@ -97,7 +97,7 @@ func refresh(ctx context.Context, tx *sql.Tx, id string) error {
 	if e := tx.QueryRowContext(ctx, aggregateSQL, id).Scan(&state); e != nil {
 		return e
 	}
-	_, e := tx.ExecContext(ctx, "UPDATE downloads SET state=?,revision=?,updated_ns=? WHERE id=?", state, core.NewID(), time.Now().UnixNano(), id)
+	_, e := tx.ExecContext(ctx, "UPDATE audio_downloads SET state=?,revision=?,updated_ns=? WHERE id=?", state, core.NewID(), time.Now().UnixNano(), id)
 	return e
 }
 
@@ -194,7 +194,7 @@ func (m *Module) jobChanged(key string) {
 // are requeued) and ready, unconfirmed files pin their entries.
 func (m *Module) resume(ctx context.Context) {
 	rows, e := m.app.Read().QueryContext(ctx, `SELECT f.id,d.account,f.media_kind,f.item_id,f.source_digest,f.profile,f.cache_key,f.state,f.confirmed_ns
- FROM download_files f JOIN downloads d ON d.id=f.download_id WHERE f.cache_key!='' AND f.state IN ('queued','transcoding','ready')`)
+ FROM download_files f JOIN audio_downloads d ON d.id=f.download_id WHERE f.cache_key!='' AND f.state IN ('queued','transcoding','ready')`)
 	if e != nil {
 		return
 	}

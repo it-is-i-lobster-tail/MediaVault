@@ -14,7 +14,7 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
 	"github.com/it-is-i-lobster-tail/mediavault/audio/core/coretest"
-	"github.com/it-is-i-lobster-tail/mediavault/podcasts/feed"
+	podfeed "github.com/it-is-i-lobster-tail/mediavault/podcasts/feed"
 )
 
 type testApp struct {

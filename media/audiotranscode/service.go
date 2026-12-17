@@ -14,16 +14,8 @@ import (
 	"sync"
 	"time"
 
-
 	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
 )
-
-// SchemaSQL creates the transcode tables. internal/downloads includes it in
-// its migrations because the transcode package is not a core.Module.
-const SchemaSQL = `
-CREATE TABLE transcode_sources(digest TEXT PRIMARY KEY,info TEXT NOT NULL,probed_ns INTEGER NOT NULL);
-CREATE TABLE transcode_jobs(key TEXT PRIMARY KEY,kind TEXT NOT NULL,media_id TEXT NOT NULL,account TEXT NOT NULL,profile TEXT NOT NULL,source_digest TEXT NOT NULL,priority INTEGER NOT NULL,created_ns INTEGER NOT NULL);
-`
 
 // Priority orders cache jobs. Live streams are not jobs: they have their own
 // admission (Settings.LiveStreams) and run un-niced, so a download backlog

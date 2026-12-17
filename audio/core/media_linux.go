@@ -1,9 +1,10 @@
 package core
 
 import (
-	"golang.org/x/sys/unix"
 	"os"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 type fileStamp struct {

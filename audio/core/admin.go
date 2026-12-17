@@ -1,7 +1,6 @@
 package core
 
 import (
-	"context"
 	"database/sql"
 	"encoding/base64"
 	"errors"
@@ -13,114 +12,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
-
-	"github.com/it-is-i-lobster-tail/mediavault/shared/transport"
 )
 
-func (a *App) enroll(w http.ResponseWriter, r *http.Request, p Principal) error {
-	var v Enrollment
-	if e := DecodeBody(r, &v); e != nil {
-		return e
-	}
-	// Listener devices carry device URIs; operators the operator or console
-	// form (or, before root separation, the legacy device form).
-	if !HashPattern.MatchString(v.Fingerprint) || !LabelPattern.MatchString(v.AccountID) ||
-		!(v.Role == "listener" && transport.IsDevice(v.URI) || v.Role == "operator" && IsOperatorURI(v.URI)) {
-		return ErrInvalid
-	}
-	ctx := r.Context()
-	did, aid := NewID(), NewID()
-	e := a.Write(ctx, func(tx *sql.Tx) error {
-		if e := Alive(ctx, tx, p); e != nil {
-			return e
-		}
-		if _, e := tx.ExecContext(ctx, "INSERT INTO accounts VALUES(?,?) ON CONFLICT(id) DO NOTHING", v.AccountID, v.Role); e != nil {
-			return e
-		}
-		var role string
-		if e := tx.QueryRowContext(ctx, "SELECT role FROM accounts WHERE id=?", v.AccountID).Scan(&role); e != nil {
-			return e
-		}
-		if role != v.Role {
-			return Problem{409, "account_role_mismatch"}
-		}
-		if e := insertDevice(ctx, tx, did, v.URI, v.Fingerprint, v.AccountID, "manual"); e != nil {
-			return e
-		}
-		return Audit(ctx, tx, aid, p.AccountID, "enroll", did)
-	})
-	if e != nil {
-		return e
-	}
-	JSON(w, 201, map[string]string{"device_id": did, "account_id": v.AccountID, "audit_id": aid})
-	return nil
-}
-
-// OtherOperators counts the active operator devices, other than exceptDevice
-// and outside exceptAccount, that a person can administer with: the device's
-// account is enabled and the device is not an admin-console identity (the
-// console acts for an operator but cannot recover a locked-out server).
-func OtherOperators(ctx context.Context, tx *sql.Tx, exceptAccount, exceptDevice string) (int, error) {
-	var n int
-	e := tx.QueryRowContext(ctx, `SELECT count(*) FROM devices d JOIN accounts a ON a.id=d.account_id
- LEFT JOIN account_profiles ap ON ap.account_id=a.id
- WHERE d.active=1 AND a.role='operator' AND coalesce(ap.disabled,0)=0
-   AND d.uri NOT LIKE 'urn:neptone:console:%' AND d.id<>? AND a.id<>?`, exceptDevice, exceptAccount).Scan(&n)
-	return n, e
-}
-
-func (a *App) revoke(w http.ResponseWriter, r *http.Request, p Principal) error {
-	ctx := r.Context()
-	target, aid := r.PathValue("id"), NewID()
-	// Serializes stream admission against the revocation commit.
-	a.streams.Lock()
-	defer a.streams.Unlock()
-	e := a.Write(ctx, func(tx *sql.Tx) error {
-		if e := Alive(ctx, tx, p); e != nil {
-			return e
-		}
-		if target == p.DeviceID {
-			// An operator (or the console) must not revoke the credential it
-			// is using: that is a self-lockout, not an administrative act.
-			return Problem{409, "self_lockout"}
-		}
-		var role, uri string
-		if e := tx.QueryRowContext(ctx, `SELECT a.role,d.uri FROM devices d JOIN accounts a ON a.id=d.account_id WHERE d.id=? AND d.active=1`, target).Scan(&role, &uri); e != nil {
-			return e
-		}
-		if role == "operator" && !transport.IsConsole(uri) {
-			n, e := OtherOperators(ctx, tx, "", target)
-			if e != nil {
-				return e
-			}
-			if n == 0 {
-				return Problem{409, "last_operator"}
-			}
-		}
-		if _, e := tx.ExecContext(ctx, "UPDATE devices SET active=0 WHERE id=?", target); e != nil {
-			return e
-		}
-		// A pending renewal key stays recorded (device inactive, so it cannot
-		// authenticate) and therefore can never be bound again, like the
-		// revoked current key.
-		for _, m := range a.modules {
-			if o, ok := m.(DeviceObserver); ok {
-				if e := o.DeviceRevoked(ctx, tx, target); e != nil {
-					return e
-				}
-			}
-		}
-		return Audit(ctx, tx, aid, p.AccountID, "revoke", target)
-	})
-	if e != nil {
-		return a.AuditRefusal(ctx, p.AccountID, target, e)
-	}
-	for _, cancel := range a.active[target] {
-		cancel()
-	}
-	JSON(w, 200, map[string]string{"audit_id": aid})
-	return nil
-}
 func (a *App) setGrants(w http.ResponseWriter, r *http.Request, p Principal) error {
 	var v struct {
 		Libraries []string `json:"libraries"`
@@ -148,10 +41,10 @@ func (a *App) setGrants(w http.ResponseWriter, r *http.Request, p Principal) err
 			return e
 		}
 		var one int
-		if e := tx.QueryRowContext(ctx, "SELECT 1 FROM accounts WHERE id=?", account).Scan(&one); e != nil {
+		if e := tx.QueryRowContext(ctx, "SELECT 1 FROM users WHERE id=?", account).Scan(&one); e != nil {
 			return e
 		}
-		rows, e := tx.QueryContext(ctx, "SELECT id FROM devices WHERE account_id=? AND active=1", account)
+		rows, e := tx.QueryContext(ctx, "SELECT id FROM devices WHERE user_id=?", account)
 		if e != nil {
 			return e
 		}
@@ -197,7 +90,7 @@ func (a *App) scans(w http.ResponseWriter, r *http.Request, p Principal) error {
 		var generation, at int64
 		var digest string
 		var files, errs int
-		e := a.rd.QueryRowContext(r.Context(), "SELECT generation,digest,accepted_ns,files,errors FROM scans WHERE library_id=?", lib).Scan(&generation, &digest, &at, &files, &errs)
+		e := a.db.QueryRowContext(r.Context(), "SELECT generation,digest,accepted_ns,files,errors FROM audio_scans WHERE library_id=?", lib).Scan(&generation, &digest, &at, &files, &errs)
 		if e != nil && !errors.Is(e, sql.ErrNoRows) {
 			return e
 		}
@@ -242,20 +135,15 @@ func (a *App) scans(w http.ResponseWriter, r *http.Request, p Principal) error {
 	return nil
 }
 func (a *App) status(w http.ResponseWriter, r *http.Request, p Principal) error {
-	at := a.backupAt.Load()
-	var age any
-	if at > 0 {
-		age = time.Now().Unix() - at
-	}
 	a.streams.Lock()
 	n := a.streamCount
 	a.streams.Unlock()
-	JSON(w, 200, map[string]any{"schema": a.schema, "backup_age_seconds": age, "certificate_expiry_unix": a.certExpiry.Load(), "issuing_ca_expiry_unix": a.issuerExpiry.Load(), "state_free_bytes": FreeBytes(a.C.StateDir), "backup_free_bytes": FreeBytes(a.C.BackupDir), "denied_requests": a.Metrics.Denied.Load(), "progress_conflicts": a.Metrics.Conflicts.Load(), "stream_write_failures": a.Metrics.StreamStalls.Load(), "active_streams": n})
+	JSON(w, 200, map[string]any{"state_free_bytes": FreeBytes(a.C.StateDir), "denied_requests": a.Metrics.Denied.Load(), "progress_conflicts": a.Metrics.Conflicts.Load(), "stream_write_failures": a.Metrics.StreamStalls.Load(), "active_streams": n})
 	return nil
 }
 
 func (a *App) libraries(w http.ResponseWriter, r *http.Request, p Principal) error {
-	rows, e := a.rd.QueryContext(r.Context(), "SELECT library_id FROM grants WHERE account_id=? ORDER BY library_id", p.AccountID)
+	rows, e := a.db.QueryContext(r.Context(), "SELECT library_id FROM grants WHERE account_id=? ORDER BY library_id", p.AccountID)
 	if e != nil {
 		return e
 	}
@@ -292,10 +180,7 @@ func (a *App) registerCore(rt *Router) {
 	rt.Handle("GET", "/admin/scans", AdminOnly, a.scans)
 	rt.Handle("GET", "/admin/status", AdminOnly, a.status)
 	rt.Handle("GET", "/admin/metrics", AdminOnly, a.metrics)
-	rt.Handle("GET", "/admin/security", AdminOnly, a.security)
 	rt.Handle("GET", "/admin/system", AdminOnly, a.system)
-	rt.Handle("POST", "/admin/devices", AdminOnly, a.enroll)
-	rt.Handle("DELETE", "/admin/devices/{id}", AdminOnly, a.revoke)
 	rt.Handle("PUT", "/admin/accounts/{id}/grants", AdminOnly, a.setGrants)
 	rt.Handle("GET", "/admin/audit", AdminOnly, a.audit)
 }
@@ -336,7 +221,7 @@ func (a *App) audit(w http.ResponseWriter, r *http.Request, p Principal) error {
 	}
 	// audit_by_time serves the ordering and the cursor; q is matched with
 	// Unicode simple lower-casing on both sides (Fold / neptone_fold).
-	rows, e := a.rd.QueryContext(r.Context(), `SELECT id,actor,operation,target,created,session FROM audit INDEXED BY audit_by_time
+	rows, e := a.db.QueryContext(r.Context(), `SELECT id,actor,operation,target,created FROM audit INDEXED BY audit_by_time
  WHERE (created<? OR (created=? AND id<?))
    AND (?='' OR instr(neptone_fold(actor),?)>0 OR instr(neptone_fold(operation),?)>0 OR instr(neptone_fold(target),?)>0 OR session=?)
  ORDER BY created DESC, id DESC LIMIT ?`, afterAt, afterAt, afterID, q, q, q, q, q, limit+1)

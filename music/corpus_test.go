@@ -45,7 +45,7 @@ func TestCorpus(t *testing.T) {
 	f.App.C.LibraryKinds = map[string]string{id: core.KindMusic}
 	f.App.C.FFmpeg = ffmpeg
 	if e := f.App.Write(context.Background(), func(tx *sql.Tx) error {
-		_, e := tx.Exec("INSERT INTO libraries(id) VALUES(?)", id)
+		_, e := tx.Exec("INSERT INTO audio_libraries(id) VALUES(?)", id)
 		return e
 	}); e != nil {
 		t.Fatal(e)

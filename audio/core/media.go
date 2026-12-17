@@ -260,7 +260,7 @@ func (a *App) UnlockStreams() { a.streams.Unlock() }
 func (a *App) AdmitStream(w http.ResponseWriter, r *http.Request, p Principal, check func(ctx context.Context) (release func(), err error)) (context.Context, func(), error) {
 	ctx, cancel := context.WithDeadline(r.Context(), p.Expiry)
 	a.streams.Lock()
-	if e := Alive(ctx, a.rd, p); e != nil {
+	if e := Alive(ctx, a.db, p); e != nil {
 		a.streams.Unlock()
 		cancel()
 		return nil, nil, e

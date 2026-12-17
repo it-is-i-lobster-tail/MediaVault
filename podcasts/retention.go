@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -128,57 +127,6 @@ func (m *Module) reconcilePodcasts(ctx context.Context) error {
 		f.Close()
 	}
 	return nil
-}
-
-type backupBlob struct {
-	Library string `json:"library"`
-	Digest  string `json:"digest"`
-	Bytes   int64  `json:"bytes"`
-}
-
-func backupPodcastFiles(ctx context.Context, cfg *core.PodcastConfig, db *sql.DB, stage string) ([]backupBlob, error) {
-	out := []backupBlob{}
-	// A snapshot taken before the podcast tables existed has no blobs.
-	var tables int
-	if e := db.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='podcast_blobs'").Scan(&tables); e != nil || tables == 0 {
-		return out, e
-	}
-	r, e := db.QueryContext(ctx, "SELECT library,digest,size FROM podcast_blobs WHERE present=1 ORDER BY library,digest")
-	if e != nil {
-		return nil, e
-	}
-	defer r.Close()
-	var root *os.Root
-	for r.Next() {
-		if cfg == nil {
-			return nil, fmt.Errorf("%w: podcast store must remain mounted for backup", core.ErrBackupFilesUnavailable)
-		}
-		if root == nil {
-			root, e = os.OpenRoot(cfg.Store)
-			if e != nil {
-				return nil, e
-			}
-			defer root.Close()
-		}
-		var b backupBlob
-		if e = r.Scan(&b.Library, &b.Digest, &b.Bytes); e != nil {
-			return nil, e
-		}
-		dir := filepath.Join(stage, "podcast-media", b.Library)
-		if e = os.MkdirAll(dir, 0700); e != nil {
-			return nil, e
-		}
-		if _, e = copyPodcastFile(ctx, root, filepath.Join(b.Library, b.Digest), filepath.Join(dir, b.Digest), b.Digest, b.Bytes); e != nil {
-			return nil, e
-		}
-		out = append(out, b)
-	}
-	if len(out) > 0 {
-		if e = core.SyncDir(filepath.Join(stage, "podcast-media")); e != nil {
-			return nil, e
-		}
-	}
-	return out, r.Err()
 }
 
 // Conservative retention: only online copies still present in the latest catalog, played

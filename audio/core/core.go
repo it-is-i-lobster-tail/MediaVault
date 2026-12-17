@@ -9,17 +9,14 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"net/url"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/shared/transport"
-	_ "modernc.org/sqlite"
+	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 )
 
 func Decode(r io.Reader, v any, limit int64) error {
@@ -60,120 +57,16 @@ func ValidID(s string) bool {
 	return e == nil
 }
 
-// DSN builds the SQLite DSN used for every handle (mode rw, ro or rwc).
-func DSN(path, mode string) string {
-	u := url.URL{Scheme: "file", Path: path}
-	q := u.Query()
-	q.Set("mode", mode)
-	q.Add("_pragma", "foreign_keys(1)")
-	q.Add("_pragma", "busy_timeout(5000)")
-	q.Add("_pragma", "synchronous(FULL)")
-	u.RawQuery = q.Encode()
-	return u.String()
-}
-
-type Enrollment struct {
-	URI         string `json:"uri"`
-	Fingerprint string `json:"fingerprint"`
-	AccountID   string `json:"account_id"`
-	Role        string `json:"role"`
-}
-
-func migrationSets(mods []Module) []MigrationSet {
-	sets := []MigrationSet{{CoreModule, Migrations()}}
-	for _, m := range mods {
-		sets = append(sets, MigrationSet{m.Name(), m.Migrations()})
-	}
-	return sets
-}
-
-// Initialize creates the database with every migration and the bootstrap operator.
-func Initialize(c Config, mods ...Module) error {
-	if c.BootstrapFile == "" {
-		return errors.New("bootstrap file required")
-	}
-	f, e := os.Open(c.BootstrapFile)
-	if e != nil {
-		return e
-	}
-	var b Enrollment
-	e = Decode(f, &b, 4096)
-	f.Close()
-	if e != nil {
-		return e
-	}
-	if !IsOperatorURI(b.URI) || !HashPattern.MatchString(b.Fingerprint) || !LabelPattern.MatchString(b.AccountID) || b.Role != "operator" {
-		return errors.New("invalid operator enrollment")
-	}
-	lock, e := acquire(c.StateDir)
-	if e != nil {
-		return e
-	}
-	defer lock.Close()
-	p := filepath.Join(c.StateDir, "neptone.db")
-	f, e = os.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if e != nil {
-		return e
-	}
-	f.Close()
-	ok := false
-	defer func() {
-		if !ok {
-			for _, s := range []string{"", "-wal", "-shm", "-journal"} {
-				_ = os.Remove(p + s)
-			}
-		}
-	}()
-	db, e := sql.Open("sqlite", DSN(p, "rw"))
-	if e != nil {
-		return e
-	}
-	defer db.Close()
-	db.SetMaxOpenConns(1)
-	ctx := context.Background()
-	sets := migrationSets(mods)
-	if e = validateSets(sets); e != nil {
-		return e
-	}
-	// Schema and bootstrap rows commit together; any failure removes the file.
-	if e = writeTx(ctx, db, func(tx *sql.Tx) error {
-		if e := migrateTx(ctx, tx, sets, func(string, Migration) {}); e != nil {
-			return e
-		}
-		return bootstrap(tx, c, b)
-	}); e != nil {
-		return e
-	}
-	ok = true
-	return nil
-}
-
-func bootstrap(tx *sql.Tx, c Config, b Enrollment) error {
-	for lib := range c.Libraries {
-		if _, e := tx.Exec("INSERT INTO libraries(id) VALUES(?)", lib); e != nil {
-			return e
-		}
-	}
-	if _, e := tx.Exec("INSERT INTO accounts VALUES(?,?)", b.AccountID, b.Role); e != nil {
-		return e
-	}
-	if e := insertDevice(context.Background(), tx, NewID(), b.URI, b.Fingerprint, b.AccountID, "manual"); e != nil {
-		return e
-	}
-	_, e := tx.Exec("INSERT INTO audit(id,actor,operation,target,created) VALUES(?,?,?,?,?)", NewID(), b.AccountID, "bootstrap", b.AccountID, time.Now().Unix())
-	return e
-}
-
-// App is the shared core: one writer per process, identity, grants, streaming,
-// backups and the module registry.
+// App is what music, audiobooks and podcasts share: the server's database,
+// library grants, streaming, manifest imports and the module registry.
+// Accounts, devices and sign-in are the server's own (core/auth).
 type App struct {
 	C       Config
 	Log     *slog.Logger
 	Metrics *Metrics
 
-	db, rd        *sql.DB
+	db            *sql.DB
 	lock          *os.File
-	schema        int
 	modules       []Module
 	mediaMu       sync.Mutex
 	verifiedMedia map[fileStamp]string
@@ -183,109 +76,32 @@ type App struct {
 	streamCount   int
 	scanMu        sync.Mutex
 	scanFailure   map[string]string
-	backupMu      sync.Mutex
-	backupAt      atomic.Int64
-	certExpiry    atomic.Int64
-	issuerExpiry  atomic.Int64
-	trust         atomic.Pointer[transport.ClientTrust]
-	certs         atomic.Pointer[[]CertificateInfo]
-	seenMu        sync.Mutex
-	seen          map[string]time.Time
 	routes        atomic.Pointer[[]string]
 	syncKey       []byte // authenticates /v1/sync cursors (server_keys "sync_cursor")
 }
 
-// Open opens an established database, applies pending migrations after a
-// pre-migration snapshot, and opens every module.
-func Open(c Config, mods ...Module) (*App, error) {
-	return openDatabase(c, false, mods...)
-}
-
-var ErrRestoreRequired = errors.New("snapshot requires offline recover-operator -disable-existing before serving")
-
-func openDatabase(c Config, recovery bool, mods ...Module) (*App, error) {
-	if c.BootstrapFile != "" {
-		return nil, errors.New("remove bootstrap configuration before serve")
-	}
+// Open attaches the shared audio state to d, the server's database (already
+// migrated by core/db), registers the configured libraries and opens every
+// module. The caller keeps ownership of d and closes it after Close.
+func Open(c Config, d *sql.DB, mods ...Module) (*App, error) {
 	l, e := acquire(c.StateDir)
 	if e != nil {
 		return nil, e
 	}
-	p := filepath.Join(c.StateDir, "neptone.db")
-	db, e := sql.Open("sqlite", DSN(p, "rw"))
-	if e != nil {
-		l.Close()
-		return nil, e
-	}
-	a := &App{C: c, Log: slog.Default(), Metrics: NewMetrics(), db: db, lock: l, modules: mods, active: map[string]map[uint64]context.CancelFunc{}, scanFailure: map[string]string{}, seen: map[string]time.Time{}}
+	a := &App{C: c, Log: slog.Default(), Metrics: NewMetrics(), db: d, lock: l, modules: mods, active: map[string]map[uint64]context.CancelFunc{}, scanFailure: map[string]string{}}
 	fail := func(e error) (*App, error) { a.Close(); return nil, e }
-	db.SetMaxOpenConns(1)
 	ctx := context.Background()
-	if !recovery {
-		var quarantined bool
-		if e := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='neptone_restore_required')").Scan(&quarantined); e != nil {
-			return fail(e)
-		}
-		if quarantined {
-			return fail(ErrRestoreRequired)
-		}
-	}
-	sets := migrationSets(mods)
-	if e = validateSets(sets); e != nil {
+	if a.syncKey, e = a.serverKey(ctx, "sync_cursor"); e != nil {
 		return fail(e)
 	}
-	state, e := readMigrationState(ctx, db)
-	if e != nil || state.fresh {
-		return fail(errors.New("missing or incompatible established database"))
-	}
-	pending, e := pendingMigrations(state, sets)
-	if e != nil {
-		return fail(e)
-	}
-	var mode string
-	if e = db.QueryRow("PRAGMA journal_mode=WAL").Scan(&mode); e != nil || mode != "wal" {
-		return fail(errors.New("SQLite WAL unavailable"))
-	}
-	if pending > 0 || state.legacy > 0 {
-		// Migrations change only the database, so a module whose files are
-		// unreachable (logged, recorded as partial) does not block them.
-		if e = a.backup(ctx, true); e != nil {
-			return fail(errors.New("required pre-migration snapshot failed"))
-		}
-		if _, e = Migrate(ctx, db, sets, func(mod string, m Migration) {
-			a.Log.Info("schema_migration_applied", "module", mod, "version", m.Version, "name", m.Name)
-		}); e != nil {
-			return fail(e)
-		}
-	}
-	if e = db.QueryRow("PRAGMA user_version").Scan(&a.schema); e != nil {
-		return fail(e)
-	}
-	if recovery {
-		// Only the offline transaction needs this handle. No module may
-		// launch workers against a quarantined snapshot.
-		return a, nil
-	}
-	if a.syncKey, e = serverKey(db, "sync_cursor"); e != nil {
-		return fail(e)
-	}
-	for lib, root := range c.Libraries {
-		if root == "" && c.Podcasts != nil {
-			if _, e = db.Exec("INSERT INTO libraries(id) VALUES(?) ON CONFLICT DO NOTHING", lib); e != nil {
-				return fail(e)
+	if e = a.Write(ctx, func(tx *sql.Tx) error {
+		for lib := range c.Libraries {
+			if _, e := tx.ExecContext(ctx, "INSERT INTO audio_libraries(id) VALUES(?) ON CONFLICT DO NOTHING", lib); e != nil {
+				return e
 			}
 		}
-		var one int
-		if e = db.QueryRow("SELECT 1 FROM libraries WHERE id=?", lib).Scan(&one); e != nil {
-			return fail(errors.New("unregistered configured library"))
-		}
-	}
-	a.rd, e = sql.Open("sqlite", DSN(p, "ro"))
-	if e != nil {
-		return fail(e)
-	}
-	a.rd.SetMaxOpenConns(4)
-	if e = a.rd.Ping(); e != nil {
+		return nil
+	}); e != nil {
 		return fail(e)
 	}
 	for _, m := range mods {
@@ -293,22 +109,24 @@ func openDatabase(c Config, recovery bool, mods ...Module) (*App, error) {
 			return fail(e)
 		}
 	}
-	a.Log.Info("database_opened", "schema", a.schema, "modules", len(mods))
 	return a, nil
 }
 
 // serverKey returns the persisted 32-byte key name, generating it on first
 // use. It lives in the database, so backups and restores keep it.
-func serverKey(db *sql.DB, name string) ([]byte, error) {
+func (a *App) serverKey(ctx context.Context, name string) ([]byte, error) {
 	k := make([]byte, 32)
 	if _, e := rand.Read(k); e != nil {
 		return nil, e
 	}
-	if _, e := db.Exec("INSERT INTO server_keys(name,key,created_ns) VALUES(?,?,?) ON CONFLICT DO NOTHING", name, k, time.Now().UnixNano()); e != nil {
-		return nil, e
-	}
 	var key []byte
-	if e := db.QueryRow("SELECT key FROM server_keys WHERE name=?", name).Scan(&key); e != nil {
+	e := a.Write(ctx, func(tx *sql.Tx) error {
+		if _, e := tx.ExecContext(ctx, "INSERT INTO server_keys(name,key,created_ns) VALUES(?,?,?) ON CONFLICT DO NOTHING", name, k, time.Now().UnixNano()); e != nil {
+			return e
+		}
+		return tx.QueryRowContext(ctx, "SELECT key FROM server_keys WHERE name=?", name).Scan(&key)
+	})
+	if e != nil {
 		return nil, e
 	}
 	if len(key) != 32 {
@@ -317,51 +135,31 @@ func serverKey(db *sql.DB, name string) ([]byte, error) {
 	return key, nil
 }
 
+// Close closes the modules and releases the state directory; the database
+// stays open for its owner.
 func (a *App) Close() {
 	for i := len(a.modules) - 1; i >= 0; i-- {
 		if c, ok := a.modules[i].(Closer); ok {
 			_ = c.Close()
 		}
 	}
-	if a.rd != nil {
-		_ = a.rd.Close()
-	}
-	if a.db != nil {
-		_, _ = a.db.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
-		_ = a.db.Close()
-	}
 	if a.lock != nil {
 		_ = a.lock.Close()
 	}
 }
-func (a *App) SetCertificateExpiry(t time.Time) { a.certExpiry.Store(t.Unix()) }
 
-// SetIssuerExpiry records the online issuing intermediate's notAfter for
-// GET /v1/admin/status; the zero time means no intermediate is loaded.
-func (a *App) SetIssuerExpiry(t time.Time) {
-	if t.IsZero() {
-		a.issuerExpiry.Store(0)
-		return
-	}
-	a.issuerExpiry.Store(t.Unix())
-}
+// Read is the database for reads outside a transaction.
+func (a *App) Read() *sql.DB { return a.db }
 
-// Read is the read-only connection pool.
-func (a *App) Read() *sql.DB { return a.rd }
-
-// Schema is PRAGMA user_version after migration: the number of applied migrations.
-func (a *App) Schema() int { return a.schema }
-
-// Write runs fn in a transaction on this process's writer connection.
+// Write runs fn in the server's one write transaction at a time (db.Tx):
+// never call Write, or anything that writes, inside fn.
 func (a *App) Write(ctx context.Context, fn func(*sql.Tx) error) error {
-	return writeTx(ctx, a.db, fn)
+	return db.Tx(ctx, a.db, fn)
 }
 
-// Audit records an operator or offline action inside a write transaction.
-// The console's browser-session tag travels in ctx (see ConsoleSession) and
-// is recorded with the row; it is empty for every other caller.
+// Audit records an admin or offline action inside a write transaction.
 func Audit(ctx context.Context, tx *sql.Tx, id, actor, operation, target string) error {
-	_, e := tx.ExecContext(ctx, "INSERT INTO audit(id,actor,operation,target,created,session) VALUES(?,?,?,?,?,?)", id, ConsoleActor(ctx, actor), operation, target, time.Now().Unix(), ConsoleSession(ctx))
+	_, e := tx.ExecContext(ctx, "INSERT INTO audit(id,actor,operation,target,created) VALUES(?,?,?,?,?)", id, actor, operation, target, time.Now().Unix())
 	return e
 }
 
@@ -436,21 +234,17 @@ func (a *App) TrackScan(lib string, fn func(status *string) error) (err error) {
 	return fn(&status)
 }
 
-func ApproveRemoval(c Config, library, digest string, mods ...Module) error {
-	if _, ok := c.Libraries[library]; !ok || !HashPattern.MatchString(digest) {
+// ApproveRemoval records the manifest digest an admin accepts although it
+// removes much of a library.
+func (a *App) ApproveRemoval(ctx context.Context, library, digest string) error {
+	if _, ok := a.C.Libraries[library]; !ok || !HashPattern.MatchString(digest) {
 		return errors.New("invalid library or digest")
 	}
-	a, e := Open(c, mods...)
-	if e != nil {
-		return e
-	}
-	defer a.Close()
-	return a.Write(context.Background(), func(tx *sql.Tx) error {
-		if _, e := tx.Exec("INSERT INTO removal_approvals VALUES(?,?) ON CONFLICT(library_id) DO UPDATE SET digest=excluded.digest", library, digest); e != nil {
+	return a.Write(ctx, func(tx *sql.Tx) error {
+		if _, e := tx.ExecContext(ctx, "INSERT INTO removal_approvals VALUES(?,?) ON CONFLICT(library_id) DO UPDATE SET digest=excluded.digest", library, digest); e != nil {
 			return e
 		}
-		_, e := tx.Exec("INSERT INTO audit(id,actor,operation,target,created) VALUES(?,?,?,?,?)", NewID(), "offline", "approve-removal", library+":"+digest, time.Now().Unix())
-		return e
+		return Audit(ctx, tx, NewID(), "offline", "approve-removal", library+":"+digest)
 	})
 }
 
@@ -459,8 +253,8 @@ func RevETag(v string) string { return strconv.Quote(v) }
 
 func (a *App) Healthy(ctx context.Context) bool {
 	var i int
-	if !(a.certExpiry.Load() > time.Now().Unix() && a.rd.QueryRowContext(ctx, "SELECT 1").Scan(&i) == nil &&
-		WritableDir(a.C.StateDir) && WritableDir(a.C.BackupDir) && (a.C.PodcastOnly() || ReadableDir(a.C.ExchangeDir))) {
+	if !(a.db.QueryRowContext(ctx, "SELECT 1").Scan(&i) == nil &&
+		WritableDir(a.C.StateDir) && (a.C.PodcastOnly() || ReadableDir(a.C.ExchangeDir))) {
 		return false
 	}
 	for _, m := range a.modules {
@@ -490,64 +284,3 @@ func WritableDir(path string) bool {
 
 // RecoverOperator is an explicitly offline fail-closed recovery path when the
 // independent grant/revocation audit is incomplete. Do not use it for rotation.
-func RecoverOperator(c Config, enrollmentPath string, mods ...Module) error {
-	f, e := os.Open(enrollmentPath)
-	if e != nil {
-		return e
-	}
-	defer f.Close()
-	var v Enrollment
-	if e = Decode(f, &v, 4096); e != nil {
-		return e
-	}
-	if !IsOperatorURI(v.URI) || !HashPattern.MatchString(v.Fingerprint) || !LabelPattern.MatchString(v.AccountID) || v.Role != "operator" {
-		return errors.New("invalid new operator enrollment")
-	}
-	a, e := openDatabase(c, true, mods...)
-	if e != nil {
-		return e
-	}
-	defer a.Close()
-	return a.Write(context.Background(), func(tx *sql.Tx) error {
-		if _, e := tx.Exec("INSERT INTO accounts VALUES(?,'operator') ON CONFLICT(id) DO NOTHING", v.AccountID); e != nil {
-			return e
-		}
-		var role string
-		if e := tx.QueryRow("SELECT role FROM accounts WHERE id=?", v.AccountID).Scan(&role); e != nil {
-			return e
-		}
-		if role != "operator" {
-			return errors.New("recovery account must be an operator")
-		}
-		if _, e := tx.Exec("UPDATE devices SET active=0"); e != nil {
-			return e
-		}
-		// Unredeemed codes from the restored state are as untrusted as the
-		// restored bindings. Pending renewal keys stay recorded on their now
-		// inactive devices, so they can never be bound again.
-		res, e := tx.Exec("UPDATE enrollments SET state='cancelled' WHERE state IN ('pending','locked')")
-		if e != nil {
-			return e
-		}
-		if n, _ := res.RowsAffected(); n > 0 {
-			if _, e := tx.Exec("INSERT INTO audit(id,actor,operation,target,created) VALUES(?,?,?,?,?)", NewID(), "offline", "restore-cancel-enrollments", strconv.FormatInt(n, 10), time.Now().Unix()); e != nil {
-				return e
-			}
-		}
-		if _, e := tx.Exec("UPDATE account_profiles SET disabled=0 WHERE account_id=?", v.AccountID); e != nil {
-			return e
-		}
-		if _, e := tx.Exec("DELETE FROM grants"); e != nil {
-			return e
-		}
-		if e := insertDevice(context.Background(), tx, NewID(), v.URI, v.Fingerprint, v.AccountID, "manual"); e != nil {
-			return e
-		}
-		if _, e = tx.Exec("INSERT INTO audit(id,actor,operation,target,created) VALUES(?,?,?,?,?)", NewID(), "offline", "restore-disable-devices-and-grants", v.AccountID, time.Now().Unix()); e != nil {
-			return e
-		}
-		// A failed enrollment, audit insert or commit must leave the gate closed.
-		_, e = tx.Exec("DROP TABLE IF EXISTS neptone_restore_required")
-		return e
-	})
-}

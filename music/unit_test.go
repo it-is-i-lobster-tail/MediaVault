@@ -379,7 +379,7 @@ func TestMixedLibrary(t *testing.T) {
 		t.Fatalf("audio %d %s", w.Code, w.Body)
 	}
 	var kind string
-	if e := l.f.App.Read().QueryRow("SELECT count(*) FROM scans").Scan(&kind); e != nil || kind != "0" {
+	if e := l.f.App.Read().QueryRow("SELECT count(*) FROM audio_scans").Scan(&kind); e != nil || kind != "0" {
 		t.Fatalf("music wrote the primary scan row: %v %s", e, kind)
 	}
 }

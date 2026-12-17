@@ -20,7 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
-	"github.com/it-is-i-lobster-tail/mediavault/podcasts/feed"
+	podfeed "github.com/it-is-i-lobster-tail/mediavault/podcasts/feed"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
 )
 

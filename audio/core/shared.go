@@ -338,7 +338,7 @@ func syncAccount(account string) string {
 }
 
 func (a *App) grantsOf(ctx context.Context, account string) ([]string, error) {
-	rows, e := a.rd.QueryContext(ctx, "SELECT library_id FROM grants WHERE account_id=? ORDER BY library_id", account)
+	rows, e := a.db.QueryContext(ctx, "SELECT library_id FROM grants WHERE account_id=? ORDER BY library_id", account)
 	if e != nil {
 		return nil, e
 	}
@@ -470,4 +470,14 @@ func (a *App) artwork(w http.ResponseWriter, r *http.Request, p Principal) error
 	r.Header.Del("If-Range")
 	http.ServeContent(w, r, "", time.Time{}, f)
 	return nil
+}
+
+// SyncDir fsyncs a directory after a rename or create inside it.
+func SyncDir(path string) error {
+	f, e := os.Open(path)
+	if e != nil {
+		return e
+	}
+	defer f.Close()
+	return f.Sync()
 }

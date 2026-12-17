@@ -203,6 +203,10 @@ func (s *Server) Handler() http.Handler { return s.handler }
 // Auth is the account directory the video service signs users in with.
 func (s *Server) Auth() *auth.Service { return s.auth }
 
+// DB is the server's database: the products that run beside video in the
+// one server use the same handle. It closes with the server.
+func (s *Server) DB() *sql.DB { return s.db }
+
 // EndStreams ends the event streams, which never finish on their own, so
 // that a listener's graceful shutdown does not wait out its timeout.
 // Clients reconnect to the next server.

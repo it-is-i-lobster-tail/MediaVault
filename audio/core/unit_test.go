@@ -1,13 +1,11 @@
 package core
 
 import (
-	"context"
 	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -97,129 +95,6 @@ func TestBookmarkMembers(t *testing.T) {
 		if absentJSON([]byte(raw)) != want {
 			t.Fatalf("%s", raw)
 		}
-	}
-}
-
-func rawDB(t *testing.T) *sql.DB {
-	t.Helper()
-	db, e := sql.Open("sqlite", DSN(filepath.Join(t.TempDir(), "t.db"), "rwc"))
-	if e != nil {
-		t.Fatal(e)
-	}
-	db.SetMaxOpenConns(1)
-	t.Cleanup(func() { db.Close() })
-	return db
-}
-func userVersion(t *testing.T, db *sql.DB) (v int) {
-	t.Helper()
-	if e := db.QueryRow("PRAGMA user_version").Scan(&v); e != nil {
-		t.Fatal(e)
-	}
-	return
-}
-func hasTable(t *testing.T, db *sql.DB, name string) bool {
-	t.Helper()
-	var n int
-	if e := db.QueryRow("SELECT count(*) FROM sqlite_master WHERE name=?", name).Scan(&n); e != nil {
-		t.Fatal(e)
-	}
-	return n == 1
-}
-
-func TestMigrate(t *testing.T) {
-	ctx := context.Background()
-	base := []MigrationSet{
-		{"core", []Migration{{Version: 1, Name: "a", Legacy: 1, SQL: "CREATE TABLE a(x)"}, {Version: 2, Name: "a2", SQL: "ALTER TABLE a ADD COLUMN y DEFAULT 'k'"}}},
-		{"mod", []Migration{{Version: 1, Name: "b", Legacy: 2, SQL: "CREATE TABLE b(x)"}, {Version: 2, Name: "fill", Func: func(ctx context.Context, tx *sql.Tx) error {
-			_, e := tx.ExecContext(ctx, "INSERT INTO b VALUES(1)")
-			return e
-		}}}},
-	}
-	for _, tc := range []struct {
-		name    string
-		setup   string
-		sets    []MigrationSet
-		applied int
-		version int
-		err     string
-	}{
-		{name: "fresh", sets: base, applied: 4, version: 4},
-		{name: "legacy v1 runs v2 steps", setup: "CREATE TABLE a(x); PRAGMA user_version=1", sets: base, applied: 3, version: 4},
-		{name: "legacy v2 adopts both baselines", setup: "CREATE TABLE a(x); CREATE TABLE b(x); PRAGMA user_version=2", sets: base, applied: 2, version: 4},
-		{name: "unknown user_version", setup: "CREATE TABLE a(x); PRAGMA user_version=3", sets: base, err: "incompatible"},
-		{name: "unversioned non-empty", setup: "CREATE TABLE z(x)", sets: base, err: "incompatible"},
-		{name: "newer database", setup: migrationTable + "; INSERT INTO schema_migrations VALUES('mod',9,'x',0)", sets: base, err: "unknown to this binary"},
-		{name: "gap", sets: []MigrationSet{{"core", []Migration{{Version: 2, SQL: "SELECT 1"}}}}, err: "out of order"},
-		{name: "empty step", sets: []MigrationSet{{"core", []Migration{{Version: 1}}}}, err: "out of order"},
-		{name: "duplicate owner", sets: []MigrationSet{{"core", nil}, {"core", nil}}, err: "duplicate"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			db := rawDB(t)
-			if tc.setup != "" {
-				if _, e := db.Exec(tc.setup); e != nil {
-					t.Fatal(e)
-				}
-			}
-			n, e := Migrate(ctx, db, tc.sets, nil)
-			if tc.err != "" {
-				if e == nil || !strings.Contains(e.Error(), tc.err) {
-					t.Fatalf("err=%v want %q", e, tc.err)
-				}
-				return
-			}
-			if e != nil || n != tc.applied || userVersion(t, db) != tc.version {
-				t.Fatalf("applied=%d version=%d err=%v", n, userVersion(t, db), e)
-			}
-			var y, b int
-			if e = db.QueryRow("SELECT (SELECT count(*) FROM pragma_table_info('a') WHERE name='y'),(SELECT count(*) FROM b)").Scan(&y, &b); e != nil || y != 1 || b != 1 {
-				t.Fatalf("schema not complete: %d %d %v", y, b, e)
-			}
-			if n, e = Migrate(ctx, db, tc.sets, nil); e != nil || n != 0 {
-				t.Fatalf("rerun applied %d %v", n, e)
-			}
-		})
-	}
-}
-
-func TestMigrationFailureRollsBack(t *testing.T) {
-	failing := func() []MigrationSet {
-		return []MigrationSet{
-			{"core", []Migration{{Version: 1, Legacy: 1, SQL: "CREATE TABLE a(x)"}, {Version: 2, SQL: "CREATE TABLE half(x)"}}},
-			{"mod", []Migration{{Version: 1, SQL: "INSERT INTO missing VALUES(1)"}}},
-		}
-	}
-	for _, tc := range []struct {
-		name, setup string
-		version     int
-	}{
-		{"fresh", "", 0},
-		// An adopted legacy database must not keep a user_version (1 or 2) that
-		// older binaries accept while its schema is partly migrated.
-		{"legacy v1", "CREATE TABLE a(x); PRAGMA user_version=1", 1},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			db := rawDB(t)
-			if tc.setup != "" {
-				if _, e := db.Exec(tc.setup); e != nil {
-					t.Fatal(e)
-				}
-			}
-			if _, e := Migrate(context.Background(), db, failing(), nil); e == nil || !strings.Contains(e.Error(), "mod migration 1") {
-				t.Fatalf("err=%v", e)
-			}
-			if hasTable(t, db, "schema_migrations") || hasTable(t, db, "half") || userVersion(t, db) != tc.version || hasTable(t, db, "a") != (tc.setup != "") {
-				t.Fatalf("partial migration persisted: version=%d", userVersion(t, db))
-			}
-			sets := failing()
-			sets[1].Migrations[0].SQL = "CREATE TABLE b(x)"
-			want := 3
-			if tc.setup != "" {
-				want = 2
-			}
-			if n, e := Migrate(context.Background(), db, sets, nil); e != nil || n != want || !hasTable(t, db, "half") || userVersion(t, db) != 3 {
-				t.Fatalf("retry applied %d version %d %v", n, userVersion(t, db), e)
-			}
-		})
 	}
 }
 

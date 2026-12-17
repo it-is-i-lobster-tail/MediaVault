@@ -25,43 +25,6 @@ func New() *Module {
 
 func (m *Module) Name() string { return "audiobook" }
 
-func (m *Module) Migrations() []core.Migration {
-	return []core.Migration{{Version: 1, Name: "baseline", Legacy: 1, SQL: `
-CREATE TABLE books(id TEXT PRIMARY KEY,library_id TEXT NOT NULL REFERENCES libraries,title TEXT NOT NULL,author TEXT NOT NULL,narrator TEXT NOT NULL,series TEXT NOT NULL,available INTEGER NOT NULL DEFAULT 1);
-CREATE INDEX books_by_library ON books(library_id,id);
-CREATE VIRTUAL TABLE book_search USING fts5(id UNINDEXED,title,author,narrator,series,tokenize='unicode61');
-CREATE TRIGGER book_search_insert AFTER INSERT ON books BEGIN
- INSERT INTO book_search VALUES(new.id,new.title,new.author,new.narrator,new.series);
-END;
-CREATE TRIGGER book_search_update AFTER UPDATE OF title,author,narrator,series ON books BEGIN
- DELETE FROM book_search WHERE id=old.id;
- INSERT INTO book_search VALUES(new.id,new.title,new.author,new.narrator,new.series);
-END;
-CREATE TRIGGER book_search_delete AFTER DELETE ON books BEGIN
- DELETE FROM book_search WHERE id=old.id;
-END;
-CREATE TABLE tracks(id TEXT PRIMARY KEY,book_id TEXT NOT NULL REFERENCES books,path TEXT NOT NULL,digest TEXT NOT NULL,size INTEGER NOT NULL,mtime_ns INTEGER NOT NULL,duration_ms INTEGER NOT NULL,codec TEXT NOT NULL,ordinal INTEGER NOT NULL,chapters BLOB NOT NULL,available INTEGER NOT NULL DEFAULT 1);
-CREATE INDEX tracks_by_book ON tracks(book_id,ordinal);
-CREATE TABLE progress(account_id TEXT REFERENCES accounts,book_id TEXT REFERENCES books,track_id TEXT NOT NULL REFERENCES tracks,position_ms INTEGER NOT NULL,media_revision TEXT NOT NULL,completed INTEGER NOT NULL,revision TEXT NOT NULL,updated INTEGER NOT NULL,PRIMARY KEY(account_id,book_id));
-CREATE TABLE bookmarks(id TEXT PRIMARY KEY,account_id TEXT NOT NULL REFERENCES accounts,book_id TEXT NOT NULL REFERENCES books,track_id TEXT NOT NULL REFERENCES tracks,position_ms INTEGER NOT NULL,media_revision TEXT NOT NULL,label TEXT NOT NULL);
-`}, {Version: 2, Name: "bookmark creation order", SQL: `
-ALTER TABLE bookmarks ADD COLUMN created_seq INTEGER NOT NULL DEFAULT 0;
-UPDATE bookmarks SET created_seq=rowid;`}, {Version: 3, Name: "artwork and change feed", SQL: `
-ALTER TABLE books ADD COLUMN artwork TEXT NOT NULL DEFAULT '';
-ALTER TABLE books ADD COLUMN added_ns INTEGER NOT NULL DEFAULT 0;
-UPDATE books SET added_ns=CAST(strftime('%s','now') AS INTEGER)*1000000000;
-CREATE INDEX books_by_artwork ON books(artwork) WHERE artwork<>'';
-CREATE INDEX books_by_added ON books(library_id,added_ns);
-CREATE INDEX progress_by_account ON progress(account_id,updated);
-CREATE INDEX bookmarks_by_account ON bookmarks(account_id,book_id);
-CREATE TABLE book_changes(seq INTEGER PRIMARY KEY AUTOINCREMENT,library_id TEXT NOT NULL,account_id TEXT NOT NULL,kind TEXT NOT NULL,item_id TEXT NOT NULL,at_ns INTEGER NOT NULL);
-CREATE INDEX book_changes_by_key ON book_changes(library_id,account_id,kind,item_id);
-CREATE INDEX book_changes_by_time ON book_changes(at_ns);
-CREATE TABLE book_changes_feed(id INTEGER PRIMARY KEY CHECK(id=1),pruned_through INTEGER NOT NULL);
-INSERT INTO book_changes_feed VALUES(1,0);`}, {Version: 4, Name: "scan overflow", SQL: `
-CREATE TABLE book_scans(library_id TEXT PRIMARY KEY,overflow INTEGER NOT NULL,error_codes TEXT NOT NULL);`}}
-}
-
 func (m *Module) Open(app *core.App) error { m.app = app; return nil }
 
 func (m *Module) Register(r *core.Router) {

@@ -8,3 +8,4 @@ sql:
         package: playbackdb
         out: playbackdb
         emit_empty_slices: true
+        omit_unused_structs: true

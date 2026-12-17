@@ -184,7 +184,7 @@ func TestImporterRetainsCatalog(t *testing.T) {
 	expect := func(g int64) {
 		t.Helper()
 		var n int64
-		if e := f.a.Read().QueryRow("SELECT generation FROM scans").Scan(&n); e != nil || n != g {
+		if e := f.a.Read().QueryRow("SELECT generation FROM audio_scans").Scan(&n); e != nil || n != g {
 			t.Fatalf("scan generation=%d", n)
 		}
 	}

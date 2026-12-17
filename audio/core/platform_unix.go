@@ -3,9 +3,10 @@
 package core
 
 import (
-	"golang.org/x/sys/unix"
 	"os"
 	"path/filepath"
+
+	"golang.org/x/sys/unix"
 )
 
 func acquire(dir string) (*os.File, error) {
