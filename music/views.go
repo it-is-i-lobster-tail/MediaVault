@@ -6,10 +6,10 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 )
 
-// Response shapes follow api/neptone.yaml (Artist, Album, MusicTrack, Genre).
+// Response shapes follow shared/audiocore/api/neptone.yaml (Artist, Album, MusicTrack, Genre).
 
 type Ref struct {
 	ID   string `json:"id"`
@@ -184,7 +184,7 @@ func scanTrack(row interface{ Scan(...any) error }) (Track, error) {
 	if t.MusicBrainz.Artists == nil {
 		t.MusicBrainz.Artists = []string{}
 	}
-	t.AddedAt = core.Timestamp(added)
+	t.AddedAt = audiocore.Timestamp(added)
 	t.Artists, t.Genres = []Ref{}, []string{}
 	return t, nil
 }
@@ -285,7 +285,7 @@ func loadAlbums(ctx context.Context, q querier, where string, args ...any) ([]Al
 		a.Year, a.OriginalYear, a.Artwork, a.Rating = optInt(year), optInt(orig), optStr(art), optRating(rating)
 		a.ReplayGain = AlbumGain{optFloat(gain), optFloat(peak)}
 		a.MusicBrainz = AlbumMB{optStr(rel), optStr(grp)}
-		a.AddedAt = core.Timestamp(added)
+		a.AddedAt = audiocore.Timestamp(added)
 		a.Genres = []string{}
 		out = append(out, a)
 	}
@@ -379,19 +379,19 @@ func loadGenres(ctx context.Context, q querier, where string, args ...any) ([]Ge
 }
 
 // Wrappers in the contract's CatalogItem form.
-func wrapTrack(t Track) any   { return core.Wrap("music_track", "track", t) }
-func wrapAlbum(a Album) any   { return core.Wrap("album", "album", a) }
-func wrapArtist(a Artist) any { return core.Wrap("artist", "artist", a) }
-func wrapGenre(g Genre) any   { return core.Wrap("genre", "genre", g) }
+func wrapTrack(t Track) any   { return audiocore.Wrap("music_track", "track", t) }
+func wrapAlbum(a Album) any   { return audiocore.Wrap("album", "album", a) }
+func wrapArtist(a Artist) any { return audiocore.Wrap("artist", "artist", a) }
+func wrapGenre(g Genre) any   { return audiocore.Wrap("genre", "genre", g) }
 
 // items loads visible items of one kind by ID as CatalogItem wrappers.
-func (m *Module) items(ctx context.Context, q querier, p core.Principal, kind string, ids []string) (map[string]any, error) {
+func (m *Module) items(ctx context.Context, q querier, p audiocore.Principal, kind string, ids []string) (map[string]any, error) {
 	return m.itemsWith(ctx, q, p, kind, ids, false)
 }
 
 // itemsWith is items, optionally including unavailable tracks (favourites
 // and playlists keep them, flagged available: false).
-func (m *Module) itemsWith(ctx context.Context, q querier, p core.Principal, kind string, ids []string, unavailable bool) (map[string]any, error) {
+func (m *Module) itemsWith(ctx context.Context, q querier, p audiocore.Principal, kind string, ids []string, unavailable bool) (map[string]any, error) {
 	out := map[string]any{}
 	if len(ids) == 0 {
 		return out, nil

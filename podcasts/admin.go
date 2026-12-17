@@ -6,11 +6,11 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 )
 
 func (m *Module) podSources(w http.ResponseWriter, r *http.Request, p principal) error {
-	if _, e := core.StrictQuery(r.URL.RawQuery); e != nil {
+	if _, e := audiocore.StrictQuery(r.URL.RawQuery); e != nil {
 		return invalid
 	}
 	ctx := r.Context()
@@ -28,11 +28,11 @@ func (m *Module) podSources(w http.ResponseWriter, r *http.Request, p principal)
 		}
 		out = append(out, map[string]any{"source_id": s.ID, "library_id": s.Library, "online": s.Online, "generation": generation, "last_success_unix": refreshed, "blocked_episodes": blocked, "pending_episodes": pending, "library_bytes": used, "library_limit_bytes": m.app.C.Podcasts.MaxBytes})
 	}
-	core.JSON(w, 200, map[string]any{"sources": out})
+	audiocore.JSON(w, 200, map[string]any{"sources": out})
 	return nil
 }
 func (m *Module) podRuns(w http.ResponseWriter, r *http.Request, p principal) error {
-	if _, e := core.StrictQuery(r.URL.RawQuery); e != nil {
+	if _, e := audiocore.StrictQuery(r.URL.RawQuery); e != nil {
 		return invalid
 	}
 	rows, e := m.app.Read().QueryContext(r.Context(), "SELECT source,batch,generation,committed FROM podcast_receipts ORDER BY committed DESC,source,generation DESC LIMIT 100")
@@ -52,22 +52,22 @@ func (m *Module) podRuns(w http.ResponseWriter, r *http.Request, p principal) er
 	if e = rows.Err(); e != nil {
 		return e
 	}
-	core.JSON(w, 200, map[string]any{"runs": out})
+	audiocore.JSON(w, 200, map[string]any{"runs": out})
 	return nil
 }
 func (m *Module) podApproveEdition(w http.ResponseWriter, r *http.Request, p principal) error {
 	var v struct {
 		Edition string `json:"edition_id"`
 	}
-	if e := core.DecodeBody(r, &v); e != nil {
+	if e := audiocore.DecodeBody(r, &v); e != nil {
 		return e
 	}
-	if !core.ValidID(v.Edition) {
+	if !audiocore.ValidID(v.Edition) {
 		return invalid
 	}
-	ctx, ep, audit := r.Context(), r.PathValue("id"), core.NewID()
+	ctx, ep, audit := r.Context(), r.PathValue("id"), audiocore.NewID()
 	e := m.app.Write(ctx, func(tx *sql.Tx) error {
-		if e := core.Alive(ctx, tx, p); e != nil {
+		if e := audiocore.Alive(ctx, tx, p); e != nil {
 			return e
 		}
 		var n int
@@ -91,7 +91,7 @@ func (m *Module) podApproveEdition(w http.ResponseWriter, r *http.Request, p pri
 	if e != nil {
 		return e
 	}
-	core.JSON(w, 200, map[string]string{"audit_id": audit})
+	audiocore.JSON(w, 200, map[string]string{"audit_id": audit})
 	return nil
 }
 
@@ -122,9 +122,9 @@ func (m *Module) podBookmarks(ctx context.Context, p principal) ([]podBookmark, 
 }
 func (m *Module) addPodBookmark(w http.ResponseWriter, r *http.Request, p principal, v podBookmark) error {
 	ctx := r.Context()
-	v.ID = core.NewID()
+	v.ID = audiocore.NewID()
 	return m.app.WriteCreation(ctx, w, m.Name(), v.ID, func(tx *sql.Tx, w http.ResponseWriter) error {
-		if e := core.Alive(ctx, tx, p); e != nil {
+		if e := audiocore.Alive(ctx, tx, p); e != nil {
 			return e
 		}
 		if e := podEdition(ctx, tx, p, v.Episode, v.Edition, v.MS); e != nil {
@@ -145,7 +145,7 @@ func (m *Module) addPodBookmark(w http.ResponseWriter, r *http.Request, p princi
 		if err := m.logEpisode(ctx, tx, p.AccountID, "episode_bookmark", v.Episode, v.ID); err != nil {
 			return err
 		}
-		core.JSON(w, 201, v)
+		audiocore.JSON(w, 201, v)
 		return nil
 	})
 }
@@ -172,7 +172,7 @@ func (m *Module) podContinue(ctx context.Context, p principal) ([]map[string]any
 }
 
 func (m *Module) podEditions(w http.ResponseWriter, r *http.Request, p principal) error {
-	if _, e := core.StrictQuery(r.URL.RawQuery); e != nil {
+	if _, e := audiocore.StrictQuery(r.URL.RawQuery); e != nil {
 		return invalid
 	}
 	tx, e := m.app.ReadTx(r.Context())
@@ -204,13 +204,13 @@ func (m *Module) podEditions(w http.ResponseWriter, r *http.Request, p principal
 	if e = rows.Err(); e != nil {
 		return e
 	}
-	core.JSON(w, 200, map[string]any{"editions": out})
+	audiocore.JSON(w, 200, map[string]any{"editions": out})
 	return nil
 }
 
 // ReplayCreation rechecks the library grant so a historic receipt cannot
 // disclose a bookmark after access to its library is removed.
-func (m *Module) ReplayCreation(ctx context.Context, tx *sql.Tx, w http.ResponseWriter, p core.Principal, id string) error {
+func (m *Module) ReplayCreation(ctx context.Context, tx *sql.Tx, w http.ResponseWriter, p audiocore.Principal, id string) error {
 	var v podBookmark
 	var granted bool
 	err := tx.QueryRowContext(ctx, "SELECT n.id,n.episode,n.edition,n.label,n.position,g.account_id IS NOT NULL FROM podcast_bookmarks n JOIN podcast_episodes e ON e.id=n.episode JOIN podcast_shows s ON s.id=e.show_id LEFT JOIN grants g ON g.library_id=s.library AND g.account_id=n.account WHERE n.account=? AND n.id=?", p.AccountID, id).Scan(&v.ID, &v.Episode, &v.Edition, &v.Label, &v.MS, &granted)
@@ -218,8 +218,8 @@ func (m *Module) ReplayCreation(ctx context.Context, tx *sql.Tx, w http.Response
 		return err
 	}
 	if !granted {
-		return core.ErrNotFound
+		return audiocore.ErrNotFound
 	}
-	core.JSON(w, 201, v)
+	audiocore.JSON(w, 201, v)
 	return nil
 }

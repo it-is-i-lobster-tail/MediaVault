@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
 	"github.com/it-is-i-lobster-tail/mediavault/media/audiotranscode"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 )
 
 // Limits.
@@ -30,37 +30,37 @@ var (
 	idPattern     = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 	cursorPattern = regexp.MustCompile(`^([0-9]{1,19})_([A-Za-z0-9_-]{1,64})$`)
 
-	errNotReady = core.Problem{Status: 409, Code: "download_not_ready"}
-	errRevision = core.Problem{Status: 409, Code: "media_revision_changed"}
-	errDigest   = core.Problem{Status: 409, Code: "digest_mismatch"}
-	errLimit    = core.Problem{Status: 409, Code: "download_limit"}
-	errTooLarge = core.Problem{Status: 413, Code: "download_too_large"}
+	errNotReady = audiocore.Problem{Status: 409, Code: "download_not_ready"}
+	errRevision = audiocore.Problem{Status: 409, Code: "media_revision_changed"}
+	errDigest   = audiocore.Problem{Status: 409, Code: "digest_mismatch"}
+	errLimit    = audiocore.Problem{Status: 409, Code: "download_limit"}
+	errTooLarge = audiocore.Problem{Status: 413, Code: "download_too_large"}
 )
 
-// ServeProfile is the core.ProfileServer entry point for every kind's
+// ServeProfile is the audiocore.ProfileServer entry point for every kind's
 // audio route.
-func (m *Module) ServeProfile(w http.ResponseWriter, r *http.Request, p core.Principal, ref core.MediaRef) error {
+func (m *Module) ServeProfile(w http.ResponseWriter, r *http.Request, p audiocore.Principal, ref audiocore.MediaRef) error {
 	return m.svc.ServeProfile(w, r, p, ref)
 }
 
 // ---------------------------------------------------------- representations
 
-func (m *Module) trackRepresentations(w http.ResponseWriter, r *http.Request, p core.Principal) error {
-	v, e := m.svc.Representations(r.Context(), p, core.MediaRef{Kind: core.KindMusic, ID: r.PathValue("id")})
+func (m *Module) trackRepresentations(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
+	v, e := m.svc.Representations(r.Context(), p, audiocore.MediaRef{Kind: audiocore.KindMusic, ID: r.PathValue("id")})
 	if e != nil {
 		return e
 	}
-	core.JSON(w, 200, map[string]any{"track_id": v.ID, "audio_version": v.MediaRevision, "representations": v.Representations,
+	audiocore.JSON(w, 200, map[string]any{"track_id": v.ID, "audio_version": v.MediaRevision, "representations": v.Representations,
 		"duration_ms": v.DurationMS, "live_streaming": v.LiveStreaming})
 	return nil
 }
 
-func (m *Module) episodeRepresentations(w http.ResponseWriter, r *http.Request, p core.Principal) error {
-	v, e := m.svc.Representations(r.Context(), p, core.MediaRef{Kind: core.KindPodcast, ID: r.PathValue("id")})
+func (m *Module) episodeRepresentations(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
+	v, e := m.svc.Representations(r.Context(), p, audiocore.MediaRef{Kind: audiocore.KindPodcast, ID: r.PathValue("id")})
 	if e != nil {
 		return e
 	}
-	core.JSON(w, 200, map[string]any{"episode_id": v.ID, "edition_id": v.EditionID, "media_revision": v.MediaRevision, "representations": v.Representations,
+	audiocore.JSON(w, 200, map[string]any{"episode_id": v.ID, "edition_id": v.EditionID, "media_revision": v.MediaRevision, "representations": v.Representations,
 		"duration_ms": v.DurationMS, "live_streaming": v.LiveStreaming})
 	return nil
 }
@@ -79,7 +79,7 @@ type bookTotal struct {
 	TotalTracks    int    `json:"total_tracks"`
 }
 
-func (m *Module) bookRepresentations(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+func (m *Module) bookRepresentations(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	refs, e := m.app.ExpandDownload(r.Context(), p, "book", r.PathValue("id"))
 	if e != nil {
 		return e
@@ -90,7 +90,7 @@ func (m *Module) bookRepresentations(w http.ResponseWriter, r *http.Request, p c
 	live := false
 	for _, ref := range refs {
 		v, e := m.svc.Representations(r.Context(), p, ref)
-		var prob core.Problem
+		var prob audiocore.Problem
 		if errors.As(e, &prob) && prob.Status == 409 {
 			continue // unavailable track
 		}
@@ -116,7 +116,7 @@ func (m *Module) bookRepresentations(w http.ResponseWriter, r *http.Request, p c
 			}
 		}
 	}
-	core.JSON(w, 200, map[string]any{"book_id": r.PathValue("id"), "tracks": tracks, "totals": totals, "live_streaming": live})
+	audiocore.JSON(w, 200, map[string]any{"book_id": r.PathValue("id"), "tracks": tracks, "totals": totals, "live_streaming": live})
 	return nil
 }
 
@@ -184,7 +184,7 @@ func strp(s string) *string {
 // load reads one download. device "" allows any device of the account.
 // With reconcile, every file is first brought up to date with its source,
 // the grant and the cache.
-func (m *Module) load(ctx context.Context, p core.Principal, id, device string, files bool) (Download, error) {
+func (m *Module) load(ctx context.Context, p audiocore.Principal, id, device string, files bool) (Download, error) {
 	if !idPattern.MatchString(id) {
 		return Download{}, sql.ErrNoRows
 	}
@@ -276,7 +276,7 @@ func (m *Module) files(ctx context.Context, id string) ([]File, error) {
 }
 
 // reconcile brings every non-final file of a download up to date.
-func (m *Module) reconcile(ctx context.Context, p core.Principal, id string) error {
+func (m *Module) reconcile(ctx context.Context, p audiocore.Principal, id string) error {
 	fs, e := m.files(ctx, id)
 	if e != nil {
 		return e
@@ -285,7 +285,7 @@ func (m *Module) reconcile(ctx context.Context, p core.Principal, id string) err
 	if e := m.app.Read().QueryRowContext(ctx, "SELECT account FROM audio_downloads WHERE id=?", id).Scan(&account); e != nil {
 		return e
 	}
-	owner := core.Principal{AccountID: account, DeviceID: p.DeviceID, Admin: p.Admin}
+	owner := audiocore.Principal{AccountID: account, DeviceID: p.DeviceID, Admin: p.Admin}
 	for _, f := range fs {
 		if e := m.reconcileFile(ctx, owner, f); e != nil {
 			return e
@@ -300,13 +300,13 @@ func (m *Module) granted(ctx context.Context, account, library string) bool {
 	return n > 0
 }
 
-func (m *Module) reconcileFile(ctx context.Context, p core.Principal, f File) error {
+func (m *Module) reconcileFile(ctx context.Context, p audiocore.Principal, f File) error {
 	if f.State == "stale" || f.State == "failed" {
 		return nil
 	}
-	ref := core.MediaRef{Kind: f.mediaKind, ID: f.ItemID}
+	ref := audiocore.MediaRef{Kind: f.mediaKind, ID: f.ItemID}
 	mf, e := m.app.ResolveMedia(ctx, p, ref)
-	var prob core.Problem
+	var prob audiocore.Problem
 	switch {
 	case errors.Is(e, sql.ErrNoRows) || errors.As(e, &prob) && prob.Status == 404:
 		code := "item_removed"
@@ -361,7 +361,7 @@ func (m *Module) stale(ctx context.Context, file, code string) {
 }
 
 func errCode(e error) string {
-	var p core.Problem
+	var p audiocore.Problem
 	if errors.As(e, &p) {
 		return p.Code
 	}
@@ -386,7 +386,7 @@ func write(w http.ResponseWriter, status int, body any) {
 		w.WriteHeader(status)
 		return
 	}
-	core.JSON(w, status, body)
+	audiocore.JSON(w, status, body)
 }
 
 // ---------------------------------------------------------------- create
@@ -402,24 +402,24 @@ type createRequest struct {
 }
 
 type plannedFile struct {
-	ref core.MediaRef
-	m   core.MediaFile
+	ref audiocore.MediaRef
+	m   audiocore.MediaFile
 	src audiotranscode.SourceInfo
 	rep audiotranscode.Representation
 	key string
 }
 
-func (m *Module) create(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+func (m *Module) create(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	var req createRequest
-	if e := core.DecodeBody(r, &req); e != nil {
+	if e := audiocore.DecodeBody(r, &req); e != nil {
 		return e
 	}
 	if len(req.Items) == 0 || len(req.Items) > maxItems {
-		return core.ErrInvalid
+		return audiocore.ErrInvalid
 	}
 	for _, it := range req.Items {
 		if !downloadKinds[it.Kind] || !idPattern.MatchString(it.ID) || !audiotranscode.ValidRequestProfile(it.Profile) {
-			return core.ErrInvalid
+			return audiocore.ErrInvalid
 		}
 	}
 	return respond(w, func() (int, any, error) {
@@ -455,7 +455,7 @@ type plannedDownload struct {
 // (including the per-device limit for all of them). Each item answers with
 // the device's existing active download of the same item and profile when
 // there is one; repeated items in one request answer the same download.
-func (m *Module) createAll(ctx context.Context, p core.Principal, items []itemRequest) ([]string, error) {
+func (m *Module) createAll(ctx context.Context, p audiocore.Principal, items []itemRequest) ([]string, error) {
 	plans := make([]*plannedDownload, 0, len(items))
 	byItem := map[itemRequest]*plannedDownload{}
 	order := make([]*plannedDownload, 0, len(items))
@@ -474,7 +474,7 @@ func (m *Module) createAll(ctx context.Context, p core.Principal, items []itemRe
 	}
 	now := time.Now().UnixNano()
 	e := m.app.Write(ctx, func(tx *sql.Tx) error {
-		if e := core.Alive(ctx, tx, p); e != nil {
+		if e := audiocore.Alive(ctx, tx, p); e != nil {
 			return e
 		}
 		fresh := 0
@@ -529,7 +529,7 @@ func (m *Module) createAll(ctx context.Context, p core.Principal, items []itemRe
 
 // plan finds the device's active download of the item, or expands and plans
 // a new one without writing anything.
-func (m *Module) plan(ctx context.Context, p core.Principal, it itemRequest) (*plannedDownload, error) {
+func (m *Module) plan(ctx context.Context, p audiocore.Principal, it itemRequest) (*plannedDownload, error) {
 	pd := &plannedDownload{it: it}
 	e := m.app.Read().QueryRowContext(ctx, "SELECT id FROM audio_downloads WHERE account=? AND device=? AND kind=? AND item_id=? AND profile=? AND state NOT IN ('failed','stale') ORDER BY created_ns DESC LIMIT 1",
 		p.AccountID, p.DeviceID, it.Kind, it.ID, it.Profile).Scan(&pd.id)
@@ -562,14 +562,14 @@ func (m *Module) plan(ctx context.Context, p core.Principal, it itemRequest) (*p
 		}
 		pd.files = append(pd.files, f)
 	}
-	pd.id = core.NewID()
+	pd.id = audiocore.NewID()
 	return pd, nil
 }
 
-func (m *Module) insert(ctx context.Context, tx *sql.Tx, p core.Principal, pd *plannedDownload, now int64) error {
+func (m *Module) insert(ctx context.Context, tx *sql.Tx, p audiocore.Principal, pd *plannedDownload, now int64) error {
 	it := pd.it
 	if _, e := tx.ExecContext(ctx, "INSERT INTO audio_downloads(id,account,device,kind,item_id,profile,state,revision,created_ns,updated_ns) VALUES(?,?,?,?,?,?,?,?,?,?)",
-		pd.id, p.AccountID, p.DeviceID, it.Kind, it.ID, it.Profile, "queued", core.NewID(), now, now); e != nil {
+		pd.id, p.AccountID, p.DeviceID, it.Kind, it.ID, it.Profile, "queued", audiocore.NewID(), now, now); e != nil {
 		return e
 	}
 	pd.fileIDs = make([]string, len(pd.files))
@@ -578,7 +578,7 @@ func (m *Module) insert(ctx context.Context, tx *sql.Tx, p core.Principal, pd *p
 		if f.rep.Passthrough {
 			state, size, digest = "ready", f.m.Size, f.m.Digest
 		}
-		pd.fileIDs[i] = core.NewID()
+		pd.fileIDs[i] = audiocore.NewID()
 		if _, e := tx.ExecContext(ctx, `INSERT INTO download_files(id,download_id,ordinal,kind,media_kind,item_id,library_id,source_digest,profile,codec,container,mime,
  bitrate_kbps,estimated_bytes,cache_key,state,bytes,sha256,edition_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, pd.fileIDs[i], pd.id, i, audiotranscode.FileKind(f.ref.Kind), f.ref.Kind,
 			f.ref.ID, f.m.LibraryID, f.m.Digest, f.rep.Profile, apiCodec(f.rep.Codec), f.rep.Container, f.rep.MIME, (f.rep.BitRate+500)/1000, f.rep.EstimatedBytes,
@@ -590,7 +590,7 @@ func (m *Module) insert(ctx context.Context, tx *sql.Tx, p core.Principal, pd *p
 }
 
 // start pins cached files and queues the rest of a newly created download.
-func (m *Module) start(ctx context.Context, p core.Principal, pd *plannedDownload) {
+func (m *Module) start(ctx context.Context, p audiocore.Principal, pd *plannedDownload) {
 	for i, f := range pd.files {
 		if f.key == "" {
 			continue
@@ -620,14 +620,14 @@ func apiCodec(c string) string {
 // get supports long polling: with If-None-Match equal to the current ETag
 // and wait=N (1-30), the response is held until the revision changes (200)
 // or N seconds pass (304). Without wait, a matching If-None-Match is 304.
-func (m *Module) get(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+func (m *Module) get(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	id := r.PathValue("id")
 	ctx := r.Context()
 	wait := 0
 	if s := r.URL.Query().Get("wait"); s != "" {
 		n, e := strconv.Atoi(s)
 		if e != nil || n < 0 || n > maxWait || strconv.Itoa(n) != s {
-			return core.ErrInvalid
+			return audiocore.ErrInvalid
 		}
 		wait = n
 	}
@@ -667,7 +667,7 @@ func (m *Module) get(w http.ResponseWriter, r *http.Request, p core.Principal) e
 		w.WriteHeader(http.StatusNotModified)
 		return nil
 	}
-	core.JSON(w, 200, d)
+	audiocore.JSON(w, 200, d)
 	return nil
 }
 
@@ -677,10 +677,10 @@ type page struct {
 	afterI string
 }
 
-// query parses a list route's query strictly (core.StrictQuery): a
+// query parses a list route's query strictly (audiocore.StrictQuery): a
 // malformed escape, a repeated or unknown key is 400 invalid_request.
 func query(r *http.Request, allowed ...string) (url.Values, error) {
-	return core.StrictQuery(r.URL.RawQuery, allowed...)
+	return audiocore.StrictQuery(r.URL.RawQuery, allowed...)
 }
 
 func parsePage(q url.Values) (page, error) {
@@ -688,18 +688,18 @@ func parsePage(q url.Values) (page, error) {
 	if s := q.Get("limit"); s != "" {
 		n, e := strconv.Atoi(s)
 		if e != nil || n < 1 || n > 100 {
-			return pg, core.ErrInvalid
+			return pg, audiocore.ErrInvalid
 		}
 		pg.limit = n
 	}
 	if c := q.Get("cursor"); c != "" {
 		mm := cursorPattern.FindStringSubmatch(c)
 		if mm == nil {
-			return pg, core.ErrInvalid
+			return pg, audiocore.ErrInvalid
 		}
 		n, e := strconv.ParseInt(mm[1], 10, 64)
 		if e != nil {
-			return pg, core.ErrInvalid
+			return pg, audiocore.ErrInvalid
 		}
 		pg.after, pg.afterI = n, mm[2]
 	}
@@ -714,7 +714,7 @@ func (pg page) where(q string, args []any) (string, []any) {
 	return q + " ORDER BY d.created_ns DESC, d.id DESC LIMIT ?", append(args, pg.limit+1)
 }
 
-func (m *Module) list(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+func (m *Module) list(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	q, e := query(r, "limit", "cursor", "device", "state")
 	if e != nil {
 		return e
@@ -731,11 +731,11 @@ func (m *Module) list(w http.ResponseWriter, r *http.Request, p core.Principal) 
 		args = append(args, p.DeviceID)
 	case "all":
 	default:
-		return core.ErrInvalid
+		return audiocore.ErrInvalid
 	}
 	if s := q.Get("state"); s != "" {
 		if !states[s] {
-			return core.ErrInvalid
+			return audiocore.ErrInvalid
 		}
 		sql += " AND d.state=?"
 		args = append(args, s)
@@ -750,7 +750,7 @@ func (m *Module) list(w http.ResponseWriter, r *http.Request, p core.Principal) 
 	if e != nil {
 		return e
 	}
-	core.JSON(w, 200, map[string]any{"downloads": out, "next_cursor": next})
+	audiocore.JSON(w, 200, map[string]any{"downloads": out, "next_cursor": next})
 	return nil
 }
 
@@ -793,7 +793,7 @@ func (m *Module) page(ctx context.Context, q string, args []any, limit int, rend
 	return out, next, nil
 }
 
-func (m *Module) file(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+func (m *Module) file(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	ctx := r.Context()
 	d, e := m.load(ctx, p, r.PathValue("id"), p.DeviceID, true)
 	if e != nil {
@@ -806,7 +806,7 @@ func (m *Module) file(w http.ResponseWriter, r *http.Request, p core.Principal) 
 		}
 	}
 	if f == nil {
-		return core.ErrNotFound
+		return audiocore.ErrNotFound
 	}
 	switch f.State {
 	case "stale":
@@ -816,7 +816,7 @@ func (m *Module) file(w http.ResponseWriter, r *http.Request, p core.Principal) 
 		w.Header().Set("Retry-After", "5")
 		return errNotReady
 	}
-	ref := core.MediaRef{Kind: f.mediaKind, ID: f.ItemID}
+	ref := audiocore.MediaRef{Kind: f.mediaKind, ID: f.ItemID}
 	w.Header().Set(audiotranscode.HeaderProfile, f.Profile)
 	w.Header().Set(audiotranscode.HeaderMediaRevision, f.MediaVersion)
 	if f.key == "" {
@@ -855,17 +855,17 @@ type confirmRequest struct {
 
 var shaPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-func (m *Module) confirm(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+func (m *Module) confirm(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	var req confirmRequest
-	if e := core.DecodeBody(r, &req); e != nil {
+	if e := audiocore.DecodeBody(r, &req); e != nil {
 		return e
 	}
 	if len(req.Files) == 0 || len(req.Files) > maxConfirm {
-		return core.ErrInvalid
+		return audiocore.ErrInvalid
 	}
 	for _, f := range req.Files {
 		if !idPattern.MatchString(f.FileID) || !shaPattern.MatchString(f.SHA256) {
-			return core.ErrInvalid
+			return audiocore.ErrInvalid
 		}
 	}
 	ctx := r.Context()
@@ -883,7 +883,7 @@ func (m *Module) confirm(w http.ResponseWriter, r *http.Request, p core.Principa
 			f, ok := byID[c.FileID]
 			switch {
 			case !ok:
-				return 0, nil, core.ErrNotFound
+				return 0, nil, audiocore.ErrNotFound
 			case f.State != "ready" || f.SHA256 == nil:
 				return 0, nil, errNotReady
 			case *f.SHA256 != c.SHA256:
@@ -892,7 +892,7 @@ func (m *Module) confirm(w http.ResponseWriter, r *http.Request, p core.Principa
 		}
 		now := time.Now().UnixNano()
 		if e := m.app.Write(ctx, func(tx *sql.Tx) error {
-			if e := core.Alive(ctx, tx, p); e != nil {
+			if e := audiocore.Alive(ctx, tx, p); e != nil {
 				return e
 			}
 			for _, c := range req.Files {
@@ -915,13 +915,13 @@ func (m *Module) confirm(w http.ResponseWriter, r *http.Request, p core.Principa
 	})
 }
 
-func (m *Module) remove(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+func (m *Module) remove(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	ctx := r.Context()
 	id := r.PathValue("id")
 	return respond(w, func() (int, any, error) {
 		var files []string
 		e := m.app.Write(ctx, func(tx *sql.Tx) error {
-			if e := core.Alive(ctx, tx, p); e != nil {
+			if e := audiocore.Alive(ctx, tx, p); e != nil {
 				return e
 			}
 			rows, e := tx.QueryContext(ctx, "SELECT f.id FROM download_files f JOIN audio_downloads d ON d.id=f.download_id WHERE d.id=? AND d.account=? AND d.device=?", id, p.AccountID, p.DeviceID)
@@ -962,7 +962,7 @@ func (m *Module) remove(w http.ResponseWriter, r *http.Request, p core.Principal
 
 // ---------------------------------------------------------------- admin
 
-func (m *Module) adminTranscodes(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+func (m *Module) adminTranscodes(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	q, e := query(r, "state", "limit", "cursor")
 	if e != nil {
 		return e
@@ -971,24 +971,24 @@ func (m *Module) adminTranscodes(w http.ResponseWriter, r *http.Request, p core.
 	switch state {
 	case "", "queued", "running", "done", "failed", "cancelled":
 	default:
-		return core.ErrInvalid
+		return audiocore.ErrInvalid
 	}
 	limit, offset := 50, 0
 	if s := q.Get("limit"); s != "" {
 		n, e := strconv.Atoi(s)
 		if e != nil || n < 1 || n > 100 {
-			return core.ErrInvalid
+			return audiocore.ErrInvalid
 		}
 		limit = n
 	}
 	if s := q.Get("cursor"); s != "" {
 		n, e := strconv.Atoi(s)
 		if e != nil || n < 0 || n > 1_000_000 {
-			return core.ErrInvalid
+			return audiocore.ErrInvalid
 		}
 		offset = n
 	}
-	core.JSON(w, 200, m.svc.AdminView(state, offset, limit))
+	audiocore.JSON(w, 200, m.svc.AdminView(state, offset, limit))
 	return nil
 }
 
@@ -1009,7 +1009,7 @@ type AdminDownload struct {
 	UpdatedAt      time.Time `json:"updated_at"`
 }
 
-func (m *Module) adminDownloads(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+func (m *Module) adminDownloads(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	q, e := query(r, "limit", "cursor", "account", "device", "state")
 	if e != nil {
 		return e
@@ -1023,7 +1023,7 @@ func (m *Module) adminDownloads(w http.ResponseWriter, r *http.Request, p core.P
 	for _, f := range []struct{ param, col string }{{"account", "d.account"}, {"device", "d.device"}, {"state", "d.state"}} {
 		if s := q.Get(f.param); s != "" {
 			if !idPattern.MatchString(s) || f.param == "state" && !states[s] {
-				return core.ErrInvalid
+				return audiocore.ErrInvalid
 			}
 			where += " AND " + f.col + "=?"
 			args = append(args, s)
@@ -1045,17 +1045,17 @@ func (m *Module) adminDownloads(w http.ResponseWriter, r *http.Request, p core.P
 		}
 		out = append(out, a)
 	}
-	core.JSON(w, 200, map[string]any{"downloads": out, "next_cursor": next})
+	audiocore.JSON(w, 200, map[string]any{"downloads": out, "next_cursor": next})
 	return nil
 }
 
-// Transcoding implements core.TranscodeReporter.
-func (m *Module) Transcoding() (core.Transcoding, bool) { return m.svc.Capabilities() }
+// Transcoding implements audiocore.TranscodeReporter.
+func (m *Module) Transcoding() (audiocore.Transcoding, bool) { return m.svc.Capabilities() }
 
-// DeviceHoldings implements core.HoldingsReporter: per device, its download
+// DeviceHoldings implements audiocore.HoldingsReporter: per device, its download
 // records and the files and bytes it confirmed storing.
-func (m *Module) DeviceHoldings(ctx context.Context, devices []string) (map[string]core.DeviceHoldings, error) {
-	out := map[string]core.DeviceHoldings{}
+func (m *Module) DeviceHoldings(ctx context.Context, devices []string) (map[string]audiocore.DeviceHoldings, error) {
+	out := map[string]audiocore.DeviceHoldings{}
 	rows, e := m.app.Read().QueryContext(ctx, `SELECT d.device,count(DISTINCT d.id),count(f.confirmed_ns) FILTER (WHERE f.confirmed_ns!=0),
  coalesce(sum(f.bytes) FILTER (WHERE f.confirmed_ns!=0),0) FROM audio_downloads d LEFT JOIN download_files f ON f.download_id=d.id GROUP BY d.device`)
 	if e != nil {
@@ -1068,7 +1068,7 @@ func (m *Module) DeviceHoldings(ctx context.Context, devices []string) (map[stri
 	}
 	for rows.Next() {
 		var dev string
-		var h core.DeviceHoldings
+		var h audiocore.DeviceHoldings
 		if e := rows.Scan(&dev, &h.Downloads, &h.ConfirmedFiles, &h.ConfirmedBytes); e != nil {
 			return nil, e
 		}

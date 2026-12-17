@@ -12,21 +12,27 @@ podcasts) Apple apps, plus the web app. See `README.md` for the layout.
   place until a first release is tagged.
 - **The API specs are the contracts.** `core/api/core.yaml` (sign-in and
   accounts, `/core/v1`), `video/api/cuemarkd.yaml` (`/api/v1`) and
-  `audio/api/neptone.yaml` (`/v1`) are what the apps generate their
-  clients from; write the spec first and keep the contract tests green.
+  `shared/audiocore/api/neptone.yaml` (`/v1`) are what the apps generate
+  their clients from; write the spec first and keep the contract tests
+  green.
 - **One server, one sign-in.** Products check access tokens in-process
   through `core/auth`; no product calls another over the network, and
   there are no device certificates.
 - **Per-area rules still apply.** `video/CLAUDE.md` holds the video
   service's rules (its trust boundary, data conventions and testing
-  rules). The audio side's conventions are in `audio/docs/` (notably
-  `api-conventions.md`, `storage.md`, `testing.md`).
+  rules). The audio side's conventions are in `shared/audiocore/docs/`
+  (`api-conventions.md`, `storage.md`, `testing.md`); each audio product
+  and `media/audiotranscode` has its own `docs/`.
+- **The layout is final**: `core video music audiobooks podcasts webApp
+  shared media`. No other top-level folder; `shared/` holds one
+  descriptively named folder per shared thing; transcoding, probing and
+  remuxing live in `media/`.
 - **Dependencies are a closed list**: the union of what CueMarkD and
   NeptoneD used (`go.mod`, `webApp/client/package.json`). Adding one needs
   the owner's say-so.
 - **Package boundaries.** `music`, `audiobooks` and `podcasts` never import
-  one another (`audio/core/imports_test.go`); `video/internal` is private
-  to `video/`.
+  one another (`shared/audiocore/imports_test.go`); `video/internal` is
+  private to `video/`.
   `core` imports no product (`core/db/core_imports_test.go`); its
   packages keep the video service's rules (`video/CLAUDE.md`).
 - Go 1.27.5 everywhere (go.mod, the Makefile's `GO_IMAGE`, every

@@ -10,9 +10,9 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
 	"github.com/it-is-i-lobster-tail/mediavault/media/audiotranscode"
 	"github.com/it-is-i-lobster-tail/mediavault/media/audiotranscode/transcodetest"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
 )
 
@@ -54,7 +54,7 @@ func (f *fx) addMusic(srcs ...musicSrc) map[string]string {
 			AlbumArtist: "Artist", Album: s.album, Disc: max(s.disc, 1), Number: s.number}
 	}
 	f.musicGen++
-	m := catalog.Manifest{Version: 1, LibraryID: "demo", MediaKind: core.KindMusic, Generation: f.musicGen, Complete: true, Tracks: []catalog.MusicTrack{}}
+	m := catalog.Manifest{Version: 1, LibraryID: "demo", MediaKind: audiocore.KindMusic, Generation: f.musicGen, Complete: true, Tracks: []catalog.MusicTrack{}}
 	paths := make([]string, 0, len(f.musicTracks))
 	for p := range f.musicTracks {
 		paths = append(paths, p)
@@ -67,7 +67,7 @@ func (f *fx) addMusic(srcs ...musicSrc) map[string]string {
 		f.t.Fatal(e)
 	}
 	b, _ := json.Marshal(m)
-	if e := os.WriteFile(filepath.Join(f.x.Config.ExchangeDir, catalog.ManifestFile("demo", core.KindMusic, false)), b, 0600); e != nil {
+	if e := os.WriteFile(filepath.Join(f.x.Config.ExchangeDir, catalog.ManifestFile("demo", audiocore.KindMusic, false)), b, 0600); e != nil {
 		f.t.Fatal(e)
 	}
 	if e := f.app.Import(context.Background(), "demo"); e != nil {
@@ -240,7 +240,7 @@ func TestMusicDownloads(t *testing.T) {
 	other, _ := f.x.Enroll(t, f.h, "other", "other")
 	f.problem(f.req(other, "POST", "/v1/me/downloads", item("playlist", pl.ID, "24"), nil), 404, "not_found")
 	f.problem(f.req(other, "POST", "/v1/me/downloads", item("album", album, "24"), nil), 404, "not_found")
-	f.problem(f.as("POST", "/v1/me/downloads", item("album", core.NewID(), "24"), nil), 404, "not_found")
+	f.problem(f.as("POST", "/v1/me/downloads", item("album", audiocore.NewID(), "24"), nil), 404, "not_found")
 
 	// Finish encoding before removing the source. Otherwise the worker can
 	// detect a changed file before the scanner publishes the removal.

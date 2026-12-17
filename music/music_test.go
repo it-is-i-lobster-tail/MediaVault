@@ -22,18 +22,18 @@ import (
 	"testing"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core/coretest"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore/audiocoretest"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
 )
 
-func modules() []core.Module { return []core.Module{New()} }
+func modules() []audiocore.Module { return []audiocore.Module{New()} }
 
 // lib is a test music library with files on disk and the manifest that
 // describes them.
 type lib struct {
 	t     testing.TB
-	f     *coretest.Fixture
+	f     *audiocoretest.Fixture
 	h     http.Handler
 	root  string
 	gen   int64
@@ -41,14 +41,14 @@ type lib struct {
 	// overflow and reports go into the next published manifest.
 	overflow int
 	reports  []catalog.FileError
-	alice    *coretest.Caller
-	bob      *coretest.Caller
+	alice    *audiocoretest.Caller
+	bob      *audiocoretest.Caller
 }
 
 func newLib(t testing.TB) *lib {
 	t.Helper()
-	f := coretest.New(t, modules)
-	f.App.C.LibraryKinds = map[string]string{"demo": core.KindMusic}
+	f := audiocoretest.New(t, modules)
+	f.App.C.LibraryKinds = map[string]string{"demo": audiocore.KindMusic}
 	l := &lib{t: t, f: f, h: f.Handler(), root: f.Config.Libraries["demo"], files: map[string]catalog.MusicTrack{}}
 	l.alice, _ = f.Enroll(t, l.h, "alice-phone", "alice")
 	l.bob, _ = f.Enroll(t, l.h, "bob-phone", "bob")
@@ -123,7 +123,7 @@ func (l *lib) remove(path string) {
 func (l *lib) publish() error {
 	l.t.Helper()
 	l.gen++
-	m := catalog.Manifest{Version: 1, LibraryID: "demo", MediaKind: core.KindMusic, Generation: l.gen, Complete: true, Tracks: []catalog.MusicTrack{}, Overflow: l.overflow, Errors: l.reports}
+	m := catalog.Manifest{Version: 1, LibraryID: "demo", MediaKind: audiocore.KindMusic, Generation: l.gen, Complete: true, Tracks: []catalog.MusicTrack{}, Overflow: l.overflow, Errors: l.reports}
 	for _, p := range sortedKeys(l.files) {
 		m.Tracks = append(m.Tracks, l.files[p])
 	}
@@ -144,11 +144,11 @@ func (l *lib) mustPublish() {
 	}
 }
 
-func (l *lib) do(who *coretest.Caller, method, path, body string, headers map[string]string) *httptest.ResponseRecorder {
-	return coretest.Serve(l.h, coretest.Request(who, method, path, body, headers))
+func (l *lib) do(who *audiocoretest.Caller, method, path, body string, headers map[string]string) *httptest.ResponseRecorder {
+	return audiocoretest.Serve(l.h, audiocoretest.Request(who, method, path, body, headers))
 }
 
-func (l *lib) get(who *coretest.Caller, path string, want int, v any) *httptest.ResponseRecorder {
+func (l *lib) get(who *audiocoretest.Caller, path string, want int, v any) *httptest.ResponseRecorder {
 	l.t.Helper()
 	w := l.do(who, "GET", path, "", nil)
 	if w.Code != want {
@@ -696,17 +696,17 @@ func TestPlaylists(t *testing.T) {
 	}
 	// Other accounts cannot see or change it.
 	l.get(l.bob, path, 404, nil)
-	if l.do(l.bob, "DELETE", path, "", map[string]string{"If-Match": core.RevETag(pl.Revision)}).Code != 404 {
+	if l.do(l.bob, "DELETE", path, "", map[string]string{"If-Match": audiocore.RevETag(pl.Revision)}).Code != 404 {
 		t.Fatal("bob deleted")
 	}
 	// Preconditions.
 	if w := l.do(l.alice, "POST", path+"/items", `{"track_ids":["`+c+`"]}`, nil); w.Code != 428 {
 		t.Fatalf("no precondition %d", w.Code)
 	}
-	if w := l.do(l.alice, "POST", path+"/items", `{"track_ids":["`+c+`"]}`, map[string]string{"If-Match": core.RevETag(core.NewID())}); w.Code != 412 {
+	if w := l.do(l.alice, "POST", path+"/items", `{"track_ids":["`+c+`"]}`, map[string]string{"If-Match": audiocore.RevETag(audiocore.NewID())}); w.Code != 412 {
 		t.Fatalf("stale %d", w.Code)
 	}
-	w = l.do(l.alice, "POST", path+"/items", `{"track_ids":["`+c+`"],"index":0}`, map[string]string{"If-Match": core.RevETag(pl.Revision)})
+	w = l.do(l.alice, "POST", path+"/items", `{"track_ids":["`+c+`"],"index":0}`, map[string]string{"If-Match": audiocore.RevETag(pl.Revision)})
 	if w.Code != 200 {
 		t.Fatalf("add %d %s", w.Code, w.Body)
 	}
@@ -717,7 +717,7 @@ func TestPlaylists(t *testing.T) {
 	}
 	// Bob's tracks cannot be added: no grant, 404.
 	l.grant("alice")
-	if w := l.do(l.alice, "POST", path+"/items", `{"track_ids":["`+c+`"]}`, map[string]string{"If-Match": core.RevETag(pl.Revision)}); w.Code != 404 {
+	if w := l.do(l.alice, "POST", path+"/items", `{"track_ids":["`+c+`"]}`, map[string]string{"If-Match": audiocore.RevETag(pl.Revision)}); w.Code != 404 {
 		t.Fatalf("ungranted add %d", w.Code)
 	}
 	var hidden Playlist
@@ -728,11 +728,11 @@ func TestPlaylists(t *testing.T) {
 	l.grant("alice", "demo")
 	// Reorder must name every entry.
 	order := fmt.Sprintf(`{"entry_ids":["%s","%s"]}`, es[2].ID, es[1].ID)
-	if w := l.do(l.alice, "PUT", path+"/items/order", order, map[string]string{"If-Match": core.RevETag(pl.Revision)}); w.Code != 409 {
+	if w := l.do(l.alice, "PUT", path+"/items/order", order, map[string]string{"If-Match": audiocore.RevETag(pl.Revision)}); w.Code != 409 {
 		t.Fatalf("partial order %d", w.Code)
 	}
 	order = fmt.Sprintf(`{"entry_ids":["%s","%s","%s"]}`, es[2].ID, es[1].ID, es[0].ID)
-	w = l.do(l.alice, "PUT", path+"/items/order", order, map[string]string{"If-Match": core.RevETag(pl.Revision)})
+	w = l.do(l.alice, "PUT", path+"/items/order", order, map[string]string{"If-Match": audiocore.RevETag(pl.Revision)})
 	if w.Code != 200 {
 		t.Fatalf("order %d %s", w.Code, w.Body)
 	}
@@ -740,12 +740,12 @@ func TestPlaylists(t *testing.T) {
 	if (*pl.Entries)[0].TrackID != b {
 		t.Fatalf("reordered %+v", pl.Entries)
 	}
-	w = l.do(l.alice, "POST", path+"/items/remove", `{"entry_ids":["`+es[1].ID+`"]}`, map[string]string{"If-Match": core.RevETag(pl.Revision)})
+	w = l.do(l.alice, "POST", path+"/items/remove", `{"entry_ids":["`+es[1].ID+`"]}`, map[string]string{"If-Match": audiocore.RevETag(pl.Revision)})
 	_ = json.Unmarshal(w.Body.Bytes(), &pl)
 	if w.Code != 200 || pl.ItemCount != 2 {
 		t.Fatalf("remove %d %+v", w.Code, pl)
 	}
-	w = l.do(l.alice, "PUT", path, `{"name":"Renamed","description":""}`, map[string]string{"If-Match": core.RevETag(pl.Revision)})
+	w = l.do(l.alice, "PUT", path, `{"name":"Renamed","description":""}`, map[string]string{"If-Match": audiocore.RevETag(pl.Revision)})
 	_ = json.Unmarshal(w.Body.Bytes(), &pl)
 	if w.Code != 200 || pl.Name != "Renamed" || pl.ItemCount != 2 {
 		t.Fatalf("put %d %+v", w.Code, pl)
@@ -757,7 +757,7 @@ func TestPlaylists(t *testing.T) {
 	if len(list.Playlists) != 1 || list.Playlists[0].Entries != nil {
 		t.Fatalf("list %+v", list)
 	}
-	if w := l.do(l.alice, "DELETE", path, "", map[string]string{"If-Match": core.RevETag(pl.Revision)}); w.Code != 204 {
+	if w := l.do(l.alice, "DELETE", path, "", map[string]string{"If-Match": audiocore.RevETag(pl.Revision)}); w.Code != 204 {
 		t.Fatalf("delete %d %s", w.Code, w.Body)
 	}
 	l.get(l.alice, path, 404, nil)
@@ -874,7 +874,7 @@ func TestDocumentedMaximaFit(t *testing.T) {
 	send := func(method, path string, body any, want int) {
 		t.Helper()
 		b, _ := json.Marshal(body)
-		w := l.do(l.alice, method, "/v1/me/playlists/"+pl.ID+path, string(b), map[string]string{"If-Match": core.RevETag(pl.Revision)})
+		w := l.do(l.alice, method, "/v1/me/playlists/"+pl.ID+path, string(b), map[string]string{"If-Match": audiocore.RevETag(pl.Revision)})
 		if w.Code != want {
 			t.Fatalf("%s %s (%d bytes): %d %s", method, path, len(b), w.Code, w.Body)
 		}
@@ -906,7 +906,7 @@ func TestDocumentedMaximaFit(t *testing.T) {
 	}
 	send("POST", "/items/move", map[string]string{"entry_id": es[0], "before": es[0]}, 400)
 	send("POST", "/items/move", map[string]string{"entry_id": es[0], "before": es[1], "after": es[2]}, 400)
-	send("POST", "/items/move", map[string]string{"entry_id": core.NewID(), "before": es[1]}, 409)
+	send("POST", "/items/move", map[string]string{"entry_id": audiocore.NewID(), "before": es[1]}, 409)
 	// Bodies stay bounded per route.
 	big := make([]string, 8000)
 	for i := range big {
@@ -921,7 +921,7 @@ func TestDocumentedMaximaFit(t *testing.T) {
 	// 100 ids in one query.
 	q := make([]string, 100)
 	for i := range q {
-		q[i] = core.NewID()
+		q[i] = audiocore.NewID()
 	}
 	q[0] = id
 	var page struct {
@@ -1021,19 +1021,19 @@ func TestFavouritesRatingsQueuePlays(t *testing.T) {
 	if w := l.do(l.alice, "PUT", "/v1/me/music-queue", body, map[string]string{"If-None-Match": "*"}); w.Code != 412 {
 		t.Fatalf("recreate %d", w.Code)
 	}
-	if w := l.do(l.alice, "PUT", "/v1/me/music-queue", body, map[string]string{"If-Match": core.RevETag(q.Revision)}); w.Code != 200 {
+	if w := l.do(l.alice, "PUT", "/v1/me/music-queue", body, map[string]string{"If-Match": audiocore.RevETag(q.Revision)}); w.Code != 200 {
 		t.Fatalf("update %d", w.Code)
 	}
 	if w := l.do(l.bob, "PUT", "/v1/me/music-queue", body, map[string]string{"If-None-Match": "*"}); w.Code != 404 {
 		t.Fatalf("bob queue %d", w.Code)
 	}
 	for _, bad := range []string{`{"track_ids":[],"current_index":0,"position_ms":0,"shuffle":false,"repeat":"off"}`, `{"track_ids":[],"current_index":null,"position_ms":0,"shuffle":false,"repeat":"loop"}`} {
-		if w := l.do(l.alice, "PUT", "/v1/me/music-queue", bad, map[string]string{"If-Match": core.RevETag(q.Revision)}); w.Code != 400 {
+		if w := l.do(l.alice, "PUT", "/v1/me/music-queue", bad, map[string]string{"If-Match": audiocore.RevETag(q.Revision)}); w.Code != 400 {
 			t.Fatalf("%s %d", bad, w.Code)
 		}
 	}
 	// Plays are deduplicated by play_id.
-	now := core.Timestamp(nowNS())
+	now := audiocore.Timestamp(nowNS())
 	plays := `{"plays":[{"play_id":"9b2f1c4e-0a1b-4c2d-8e3f-4a5b6c7d8e9f","kind":"music_track","item_id":"` + a + `","started_at":"` + now + `","played_ms":1000,"completed":true,"profile":"original","source":"stream"},
  {"play_id":"8b2f1c4e-0a1b-4c2d-8e3f-4a5b6c7d8e9f","kind":"book","item_id":"` + a + `","started_at":"` + now + `","played_ms":1,"completed":false,"profile":"original","source":"stream"},
  {"play_id":"7b2f1c4e-0a1b-4c2d-8e3f-4a5b6c7d8e9f","kind":"music_track","item_id":"` + a + `","started_at":"2001-01-01T00:00:00Z","played_ms":1,"completed":false,"profile":"original","source":"stream"}]}`
@@ -1054,7 +1054,7 @@ func TestFavouritesRatingsQueuePlays(t *testing.T) {
 	}
 	// Any age is accepted (a device may be offline indefinitely); a start
 	// more than an hour in the future is invalid.
-	future := core.Timestamp(nowNS() + int64(2*time.Hour))
+	future := audiocore.Timestamp(nowNS() + int64(2*time.Hour))
 	w = l.do(l.alice, "POST", "/v1/me/plays", `{"plays":[{"play_id":"6b2f1c4e-0a1b-4c2d-8e3f-4a5b6c7d8e9f","kind":"music_track","item_id":"`+a+`","started_at":"`+future+`","played_ms":1,"completed":false,"profile":"original","source":"stream"}]}`, nil)
 	if json.Unmarshal(w.Body.Bytes(), &res) != nil || res.Accepted != 0 || len(res.Rejected) != 1 || res.Rejected[0].Code != "invalid_request" {
 		t.Fatalf("future play %s", w.Body)
@@ -1113,7 +1113,7 @@ func TestSyncFeed(t *testing.T) {
 	}
 	// Every page of a snapshot (no cursor) says full_snapshot; every page
 	// after it, including grant-change re-adds and removals, does not (D2).
-	drain := func(who *coretest.Caller, cursor string) ([]change, string) {
+	drain := func(who *audiocoretest.Caller, cursor string) ([]change, string) {
 		var all []change
 		full := cursor == ""
 		for range 100 {
@@ -1196,7 +1196,7 @@ func TestSyncAccountState(t *testing.T) {
 		Item      map[string]any `json:"item"`
 		Favourite map[string]any `json:"favourite"`
 	}
-	drain := func(who *coretest.Caller, cursor, kinds string) (map[string]change, string) {
+	drain := func(who *audiocoretest.Caller, cursor, kinds string) (map[string]change, string) {
 		all := map[string]change{}
 		for range 100 {
 			var p struct {
@@ -1249,7 +1249,7 @@ func TestSyncAccountState(t *testing.T) {
 	w = l.do(l.alice, "POST", "/v1/me/playlists", `{"name":"Second"}`, nil)
 	var second Playlist
 	_ = json.Unmarshal(w.Body.Bytes(), &second)
-	l.do(l.alice, "POST", "/v1/me/playlists/"+first.ID+"/items", `{"track_ids":["`+track+`"]}`, map[string]string{"If-Match": core.RevETag(first.Revision)})
+	l.do(l.alice, "POST", "/v1/me/playlists/"+first.ID+"/items", `{"track_ids":["`+track+`"]}`, map[string]string{"If-Match": audiocore.RevETag(first.Revision)})
 	l.do(l.alice, "DELETE", "/v1/me/favourites/music_track/"+track, "", nil)
 	delta, cur2 := drain(l.alice, cur, "")
 	if c := delta["playlist/"+first.ID]; c.Op != "upsert" || c.Item["playlist"].(map[string]any)["item_count"] != float64(2) {
@@ -1261,7 +1261,7 @@ func TestSyncAccountState(t *testing.T) {
 	if c := delta["favourite/"+fav]; c.Op != "delete" || c.Reason != "deleted" || c.Favourite != nil {
 		t.Fatalf("favourite tombstone: %+v", delta)
 	}
-	l.do(l.alice, "DELETE", "/v1/me/playlists/"+second.ID, "", map[string]string{"If-Match": core.RevETag(second.Revision)})
+	l.do(l.alice, "DELETE", "/v1/me/playlists/"+second.ID, "", map[string]string{"If-Match": audiocore.RevETag(second.Revision)})
 	delta, cur3 := drain(l.alice, cur2, "")
 	if c := delta["playlist/"+second.ID]; c.Op != "delete" || c.Reason != "deleted" || len(delta) != 1 {
 		t.Fatalf("playlist tombstone: %+v", delta)
@@ -1388,7 +1388,7 @@ func TestArtwork(t *testing.T) {
 	s, _ := os.Stat(filepath.Join(l.root, "A/B/cover.png"))
 	l.add("A/B/01 T.mp3", "t", catalog.MusicTrack{Title: "T", Artists: []string{"A"}, Album: "B", Number: 1, Artwork: hash})
 	l.gen++
-	m := catalog.Manifest{Version: 1, LibraryID: "demo", MediaKind: core.KindMusic, Generation: l.gen, Complete: true, Tracks: []catalog.MusicTrack{l.files["A/B/01 T.mp3"]},
+	m := catalog.Manifest{Version: 1, LibraryID: "demo", MediaKind: audiocore.KindMusic, Generation: l.gen, Complete: true, Tracks: []catalog.MusicTrack{l.files["A/B/01 T.mp3"]},
 		Artwork: []catalog.Artwork{{Hash: hash, Path: "A/B/cover.png", Digest: hash, Size: int64(len(png)), MTimeNS: s.ModTime().UnixNano()}}}
 	if e := m.Validate(); e != nil {
 		t.Fatal(e)

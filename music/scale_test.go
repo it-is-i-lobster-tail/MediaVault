@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core/coretest"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore/audiocoretest"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
 )
 
@@ -97,7 +97,7 @@ func TestImportScale(t *testing.T) {
 				defer wg.Done()
 				for range 5 {
 					s := time.Now()
-					w := coretest.Serve(l.h, coretest.Request(l.alice, "GET", target, "", nil))
+					w := audiocoretest.Serve(l.h, audiocoretest.Request(l.alice, "GET", target, "", nil))
 					d := time.Since(s)
 					if w.Code != want {
 						t.Errorf("%s: %d %s", target, w.Code, w.Body)
@@ -138,7 +138,7 @@ func TestImportScale(t *testing.T) {
 			h = l.f.Handler() // a fresh per-device rate limiter (600/min)
 		}
 		id := tracks.Tracks[i%len(tracks.Tracks)].ID
-		w := coretest.Serve(h, coretest.Request(l.alice, http.MethodPut, "/v1/me/favourites/music_track/"+id, "", nil))
+		w := audiocoretest.Serve(h, audiocoretest.Request(l.alice, http.MethodPut, "/v1/me/favourites/music_track/"+id, "", nil))
 		if w.Code != 204 {
 			t.Fatalf("favourite %d", w.Code)
 		}

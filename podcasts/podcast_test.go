@@ -12,28 +12,28 @@ import (
 	"testing"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core/coretest"
 	podfeed "github.com/it-is-i-lobster-tail/mediavault/podcasts/feed"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore/audiocoretest"
 )
 
 type testApp struct {
 	*Module
-	*core.App
+	*audiocore.App
 }
 
-func Open(c core.Config) (testApp, error) {
+func Open(c audiocore.Config) (testApp, error) {
 	m := New()
-	a, e := core.Open(c, coretest.DB(c), m)
+	a, e := audiocore.Open(c, audiocoretest.DB(c), m)
 	if e != nil {
 		return testApp{}, e
 	}
-	a.Log = coretest.Quiet()
+	a.Log = audiocoretest.Quiet()
 	return testApp{m, a}, nil
 }
-func podTestConfig(t *testing.T, online bool) core.Config {
+func podTestConfig(t *testing.T, online bool) audiocore.Config {
 	t.Helper()
-	f := coretest.New(t, func() []core.Module { return []core.Module{New()} })
+	f := audiocoretest.New(t, func() []audiocore.Module { return []audiocore.Module{New()} })
 	f.App.Close()
 	c := f.Config
 	c.Podcasts = &PodcastConfig{Staging: filepath.Join(c.StateDir, "../pod-input"), Reports: filepath.Join(c.StateDir, "../pod-reports"), Store: filepath.Join(c.StateDir, "../pod-store"), Sources: []PodcastSource{{ID: "source", Library: "demo", Title: "Fixture", Online: online}}, MaxBytes: 512 << 20}
@@ -52,7 +52,7 @@ func podTestConfig(t *testing.T, online bool) core.Config {
 	}
 	return c
 }
-func podTestBatch(t *testing.T, c core.Config, name string, generation int64, data string) podfeed.Batch {
+func podTestBatch(t *testing.T, c audiocore.Config, name string, generation int64, data string) podfeed.Batch {
 	t.Helper()
 	dir := filepath.Join(c.Podcasts.Staging, name)
 	if e := os.Mkdir(dir, 0700); e != nil {

@@ -13,39 +13,39 @@ import (
 	"sync"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 )
 
 type (
-	principal     = core.Principal
-	problem       = core.Problem
-	PodcastSource = core.PodcastSource
-	PodcastConfig = core.PodcastConfig
+	principal     = audiocore.Principal
+	problem       = audiocore.Problem
+	PodcastSource = audiocore.PodcastSource
+	PodcastConfig = audiocore.PodcastConfig
 )
 
-var invalid, missing = core.ErrInvalid, core.ErrNotFound
+var invalid, missing = audiocore.ErrInvalid, audiocore.ErrNotFound
 
-// Module implements core.Module for podcasts. It is enabled only when the
+// Module implements audiocore.Module for podcasts. It is enabled only when the
 // configuration has a podcasts section; its tables always exist.
 type Module struct {
-	app *core.App
+	app *audiocore.App
 	// podMu serializes report imports.
 	podMu sync.Mutex
 	// podStreams counts active streams per library/digest; guarded by app.LockStreams.
 	podStreams map[string]int
-	log        *core.ChangeLog
+	log        *audiocore.ChangeLog
 }
 
 func New() *Module {
 	m := &Module{}
-	m.log = &core.ChangeLog{Table: "podcast_changes", Kinds: feedKinds, Snapshot: snapshotIDs, Resolve: m.resolve, Finish: m.finish}
+	m.log = &audiocore.ChangeLog{Table: "podcast_changes", Kinds: feedKinds, Snapshot: snapshotIDs, Resolve: m.resolve, Finish: m.finish}
 	return m
 }
 
 func (m *Module) Name() string { return "podcast" }
 
 func (m *Module) Enabled() bool { return m.app != nil && m.app.C.Podcasts != nil }
-func (m *Module) Open(app *core.App) error {
+func (m *Module) Open(app *audiocore.App) error {
 	m.app = app
 	if app.C.Podcasts == nil {
 		return nil
@@ -54,31 +54,31 @@ func (m *Module) Open(app *core.App) error {
 	defer cancel()
 	return m.reconcilePodcasts(ctx)
 }
-func (m *Module) Register(r *core.Router) {
-	r.Handle("GET", "/shows", core.Listener, m.podShows)
-	r.Handle("GET", "/shows/{id}", core.Listener, m.podShows)
-	r.Handle("GET", "/shows/{id}/episodes", core.Listener, m.podEpisodes)
-	r.Handle("GET", "/episodes/{id}", core.Listener, m.podEpisodes)
-	r.Handle("GET", "/episodes/{id}/audio", core.Listener, m.podAudio)
-	r.Handle("GET", "/me/inbox", core.Listener, m.podEpisodes)
-	r.Handle("GET", "/me/episodes/{id}/progress", core.Listener, m.podGetProgress)
-	r.Handle("PUT", "/me/episodes/{id}/progress", core.Listener, m.app.Idempotent(m.podPutProgress))
-	r.Handle("PATCH", "/me/episodes/{id}", core.Listener, m.app.Idempotent(m.podState))
-	r.Handle("PUT", "/me/follows/{id}", core.Listener, m.app.Idempotent(m.podFollow))
-	r.Handle("DELETE", "/me/follows/{id}", core.Listener, m.app.Idempotent(m.podFollow))
-	r.Handle("GET", "/me/queue", core.Listener, m.podQueue)
-	r.Handle("PUT", "/me/queue", core.Listener, m.app.Idempotent(m.podQueue))
-	r.Handle("GET", "/admin/podcast-sources", core.AdminOnly, m.podSources)
-	r.Handle("GET", "/admin/podcast-runs", core.AdminOnly, m.podRuns)
-	r.Handle("GET", "/admin/episodes/{id}/editions", core.AdminOnly, m.podEditions)
-	r.Handle("POST", "/admin/episodes/{id}/edition", core.AdminOnly, m.app.Idempotent(m.podApproveEdition))
+func (m *Module) Register(r *audiocore.Router) {
+	r.Handle("GET", "/shows", audiocore.Listener, m.podShows)
+	r.Handle("GET", "/shows/{id}", audiocore.Listener, m.podShows)
+	r.Handle("GET", "/shows/{id}/episodes", audiocore.Listener, m.podEpisodes)
+	r.Handle("GET", "/episodes/{id}", audiocore.Listener, m.podEpisodes)
+	r.Handle("GET", "/episodes/{id}/audio", audiocore.Listener, m.podAudio)
+	r.Handle("GET", "/me/inbox", audiocore.Listener, m.podEpisodes)
+	r.Handle("GET", "/me/episodes/{id}/progress", audiocore.Listener, m.podGetProgress)
+	r.Handle("PUT", "/me/episodes/{id}/progress", audiocore.Listener, m.app.Idempotent(m.podPutProgress))
+	r.Handle("PATCH", "/me/episodes/{id}", audiocore.Listener, m.app.Idempotent(m.podState))
+	r.Handle("PUT", "/me/follows/{id}", audiocore.Listener, m.app.Idempotent(m.podFollow))
+	r.Handle("DELETE", "/me/follows/{id}", audiocore.Listener, m.app.Idempotent(m.podFollow))
+	r.Handle("GET", "/me/queue", audiocore.Listener, m.podQueue)
+	r.Handle("PUT", "/me/queue", audiocore.Listener, m.app.Idempotent(m.podQueue))
+	r.Handle("GET", "/admin/podcast-sources", audiocore.AdminOnly, m.podSources)
+	r.Handle("GET", "/admin/podcast-runs", audiocore.AdminOnly, m.podRuns)
+	r.Handle("GET", "/admin/episodes/{id}/editions", audiocore.AdminOnly, m.podEditions)
+	r.Handle("POST", "/admin/episodes/{id}/edition", audiocore.AdminOnly, m.app.Idempotent(m.podApproveEdition))
 }
 
 func (m *Module) Ingest(ctx context.Context) error { return m.ImportPodcasts(ctx) }
 
 func (m *Module) Healthy(ctx context.Context) bool {
 	p := m.app.C.Podcasts
-	return p == nil || core.WritableDir(p.Store) && core.ReadableDir(p.Staging) && core.ReadableDir(p.Reports)
+	return p == nil || audiocore.WritableDir(p.Store) && audiocore.ReadableDir(p.Staging) && audiocore.ReadableDir(p.Reports)
 }
 
 // Continue is the "episodes" member of GET /v1/me/continue.
@@ -102,10 +102,10 @@ func (m *Module) AddBookmark(w http.ResponseWriter, r *http.Request, p principal
 		Completed     bool   `json:"completed"`
 		Revision      string `json:"revision"`
 	}
-	if e := core.Decode(strings.NewReader(string(raw)), &v, 16<<10); e != nil {
+	if e := audiocore.Decode(strings.NewReader(string(raw)), &v, 16<<10); e != nil {
 		return invalid
 	}
-	if strings.TrimSpace(v.Label) == "" || len(v.Label) > 200 || v.ID != "" || v.Completed || !core.ValidID(v.Episode) || !core.ValidID(v.Edition) || v.BookID != "" || v.TrackID != "" || v.MediaRevision != "" || v.Revision != "" {
+	if strings.TrimSpace(v.Label) == "" || len(v.Label) > 200 || v.ID != "" || v.Completed || !audiocore.ValidID(v.Episode) || !audiocore.ValidID(v.Edition) || v.BookID != "" || v.TrackID != "" || v.MediaRevision != "" || v.Revision != "" {
 		return invalid
 	}
 	return m.addPodBookmark(w, r, p, v.podBookmark)
@@ -125,15 +125,15 @@ func (m *Module) DeleteBookmark(ctx context.Context, tx *sql.Tx, p principal, id
 	}
 	return true, m.logEpisode(ctx, tx, p.AccountID, "episode_bookmark", episode, id)
 }
-func (m *Module) CountBookmarks(ctx context.Context, q core.RowQuery, account string) (n int, e error) {
+func (m *Module) CountBookmarks(ctx context.Context, q audiocore.RowQuery, account string) (n int, e error) {
 	e = q.QueryRowContext(ctx, "SELECT count(*) FROM podcast_bookmarks WHERE account=?", account).Scan(&n)
 	return
 }
 
-func (m *Module) MediaKinds() []string { return []string{core.KindPodcast} }
+func (m *Module) MediaKinds() []string { return []string{audiocore.KindPodcast} }
 
 // ResolveMedia resolves an episode's current edition for an authorized principal.
-func (m *Module) ResolveMedia(ctx context.Context, p principal, ref core.MediaRef) (core.MediaFile, error) {
+func (m *Module) ResolveMedia(ctx context.Context, p principal, ref audiocore.MediaRef) (audiocore.MediaFile, error) {
 	var lib, digest, codec, edition string
 	var size, mtime, duration int64
 	var avail bool
@@ -141,49 +141,49 @@ func (m *Module) ResolveMedia(ctx context.Context, p principal, ref core.MediaRe
  FROM podcast_episodes e JOIN podcast_shows s ON s.id=e.show_id JOIN grants g ON g.library_id=s.library AND g.account_id=?
  LEFT JOIN podcast_editions d ON d.id=e.current_edition LEFT JOIN podcast_blobs b ON b.library=s.library AND b.digest=d.digest WHERE e.id=?`, p.AccountID, ref.ID).Scan(&lib, &digest, &codec, &duration, &size, &mtime, &avail, &edition)
 	if e != nil {
-		return core.MediaFile{}, e
+		return audiocore.MediaFile{}, e
 	}
 	if !avail {
-		return core.MediaFile{}, problem{Status: 409, Code: "episode_audio_unavailable"}
+		return audiocore.MediaFile{}, problem{Status: 409, Code: "episode_audio_unavailable"}
 	}
-	f := core.NewMediaFile(m.app.C.Podcasts.Store, lib+"/"+digest)
-	f.Digest, f.Size, f.MTimeNS, f.Codec, f.DurationMS, f.LibraryID, f.Kind, f.EditionID = digest, size, mtime, codec, duration, lib, core.KindPodcast, edition
+	f := audiocore.NewMediaFile(m.app.C.Podcasts.Store, lib+"/"+digest)
+	f.Digest, f.Size, f.MTimeNS, f.Codec, f.DurationMS, f.LibraryID, f.Kind, f.EditionID = digest, size, mtime, codec, duration, lib, audiocore.KindPodcast, edition
 	return f, nil
 }
 
 func (m *Module) DownloadKinds() []string { return []string{"episode"} }
 
 // ExpandDownload resolves a granted episode to its current edition.
-func (m *Module) ExpandDownload(ctx context.Context, p principal, kind, id string) ([]core.MediaRef, error) {
+func (m *Module) ExpandDownload(ctx context.Context, p principal, kind, id string) ([]audiocore.MediaRef, error) {
 	var one int
 	if e := m.app.Read().QueryRowContext(ctx, `SELECT 1 FROM podcast_episodes e JOIN podcast_shows s ON s.id=e.show_id JOIN grants g ON g.library_id=s.library AND g.account_id=?
  WHERE e.id=? AND e.current_edition IS NOT NULL`, p.AccountID, id).Scan(&one); e != nil {
 		return nil, e
 	}
-	return []core.MediaRef{{Kind: core.KindPodcast, ID: id}}, nil
+	return []audiocore.MediaRef{{Kind: audiocore.KindPodcast, ID: id}}, nil
 }
 
 var _ interface {
-	core.Module
-	core.DownloadExpander
-	core.Conditional
-	core.Ingester
-	core.HealthChecker
-	core.ContinueProvider
-	core.BookmarkProvider
-	core.MediaResolver
-	core.Searcher
-	core.HomeProvider
-	core.ChangeFeed
-	core.ArtworkProvider
+	audiocore.Module
+	audiocore.DownloadExpander
+	audiocore.Conditional
+	audiocore.Ingester
+	audiocore.HealthChecker
+	audiocore.ContinueProvider
+	audiocore.BookmarkProvider
+	audiocore.MediaResolver
+	audiocore.Searcher
+	audiocore.HomeProvider
+	audiocore.ChangeFeed
+	audiocore.ArtworkProvider
 } = (*Module)(nil)
 
 // MediaCounts reports per-library show and episode counts for GET /v1/admin/system.
-func (m *Module) MediaCounts(ctx context.Context, rd *sql.DB) ([]core.MediaCount, error) {
-	shows, e := core.CountRows(ctx, rd, "podcast_shows", "SELECT library,count(*) FROM podcast_shows GROUP BY library")
+func (m *Module) MediaCounts(ctx context.Context, rd *sql.DB) ([]audiocore.MediaCount, error) {
+	shows, e := audiocore.CountRows(ctx, rd, "podcast_shows", "SELECT library,count(*) FROM podcast_shows GROUP BY library")
 	if e != nil {
 		return nil, e
 	}
-	eps, e := core.CountRows(ctx, rd, "podcast_episodes", "SELECT s.library,count(*) FROM podcast_episodes e JOIN podcast_shows s ON s.id=e.show_id GROUP BY s.library")
+	eps, e := audiocore.CountRows(ctx, rd, "podcast_episodes", "SELECT s.library,count(*) FROM podcast_episodes e JOIN podcast_shows s ON s.id=e.show_id GROUP BY s.library")
 	return append(shows, eps...), e
 }

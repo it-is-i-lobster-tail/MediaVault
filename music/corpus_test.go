@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core/coretest"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore/audiocoretest"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
 )
 
@@ -25,7 +25,7 @@ import (
 func TestCorpus(t *testing.T) {
 	dir := os.Getenv("NEPTONE_CORPUS")
 	if dir == "" {
-		dir = "../audio/fixtures/cache/real/libraries"
+		dir = "../shared/audiofixtures/cache/real/libraries"
 	}
 	root, e := filepath.Abs(filepath.Join(dir, "music-main"))
 	if e != nil {
@@ -39,10 +39,10 @@ func TestCorpus(t *testing.T) {
 	if e1 != nil || e2 != nil {
 		t.Skip("ffprobe and ffmpeg required")
 	}
-	f := coretest.New(t, modules)
+	f := audiocoretest.New(t, modules)
 	const id = "music-main"
 	f.App.C.Libraries[id] = root
-	f.App.C.LibraryKinds = map[string]string{id: core.KindMusic}
+	f.App.C.LibraryKinds = map[string]string{id: audiocore.KindMusic}
 	f.App.C.FFmpeg = ffmpeg
 	if e := f.App.Write(context.Background(), func(tx *sql.Tx) error {
 		_, e := tx.Exec("INSERT INTO audio_libraries(id) VALUES(?)", id)
@@ -50,7 +50,7 @@ func TestCorpus(t *testing.T) {
 	}); e != nil {
 		t.Fatal(e)
 	}
-	m, e := catalog.Scan(context.Background(), catalog.ScanOptions{LibraryID: id, Root: root, Exchange: f.Config.ExchangeDir, FFprobe: ffprobe, FFmpeg: ffmpeg, Kind: core.KindMusic, Primary: true})
+	m, e := catalog.Scan(context.Background(), catalog.ScanOptions{LibraryID: id, Root: root, Exchange: f.Config.ExchangeDir, FFprobe: ffprobe, FFmpeg: ffmpeg, Kind: audiocore.KindMusic, Primary: true})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -74,7 +74,7 @@ func TestCorpus(t *testing.T) {
 			if cursor != "" {
 				target += "&cursor=" + cursor
 			}
-			w := coretest.Serve(h, coretest.Request(listener, "GET", target, "", nil))
+			w := audiocoretest.Serve(h, audiocoretest.Request(listener, "GET", target, "", nil))
 			var page map[string]json.RawMessage
 			var got []json.RawMessage
 			if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &page) != nil || json.Unmarshal(page[key], &got) != nil {
@@ -116,7 +116,7 @@ func TestCorpus(t *testing.T) {
 		if tr.Title == "" || tr.AlbumArtist.Name == "" || tr.DurationMS <= 0 {
 			t.Errorf("incomplete track %s: %+v", tr.ID, tr)
 		}
-		w := coretest.Serve(h, coretest.Request(listener, "GET", "/v1/music/tracks/"+tr.ID+"/audio", "", map[string]string{"Range": "bytes=0-1023"}))
+		w := audiocoretest.Serve(h, audiocoretest.Request(listener, "GET", "/v1/music/tracks/"+tr.ID+"/audio", "", map[string]string{"Range": "bytes=0-1023"}))
 		if w.Code != 206 {
 			t.Errorf("audio %s: %d", tr.ID, w.Code)
 		}
@@ -162,8 +162,8 @@ func TestCorpus(t *testing.T) {
 			continue
 		}
 		seen[*tr.Artwork] = true
-		for _, s := range core.ArtworkSizes {
-			w := coretest.Serve(h, coretest.Request(listener, "GET", "/v1/artwork/"+*tr.Artwork+"?size="+itoa(s), "", nil))
+		for _, s := range audiocore.ArtworkSizes {
+			w := audiocoretest.Serve(h, audiocoretest.Request(listener, "GET", "/v1/artwork/"+*tr.Artwork+"?size="+itoa(s), "", nil))
 			if w.Code != 200 {
 				t.Errorf("artwork %s@%d: %d", *tr.Artwork, s, w.Code)
 			}
@@ -171,7 +171,7 @@ func TestCorpus(t *testing.T) {
 	}
 }
 
-func trackPath(t *testing.T, f *coretest.Fixture, id string) string {
+func trackPath(t *testing.T, f *audiocoretest.Fixture, id string) string {
 	t.Helper()
 	var p string
 	if e := f.App.Read().QueryRow("SELECT path FROM music_tracks WHERE id=?", id).Scan(&p); e != nil {

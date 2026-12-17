@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 )
 
 // Cache layout below the configured directory:
@@ -59,10 +59,10 @@ func DecodeEntry(b []byte) (Entry, error) {
 	if len(b) > 4096 {
 		return e, errors.New("index record too large")
 	}
-	if err := core.Decode(strings.NewReader(string(b)), &e, 4096); err != nil {
+	if err := audiocore.Decode(strings.NewReader(string(b)), &e, 4096); err != nil {
 		return e, err
 	}
-	if _, known := ClassOf(e.Kind); e.Kind != "" && !known || e.V != 1 || !core.HashPattern.MatchString(e.Key) || !core.HashPattern.MatchString(e.SHA256) || !core.HashPattern.MatchString(e.SourceDigest) ||
+	if _, known := ClassOf(e.Kind); e.Kind != "" && !known || e.V != 1 || !audiocore.HashPattern.MatchString(e.Key) || !audiocore.HashPattern.MatchString(e.SHA256) || !audiocore.HashPattern.MatchString(e.SourceDigest) ||
 		!validExt[e.Ext] || e.Size <= 0 || e.Size > 1<<40 || len(e.MIME) > 64 || len(e.Profile) > 16 || len(e.Encoder) > 16 || e.CreatedUnix < 0 {
 		return e, errors.New("invalid index record")
 	}
@@ -131,7 +131,7 @@ func (c *Cache) reconcile() error {
 			name := f.Name()
 			base, ext, _ := strings.Cut(name, ".")
 			switch {
-			case !f.Type().IsRegular() || !core.HashPattern.MatchString(base) || base[:2] != sh.Name():
+			case !f.Type().IsRegular() || !audiocore.HashPattern.MatchString(base) || base[:2] != sh.Name():
 				_ = os.RemoveAll(filepath.Join(p, name))
 				c.Reconciled++
 			case ext == "json":
@@ -346,7 +346,7 @@ func (c *Cache) Stats() Stats {
 	defer c.mu.Unlock()
 	s := Stats{Bytes: c.total, Cap: c.max, Entries: len(c.entries), Evictions: c.Evictions, Reconciled: c.Reconciled}
 	if c.dir != "" {
-		s.FreeBytes = core.FreeBytes(c.dir)
+		s.FreeBytes = audiocore.FreeBytes(c.dir)
 	}
 	for _, e := range c.entries {
 		if e.inUse > 0 {

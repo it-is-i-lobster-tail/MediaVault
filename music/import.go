@@ -15,8 +15,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
 )
 
@@ -24,7 +24,7 @@ import (
 // manifest keeps the previous catalog; large removals need the offline
 // approval of its digest, as for audiobooks.
 func (m *Module) Import(ctx context.Context, lib string) error {
-	return m.app.TrackScan(m.app.C.ScanKey(lib, core.KindMusic), func(status *string) error { return m.importManifest(ctx, lib, status) })
+	return m.app.TrackScan(m.app.C.ScanKey(lib, audiocore.KindMusic), func(status *string) error { return m.importManifest(ctx, lib, status) })
 }
 
 // Change-feed entries older than this are pruned; older cursors expire.
@@ -36,7 +36,7 @@ func shuffleKey() int64 {
 	return int64(binary.BigEndian.Uint32(b[:]) >> 1)
 }
 
-func readManifest(a *core.App, name string) (catalog.Manifest, string, error) {
+func readManifest(a *audiocore.App, name string) (catalog.Manifest, string, error) {
 	exchange, e := os.OpenRoot(a.C.ExchangeDir)
 	if e != nil {
 		return catalog.Manifest{}, "", e
@@ -75,16 +75,16 @@ type plan struct {
 
 func (m *Module) importManifest(ctx context.Context, lib string, status *string) error {
 	a := m.app
-	rootPath := a.C.LibraryRoot(lib, core.KindMusic)
+	rootPath := a.C.LibraryRoot(lib, audiocore.KindMusic)
 	if rootPath == "" {
 		return errors.New("unknown music library")
 	}
-	primary := a.C.LibraryKind(lib) == core.KindMusic
-	mf, manifestDigest, e := readManifest(a, catalog.ManifestFile(lib, core.KindMusic, primary))
+	primary := a.C.LibraryKind(lib) == audiocore.KindMusic
+	mf, manifestDigest, e := readManifest(a, catalog.ManifestFile(lib, audiocore.KindMusic, primary))
 	if errors.Is(e, os.ErrNotExist) {
 		return e
 	}
-	if e != nil || !mf.Complete || mf.LibraryID != lib || mf.MediaKind != core.KindMusic {
+	if e != nil || !mf.Complete || mf.LibraryID != lib || mf.MediaKind != audiocore.KindMusic {
 		return errors.New("incomplete or invalid manifest")
 	}
 	var previous int64
@@ -218,7 +218,7 @@ func (m *Module) importManifest(ctx context.Context, lib string, status *string)
 		}
 	}
 	p := plan{tracks: map[string][]int{}, def: map[string]int{}, groups: mf.Tracks}
-	p.ids, p.fresh = Match(mf.Tracks, existing, files, core.NewID)
+	p.ids, p.fresh = Match(mf.Tracks, existing, files, audiocore.NewID)
 	p.grouped = Group(lib, mf.Tracks)
 	for i, id := range p.ids {
 		p.tracks[id] = append(p.tracks[id], i)

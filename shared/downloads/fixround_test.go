@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core/coretest"
 	"github.com/it-is-i-lobster-tail/mediavault/media/audiotranscode"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore/audiocoretest"
 )
 
 // serveAbortable serves a request and reports whether the handler aborted
@@ -35,7 +35,7 @@ func (f *fx) serveAbortable(method, path string, h map[string]string) (w *httpte
 			aborted = true
 		}
 	}()
-	f.h.ServeHTTP(w, coretest.Request(f.leaf, method, path, "", h))
+	f.h.ServeHTTP(w, audiocoretest.Request(f.leaf, method, path, "", h))
 	return w, false
 }
 
@@ -61,7 +61,7 @@ func TestCreateIsAtomic(t *testing.T) {
 		return `{"items":[` + strings.Join(parts, ",") + `]}`
 	}
 	// A missing item after a good one creates nothing.
-	f.problem(f.as("POST", "/v1/me/downloads", items(book1, core.NewID()), nil), 404, "not_found")
+	f.problem(f.as("POST", "/v1/me/downloads", items(book1, audiocore.NewID()), nil), 404, "not_found")
 	if n := f.downloadCount(); n != 0 {
 		t.Fatalf("%d downloads left behind by a failed request", n)
 	}
@@ -77,7 +77,7 @@ func TestCreateIsAtomic(t *testing.T) {
 	if e := f.app.Write(t.Context(), func(tx *sql.Tx) error {
 		for i := f.downloadCount(); i < maxDownloads-1; i++ {
 			if _, e := tx.Exec("INSERT INTO audio_downloads(id,account,device,kind,item_id,profile,state,revision,created_ns,updated_ns) VALUES(?,?,?,?,?,?,?,?,?,?)",
-				core.NewID(), "listener", f.device, "book", core.NewID(), "32", "ready", core.NewID(), 1, 1); e != nil {
+				audiocore.NewID(), "listener", f.device, "book", audiocore.NewID(), "32", "ready", audiocore.NewID(), 1, 1); e != nil {
 				return e
 			}
 		}
@@ -266,11 +266,11 @@ func TestZeroLengthSuffixRange(t *testing.T) {
 // D5: the failure codes are a closed set, and the contract and the docs list
 // exactly the codes the server can emit.
 func TestFailureCodesMatchSpec(t *testing.T) {
-	spec, e := os.ReadFile("../../audio/api/neptone.yaml")
+	spec, e := os.ReadFile("../audiocore/api/neptone.yaml")
 	if e != nil {
 		t.Fatal(e)
 	}
-	docs, e := os.ReadFile("../../audio/docs/transcoding.md")
+	docs, e := os.ReadFile("../../media/audiotranscode/docs/transcoding.md")
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -302,7 +302,7 @@ func TestFailureCodesMatchSpec(t *testing.T) {
 	}
 	for _, c := range append(want, wantJobs...) {
 		if !strings.Contains(string(docs), "`"+c+"`") {
-			t.Errorf("docs/transcoding.md does not list %s", c)
+			t.Errorf("media/audiotranscode/docs/transcoding.md does not list %s", c)
 		}
 	}
 	for _, c := range want {

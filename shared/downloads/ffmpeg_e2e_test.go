@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
 	"github.com/it-is-i-lobster-tail/mediavault/media/audiotranscode"
 	"github.com/it-is-i-lobster-tail/mediavault/media/audiotranscode/mediatest"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 )
 
 // addRealBook copies a real audio file into the library as a one-track book.
@@ -28,14 +28,14 @@ func (f *fx) addRealBook(src string, durationMS int64, codec string) (string, st
 	if e != nil {
 		f.t.Fatal(e)
 	}
-	rel := core.NewID() + filepath.Ext(src)
+	rel := audiocore.NewID() + filepath.Ext(src)
 	p := filepath.Join(f.x.Config.Libraries["demo"], rel)
 	if e := os.WriteFile(p, b, 0600); e != nil {
 		f.t.Fatal(e)
 	}
 	st, _ := os.Stat(p)
 	sum := sha256.Sum256(b)
-	book, track := core.NewID(), core.NewID()
+	book, track := audiocore.NewID(), audiocore.NewID()
 	if e := f.app.Write(f.t.Context(), func(tx *sql.Tx) error {
 		if _, e := tx.Exec("INSERT INTO books(id,library_id,title,author,narrator,series,available) VALUES(?,?,?,?,?,?,1)", book, "demo", "Real", "Author", "", ""); e != nil {
 			return e
@@ -58,7 +58,7 @@ func TestRealFFmpegDownloadAndStream(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	f := newFx(t, func(c *core.TranscodeConfig) { c.FFmpeg, c.FFprobe = ffmpeg, ffprobe; c.Workers = 2 }, run)
+	f := newFx(t, func(c *audiocore.TranscodeConfig) { c.FFmpeg, c.FFprobe = ffmpeg, ffprobe; c.Workers = 2 }, run)
 	dir := t.TempDir()
 	src := mediatest.Synth(t, lab, dir, mediatest.Spec{Name: "book", Format: "ipod", Codec: []string{"-c:a", "aac", "-b:a", "128k"}, Rate: 44100, Channels: 2,
 		Seconds: 20, Chapters: true, Cover: true, Ext: "m4b"})
@@ -88,7 +88,7 @@ func TestRealFFmpegDownloadAndStream(t *testing.T) {
 	sha := str(file.SHA256)
 	url := "/v1/me/downloads/" + v.ID + "/files/" + file.FileID
 	part1 := f.mustStatus(f.as("GET", url, "", map[string]string{"Range": "bytes=0-9999"}), 206).Body.Bytes()
-	part2 := f.mustStatus(f.as("GET", url, "", map[string]string{"Range": "bytes=10000-", "If-Range": core.RevETag(sha)}), 206).Body.Bytes()
+	part2 := f.mustStatus(f.as("GET", url, "", map[string]string{"Range": "bytes=10000-", "If-Range": audiocore.RevETag(sha)}), 206).Body.Bytes()
 	body := append(append([]byte{}, part1...), part2...)
 	sum := sha256.Sum256(body)
 	if hex.EncodeToString(sum[:]) != sha || int64(len(body)) != *file.Bytes {
@@ -123,7 +123,7 @@ func TestRealFFmpegDownloadAndStream(t *testing.T) {
 	}
 	// The cached representation is now served with ranges on the audio route.
 	w := f.mustStatus(f.as("GET", "/v1/tracks/"+track+"/audio?profile=32", "", nil), 200)
-	if w.Header().Get("ETag") != core.RevETag(sha) || w.Header().Get(audiotranscode.HeaderState) != "cached" {
+	if w.Header().Get("ETag") != audiocore.RevETag(sha) || w.Header().Get(audiotranscode.HeaderState) != "cached" {
 		t.Fatalf("cached audio %v", w.Header())
 	}
 
@@ -161,7 +161,7 @@ func TestRealMusicProfiles(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	f := newFx(t, func(c *core.TranscodeConfig) { c.FFmpeg, c.FFprobe = ffmpeg, ffprobe; c.Workers = 2 }, run)
+	f := newFx(t, func(c *audiocore.TranscodeConfig) { c.FFmpeg, c.FFprobe = ffmpeg, ffprobe; c.Workers = 2 }, run)
 	dir := t.TempDir()
 	type source struct {
 		spec          mediatest.Spec
@@ -278,7 +278,7 @@ func TestRealCorruptSources(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	f := newFx(t, func(c *core.TranscodeConfig) { c.FFmpeg, c.FFprobe = ffmpeg, ffprobe; c.Workers = 2 }, run)
+	f := newFx(t, func(c *audiocore.TranscodeConfig) { c.FFmpeg, c.FFprobe = ffmpeg, ffprobe; c.Workers = 2 }, run)
 	dir := t.TempDir()
 	flac := mediatest.Synth(t, lab, dir, mediatest.Spec{Name: "long", Format: "flac", Codec: []string{"-c:a", "flac"}, Rate: 44100, Channels: 2, Seconds: 60, Ext: "flac"})
 	mp3 := mediatest.Synth(t, lab, dir, mediatest.Spec{Name: "long", Format: "mp3", Codec: []string{"-c:a", "libmp3lame", "-b:a", "128k"}, Rate: 44100, Channels: 2, Seconds: 60, Ext: "mp3"})
@@ -357,7 +357,7 @@ func TestRealCompletedLiveStreamIsCached(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	f := newFx(t, func(c *core.TranscodeConfig) { c.FFmpeg, c.FFprobe = ffmpeg, ffprobe; c.Workers = 2 }, run)
+	f := newFx(t, func(c *audiocore.TranscodeConfig) { c.FFmpeg, c.FFprobe = ffmpeg, ffprobe; c.Workers = 2 }, run)
 	dir := t.TempDir()
 	var srcs []musicSrc
 	for i, sp := range []mediatest.Spec{
@@ -401,7 +401,7 @@ func TestRealCompletedLiveStreamIsCached(t *testing.T) {
 	}
 	var rep repView
 	f.eventuallyFor("160 cached after the live stream", 60*time.Second, func() bool { rep = rep160(track); return rep.Ready })
-	tag := core.RevETag(str(rep.SHA256))
+	tag := audiocore.RevETag(str(rep.SHA256))
 	if h := head(audio); h.Get(audiotranscode.HeaderState) != "cached" || h.Get("ETag") != tag {
 		t.Fatalf("HEAD after the fill: %v", h)
 	}

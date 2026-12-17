@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 )
 
 // DownloadKinds are the music kinds of POST /v1/me/downloads.
@@ -16,7 +16,7 @@ func (m *Module) DownloadKinds() []string { return []string{"music_track", "albu
 // occurrence only. A playlist download is a snapshot of the playlist at
 // request time: later playlist edits do not change it (the app re-requests).
 // Unknown, ungranted or empty items are sql.ErrNoRows.
-func (m *Module) ExpandDownload(ctx context.Context, p core.Principal, kind, id string) ([]core.MediaRef, error) {
+func (m *Module) ExpandDownload(ctx context.Context, p audiocore.Principal, kind, id string) ([]audiocore.MediaRef, error) {
 	var q string
 	var args []any
 	switch kind {
@@ -39,7 +39,7 @@ func (m *Module) ExpandDownload(ctx context.Context, p core.Principal, kind, id 
 		return nil, e
 	}
 	defer rows.Close()
-	var out []core.MediaRef
+	var out []audiocore.MediaRef
 	seen := map[string]bool{}
 	for rows.Next() {
 		var t string
@@ -48,7 +48,7 @@ func (m *Module) ExpandDownload(ctx context.Context, p core.Principal, kind, id 
 		}
 		if !seen[t] {
 			seen[t] = true
-			out = append(out, core.MediaRef{Kind: core.KindMusic, ID: t})
+			out = append(out, audiocore.MediaRef{Kind: audiocore.KindMusic, ID: t})
 		}
 	}
 	if e := rows.Err(); e != nil {

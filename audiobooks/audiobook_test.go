@@ -15,30 +15,30 @@ import (
 	"testing"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core/coretest"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore/audiocoretest"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
 )
 
 type testingApp struct {
-	a       *core.App
-	c       core.Config
-	x       *coretest.Fixture
+	a       *audiocore.App
+	c       audiocore.Config
+	x       *audiocoretest.Fixture
 	payload []byte
 	path    string
 }
 
-func modules() []core.Module { return []core.Module{New()} }
-func Open(c core.Config) (*core.App, error) {
-	a, e := core.Open(c, coretest.DB(c), modules()...)
+func modules() []audiocore.Module { return []audiocore.Module{New()} }
+func Open(c audiocore.Config) (*audiocore.App, error) {
+	a, e := audiocore.Open(c, audiocoretest.DB(c), modules()...)
 	if e == nil {
-		a.Log = coretest.Quiet()
+		a.Log = audiocoretest.Quiet()
 	}
 	return a, e
 }
 func fixture(t *testing.T) testingApp {
 	t.Helper()
-	x := coretest.New(t, modules)
+	x := audiocoretest.New(t, modules)
 	f := testingApp{a: x.App, c: x.Config, x: x, payload: []byte("0123456789"), path: "one.mp3"}
 	if e := os.WriteFile(filepath.Join(f.c.Libraries["demo"], f.path), f.payload, 0600); e != nil {
 		t.Fatal(e)
@@ -67,7 +67,7 @@ func (f testingApp) publish(t *testing.T, m catalog.Manifest) string {
 	return hex.EncodeToString(s[:])
 }
 func (f testingApp) req(h http.Handler, method, path, body string, headers map[string]string) *httptest.ResponseRecorder {
-	return coretest.Serve(h, coretest.Request(f.x.Admin, method, path, body, headers))
+	return audiocoretest.Serve(h, audiocoretest.Request(f.x.Admin, method, path, body, headers))
 }
 func TestCatalogAndRanges(t *testing.T) {
 	f := fixture(t)
@@ -250,7 +250,7 @@ func TestSignOutInterruptsActiveStream(t *testing.T) {
 	if e := f.a.Read().QueryRow("SELECT id FROM tracks").Scan(&track); e != nil {
 		t.Fatal(e)
 	}
-	r := coretest.Request(listener, "GET", "/v1/tracks/"+track+"/audio", "", nil)
+	r := audiocoretest.Request(listener, "GET", "/v1/tracks/"+track+"/audio", "", nil)
 	stalled := &stalledWriter{httptest.NewRecorder(), make(chan struct{}), make(chan struct{})}
 	done := make(chan struct{})
 	go func() { defer close(done); h.ServeHTTP(stalled, r) }()

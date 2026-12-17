@@ -18,10 +18,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core/coretest"
 	"github.com/it-is-i-lobster-tail/mediavault/media/audiotranscode"
 	"github.com/it-is-i-lobster-tail/mediavault/media/audiotranscode/transcodetest"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore/audiocoretest"
 )
 
 type repView struct {
@@ -114,7 +114,7 @@ func TestRepresentationsAndProfileStreaming(t *testing.T) {
 	f.problem(f.as("GET", "/v1/tracks/"+tracks[1]+"/audio?profile=64", "", nil), 409, "profile_unavailable")
 	f.problem(f.as("GET", audio+"?profile=64", "", map[string]string{"Range": "bytes=0-1,4-5"}), 416, "single_range_only")
 	// Original still goes through the module path unchanged.
-	if w := f.as("GET", audio+"?profile=original", "", nil); w.Code != 200 || w.Header().Get("ETag") != core.RevETag(got.Tracks[0].MediaRevision) ||
+	if w := f.as("GET", audio+"?profile=original", "", nil); w.Code != 200 || w.Header().Get("ETag") != audiocore.RevETag(got.Tracks[0].MediaRevision) ||
 		w.Header().Get(audiotranscode.HeaderState) != "" && w.Header().Get(audiotranscode.HeaderState) != "cached" {
 		t.Fatalf("original %d %v", w.Code, w.Header())
 	}
@@ -154,12 +154,12 @@ func TestRepresentationsAndProfileStreaming(t *testing.T) {
 	}
 	ent, _ := f.cached(src, tracks[0], "32")
 	w = f.mustStatus(f.as("GET", audio+"?profile=32", "", nil), 200)
-	if h := w.Header(); h.Get("ETag") != core.RevETag(ent.SHA256) || h.Get("Accept-Ranges") != "bytes" || h.Get(audiotranscode.HeaderState) != "cached" ||
+	if h := w.Header(); h.Get("ETag") != audiocore.RevETag(ent.SHA256) || h.Get("Accept-Ranges") != "bytes" || h.Get(audiotranscode.HeaderState) != "cached" ||
 		h.Get("Content-Length") != "4096" || h.Get("Content-Type") != ent.MIME {
 		t.Fatalf("cached headers %v", h)
 	}
 	body := w.Body.Bytes()
-	w = f.mustStatus(f.as("GET", audio+"?profile=32", "", map[string]string{"Range": "bytes=100-199", "If-Range": core.RevETag(ent.SHA256)}), 206)
+	w = f.mustStatus(f.as("GET", audio+"?profile=32", "", map[string]string{"Range": "bytes=100-199", "If-Range": audiocore.RevETag(ent.SHA256)}), 206)
 	if !bytes.Equal(w.Body.Bytes(), body[100:200]) {
 		t.Fatal("range slice differs")
 	}
@@ -193,7 +193,7 @@ func TestCachedRepresentationListed(t *testing.T) {
 }
 
 func TestUncachedOriginalOnlyFlag(t *testing.T) {
-	f := newFx(t, func(c *core.TranscodeConfig) { c.UncachedOriginalOnly = true }, nil)
+	f := newFx(t, func(c *audiocore.TranscodeConfig) { c.UncachedOriginalOnly = true }, nil)
 	src := mp3(128, 60_000)
 	book, tracks := f.addBook("Book", src)
 	f.problem(f.as("GET", "/v1/tracks/"+tracks[0]+"/audio?profile=64", "", nil), 409, "representation_not_ready")
@@ -208,7 +208,7 @@ func TestUncachedOriginalOnlyFlag(t *testing.T) {
 
 func TestNoTranscodeConfigOffersOriginalOnly(t *testing.T) {
 	var mod *Module
-	x := coretest.New(t, func() []core.Module { mod = New(); return []core.Module{mod} })
+	x := audiocoretest.New(t, func() []audiocore.Module { mod = New(); return []audiocore.Module{mod} })
 	h := x.Handler()
 	if w := x.Req(h, "GET", "/v1/admin/transcodes", "", nil); w.Code != 200 || !strings.Contains(w.Body.String(), `"available":false`) {
 		t.Fatalf("admin view %d %s", w.Code, w.Body)
@@ -225,9 +225,9 @@ func TestDedupeHoldsAndCancellation(t *testing.T) {
 	f.fake.Started = make(chan string, 8)
 	f.fake.Gate = make(chan struct{})
 	ctx := context.Background()
-	p := core.Principal{AccountID: "listener"}
+	p := audiocore.Principal{AccountID: "listener"}
 	ensure := func(track string) (string, func()) {
-		ref := core.MediaRef{Kind: core.KindAudiobook, ID: track}
+		ref := audiocore.MediaRef{Kind: audiocore.KindAudiobook, ID: track}
 		m, e := f.app.ResolveMedia(ctx, p, ref)
 		if e != nil {
 			t.Fatal(e)
@@ -286,7 +286,7 @@ func TestDedupeHoldsAndCancellation(t *testing.T) {
 }
 
 func TestQueueLimitPerAccount(t *testing.T) {
-	f := newFx(t, func(c *core.TranscodeConfig) { c.MaxQueuedPerAccount = 2 }, nil)
+	f := newFx(t, func(c *audiocore.TranscodeConfig) { c.MaxQueuedPerAccount = 2 }, nil)
 	f.fake.Gate = make(chan struct{})
 	defer close(f.fake.Gate)
 	// Occupy the only worker before the batch arrives. Until the worker
@@ -338,7 +338,7 @@ func TestFillSurvivesClientLeaving(t *testing.T) {
 }
 
 func TestLiveStreamLimit(t *testing.T) {
-	f := newFx(t, func(c *core.TranscodeConfig) { c.LiveStreams = 1 }, nil)
+	f := newFx(t, func(c *audiocore.TranscodeConfig) { c.LiveStreams = 1 }, nil)
 	_, tracks := f.addBook("Book", mp3(128, 60_000))
 	f.fake.Chunks = -1
 	f.fake.Gate = make(chan struct{})
@@ -476,18 +476,18 @@ func TestDownloadLifecycle(t *testing.T) {
 	}
 	sha := str(got.Files[0].SHA256)
 	full := f.mustStatus(f.as("GET", file0, "", nil), 200)
-	if full.Header().Get("ETag") != core.RevETag(sha) || full.Header().Get("Content-Length") != "50000" || full.Header().Get(audiotranscode.HeaderState) != "cached" ||
+	if full.Header().Get("ETag") != audiocore.RevETag(sha) || full.Header().Get("Content-Length") != "50000" || full.Header().Get(audiotranscode.HeaderState) != "cached" ||
 		full.Header().Get(audiotranscode.HeaderProfile) != "64" {
 		t.Fatalf("file headers %v", full.Header())
 	}
 	part1 := f.mustStatus(f.as("GET", file0, "", map[string]string{"Range": "bytes=0-12344"}), 206).Body.Bytes()
-	part2 := f.mustStatus(f.as("GET", file0, "", map[string]string{"Range": "bytes=12345-", "If-Range": core.RevETag(sha)}), 206).Body.Bytes()
+	part2 := f.mustStatus(f.as("GET", file0, "", map[string]string{"Range": "bytes=12345-", "If-Range": audiocore.RevETag(sha)}), 206).Body.Bytes()
 	sum := sha256.Sum256(append(append([]byte{}, part1...), part2...))
 	if hex.EncodeToString(sum[:]) != sha {
 		t.Fatal("resumed download does not match the recorded digest")
 	}
 	f.mustStatus(f.as("GET", "/v1/me/downloads/"+v.ID+"/files/"+got.Files[1].FileID, "", nil), 200)
-	f.problem(f.as("GET", "/v1/me/downloads/"+v.ID+"/files/"+core.NewID(), "", nil), 404, "not_found")
+	f.problem(f.as("GET", "/v1/me/downloads/"+v.ID+"/files/"+audiocore.NewID(), "", nil), 404, "not_found")
 	// Ready, unconfirmed files are pinned; confirm checks digests and releases the pin.
 	if st := f.svc().Cache.Stats(); st.Pinned != 1 || st.PinnedBytes != 50_000 {
 		t.Fatalf("pins %+v", st)
@@ -496,7 +496,7 @@ func TestDownloadLifecycle(t *testing.T) {
 	wrong := strings.Repeat("e", 64)
 	bad.SHA256 = &wrong
 	f.problem(f.as("POST", "/v1/me/downloads/"+v.ID+"/confirm", conf(bad), nil), 409, "digest_mismatch")
-	f.problem(f.as("POST", "/v1/me/downloads/"+v.ID+"/confirm", `{"files":[{"file_id":"`+core.NewID()+`","sha256":"`+wrong+`"}]}`, nil), 404, "not_found")
+	f.problem(f.as("POST", "/v1/me/downloads/"+v.ID+"/confirm", `{"files":[{"file_id":"`+audiocore.NewID()+`","sha256":"`+wrong+`"}]}`, nil), 404, "not_found")
 	f.problem(f.as("POST", "/v1/me/downloads/"+v.ID+"/confirm", `{"files":[]}`, nil), 400, "invalid_request")
 	c := decode[Download](t, f.mustStatus(f.as("POST", "/v1/me/downloads/"+v.ID+"/confirm", conf(got.Files[0]), nil), 200))
 	if c.Files[0].ConfirmedAt == nil || c.Files[1].ConfirmedAt != nil || f.svc().Cache.Stats().Pinned != 0 || c.Revision == got.Revision {
@@ -591,7 +591,7 @@ func TestDownloadValidationAndIdempotency(t *testing.T) {
 		f.problem(f.as("POST", "/v1/me/downloads", body, nil), 400, "invalid_request")
 	}
 	f.problem(f.as("POST", "/v1/me/downloads", bookItem(book, "original"), map[string]string{"Idempotency-Key": "not-a-uuid"}), 400, "invalid_request")
-	f.problem(f.as("POST", "/v1/me/downloads", bookItem(core.NewID(), "original"), nil), 404, "not_found")
+	f.problem(f.as("POST", "/v1/me/downloads", bookItem(audiocore.NewID(), "original"), nil), 404, "not_found")
 	f.problem(f.as("POST", "/v1/me/downloads", `{"items":[{"kind":"album","id":"a1","profile":"original"}]}`, nil), 404, "not_found") // no music expander here
 	key := map[string]string{"Idempotency-Key": "0190f3c4-8a2b-7c3d-9e4f-123456789abc"}
 	w1 := f.mustStatus(f.as("POST", "/v1/me/downloads", bookItem(book, "32"), key), 201)
@@ -785,7 +785,7 @@ func TestDiskFullRetriesOnceThenFailsCleanly(t *testing.T) {
 // Concurrent streams, downloads, deletes and representation reads; run
 // with -race.
 func TestConcurrentStreamsAndDownloads(t *testing.T) {
-	f := newFx(t, func(c *core.TranscodeConfig) { c.Workers = 3; c.LiveStreams = 8; c.CacheMaxBytes = 1 << 20 }, nil)
+	f := newFx(t, func(c *audiocore.TranscodeConfig) { c.Workers = 3; c.LiveStreams = 8; c.CacheMaxBytes = 1 << 20 }, nil)
 	f.fake.Chunks = 2
 	var srcs []audiotranscode.SourceInfo
 	for i := range 6 {
@@ -841,15 +841,15 @@ func TestConcurrentStreamsAndDownloads(t *testing.T) {
 // A gated worker keeps another job queued until the promotion commits.
 // A failed journal write must not publish a phantom job.
 func TestDurableJobAdmissionAndPromotion(t *testing.T) {
-	f := newFx(t, func(c *core.TranscodeConfig) { c.Workers = 1 }, nil)
+	f := newFx(t, func(c *audiocore.TranscodeConfig) { c.Workers = 1 }, nil)
 	f.fake.Gate = make(chan struct{})
 	defer close(f.fake.Gate)
 	_, tracks := f.addBook("Journal", mp3(128, 60000), mp3(160, 60000))
 	svc := f.svc()
 	ctx := context.Background()
 	submit := func(i int, prio audiotranscode.Priority) (string, error) {
-		ref := core.MediaRef{Kind: core.KindAudiobook, ID: tracks[i]}
-		media, err := f.app.ResolveMedia(ctx, core.Principal{AccountID: "listener"}, ref)
+		ref := audiocore.MediaRef{Kind: audiocore.KindAudiobook, ID: tracks[i]}
+		media, err := f.app.ResolveMedia(ctx, audiocore.Principal{AccountID: "listener"}, ref)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -869,7 +869,7 @@ func TestDurableJobAdmissionAndPromotion(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	create, drop := coretest.FailingTrigger(coretest.DB(f.app.C), "fail_enqueue", "BEFORE INSERT ON transcode_jobs", "", "journal unavailable")
+	create, drop := audiocoretest.FailingTrigger(audiocoretest.DB(f.app.C), "fail_enqueue", "BEFORE INSERT ON transcode_jobs", "", "journal unavailable")
 	for _, q := range create {
 		exec(q)
 	}

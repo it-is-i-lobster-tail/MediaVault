@@ -10,19 +10,19 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 )
 
 // podPage parses a list query strictly: cursor, limit and the extra
 // parameters allowed; anything else (unknown, repeated, malformed) is 400.
 func podPage(r *http.Request, extra ...string) (string, int, url.Values, error) {
-	qv, e := core.StrictQuery(r.URL.RawQuery, append([]string{"cursor", "limit"}, extra...)...)
+	qv, e := audiocore.StrictQuery(r.URL.RawQuery, append([]string{"cursor", "limit"}, extra...)...)
 	if e != nil {
 		return "", 0, nil, invalid
 	}
 	c := qv.Get("cursor")
 	limit := 50
-	if c != "" && !core.ValidID(c) {
+	if c != "" && !audiocore.ValidID(c) {
 		return "", 0, nil, invalid
 	}
 	if v := qv.Get("limit"); v != "" {
@@ -102,7 +102,7 @@ func (m *Module) podShows(w http.ResponseWriter, r *http.Request, p principal) e
 				return e
 			}
 		}
-		core.JSON(w, 200, v)
+		audiocore.JSON(w, 200, v)
 		return nil
 	}
 	next := ""
@@ -110,7 +110,7 @@ func (m *Module) podShows(w http.ResponseWriter, r *http.Request, p principal) e
 		out = out[:limit]
 		next = out[len(out)-1].ID
 	}
-	core.JSON(w, 200, map[string]any{"shows": out, "next_cursor": next})
+	audiocore.JSON(w, 200, map[string]any{"shows": out, "next_cursor": next})
 	return nil
 }
 
@@ -149,7 +149,7 @@ func (m *Module) podEpisodeList(ctx context.Context, p principal, where string, 
 	return m.episodeList(ctx, m.app.Read(), p, where, args...)
 }
 
-func (m *Module) episodeList(ctx context.Context, q core.RowQueries, p principal, where string, args ...any) ([]podEpisode, error) {
+func (m *Module) episodeList(ctx context.Context, q audiocore.RowQueries, p principal, where string, args ...any) ([]podEpisode, error) {
 	rows, e := q.QueryContext(ctx, podEpisodeQuery+where, append([]any{p.AccountID}, args...)...)
 	if e != nil {
 		return nil, e
@@ -190,7 +190,7 @@ func (m *Module) podEpisodes(w http.ResponseWriter, r *http.Request, p principal
 		if len(v) == 0 {
 			return missing
 		}
-		core.JSON(w, 200, v[0])
+		audiocore.JSON(w, 200, v[0])
 		return nil
 	}
 	extra := []string{}
@@ -243,14 +243,14 @@ func (m *Module) podEpisodes(w http.ResponseWriter, r *http.Request, p principal
 		v = v[:limit]
 		next = v[len(v)-1].ID
 	}
-	core.JSON(w, 200, map[string]any{"episodes": v, "next_cursor": next})
+	audiocore.JSON(w, 200, map[string]any{"episodes": v, "next_cursor": next})
 	return nil
 }
 func (m *Module) podFollow(w http.ResponseWriter, r *http.Request, p principal) error {
 	ctx := r.Context()
 	show := r.PathValue("id")
 	if e := m.app.Write(ctx, func(tx *sql.Tx) error {
-		if e := core.Alive(ctx, tx, p); e != nil {
+		if e := audiocore.Alive(ctx, tx, p); e != nil {
 			return e
 		}
 		var n int
@@ -289,7 +289,7 @@ func (m *Module) podFollow(w http.ResponseWriter, r *http.Request, p principal) 
 
 const episodeGrant = ` FROM podcast_episodes e JOIN podcast_shows s ON s.id=e.show_id JOIN grants g ON g.library_id=s.library AND g.account_id=? WHERE e.id=?`
 
-func podGrant(ctx context.Context, q core.RowQuery, p principal, ep string) error {
+func podGrant(ctx context.Context, q audiocore.RowQuery, p principal, ep string) error {
 	var n int
 	return q.QueryRowContext(ctx, "SELECT 1"+episodeGrant, p.AccountID, ep).Scan(&n)
 }
@@ -303,7 +303,7 @@ func podCondition(r *http.Request) (string, bool, error) {
 	if n == "*" && m == "" {
 		return "", true, nil
 	}
-	if n != "" || len(m) != 34 || m[0] != '"' || m[33] != '"' || !core.ValidID(m[1:33]) {
+	if n != "" || len(m) != 34 || m[0] != '"' || m[33] != '"' || !audiocore.ValidID(m[1:33]) {
 		return "", false, invalid
 	}
 	return m[1:33], false, nil
@@ -314,7 +314,7 @@ func (m *Module) podState(w http.ResponseWriter, r *http.Request, p principal) e
 		Pin       *bool `json:"pin"`
 		Completed *bool `json:"completed"`
 	}
-	if e := core.DecodeBody(r, &patch); e != nil {
+	if e := audiocore.DecodeBody(r, &patch); e != nil {
 		return e
 	}
 	if patch.Read == nil && patch.Pin == nil && patch.Completed == nil {
@@ -322,7 +322,7 @@ func (m *Module) podState(w http.ResponseWriter, r *http.Request, p principal) e
 	}
 	ctx, ep := r.Context(), r.PathValue("id")
 	e := m.app.Write(ctx, func(tx *sql.Tx) error {
-		if e := core.Alive(ctx, tx, p); e != nil {
+		if e := audiocore.Alive(ctx, tx, p); e != nil {
 			return e
 		}
 		if e := podGrant(ctx, tx, p, ep); e != nil {
@@ -346,7 +346,7 @@ func (m *Module) podState(w http.ResponseWriter, r *http.Request, p principal) e
 			return e
 		}
 		if patch.Completed != nil {
-			res, e := tx.ExecContext(ctx, "UPDATE podcast_progress SET completed=?,revision=?,updated=? WHERE account=? AND episode=?", *patch.Completed, core.NewID(), time.Now().UnixNano(), p.AccountID, ep)
+			res, e := tx.ExecContext(ctx, "UPDATE podcast_progress SET completed=?,revision=?,updated=? WHERE account=? AND episode=?", *patch.Completed, audiocore.NewID(), time.Now().UnixNano(), p.AccountID, ep)
 			if e != nil {
 				return e
 			}
@@ -377,11 +377,11 @@ func (m *Module) podGetProgress(w http.ResponseWriter, r *http.Request, p princi
 	if e != nil {
 		return e
 	}
-	w.Header().Set("ETag", core.RevETag(x.Revision))
-	core.JSON(w, 200, x)
+	w.Header().Set("ETag", audiocore.RevETag(x.Revision))
+	audiocore.JSON(w, 200, x)
 	return nil
 }
-func podEdition(ctx context.Context, q core.RowQuery, p principal, ep, edition string, ms int64) error {
+func podEdition(ctx context.Context, q audiocore.RowQuery, p principal, ep, edition string, ms int64) error {
 	var ed sql.NullString
 	var duration int64
 	var present bool
@@ -404,16 +404,16 @@ func (m *Module) podPutProgress(w http.ResponseWriter, r *http.Request, p princi
 		return e
 	}
 	var x podPosition
-	if e := core.DecodeBody(r, &x); e != nil {
+	if e := audiocore.DecodeBody(r, &x); e != nil {
 		return e
 	}
-	if x.Revision != "" || !core.ValidID(x.Edition) {
+	if x.Revision != "" || !audiocore.ValidID(x.Edition) {
 		return invalid
 	}
 	ctx, ep := r.Context(), r.PathValue("id")
-	rev := core.NewID()
+	rev := audiocore.NewID()
 	e = m.app.Write(ctx, func(tx *sql.Tx) error {
-		if e := core.Alive(ctx, tx, p); e != nil {
+		if e := audiocore.Alive(ctx, tx, p); e != nil {
 			return e
 		}
 		if e := podEdition(ctx, tx, p, ep, x.Edition, x.MS); e != nil {
@@ -448,8 +448,8 @@ func (m *Module) podPutProgress(w http.ResponseWriter, r *http.Request, p princi
 	}
 	x.Revision = rev
 	x.Accept = false
-	w.Header().Set("ETag", core.RevETag(rev))
-	core.JSON(w, 200, x)
+	w.Header().Set("ETag", audiocore.RevETag(rev))
+	audiocore.JSON(w, 200, x)
 	return nil
 }
 
@@ -460,7 +460,7 @@ type podQueueBody struct {
 
 // readQueue returns the stored queue (visible episodes only) and its first
 // available unplayed episode, as GET /me/queue and PUT /me/queue answer.
-func readQueue(ctx context.Context, tx core.RowQueries, account string) (podQueueBody, error) {
+func readQueue(ctx context.Context, tx audiocore.RowQueries, account string) (podQueueBody, error) {
 	x := podQueueBody{IDs: []string{}}
 	rows, e := tx.QueryContext(ctx, `SELECT q.episode,coalesce(b.present,0),coalesce(st.played,0) FROM podcast_queue q JOIN podcast_episodes e ON e.id=q.episode JOIN podcast_shows s ON s.id=e.show_id
   JOIN grants g ON g.library_id=s.library AND g.account_id=q.account LEFT JOIN podcast_editions d ON d.id=e.current_edition
@@ -501,9 +501,9 @@ func (m *Module) podQueue(w http.ResponseWriter, r *http.Request, p principal) e
 			return e
 		}
 		if rev != "" {
-			w.Header().Set("ETag", core.RevETag(rev))
+			w.Header().Set("ETag", audiocore.RevETag(rev))
 		}
-		core.JSON(w, 200, x)
+		audiocore.JSON(w, 200, x)
 		return nil
 	}
 	old, create, e := podCondition(r)
@@ -512,16 +512,16 @@ func (m *Module) podQueue(w http.ResponseWriter, r *http.Request, p principal) e
 	}
 	// episode_ids is required: {} or null is not an empty queue.
 	var x podQueueBody
-	if e := core.DecodeBody(r, &x); e != nil {
+	if e := audiocore.DecodeBody(r, &x); e != nil {
 		return e
 	}
 	if x.Next != "" || x.IDs == nil || len(x.IDs) > 100 {
 		return invalid
 	}
-	rev := core.NewID()
+	rev := audiocore.NewID()
 	var stored podQueueBody
 	e = m.app.Write(ctx, func(tx *sql.Tx) error {
-		if e := core.Alive(ctx, tx, p); e != nil {
+		if e := audiocore.Alive(ctx, tx, p); e != nil {
 			return e
 		}
 		var prior string
@@ -534,7 +534,7 @@ func (m *Module) podQueue(w http.ResponseWriter, r *http.Request, p principal) e
 		}
 		seen := map[string]bool{}
 		for _, ep := range x.IDs {
-			if seen[ep] || !core.ValidID(ep) {
+			if seen[ep] || !audiocore.ValidID(ep) {
 				return invalid
 			}
 			seen[ep] = true
@@ -585,13 +585,13 @@ func (m *Module) podQueue(w http.ResponseWriter, r *http.Request, p principal) e
 	if e != nil {
 		return e
 	}
-	w.Header().Set("ETag", core.RevETag(rev))
-	core.JSON(w, 200, stored)
+	w.Header().Set("ETag", audiocore.RevETag(rev))
+	audiocore.JSON(w, 200, stored)
 	return nil
 }
 
 func (m *Module) podAudio(w http.ResponseWriter, r *http.Request, p principal) error {
-	if core.ProfileRequested(r) {
+	if audiocore.ProfileRequested(r) {
 		// Transcoded profiles keep the edition contract: ?edition= is
 		// checked and X-Neptone-Edition names the edition the bytes derive from.
 		var edition string
@@ -609,9 +609,9 @@ func (m *Module) podAudio(w http.ResponseWriter, r *http.Request, p principal) e
 			return problem{Status: 409, Code: "edition_confirmation_required"}
 		}
 		w.Header().Set("X-Neptone-Edition", edition)
-		return m.app.ServeProfile(w, r, p, core.MediaRef{Kind: core.KindPodcast, ID: r.PathValue("id")})
+		return m.app.ServeProfile(w, r, p, audiocore.MediaRef{Kind: audiocore.KindPodcast, ID: r.PathValue("id")})
 	}
-	return m.app.ServeAudio(w, r, p, func(ctx context.Context) (core.Stream, error) {
+	return m.app.ServeAudio(w, r, p, func(ctx context.Context) (audiocore.Stream, error) {
 		var lib, digest, codec, edition string
 		var size, mtime int64
 		var avail bool
@@ -619,13 +619,13 @@ func (m *Module) podAudio(w http.ResponseWriter, r *http.Request, p principal) e
  FROM podcast_episodes e JOIN podcast_shows s ON s.id=e.show_id JOIN grants g ON g.library_id=s.library AND g.account_id=?
  LEFT JOIN podcast_editions d ON d.id=e.current_edition LEFT JOIN podcast_blobs b ON b.library=s.library AND b.digest=d.digest WHERE e.id=?`, p.AccountID, r.PathValue("id")).Scan(&lib, &digest, &codec, &edition, &size, &mtime, &avail)
 		if e != nil {
-			return core.Stream{}, e
+			return audiocore.Stream{}, e
 		}
 		if !avail {
-			return core.Stream{}, problem{Status: 409, Code: "episode_audio_unavailable"}
+			return audiocore.Stream{}, problem{Status: 409, Code: "episode_audio_unavailable"}
 		}
 		if want := r.URL.Query().Get("edition"); want != "" && want != edition {
-			return core.Stream{}, problem{Status: 409, Code: "edition_confirmation_required"}
+			return audiocore.Stream{}, problem{Status: 409, Code: "edition_confirmation_required"}
 		}
 		// Retention skips blobs with active streams; the count changes only under the stream lock.
 		if m.podStreams == nil {
@@ -634,7 +634,7 @@ func (m *Module) podAudio(w http.ResponseWriter, r *http.Request, p principal) e
 		path := filepath.Join(lib, digest)
 		m.podStreams[path]++
 		unavailable := problem{Status: 409, Code: "episode_audio_unavailable"}
-		return core.Stream{Root: m.app.C.Podcasts.Store, Path: path, Digest: digest, Codec: codec, Size: size, MTimeNS: mtime,
+		return audiocore.Stream{Root: m.app.C.Podcasts.Store, Path: path, Digest: digest, Codec: codec, Size: size, MTimeNS: mtime,
 			Header: map[string]string{"X-Neptone-Edition": edition}, RootFailed: unavailable, OpenFailed: unavailable,
 			Release: func() {
 				m.podStreams[path]--

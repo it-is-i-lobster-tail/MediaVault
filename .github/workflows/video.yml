@@ -9,7 +9,6 @@ on:
       - core/**
       - media/**
       # core/cmd/mediavault, the combined server, builds the audio side too.
-      - audio/**
       - music/**
       - audiobooks/**
       - podcasts/**
@@ -24,7 +23,6 @@ on:
       - core/**
       - media/**
       # core/cmd/mediavault, the combined server, builds the audio side too.
-      - audio/**
       - music/**
       - audiobooks/**
       - podcasts/**

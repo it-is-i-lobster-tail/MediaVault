@@ -6,8 +6,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
 	"github.com/it-is-i-lobster-tail/mediavault/media/audiotranscode"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 )
 
 func (m *Module) hold(file string, release func()) {
@@ -97,7 +97,7 @@ func refresh(ctx context.Context, tx *sql.Tx, id string) error {
 	if e := tx.QueryRowContext(ctx, aggregateSQL, id).Scan(&state); e != nil {
 		return e
 	}
-	_, e := tx.ExecContext(ctx, "UPDATE audio_downloads SET state=?,revision=?,updated_ns=? WHERE id=?", state, core.NewID(), time.Now().UnixNano(), id)
+	_, e := tx.ExecContext(ctx, "UPDATE audio_downloads SET state=?,revision=?,updated_ns=? WHERE id=?", state, audiocore.NewID(), time.Now().UnixNano(), id)
 	return e
 }
 
@@ -218,14 +218,14 @@ func (m *Module) resume(ctx context.Context) {
 			continue
 		}
 		m.setFile(ctx, r.file, "queued", "", nil, "")
-		ref := core.MediaRef{Kind: r.kind, ID: r.id}
-		m.ensureFile(ctx, core.Principal{AccountID: r.account}, r.file, ref, r.digest, r.profile, r.key)
+		ref := audiocore.MediaRef{Kind: r.kind, ID: r.id}
+		m.ensureFile(ctx, audiocore.Principal{AccountID: r.account}, r.file, ref, r.digest, r.profile, r.key)
 	}
 }
 
 // ensureFile queues a missing representation and holds it until the file
 // is confirmed or deleted.
-func (m *Module) ensureFile(ctx context.Context, p core.Principal, file string, ref core.MediaRef, digest, profile, key string) error {
+func (m *Module) ensureFile(ctx context.Context, p audiocore.Principal, file string, ref audiocore.MediaRef, digest, profile, key string) error {
 	if m.held(file) {
 		return nil
 	}
@@ -254,8 +254,8 @@ func (m *Module) ensureFile(ctx context.Context, p core.Principal, file string, 
 	return nil
 }
 
-// Download failure codes: a closed set, listed in api/neptone.yaml
-// (DownloadFailureCode) and docs/transcoding.md; TestFailureCodesMatchSpec
+// Download failure codes: a closed set, listed in shared/audiocore/api/neptone.yaml
+// (DownloadFailureCode) and media/audiotranscode/docs/transcoding.md; TestFailureCodesMatchSpec
 // keeps them equal.
 var (
 	// staleCodes: the source changed or went away; final, re-request.

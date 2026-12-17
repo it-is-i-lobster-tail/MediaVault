@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 )
 
 // The change feed. A cursor records the log position S processed for the
@@ -48,7 +48,7 @@ func logAccount(ctx context.Context, tx *sql.Tx, account, kind, id string) error
 }
 
 // accountIDs pages the account's playlists or favourites after after.
-func accountIDs(ctx context.Context, q querier, p core.Principal, kind, after string, limit int) ([]string, error) {
+func accountIDs(ctx context.Context, q querier, p audiocore.Principal, kind, after string, limit int) ([]string, error) {
 	query := "SELECT id FROM music_playlists WHERE account_id=?1 AND id>?2 ORDER BY id LIMIT ?3"
 	if kind == "favourite" {
 		query = "SELECT kind||':'||item_id k FROM music_favourites WHERE account_id=?1 AND kind||':'||item_id>?2 ORDER BY k LIMIT ?3"
@@ -72,14 +72,14 @@ func accountIDs(ctx context.Context, q querier, p core.Principal, kind, after st
 // resolveAccount turns playlist and favourite ids into upserts or
 // deletions ("deleted"). A favourite of an item the account cannot see
 // (its library is not granted) is a deletion with "access_revoked".
-func (m *Module) resolveAccount(ctx context.Context, q querier, p core.Principal, kind string, ids []string, reason string) ([]core.Change, error) {
-	out := make([]core.Change, 0, len(ids))
+func (m *Module) resolveAccount(ctx context.Context, q querier, p audiocore.Principal, kind string, ids []string, reason string) ([]audiocore.Change, error) {
+	out := make([]audiocore.Change, 0, len(ids))
 	for _, id := range ids {
-		c := core.Change{Kind: kind, ID: id, Reason: reason}
+		c := audiocore.Change{Kind: kind, ID: id, Reason: reason}
 		switch kind {
 		case "playlist":
 			v, e := m.loadPlaylist(ctx, q, p, id)
-			if errors.Is(e, sql.ErrNoRows) || errors.Is(e, core.ErrNotFound) {
+			if errors.Is(e, sql.ErrNoRows) || errors.Is(e, audiocore.ErrNotFound) {
 				c.Removed, c.Reason = true, "deleted"
 				break
 			}
@@ -87,7 +87,7 @@ func (m *Module) resolveAccount(ctx context.Context, q querier, p core.Principal
 				return nil, e
 			}
 			v.Entries = nil
-			c.Item = core.Wrap("playlist", "playlist", v)
+			c.Item = audiocore.Wrap("playlist", "playlist", v)
 		case "favourite":
 			fk, item, _ := strings.Cut(id, ":")
 			var ns int64
@@ -108,7 +108,7 @@ func (m *Module) resolveAccount(ctx context.Context, q querier, p core.Principal
 				break
 			}
 			c.Member = "favourite"
-			c.Item = map[string]any{"kind": fk, "id": item, "favourited_at": core.Timestamp(ns), "item": items[item]}
+			c.Item = map[string]any{"kind": fk, "id": item, "favourited_at": audiocore.Timestamp(ns), "item": items[item]}
 		}
 		out = append(out, c)
 	}
@@ -125,7 +125,7 @@ type snapshot struct {
 type feedCursor struct {
 	Seq    int64    `json:"s"`
 	Synced []string `json:"g"`
-	// All: Synced is the outer sync cursor's grant list (core.CompactSynced).
+	// All: Synced is the outer sync cursor's grant list (audiocore.CompactSynced).
 	All  bool         `json:"a,omitempty"`
 	Snap *snapshot    `json:"p,omitempty"`
 	Acct *accountSnap `json:"u,omitempty"`
@@ -134,19 +134,19 @@ type feedCursor struct {
 func decodeFeed(ctx context.Context, raw string) (feedCursor, error) {
 	var c feedCursor
 	b, e := base64.RawURLEncoding.DecodeString(raw)
-	if e != nil || core.Decode(strings.NewReader(string(b)), &c, 2048) != nil || c.Seq < 0 || c.Synced == nil || len(c.Synced) > 64 {
-		return c, core.ErrCursorExpired
+	if e != nil || audiocore.Decode(strings.NewReader(string(b)), &c, 2048) != nil || c.Seq < 0 || c.Synced == nil || len(c.Synced) > 64 {
+		return c, audiocore.ErrCursorExpired
 	}
 	var ok bool
-	if c.Synced, ok = core.ExpandSynced(ctx, c.Synced, c.All); !ok {
-		return c, core.ErrCursorExpired
+	if c.Synced, ok = audiocore.ExpandSynced(ctx, c.Synced, c.All); !ok {
+		return c, audiocore.ErrCursorExpired
 	}
 	c.All = false
 	if a := c.Acct; a != nil && (a.Kind < 0 || a.Kind >= len(accountKinds) || len(a.After) > 80) {
-		return c, core.ErrCursorExpired
+		return c, audiocore.ErrCursorExpired
 	}
-	if s := c.Snap; s != nil && (s.Mode != "add" && s.Mode != "del" || s.Kind < 0 || s.Kind >= len(feedKinds) || (s.After != "" && !core.ValidID(s.After))) {
-		return c, core.ErrCursorExpired
+	if s := c.Snap; s != nil && (s.Mode != "add" && s.Mode != "del" || s.Kind < 0 || s.Kind >= len(feedKinds) || (s.After != "" && !audiocore.ValidID(s.After))) {
+		return c, audiocore.ErrCursorExpired
 	}
 	return c, nil
 }
@@ -194,14 +194,14 @@ func snapshotIDs(ctx context.Context, q querier, lib, kind, mode, after string, 
 }
 
 // resolve turns (kind, id) pairs into upserts or removals for p.
-func (m *Module) resolve(ctx context.Context, q querier, p core.Principal, kind string, ids []string, reason string, removedReason string) ([]core.Change, error) {
+func (m *Module) resolve(ctx context.Context, q querier, p audiocore.Principal, kind string, ids []string, reason string, removedReason string) ([]audiocore.Change, error) {
 	items, e := m.items(ctx, q, p, kind, ids)
 	if e != nil {
 		return nil, e
 	}
-	out := make([]core.Change, 0, len(ids))
+	out := make([]audiocore.Change, 0, len(ids))
 	for _, id := range ids {
-		c := core.Change{Kind: kind, ID: id, Item: items[id], Reason: reason}
+		c := audiocore.Change{Kind: kind, ID: id, Item: items[id], Reason: reason}
 		if c.Item == nil {
 			c.Removed, c.Reason = true, removedReason
 		}
@@ -210,9 +210,9 @@ func (m *Module) resolve(ctx context.Context, q querier, p core.Principal, kind 
 	return out, nil
 }
 
-// ChangesSince implements core.ChangeFeed for artists, albums, genres,
+// ChangesSince implements audiocore.ChangeFeed for artists, albums, genres,
 // music tracks, and the caller's playlists and favourites.
-func (m *Module) ChangesSince(ctx context.Context, p core.Principal, raw string, limit int) ([]core.Change, string, bool, error) {
+func (m *Module) ChangesSince(ctx context.Context, p audiocore.Principal, raw string, limit int) ([]audiocore.Change, string, bool, error) {
 	tx, e := m.app.ReadTx(ctx)
 	if e != nil {
 		return nil, "", false, e
@@ -228,7 +228,7 @@ func (m *Module) ChangesSince(ctx context.Context, p core.Principal, raw string,
 			return nil, "", false, e
 		}
 		if c.Seq < pruned || c.Seq > maxSeq {
-			return nil, "", false, core.ErrCursorExpired
+			return nil, "", false, audiocore.ErrCursorExpired
 		}
 	}
 	rows, e := tx.QueryContext(ctx, "SELECT library_id FROM grants WHERE account_id=? ORDER BY library_id", p.AccountID)
@@ -245,7 +245,7 @@ func (m *Module) ChangesSince(ctx context.Context, p core.Principal, raw string,
 		granted = append(granted, l)
 	}
 	rows.Close()
-	out := []core.Change{}
+	out := []audiocore.Change{}
 	more := false
 	for len(out) < limit {
 		room := limit - len(out)
@@ -352,7 +352,7 @@ func (m *Module) ChangesSince(ctx context.Context, p core.Principal, raw string,
 		for _, x := range page {
 			resolve := m.resolve
 			if x.own {
-				resolve = func(ctx context.Context, q querier, p core.Principal, kind string, ids []string, reason, _ string) ([]core.Change, error) {
+				resolve = func(ctx context.Context, q querier, p audiocore.Principal, kind string, ids []string, reason, _ string) ([]audiocore.Change, error) {
 					return m.resolveAccount(ctx, q, p, kind, ids, reason)
 				}
 			}
@@ -373,14 +373,14 @@ func (m *Module) ChangesSince(ctx context.Context, p core.Principal, raw string,
 	for i := range out {
 		out[i].Generation = c.Seq
 	}
-	c.Synced, c.All = core.CompactSynced(ctx, c.Synced)
+	c.Synced, c.All = audiocore.CompactSynced(ctx, c.Synced)
 	b, _ := json.Marshal(c)
 	return out, base64.RawURLEncoding.EncodeToString(b), more, nil
 }
 
 // Search matches granted artists, albums and tracks by prefix.
-func (m *Module) Search(ctx context.Context, p core.Principal, q string, limit int) ([]core.SearchHit, error) {
-	out := []core.SearchHit{}
+func (m *Module) Search(ctx context.Context, p audiocore.Principal, q string, limit int) ([]audiocore.SearchHit, error) {
+	out := []audiocore.SearchHit{}
 	if strings.TrimSpace(q) == "" || len(q) > 200 || limit < 1 {
 		return out, nil
 	}
@@ -427,7 +427,7 @@ func (m *Module) Search(ctx context.Context, p core.Principal, q string, limit i
 				continue
 			}
 			n++
-			h := core.SearchHit{Kind: kind, ID: id, Item: item}
+			h := audiocore.SearchHit{Kind: kind, ID: id, Item: item}
 			switch v := item.(map[string]any); kind {
 			case "artist":
 				a := v["artist"].(Artist)
@@ -450,7 +450,7 @@ func (m *Module) Search(ctx context.Context, p core.Principal, q string, limit i
 		return nil, e
 	}
 	for _, g := range gs {
-		out = append(out, core.SearchHit{Kind: "genre", ID: g.ID, Title: g.Name, Item: wrapGenre(g)})
+		out = append(out, audiocore.SearchHit{Kind: "genre", ID: g.ID, Title: g.Name, Item: wrapGenre(g)})
 	}
 	rows, e := m.app.Read().QueryContext(ctx, "SELECT "+playlistCols+` FROM music_playlists p WHERE p.account_id=? AND lower(p.name) LIKE ? ESCAPE '\' ORDER BY lower(p.name),p.id LIMIT ?`, p.AccountID, like, limit)
 	if e != nil {
@@ -462,14 +462,14 @@ func (m *Module) Search(ctx context.Context, p core.Principal, q string, limit i
 		if e != nil {
 			return nil, e
 		}
-		out = append(out, core.SearchHit{Kind: "playlist", ID: v.ID, Title: v.Name, Item: core.Wrap("playlist", "playlist", v)})
+		out = append(out, audiocore.SearchHit{Kind: "playlist", ID: v.ID, Title: v.Name, Item: audiocore.Wrap("playlist", "playlist", v)})
 	}
 	return out, rows.Err()
 }
 
 // Home lists recently played tracks and recently added albums.
-func (m *Module) Home(ctx context.Context, p core.Principal, limit int) ([]core.HomeItem, error) {
-	out := []core.HomeItem{}
+func (m *Module) Home(ctx context.Context, p audiocore.Principal, limit int) ([]audiocore.HomeItem, error) {
+	out := []audiocore.HomeItem{}
 	// Continue listening: the queue's current track at its position, else
 	// the most recent unfinished play.
 	q, e := m.readQueue(ctx, m.app.Read(), p)
@@ -494,7 +494,7 @@ func (m *Module) Home(ctx context.Context, p core.Principal, limit int) ([]core.
 		if it, ok := items[resume]; ok {
 			t := it.(map[string]any)["track"].(Track)
 			pos = min(pos, t.DurationMS)
-			out = append(out, core.HomeItem{Kind: "music_track", Section: "continue", ID: resume, Title: t.Title, PositionMS: pos, UpdatedNS: at, Available: true, Item: it, TrackID: resume})
+			out = append(out, audiocore.HomeItem{Kind: "music_track", Section: "continue", ID: resume, Title: t.Title, PositionMS: pos, UpdatedNS: at, Available: true, Item: it, TrackID: resume})
 		}
 	}
 	rows, e := m.app.Read().QueryContext(ctx, `SELECT track_id,max(started_ns) s FROM music_plays WHERE account_id=? GROUP BY track_id ORDER BY s DESC LIMIT ?`, p.AccountID, limit*2)
@@ -521,7 +521,7 @@ func (m *Module) Home(ctx context.Context, p core.Principal, limit int) ([]core.
 	for _, id := range ids {
 		if it, ok := items[id]; ok && len(out) < limit {
 			t := it.(map[string]any)["track"].(Track)
-			out = append(out, core.HomeItem{Kind: "music_track", Section: "played", ID: id, Title: t.Title, UpdatedNS: when[id], Available: true, Item: it})
+			out = append(out, audiocore.HomeItem{Kind: "music_track", Section: "played", ID: id, Title: t.Title, UpdatedNS: when[id], Available: true, Item: it})
 		}
 	}
 	albums, e := loadAlbums(ctx, m.app.Read(), "WHERE al.available=1 ORDER BY al.added_ns DESC,al.id LIMIT ?", p.AccountID, limit)
@@ -531,13 +531,13 @@ func (m *Module) Home(ctx context.Context, p core.Principal, limit int) ([]core.
 	for _, a := range albums {
 		var added int64
 		_ = m.app.Read().QueryRowContext(ctx, "SELECT added_ns FROM music_albums WHERE id=?", a.ID).Scan(&added)
-		out = append(out, core.HomeItem{Kind: "album", Section: "added", ID: a.ID, Title: a.Title, UpdatedNS: added, Available: true, Item: wrapAlbum(a)})
+		out = append(out, audiocore.HomeItem{Kind: "album", Section: "added", ID: a.ID, Title: a.Title, UpdatedNS: added, Available: true, Item: wrapAlbum(a)})
 	}
 	return out, nil
 }
 
 // ArtworkVisible reports whether hash is the artwork of a visible track or album.
-func (m *Module) ArtworkVisible(ctx context.Context, p core.Principal, hash string) (bool, error) {
+func (m *Module) ArtworkVisible(ctx context.Context, p audiocore.Principal, hash string) (bool, error) {
 	var one int
 	e := m.app.Read().QueryRowContext(ctx, `SELECT 1 WHERE EXISTS(SELECT 1 FROM music_tracks t JOIN grants g ON g.library_id=t.library_id WHERE t.artwork=?1 AND t.available=1 AND g.account_id=?2)
  OR EXISTS(SELECT 1 FROM music_albums al JOIN grants g ON g.library_id=al.library_id WHERE al.artwork=?1 AND al.available=1 AND g.account_id=?2)`, hash, p.AccountID).Scan(&one)

@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
 	"github.com/it-is-i-lobster-tail/mediavault/media/audiotranscode"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 )
 
 type policyState struct {
@@ -73,7 +73,7 @@ func (m *Module) startPolicy() error {
 	return nil
 }
 
-func (m *Module) adminSettings(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+func (m *Module) adminSettings(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	if _, e := query(r); e != nil {
 		return e
 	}
@@ -87,14 +87,14 @@ func (m *Module) adminSettings(w http.ResponseWriter, r *http.Request, p core.Pr
 		// Zero is a valid limit. Reject absent or null numbers, which otherwise silently remove caps.
 		missing := audiotranscode.Policy{SourceMiB: -1, FileMiB: -1, MaxMiB: -1, IdleDays: -1}
 		req := settingsRequest{Settings: audiotranscode.Policies{SharedMiB: -1, Music: missing, Audiobook: missing, Podcast: missing}}
-		if core.DecodeBody(r, &req) != nil || req.Revision == nil || m.svc.S.CacheMaxBytes == 0 || !req.Settings.Valid(m.svc.S.CacheMaxBytes) {
-			return core.ErrInvalid
+		if audiocore.DecodeBody(r, &req) != nil || req.Revision == nil || m.svc.S.CacheMaxBytes == 0 || !req.Settings.Valid(m.svc.S.CacheMaxBytes) {
+			return audiocore.ErrInvalid
 		}
 		body, err := json.Marshal(req.Settings)
 		if err != nil {
 			return err
 		}
-		revision := core.NewID()
+		revision := audiocore.NewID()
 		if err = m.app.Write(ctx, func(tx *sql.Tx) error {
 			var result sql.Result
 			var err error
@@ -111,38 +111,38 @@ func (m *Module) adminSettings(w http.ResponseWriter, r *http.Request, p core.Pr
 				return err
 			}
 			if n != 1 {
-				return core.Problem{Status: 409, Code: "settings_changed"}
+				return audiocore.Problem{Status: 409, Code: "settings_changed"}
 			}
-			return core.Audit(ctx, tx, core.NewID(), p.AccountID, "transcode-settings", revision)
+			return audiocore.Audit(ctx, tx, audiocore.NewID(), p.AccountID, "transcode-settings", revision)
 		}); err != nil {
 			return err
 		}
 		m.svc.Cache.Configure(req.Settings, m.svc.S.CacheMaxBytes)
 		m.policy.revision = revision
 	}
-	core.JSON(w, 200, map[string]any{"revision": m.policy.revision, "settings": m.svc.Cache.Policies(), "ceiling_bytes": m.svc.S.CacheMaxBytes, "usage": m.svc.Cache.Usage()})
+	audiocore.JSON(w, 200, map[string]any{"revision": m.policy.revision, "settings": m.svc.Cache.Policies(), "ceiling_bytes": m.svc.S.CacheMaxBytes, "usage": m.svc.Cache.Usage()})
 	return nil
 }
 
-func (m *Module) clearCache(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+func (m *Module) clearCache(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	if _, e := query(r); e != nil {
 		return e
 	}
 	var req struct {
 		Kind string `json:"kind"`
 	}
-	if err := core.DecodeBody(r, &req); err != nil {
+	if err := audiocore.DecodeBody(r, &req); err != nil {
 		return err
 	}
 	if _, ok := audiotranscode.ClassOf(req.Kind); !ok && req.Kind != "all" {
-		return core.ErrInvalid
+		return audiocore.ErrInvalid
 	}
 	ctx := r.Context()
 	if err := m.app.Write(ctx, func(tx *sql.Tx) error {
-		return core.Audit(ctx, tx, core.NewID(), p.AccountID, "clear-transcode-cache", req.Kind)
+		return audiocore.Audit(ctx, tx, audiocore.NewID(), p.AccountID, "clear-transcode-cache", req.Kind)
 	}); err != nil {
 		return err
 	}
-	core.JSON(w, 200, map[string]int{"removed": m.svc.Cache.Clear(req.Kind)})
+	audiocore.JSON(w, 200, map[string]int{"removed": m.svc.Cache.Clear(req.Kind)})
 	return nil
 }

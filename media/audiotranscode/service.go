@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 )
 
 // Priority orders cache jobs. Live streams are not jobs: they have their own
@@ -43,7 +43,7 @@ type Settings struct {
 }
 
 // SettingsFrom applies defaults to the core configuration section.
-func SettingsFrom(c *core.TranscodeConfig) Settings {
+func SettingsFrom(c *audiocore.TranscodeConfig) Settings {
 	s := Settings{CacheDir: c.CacheDir, CacheMaxBytes: c.CacheMaxBytes, FFmpeg: c.FFmpeg, FFprobe: c.FFprobe, Codec: c.Codec, Lossless: c.Lossless, Workers: c.Workers,
 		LiveStreams: c.LiveStreams, MaxQueuedPerAccount: c.MaxQueuedPerAccount, MaxRunningPerAccount: c.MaxRunningPerAccount,
 		JobTimeoutFactor: c.JobTimeoutFactor, UncachedOriginalOnly: c.UncachedOriginalOnly}
@@ -81,9 +81,9 @@ func SettingsFrom(c *core.TranscodeConfig) Settings {
 type Job struct {
 	ID       string
 	Key      string
-	Ref      core.MediaRef
+	Ref      audiocore.MediaRef
 	Account  string
-	Media    core.MediaFile
+	Media    audiocore.MediaFile
 	Src      SourceInfo
 	Rep      Representation
 	Priority Priority
@@ -115,7 +115,7 @@ var deterministicFailures = map[string]bool{"encode_failed": true, "output_verif
 
 // Service is the shared transcoding service.
 type Service struct {
-	app      *core.App
+	app      *audiocore.App
 	S        Settings
 	enc      *Encoder // configured lossy row, nil when unavailable
 	lossless *Encoder // configured lossless row
@@ -160,7 +160,7 @@ type Service struct {
 // New opens the cache, checks the tools and starts the workers. run nil
 // selects FFmpeg from the settings. A failing tool check leaves the service
 // in original-only mode (EncErr says why) rather than stopping the API.
-func New(app *core.App, s Settings, run Runner) (*Service, error) {
+func New(app *audiocore.App, s Settings, run Runner) (*Service, error) {
 	svc := &Service{app: app, S: s, jobs: map[string]*Job{}, queued: map[Priority]map[string][]*Job{}, rr: map[Priority][]string{},
 		runBy: map[string]int{}, failures: map[string]failure{}, probes: map[string]SourceInfo{}, inflight: map[string]chan struct{}{},
 		live: make(chan struct{}, s.LiveStreams), now: time.Now}
@@ -209,7 +209,7 @@ func New(app *core.App, s Settings, run Runner) (*Service, error) {
 // NewDisabled is the service without a transcode configuration: only the
 // stored files ("original", and "flac" for FLAC sources) are offered, nothing
 // is probed or cached.
-func NewDisabled(app *core.App) *Service {
+func NewDisabled(app *audiocore.App) *Service {
 	svc := &Service{app: app, jobs: map[string]*Job{}, queued: map[Priority]map[string][]*Job{}, rr: map[Priority][]string{}, runBy: map[string]int{},
 		failures: map[string]failure{}, probes: map[string]SourceInfo{}, inflight: map[string]chan struct{}{}, live: make(chan struct{}), now: time.Now,
 		Cache: &Cache{policies: Defaults(), entries: map[string]*Entry{}, now: time.Now}, EncErr: "transcode not configured"}
@@ -261,8 +261,8 @@ func (s *Service) counter(name string) { s.app.Metrics.Counter("transcode_" + na
 
 // Analyze returns the planning facts of a resolved source: from memory, the
 // transcode_sources table, or a confined ffprobe of the verified file.
-func (s *Service) Analyze(ctx context.Context, m core.MediaFile) (SourceInfo, error) {
-	if !core.HashPattern.MatchString(m.Digest) {
+func (s *Service) Analyze(ctx context.Context, m audiocore.MediaFile) (SourceInfo, error) {
+	if !audiocore.HashPattern.MatchString(m.Digest) {
 		return SourceInfo{}, errors.New("invalid media digest")
 	}
 	for {
@@ -304,7 +304,7 @@ func (s *Service) Analyze(ctx context.Context, m core.MediaFile) (SourceInfo, er
 	}
 	f, verify, e := s.app.OpenMediaDeferred(ctx, m)
 	if e != nil {
-		return SourceInfo{}, core.Problem{Status: 409, Code: "media_revision_changed"}
+		return SourceInfo{}, audiocore.Problem{Status: 409, Code: "media_revision_changed"}
 	}
 	defer f.Close()
 	info, e := s.run.Probe(ctx, f)
@@ -314,7 +314,7 @@ func (s *Service) Analyze(ctx context.Context, m core.MediaFile) (SourceInfo, er
 		return SourceInfo{}, fmt.Errorf("%w: %v", ErrUnsupported, e)
 	}
 	if e = verify(ctx); e != nil {
-		return SourceInfo{}, core.Problem{Status: 409, Code: "media_revision_changed"}
+		return SourceInfo{}, audiocore.Problem{Status: 409, Code: "media_revision_changed"}
 	}
 	info.Digest, info.Size = m.Digest, m.Size
 	b, _ := json.Marshal(info)
@@ -337,10 +337,10 @@ func (s *Service) remember(info SourceInfo) {
 
 // PlanFor returns the representations of a resolved item. Without working
 // tools only passthrough entries are offered and no probe runs.
-func (s *Service) PlanFor(ctx context.Context, ref core.MediaRef, m core.MediaFile) (SourceInfo, []Representation, error) {
+func (s *Service) PlanFor(ctx context.Context, ref audiocore.MediaRef, m audiocore.MediaFile) (SourceInfo, []Representation, error) {
 	c, ok := ClassOf(ref.Kind)
 	if !ok {
-		return SourceInfo{}, nil, core.ErrNotFound
+		return SourceInfo{}, nil, audiocore.ErrNotFound
 	}
 	policy := s.Cache.Policies().For(ref.Kind)
 	if !s.Enabled() || s.enc == nil || policy.Mode == "original" || policy.SourceMiB > 0 && m.Size > policy.SourceMiB<<20 {
@@ -409,13 +409,13 @@ func (s *Service) rememberedFailure(key string) (string, bool) {
 }
 
 // ErrQueueFull is returned when an account has too many queued jobs.
-var ErrQueueFull = core.Problem{Status: 429, Code: "transcode_queue_full"}
+var ErrQueueFull = audiocore.Problem{Status: 429, Code: "transcode_queue_full"}
 
 // Ensure makes sure a cache entry for rep exists or is being produced. A
 // hold (downloads) keeps the job alive until release; a job without holds
 // that is not keep (stream fills and requeued jobs are keep) is cancelled
 // when the last hold is released. release is a no-op when already cached.
-func (s *Service) Ensure(ctx context.Context, ref core.MediaRef, account string, m core.MediaFile, src SourceInfo, rep Representation, prio Priority, hold bool) (string, func(), error) {
+func (s *Service) Ensure(ctx context.Context, ref audiocore.MediaRef, account string, m audiocore.MediaFile, src SourceInfo, rep Representation, prio Priority, hold bool) (string, func(), error) {
 	if rep.Passthrough {
 		return "", func() {}, nil
 	}
@@ -434,13 +434,13 @@ func (s *Service) Ensure(ctx context.Context, ref core.MediaRef, account string,
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
-		return "", nil, core.Problem{Status: 503, Code: "transcode_stopping"}
+		return "", nil, audiocore.Problem{Status: 503, Code: "transcode_stopping"}
 	}
 	j, exists := s.jobs[key]
 	if f, ok := s.failures[key]; !exists && ok && deterministicFailures[f.Err] && s.now().Sub(f.At) < FailureMemory {
 		s.mu.Unlock()
 		s.counter("failures_remembered")
-		return "", nil, core.Problem{Status: 409, Code: f.Err} // same as rememberedFailure
+		return "", nil, audiocore.Problem{Status: 409, Code: f.Err} // same as rememberedFailure
 	}
 	if !exists {
 		n := 0
@@ -451,7 +451,7 @@ func (s *Service) Ensure(ctx context.Context, ref core.MediaRef, account string,
 			s.mu.Unlock()
 			return "", nil, ErrQueueFull
 		}
-		j = &Job{ID: core.NewID(), Key: key, Ref: ref, Account: account, Media: m, Src: src, Rep: rep, Priority: prio, State: "queued", Enqueued: s.now(), done: make(chan struct{})}
+		j = &Job{ID: audiocore.NewID(), Key: key, Ref: ref, Account: account, Media: m, Src: src, Rep: rep, Priority: prio, State: "queued", Enqueued: s.now(), done: make(chan struct{})}
 	}
 	promote := exists && prio > j.Priority && j.State == "queued"
 	if !exists || promote {
@@ -466,7 +466,7 @@ func (s *Service) Ensure(ctx context.Context, ref core.MediaRef, account string,
 		}
 		if s.closed {
 			s.mu.Unlock()
-			return "", nil, core.Problem{Status: 503, Code: "transcode_stopping"}
+			return "", nil, audiocore.Problem{Status: 503, Code: "transcode_stopping"}
 		}
 	}
 	if !exists {
@@ -483,7 +483,7 @@ func (s *Service) Ensure(ctx context.Context, ref core.MediaRef, account string,
 		if _, ok := s.Cache.Peek(key); ok {
 			return key, func() {}, nil
 		}
-		return "", nil, core.Problem{Status: 503, Code: "transcode_retry"}
+		return "", nil, audiocore.Problem{Status: 503, Code: "transcode_retry"}
 	}
 	if hold {
 		j.holds++
@@ -709,11 +709,11 @@ func (s *Service) worker() {
 }
 
 // JobFailureCodes is the closed set of transcode job failure codes
-// (TranscodeJob.failure_code in api/neptone.yaml).
+// (TranscodeJob.failure_code in shared/audiocore/api/neptone.yaml).
 var JobFailureCodes = []string{"encode_failed", "output_verification_failed", "timeout", "cancelled", "cache_full", "disk_full", "media_revision_changed"}
 
 func errCode(e error) string {
-	var p core.Problem
+	var p audiocore.Problem
 	switch {
 	case errors.As(e, &p):
 		if slices.Contains(JobFailureCodes, p.Code) {
@@ -761,11 +761,11 @@ func (s *Service) produce(ctx context.Context, j *Job) error {
 	}
 	f, verify, e := s.app.OpenMediaDeferred(ctx, j.Media)
 	if e != nil {
-		return core.Problem{Status: 409, Code: "media_revision_changed"}
+		return audiocore.Problem{Status: 409, Code: "media_revision_changed"}
 	}
 	defer f.Close()
 	if e = verify(ctx); e != nil {
-		return core.Problem{Status: 409, Code: "media_revision_changed"}
+		return audiocore.Problem{Status: 409, Code: "media_revision_changed"}
 	}
 	tmp := s.Cache.TempPath(j.Rep.Encoder.Ext)
 	defer os.Remove(tmp)
@@ -775,7 +775,7 @@ func (s *Service) produce(ctx context.Context, j *Job) error {
 		req.MaxBytes = min(req.MaxBytes, fileMiB<<20)
 	}
 	if e = s.run.Encode(ctx, req); e != nil {
-		if errors.Is(e, ErrNoSpace) || (core.FreeBytes(s.S.CacheDir) < 1<<20 && ctx.Err() == nil) {
+		if errors.Is(e, ErrNoSpace) || (audiocore.FreeBytes(s.S.CacheDir) < 1<<20 && ctx.Err() == nil) {
 			return ErrNoSpace
 		}
 		return e
@@ -843,8 +843,8 @@ func (s *Service) Recover(ctx context.Context) {
 	rows.Close()
 	for _, r := range all {
 		ok := false
-		ref := core.MediaRef{Kind: r.kind, ID: r.id}
-		if m, e := s.app.ResolveMedia(ctx, core.Principal{AccountID: r.account}, ref); e == nil {
+		ref := audiocore.MediaRef{Kind: r.kind, ID: r.id}
+		if m, e := s.app.ResolveMedia(ctx, audiocore.Principal{AccountID: r.account}, ref); e == nil {
 			if src, plan, e := s.PlanFor(ctx, ref, m); e == nil {
 				if rep, found := Find(plan, r.profile); found && s.Key(src, rep) == r.key {
 					_, _, e = s.Ensure(ctx, ref, r.account, m, src, rep, Priority(r.prio), false)
@@ -894,9 +894,9 @@ type JobView struct {
 // FileKind maps a media kind to the contract's file kind.
 func FileKind(kind string) string {
 	switch kind {
-	case core.KindMusic:
+	case audiocore.KindMusic:
 		return "music_track"
-	case core.KindPodcast:
+	case audiocore.KindPodcast:
 		return "episode"
 	}
 	return "book_track"
@@ -1007,9 +1007,9 @@ func (s *Service) AdminView(state string, offset, limit int) AdminTranscodes {
 }
 
 // System describes the service for GET /v1/admin/system.
-func (s *Service) System() core.SystemTranscode {
+func (s *Service) System() audiocore.SystemTranscode {
 	st := s.Cache.Stats()
-	return core.SystemTranscode{Enabled: s.app != nil && s.app.C.Transcode != nil, Available: s.enc != nil && s.run != nil, FFmpegVersion: s.ver,
+	return audiocore.SystemTranscode{Enabled: s.app != nil && s.app.C.Transcode != nil, Available: s.enc != nil && s.run != nil, FFmpegVersion: s.ver,
 		Codec: s.S.Codec, Lossless: s.S.Lossless, Workers: s.S.Workers, LiveStreams: s.S.LiveStreams, UncachedOriginalOnly: s.S.UncachedOriginalOnly,
 		CacheUsedBytes: st.Bytes, CacheLimitBytes: st.Cap, CacheEntries: int64(st.Entries), CacheFreeBytes: int64(st.FreeBytes)}
 }

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
 )
 
@@ -108,7 +108,7 @@ func (m *Module) reconcilePodcasts(ctx context.Context) error {
 					_ = os.Remove(filepath.Join(dir, name))
 					continue
 				}
-				if !core.HashPattern.MatchString(name) {
+				if !audiocore.HashPattern.MatchString(name) {
 					continue
 				}
 				var exists int

@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 )
 
 // Class groups media kinds that share a profile ladder.
@@ -26,9 +26,9 @@ const (
 // ClassOf maps a core media kind to its profile class.
 func ClassOf(kind string) (Class, bool) {
 	switch kind {
-	case core.KindMusic:
+	case audiocore.KindMusic:
 		return Music, true
-	case core.KindAudiobook, core.KindPodcast:
+	case audiocore.KindAudiobook, audiocore.KindPodcast:
 		return Spoken, true
 	}
 	return 0, false

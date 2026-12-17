@@ -4,7 +4,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 )
 
 // Policy restricts an existing encoder ladder. Original is always implicit.
@@ -68,27 +68,27 @@ func Defaults() Policies {
 
 func (p Policies) For(kind string) Policy {
 	switch kind {
-	case core.KindMusic:
+	case audiocore.KindMusic:
 		return p.Music
-	case core.KindAudiobook:
+	case audiocore.KindAudiobook:
 		return p.Audiobook
-	case core.KindPodcast:
+	case audiocore.KindPodcast:
 		return p.Podcast
 	}
 	return Policy{}
 }
 
 var ruleSources = map[string][]string{
-	core.KindMusic:     {"mp3", "aac", "flac", "alac", "opus", "vorbis", "pcm"},
-	core.KindAudiobook: {"mp3", "aac"},
-	core.KindPodcast:   {"mp3", "aac", "flac"},
+	audiocore.KindMusic:     {"mp3", "aac", "flac", "alac", "opus", "vorbis", "pcm"},
+	audiocore.KindAudiobook: {"mp3", "aac"},
+	audiocore.KindPodcast:   {"mp3", "aac", "flac"},
 }
 
 func (p Policies) Valid(ceiling int64) bool {
 	if p.SharedMiB < 0 || p.SharedMiB > ceiling>>20 {
 		return false
 	}
-	for _, k := range []string{core.KindMusic, core.KindAudiobook, core.KindPodcast} {
+	for _, k := range []string{audiocore.KindMusic, audiocore.KindAudiobook, audiocore.KindPodcast} {
 		v := p.For(k)
 		if v.Mode != "on_demand" && v.Mode != "original" && v.Mode != "cached" || v.IdleDays < 0 || v.IdleDays > 3650 || v.MaxMiB < 0 || v.MaxMiB > ceiling>>20 || len(v.Profiles) == 0 {
 			return false
@@ -164,7 +164,7 @@ func (c *Cache) sweepLocked(clear string) {
 	if clear != "" {
 		return
 	}
-	for _, k := range []string{core.KindMusic, core.KindAudiobook, core.KindPodcast} {
+	for _, k := range []string{audiocore.KindMusic, audiocore.KindAudiobook, audiocore.KindPodcast} {
 		c.fitKindLocked(k, 0)
 	}
 	c.evictLocked(0)

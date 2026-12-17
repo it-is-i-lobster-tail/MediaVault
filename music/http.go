@@ -12,17 +12,17 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 )
 
-var invalid = core.ErrInvalid
+var invalid = audiocore.ErrInvalid
 
 // writeJSON writes v with a strong ETag of its bytes and answers a matching
 // If-None-Match with 304.
 func writeJSON(w http.ResponseWriter, r *http.Request, v any) {
 	b, _ := json.Marshal(v)
 	sum := sha256.Sum256(b)
-	tag := core.RevETag(hex.EncodeToString(sum[:16]))
+	tag := audiocore.RevETag(hex.EncodeToString(sum[:16]))
 	w.Header().Set("ETag", tag)
 	if r.Header.Get("If-None-Match") == tag {
 		w.WriteHeader(304)
@@ -57,7 +57,7 @@ func encodeCursor(c cursorKey) string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-func validLabel(s string) bool { return core.LabelPattern.MatchString(s) }
+func validLabel(s string) bool { return audiocore.LabelPattern.MatchString(s) }
 
 // parseList reads limit, sort (allowed names, "-" for descending, "random"
 // with an integer seed) and cursor.
@@ -92,7 +92,7 @@ func parseList(r *http.Request, sorts []string, def string, maxLimit, defLimit i
 	if c := q.Get("cursor"); c != "" {
 		b, e := base64.RawURLEncoding.DecodeString(c)
 		var k cursorKey
-		if e != nil || len(c) > 512 || core.Decode(strings.NewReader(string(b)), &k, 1024) != nil || !core.ValidID(k.ID) || k.Sort != q.Get("sort") || k.Seed != l.seed {
+		if e != nil || len(c) > 512 || audiocore.Decode(strings.NewReader(string(b)), &k, 1024) != nil || !audiocore.ValidID(k.ID) || k.Sort != q.Get("sort") || k.Seed != l.seed {
 			return nil, invalid
 		}
 		l.after = &k
@@ -110,7 +110,7 @@ func (l *listQuery) idParam(name string) (string, bool, error) {
 	if v == "" {
 		return "", false, nil
 	}
-	if !core.ValidID(v) {
+	if !audiocore.ValidID(v) {
 		return "", false, invalid
 	}
 	return v, true, nil
@@ -263,7 +263,7 @@ func (m *Module) libraryFilter(l *listQuery, col string) error {
 	return nil
 }
 
-func (m *Module) tracks(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+func (m *Module) tracks(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	l, e := parseList(r, []string{"title", "name", "artist", "album", "year", "added", "random"}, "title", 100, 50)
 	if e != nil {
 		return e
@@ -274,7 +274,7 @@ func (m *Module) tracks(w http.ResponseWriter, r *http.Request, p core.Principal
 			return invalid
 		}
 		for _, id := range ids {
-			if !core.ValidID(id) {
+			if !audiocore.ValidID(id) {
 				return invalid
 			}
 		}
@@ -352,7 +352,7 @@ func (m *Module) tracks(w http.ResponseWriter, r *http.Request, p core.Principal
 // join and a WHERE condition, with one argument between them. With a single
 // granted library it is a plain library_id condition, so a sort index yields
 // the page without sorting the library; otherwise it joins grants.
-func (m *Module) scope(ctx context.Context, p core.Principal, alias string) (join, cond string, arg any, e error) {
+func (m *Module) scope(ctx context.Context, p audiocore.Principal, alias string) (join, cond string, arg any, e error) {
 	rows, e := m.app.Read().QueryContext(ctx, "SELECT library_id FROM grants WHERE account_id=? LIMIT 2", p.AccountID)
 	if e != nil {
 		return "", "", nil, e
@@ -441,9 +441,9 @@ func (m *Module) trackKey(r *http.Request, l *listQuery, id string) any {
 	return m.sortKey(r, l, "SELECT "+expr+" FROM music_tracks t JOIN music_albums al ON al.id=t.album_id WHERE t.id=?", id)
 }
 
-func (m *Module) track(w http.ResponseWriter, r *http.Request, p core.Principal) error {
-	if !core.ValidID(r.PathValue("id")) {
-		return core.ErrNotFound
+func (m *Module) track(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
+	if !audiocore.ValidID(r.PathValue("id")) {
+		return audiocore.ErrNotFound
 	}
 	ts, e := loadTracks(r.Context(), m.app.Read(), "WHERE t.id=?", p.AccountID, r.PathValue("id"))
 	if e != nil {
@@ -456,7 +456,7 @@ func (m *Module) track(w http.ResponseWriter, r *http.Request, p core.Principal)
 	return nil
 }
 
-func (m *Module) albums(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+func (m *Module) albums(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	l, e := parseList(r, []string{"title", "name", "artist", "year", "added", "random"}, "title", 100, 50)
 	if e != nil {
 		return e
@@ -526,10 +526,10 @@ func (m *Module) albums(w http.ResponseWriter, r *http.Request, p core.Principal
 	return nil
 }
 
-func (m *Module) album(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+func (m *Module) album(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	id := r.PathValue("id")
-	if !core.ValidID(id) {
-		return core.ErrNotFound
+	if !audiocore.ValidID(id) {
+		return audiocore.ErrNotFound
 	}
 	ctx := r.Context()
 	tx, e := m.app.ReadTx(ctx)
@@ -552,7 +552,7 @@ func (m *Module) album(w http.ResponseWriter, r *http.Request, p core.Principal)
 	return nil
 }
 
-func (m *Module) artists(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+func (m *Module) artists(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	l, e := parseList(r, []string{"name", "added", "random"}, "name", 100, 50)
 	if e != nil {
 		return e
@@ -613,10 +613,10 @@ func (m *Module) artists(w http.ResponseWriter, r *http.Request, p core.Principa
 	return nil
 }
 
-func (m *Module) artist(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+func (m *Module) artist(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	id := r.PathValue("id")
-	if !core.ValidID(id) {
-		return core.ErrNotFound
+	if !audiocore.ValidID(id) {
+		return audiocore.ErrNotFound
 	}
 	ctx := r.Context()
 	tx, e := m.app.ReadTx(ctx)
@@ -644,7 +644,7 @@ func (m *Module) artist(w http.ResponseWriter, r *http.Request, p core.Principal
 	return nil
 }
 
-func (m *Module) genres(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+func (m *Module) genres(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	l, e := parseList(r, []string{"name"}, "name", 500, 200)
 	if e != nil {
 		return e
