@@ -7,11 +7,8 @@ package contracttest
 import (
 	"context"
 	"crypto/sha256"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
-	"encoding/pem"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -20,31 +17,27 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/it-is-i-lobster-tail/mediavault/audio/core/coretest"
 	"github.com/it-is-i-lobster-tail/mediavault/audio/server"
-	"github.com/it-is-i-lobster-tail/mediavault/podcasts/feed"
+	"github.com/it-is-i-lobster-tail/mediavault/core/db"
+	podfeed "github.com/it-is-i-lobster-tail/mediavault/podcasts/feed"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
-	"github.com/it-is-i-lobster-tail/mediavault/shared/transport"
-	"github.com/it-is-i-lobster-tail/mediavault/shared/transport/tlstest"
 )
 
 // fixture is a running in-process server with seeded audiobook and podcast
-// content in one library ("demo") and a bootstrapped operator device.
+// content in one library ("demo") and a signed-in admin.
 type fixture struct {
 	app      *server.App
 	cfg      server.Config
 	handler  http.Handler
-	operator *x509.Certificate
-	// enroll serves the enrollment listener (the second server in the
-	// contract); lab holds its TLS material, including the issuing CA.
-	enroll http.Handler
-	lab    *tlstest.Lab
+	x        *coretest.Fixture
+	operator *coretest.Caller
 	// Audiobook media seeded by seedAudiobook.
 	trackPayload []byte
 	trackDigest  string
 }
 
-// startServer creates disposable state, a bootstrap operator and the real
-// handler, the same way internal/server's own tests do.
+// startServer creates disposable state, an admin and the real handler.
 func startServer(t *testing.T) *fixture {
 	t.Helper()
 	return startServerWith(t, nil)
@@ -52,36 +45,20 @@ func startServer(t *testing.T) *fixture {
 
 // startServerWith is startServer with a hook that adjusts the configuration
 // (d is the fixture's state directory) before the server opens.
-// A build-tagged integration harness selects fresh PostgreSQL databases.
-var selectStorage func(*server.Config)
-
 func startServerWith(t *testing.T, tune func(c *server.Config, d string)) *fixture {
 	t.Helper()
 	d := t.TempDir()
 	c := server.Config{
-		ServerName: "localhost", StateDir: d + "/state", BackupDir: d + "/backup", ExchangeDir: d + "/exchange",
-		TLSDir: d + "/tls", ScratchDir: d + "/scratch", Libraries: map[string]string{"demo": d + "/media"},
-		BootstrapFile: d + "/enroll",
+		StateDir: d + "/state", ExchangeDir: d + "/exchange", ScratchDir: d + "/scratch", Libraries: map[string]string{"demo": d + "/media"},
 		Podcasts: &server.PodcastConfig{
 			Staging: d + "/pod-input", Reports: d + "/pod-reports", Store: d + "/pod-store", MaxBytes: 512 << 20,
 			Sources: []server.PodcastSource{{ID: "source", Library: "demo", Title: "Fixture"}},
 		},
 	}
-	for _, p := range []string{c.StateDir, c.BackupDir, c.ExchangeDir, c.TLSDir, c.ScratchDir, c.Libraries["demo"], c.Podcasts.Staging, c.Podcasts.Reports, c.Podcasts.Store} {
+	for _, p := range []string{c.StateDir, c.ExchangeDir, c.ScratchDir, c.Libraries["demo"], c.Podcasts.Staging, c.Podcasts.Reports, c.Podcasts.Store} {
 		must(t, os.Mkdir(p, 0700))
 	}
 	must(t, os.WriteFile(c.Libraries["demo"]+"/.neptone-library", []byte("demo"), 0600))
-	op, fp := newDeviceCert(t, "operator")
-	b, _ := json.Marshal(server.Enrollment{URI: op.URIs[0].String(), Fingerprint: fp, AccountID: "operator", Role: "operator"})
-	must(t, os.WriteFile(c.BootstrapFile, b, 0600))
-	if selectStorage != nil {
-		selectStorage(&c)
-	}
-	must(t, server.Initialize(c))
-	c.BootstrapFile = ""
-	if c.Storage.PostgreSQL() && os.Getenv("NEPTONE_TEST_ACTIVE_ACTIVE") == "1" {
-		c.Storage.ActiveActive = true
-	}
 	// A mixed library: the music root of "demo" (seeded by seedMusic).
 	c.LibraryRoots = map[string]map[string]string{"demo": {"music": d + "/music"}}
 	must(t, os.Mkdir(d+"/music", 0700))
@@ -89,53 +66,29 @@ func startServerWith(t *testing.T, tune func(c *server.Config, d string)) *fixtu
 	if ff, e := exec.LookPath("ffmpeg"); e == nil {
 		c.FFmpeg = ff
 	}
-	c.Enrollment = &server.EnrollmentConfig{Listen: "127.0.0.1:8444", EnrollAddress: "neptone.internal:8444", APIAddress: "neptone.internal:8443"}
 	if tune != nil {
 		tune(&c, d)
 	}
-	a, e := server.Open(c)
+	database, e := db.OpenTest(context.Background(), c.StateDir+"/mediavault.db")
 	must(t, e)
+	t.Cleanup(func() { database.Close() })
+	a, e := server.Open(c, database)
+	must(t, e)
+	a.Log = coretest.Quiet()
 	t.Cleanup(a.Close)
-	// Online issuing for enrollment and renewal. Client trust stays unset, so
-	// the fixture's single-certificate fake TLS states authenticate as under
-	// the legacy shared root.
-	lab := tlstest.NewLab(t, tlstest.Options{})
-	a.Enroll.SetBundle(lab.Bundle(t))
-	return &fixture{app: a, cfg: c, handler: a.Handler(), operator: op, enroll: a.Enroll.RedeemHandler(), lab: lab}
+	x := coretest.On(c, database)
+	x.App = a.App
+	return &fixture{app: a, cfg: c, handler: a.Handler(x.Check), x: x, operator: x.SignIn(t, "admin-device", "admin")}
 }
 
-// newDeviceCert returns a disposable ML-DSA-65 client leaf for
-// urn:neptone:device:<name> and its SPKI SHA-256 fingerprint.
-func newDeviceCert(t *testing.T, name string) (*x509.Certificate, string) {
-	t.Helper()
-	p, e := transport.Fixture("urn:neptone:device:"+name, false)
-	must(t, e)
-	block, _ := pem.Decode(p.Cert)
-	cert, e := x509.ParseCertificate(block.Bytes)
-	must(t, e)
-	sum := sha256.Sum256(cert.RawSubjectPublicKeyInfo)
-	return cert, hex.EncodeToString(sum[:])
-}
-
-// serve sends one request through the handler. A nil cert sends no client
-// certificate; otherwise the request carries a verified TLS state for it.
-func (f *fixture) serve(cert *x509.Certificate, r *http.Request) *httptest.ResponseRecorder {
-	if cert != nil {
-		r.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{cert}, VerifiedChains: [][]*x509.Certificate{{cert}}}
+// serve sends one request through the handler as the caller (nil: no
+// access token).
+func (f *fixture) serve(c *coretest.Caller, r *http.Request) *httptest.ResponseRecorder {
+	if c != nil {
+		r.Header.Set("Authorization", "Bearer "+c.Token)
 	}
 	w := httptest.NewRecorder()
 	f.handler.ServeHTTP(w, r)
-	return w
-}
-
-// serveEnroll sends one request to the enrollment listener's handler from
-// the given source address (empty: the httptest default).
-func (f *fixture) serveEnroll(remote string, r *http.Request) *httptest.ResponseRecorder {
-	if remote != "" {
-		r.RemoteAddr = remote
-	}
-	w := httptest.NewRecorder()
-	f.enroll.ServeHTTP(w, r)
 	return w
 }
 

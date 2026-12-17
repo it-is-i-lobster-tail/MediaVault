@@ -3,7 +3,6 @@ package contracttest
 import (
 	"bytes"
 	"crypto/sha256"
-	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -12,6 +11,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/it-is-i-lobster-tail/mediavault/audio/core/coretest"
 )
 
 func coverPNG() []byte {
@@ -29,7 +30,7 @@ func coverPNG() []byte {
 // musicScenarios drives the music catalog, playlists, queue, favourites,
 // ratings, plays, search, sync, home, artwork and the unmatched/link admin
 // operations through success and error paths.
-func musicScenarios(s *suite, listener *x509.Certificate) {
+func musicScenarios(s *suite, listener *coretest.Caller) {
 	t, f, op := s.t, s.f, s.f.operator
 	hex0 := strings.Repeat("0", 32)
 	hdr := func(kv ...string) map[string]string {

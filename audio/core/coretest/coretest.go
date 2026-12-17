@@ -200,3 +200,9 @@ func Serve(h http.Handler, r *http.Request) *httptest.ResponseRecorder {
 	h.ServeHTTP(w, r)
 	return w
 }
+
+// On is a fixture for a configuration and database the caller prepared;
+// the caller sets App once it has opened one.
+func On(c core.Config, d *sql.DB) *Fixture {
+	return &Fixture{Config: c, DB: d, callers: map[string]*Caller{}}
+}

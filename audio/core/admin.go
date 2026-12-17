@@ -168,6 +168,7 @@ func (a *App) metrics(w http.ResponseWriter, r *http.Request, p Principal) error
 }
 func (a *App) registerCore(rt *Router) {
 	rt.Handle("GET", "/libraries", Listener, a.libraries)
+	rt.Handle("GET", "/me", Listener, a.me)
 	rt.Handle("GET", "/me/continue", Listener, a.continueList)
 	rt.Handle("GET", "/me/bookmarks", Listener, a.bookmarks)
 	rt.Handle("POST", "/me/bookmarks", Listener, a.Idempotent(a.addBookmark))
@@ -223,8 +224,8 @@ func (a *App) audit(w http.ResponseWriter, r *http.Request, p Principal) error {
 	// Unicode simple lower-casing on both sides (Fold / neptone_fold).
 	rows, e := a.db.QueryContext(r.Context(), `SELECT id,actor,operation,target,created FROM audit INDEXED BY audit_by_time
  WHERE (created<? OR (created=? AND id<?))
-   AND (?='' OR instr(neptone_fold(actor),?)>0 OR instr(neptone_fold(operation),?)>0 OR instr(neptone_fold(target),?)>0 OR session=?)
- ORDER BY created DESC, id DESC LIMIT ?`, afterAt, afterAt, afterID, q, q, q, q, q, limit+1)
+   AND (?='' OR instr(neptone_fold(actor),?)>0 OR instr(neptone_fold(operation),?)>0 OR instr(neptone_fold(target),?)>0)
+ ORDER BY created DESC, id DESC LIMIT ?`, afterAt, afterAt, afterID, q, q, q, q, limit+1)
 	if e != nil {
 		return e
 	}
@@ -235,13 +236,12 @@ func (a *App) audit(w http.ResponseWriter, r *http.Request, p Principal) error {
 		Operation string `json:"operation"`
 		Target    string `json:"target"`
 		CreatedAt string `json:"created_at"`
-		Session   string `json:"console_session"`
 		created   int64
 	}
 	out := []entry{}
 	for rows.Next() {
 		var v entry
-		if e = rows.Scan(&v.ID, &v.Actor, &v.Operation, &v.Target, &v.created, &v.Session); e != nil {
+		if e = rows.Scan(&v.ID, &v.Actor, &v.Operation, &v.Target, &v.created); e != nil {
 			return e
 		}
 		v.CreatedAt = time.Unix(v.created, 0).UTC().Format(time.RFC3339)
