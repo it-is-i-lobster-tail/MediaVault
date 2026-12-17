@@ -8,10 +8,10 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 )
 
-// The podcast change feed (core.ChangeLog over podcast_changes). Catalog rows
+// The podcast change feed (audiocore.ChangeLog over podcast_changes). Catalog rows
 // (account "") are logged when an import, retention, reconciliation or an
 // edition approval changes what a show or episode looks like. Account rows
 // carry the listener's own view: "show" again when its follow changes,
@@ -26,7 +26,7 @@ var feedKinds = []string{"show", "episode", "episode_progress", "episode_bookmar
 
 const queueID = "queue"
 
-func snapshotIDs(ctx context.Context, q core.RowQueries, p principal, lib, kind, _ string, after string, limit int) ([]string, error) {
+func snapshotIDs(ctx context.Context, q audiocore.RowQueries, p principal, lib, kind, _ string, after string, limit int) ([]string, error) {
 	var query string
 	args := []any{lib, after, limit}
 	switch kind {
@@ -44,7 +44,7 @@ func snapshotIDs(ctx context.Context, q core.RowQueries, p principal, lib, kind,
 	return queryIDs(ctx, q, query, args...)
 }
 
-func queryIDs(ctx context.Context, q core.RowQueries, query string, args ...any) ([]string, error) {
+func queryIDs(ctx context.Context, q audiocore.RowQueries, query string, args ...any) ([]string, error) {
 	rows, e := q.QueryContext(ctx, query, args...)
 	if e != nil {
 		return nil, e
@@ -86,7 +86,7 @@ type queueState struct {
 	UpdatedAt string `json:"updated_at"`
 }
 
-func (m *Module) resolve(ctx context.Context, q core.RowQueries, p principal, kind string, ids []string) (map[string]any, error) {
+func (m *Module) resolve(ctx context.Context, q audiocore.RowQueries, p principal, kind string, ids []string) (map[string]any, error) {
 	out := map[string]any{}
 	switch kind {
 	case "show":
@@ -95,7 +95,7 @@ func (m *Module) resolve(ctx context.Context, q core.RowQueries, p principal, ki
 			return nil, e
 		}
 		for _, s := range shows {
-			out[s.ID] = core.Wrap("show", "show", s)
+			out[s.ID] = audiocore.Wrap("show", "show", s)
 		}
 	case "episode":
 		in, args := inList(ids)
@@ -104,7 +104,7 @@ func (m *Module) resolve(ctx context.Context, q core.RowQueries, p principal, ki
 			return nil, e
 		}
 		for _, x := range eps {
-			out[x.ID] = core.Wrap("episode", "episode", x)
+			out[x.ID] = audiocore.Wrap("episode", "episode", x)
 		}
 	case "episode_progress":
 		in, args := inList(ids)
@@ -120,8 +120,8 @@ func (m *Module) resolve(ctx context.Context, q core.RowQueries, p principal, ki
 			if e = rows.Scan(&v.Episode, &v.Edition, &v.MS, &v.Completed, &v.Revision, &at); e != nil {
 				return nil, e
 			}
-			v.UpdatedAt = core.Timestamp(at)
-			out[v.Episode] = core.Wrap("episode_progress", "episode_progress", v)
+			v.UpdatedAt = audiocore.Timestamp(at)
+			out[v.Episode] = audiocore.Wrap("episode_progress", "episode_progress", v)
 		}
 		return out, rows.Err()
 	case "episode_bookmark":
@@ -137,7 +137,7 @@ func (m *Module) resolve(ctx context.Context, q core.RowQueries, p principal, ki
 			if e = rows.Scan(&v.ID, &v.Episode, &v.Edition, &v.Label, &v.MS); e != nil {
 				return nil, e
 			}
-			out[v.ID] = core.Wrap("episode_bookmark", "episode_bookmark", v)
+			out[v.ID] = audiocore.Wrap("episode_bookmark", "episode_bookmark", v)
 		}
 		return out, rows.Err()
 	case "episode_queue":
@@ -145,12 +145,12 @@ func (m *Module) resolve(ctx context.Context, q core.RowQueries, p principal, ki
 		if e != nil || !ok {
 			return out, e
 		}
-		out[queueID] = core.Wrap("episode_queue", "episode_queue", v)
+		out[queueID] = audiocore.Wrap("episode_queue", "episode_queue", v)
 	}
 	return out, nil
 }
 
-func (m *Module) queueState(ctx context.Context, q core.RowQueries, p principal) (queueState, bool, error) {
+func (m *Module) queueState(ctx context.Context, q audiocore.RowQueries, p principal) (queueState, bool, error) {
 	var v queueState
 	var at int64
 	e := q.QueryRowContext(ctx, "SELECT revision,updated FROM podcast_queue_revisions WHERE account=?", p.AccountID).Scan(&v.Revision, &at)
@@ -160,22 +160,22 @@ func (m *Module) queueState(ctx context.Context, q core.RowQueries, p principal)
 	if e != nil {
 		return v, false, e
 	}
-	v.UpdatedAt = core.Timestamp(at)
+	v.UpdatedAt = audiocore.Timestamp(at)
 	v.podQueueBody, e = readQueue(ctx, q, p.AccountID)
 	return v, e == nil, e
 }
 
 // finish emits the queue after a library snapshot: its visible episodes follow grants.
-func (m *Module) finish(ctx context.Context, q core.RowQueries, p principal) (*core.Change, error) {
+func (m *Module) finish(ctx context.Context, q audiocore.RowQueries, p principal) (*audiocore.Change, error) {
 	v, ok, e := m.queueState(ctx, q, p)
 	if e != nil || !ok {
 		return nil, e
 	}
-	return &core.Change{Kind: "episode_queue", ID: queueID, Item: core.Wrap("episode_queue", "episode_queue", v), Reason: "changed"}, nil
+	return &audiocore.Change{Kind: "episode_queue", ID: queueID, Item: audiocore.Wrap("episode_queue", "episode_queue", v), Reason: "changed"}, nil
 }
 
-// ChangesSince implements core.ChangeFeed.
-func (m *Module) ChangesSince(ctx context.Context, p principal, cursor string, limit int) ([]core.Change, string, bool, error) {
+// ChangesSince implements audiocore.ChangeFeed.
+func (m *Module) ChangesSince(ctx context.Context, p principal, cursor string, limit int) ([]audiocore.Change, string, bool, error) {
 	return m.log.ChangesSince(ctx, m.app, p, cursor, limit)
 }
 
@@ -246,7 +246,7 @@ func (m *Module) logShowEpisodes(ctx context.Context, tx *sql.Tx, account, show 
 }
 
 // showList returns the granted shows among ids, in no particular order.
-func (m *Module) showList(ctx context.Context, q core.RowQueries, p principal, ids []string) ([]podShow, error) {
+func (m *Module) showList(ctx context.Context, q audiocore.RowQueries, p principal, ids []string) ([]podShow, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
@@ -270,8 +270,8 @@ func (m *Module) showList(ctx context.Context, q core.RowQueries, p principal, i
 
 // Search matches granted shows (title, publisher) and episodes (title) by
 // prefix; the query is one phrase.
-func (m *Module) Search(ctx context.Context, p principal, q string, limit int) ([]core.SearchHit, error) {
-	out := []core.SearchHit{}
+func (m *Module) Search(ctx context.Context, p principal, q string, limit int) ([]audiocore.SearchHit, error) {
+	out := []audiocore.SearchHit{}
 	if strings.TrimSpace(q) == "" || !podText(q, 200, false) || limit < 1 {
 		return out, nil
 	}
@@ -304,13 +304,13 @@ func (m *Module) Search(ctx context.Context, p principal, q string, limit int) (
 	if e = rows.Err(); e != nil {
 		return nil, e
 	}
-	items := map[string]core.SearchHit{}
+	items := map[string]audiocore.SearchHit{}
 	showRows, e := m.showList(ctx, db, p, shows)
 	if e != nil {
 		return nil, e
 	}
 	for _, s := range showRows {
-		items["show"+s.ID] = core.SearchHit{Kind: "show", ID: s.ID, LibraryID: s.Library, Title: s.Title, Subtitle: s.Publisher, Item: core.Wrap("show", "show", s)}
+		items["show"+s.ID] = audiocore.SearchHit{Kind: "show", ID: s.ID, LibraryID: s.Library, Title: s.Title, Subtitle: s.Publisher, Item: audiocore.Wrap("show", "show", s)}
 	}
 	if len(eps) > 0 {
 		in, args := inList(eps)
@@ -319,7 +319,7 @@ func (m *Module) Search(ctx context.Context, p principal, q string, limit int) (
 			return nil, e
 		}
 		for _, x := range epRows {
-			items["episode"+x.ID] = core.SearchHit{Kind: "episode", ID: x.ID, LibraryID: x.library, Title: x.Title, Subtitle: x.showTitle, Item: core.Wrap("episode", "episode", x)}
+			items["episode"+x.ID] = audiocore.SearchHit{Kind: "episode", ID: x.ID, LibraryID: x.library, Title: x.Title, Subtitle: x.showTitle, Item: audiocore.Wrap("episode", "episode", x)}
 		}
 	}
 	for _, h := range hits {
@@ -333,7 +333,7 @@ func (m *Module) Search(ctx context.Context, p principal, q string, limit int) (
 // Home lists unfinished episodes (continue listening, with the edition to
 // resume), recently finished ones, and the newest available episodes of
 // followed shows that arrived after the follow (recently added).
-func (m *Module) Home(ctx context.Context, p principal, limit int) ([]core.HomeItem, error) {
+func (m *Module) Home(ctx context.Context, p principal, limit int) ([]audiocore.HomeItem, error) {
 	db := m.app.Read()
 	type prog struct {
 		ep, edition string
@@ -380,14 +380,14 @@ func (m *Module) Home(ctx context.Context, p principal, limit int) ([]core.HomeI
 			byID[x.ID] = x
 		}
 	}
-	out := []core.HomeItem{}
+	out := []audiocore.HomeItem{}
 	for _, x := range progs {
 		ep, ok := byID[x.ep]
 		if !ok {
 			continue
 		}
-		h := core.HomeItem{Kind: "episode", Section: "continue", ID: x.ep, Title: ep.Title, PositionMS: x.pos, UpdatedNS: x.at,
-			Available: ep.Availability == "available" && ep.Edition == x.edition, Item: core.Wrap("episode", "episode", ep), EditionID: x.edition}
+		h := audiocore.HomeItem{Kind: "episode", Section: "continue", ID: x.ep, Title: ep.Title, PositionMS: x.pos, UpdatedNS: x.at,
+			Available: ep.Availability == "available" && ep.Edition == x.edition, Item: audiocore.Wrap("episode", "episode", ep), EditionID: x.edition}
 		if x.done {
 			h.Section, h.PositionMS, h.EditionID = "played", 0, ""
 		}
@@ -395,7 +395,7 @@ func (m *Module) Home(ctx context.Context, p principal, limit int) ([]core.HomeI
 	}
 	for _, id := range added {
 		if ep, ok := byID[id]; ok {
-			out = append(out, core.HomeItem{Kind: "episode", Section: "added", ID: id, Title: ep.Title, UpdatedNS: ep.addedNS, Available: true, Item: core.Wrap("episode", "episode", ep)})
+			out = append(out, audiocore.HomeItem{Kind: "episode", Section: "added", ID: id, Title: ep.Title, UpdatedNS: ep.addedNS, Available: true, Item: audiocore.Wrap("episode", "episode", ep)})
 		}
 	}
 	return out, nil

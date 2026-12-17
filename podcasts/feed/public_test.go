@@ -31,7 +31,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/shared/transport"
+	"github.com/it-is-i-lobster-tail/mediavault/podcasts/collectortls"
 )
 
 // ---- lab: classical web-PKI style TLS servers on loopback ----
@@ -956,7 +956,7 @@ func TestPublicHTTPEnclosureBlocked(t *testing.T) {
 // ---- strict mode still demands the full profile ----
 
 func TestStrictRefusesClassicalCertificateServer(t *testing.T) {
-	_, client, e := transport.DisposableCollector()
+	_, client, e := collectortls.DisposableCollector()
 	if e != nil {
 		t.Fatal(e)
 	}

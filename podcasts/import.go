@@ -19,8 +19,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
 	podfeed "github.com/it-is-i-lobster-tail/mediavault/podcasts/feed"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
 )
 
@@ -53,7 +53,7 @@ func atomicPodJSON(dir, name string, v any) error {
 	if e = os.Rename(f.Name(), filepath.Join(dir, name)); e != nil {
 		return e
 	}
-	return core.SyncDir(dir)
+	return audiocore.SyncDir(dir)
 }
 func boundedDir(r *os.Root, name string, max int) ([]os.DirEntry, error) {
 	f, e := r.Open(name)
@@ -194,7 +194,7 @@ func (m *Module) importPodcastBatch(ctx context.Context, input *os.Root, b podfe
 			return err
 		}
 		var r podReservation
-		err = core.Decode(f, &r, 128<<10)
+		err = audiocore.Decode(f, &r, 128<<10)
 		f.Close()
 		if err != nil || r.Source != src.ID || r.ID != b.Reservation || r.Expires != b.ReservationExpires || r.Expires <= time.Now().Unix() || r.Bytes < 0 {
 			return errors.New("invalid or expired reservation")
@@ -217,7 +217,7 @@ func (m *Module) importPodcastBatch(ctx context.Context, input *os.Root, b podfe
 		}
 		switch x.Status {
 		case "available":
-			if !core.HashPattern.MatchString(x.Digest) || x.Bytes <= 0 || x.Bytes > maxPodcastObject || x.DurationMS <= 0 || x.DurationMS > 7*86400*1000 || (x.Codec != "mp3" && x.Codec != "aac" && x.Codec != "flac") || !filepath.IsLocal(x.File) || filepath.Clean(x.File) != x.File || !strings.HasPrefix(x.File, b.ID+"/") {
+			if !audiocore.HashPattern.MatchString(x.Digest) || x.Bytes <= 0 || x.Bytes > maxPodcastObject || x.DurationMS <= 0 || x.DurationMS > 7*86400*1000 || (x.Codec != "mp3" && x.Codec != "aac" && x.Codec != "flac") || !filepath.IsLocal(x.File) || filepath.Clean(x.File) != x.File || !strings.HasPrefix(x.File, b.ID+"/") {
 				return invalid
 			}
 			total += x.Bytes
@@ -277,7 +277,7 @@ func (m *Module) importPodcastBatch(ctx context.Context, input *os.Root, b podfe
 		if title == "" {
 			title = src.Title
 		}
-		_, err = tx.ExecContext(ctx, "INSERT INTO podcast_shows(id,source,library,title,publisher) VALUES(?,?,?,?,?) ON CONFLICT(source) DO NOTHING", core.NewID(), src.ID, src.Library, title, b.Publisher)
+		_, err = tx.ExecContext(ctx, "INSERT INTO podcast_shows(id,source,library,title,publisher) VALUES(?,?,?,?,?) ON CONFLICT(source) DO NOTHING", audiocore.NewID(), src.ID, src.Library, title, b.Publisher)
 		if err != nil {
 			return err
 		}
@@ -296,7 +296,7 @@ func (m *Module) importPodcastBatch(ctx context.Context, input *os.Root, b podfe
 		}
 		dir := filepath.Join(p.Store, library)
 		if err = os.Mkdir(dir, 0700); err == nil {
-			if err = core.SyncDir(p.Store); err != nil {
+			if err = audiocore.SyncDir(p.Store); err != nil {
 				return err
 			}
 		} else if !errors.Is(err, os.ErrExist) {
@@ -305,7 +305,7 @@ func (m *Module) importPodcastBatch(ctx context.Context, input *os.Root, b podfe
 		for _, x := range b.Episodes {
 			if _, err = tx.ExecContext(ctx, `INSERT INTO podcast_episodes(id,show_id,source_key,title,notes,published,seen_generation,status,artwork,added_ns) VALUES(?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(show_id,source_key) DO UPDATE SET title=excluded.title,notes=excluded.notes,published=excluded.published,seen_generation=excluded.seen_generation,status=CASE WHEN podcast_episodes.current_edition IS NULL THEN excluded.status ELSE podcast_episodes.status END,
-    artwork=CASE WHEN excluded.artwork<>'' THEN excluded.artwork ELSE podcast_episodes.artwork END`, core.NewID(), show, x.Key, x.Title, x.Notes, x.Published, podSeenGeneration(x.InFeed, b.Generation), x.Status, epArt[x.Key], nowNS()); err != nil {
+    artwork=CASE WHEN excluded.artwork<>'' THEN excluded.artwork ELSE podcast_episodes.artwork END`, audiocore.NewID(), show, x.Key, x.Title, x.Notes, x.Published, podSeenGeneration(x.InFeed, b.Generation), x.Status, epArt[x.Key], nowNS()); err != nil {
 				return err
 			}
 			if x.Status != "available" {
@@ -321,7 +321,7 @@ func (m *Module) importPodcastBatch(ctx context.Context, input *os.Root, b podfe
 				return errors.New("digest length mismatch")
 			}
 			if !present {
-				if used+x.Bytes > p.MaxBytes || core.FreeBytes(p.Store) < uint64(x.Bytes)+32<<20 {
+				if used+x.Bytes > p.MaxBytes || audiocore.FreeBytes(p.Store) < uint64(x.Bytes)+32<<20 {
 					return errors.New("podcast media capacity exceeded")
 				}
 				n := filepath.Join(dir, x.Digest)
@@ -339,7 +339,7 @@ func (m *Module) importPodcastBatch(ctx context.Context, input *os.Root, b podfe
 			if err = tx.QueryRowContext(ctx, "SELECT id FROM podcast_episodes WHERE show_id=? AND source_key=?", show, x.Key).Scan(&episode); err != nil {
 				return err
 			}
-			if _, err = tx.ExecContext(ctx, "INSERT INTO podcast_editions VALUES(?,?,?,?,?) ON CONFLICT(episode,digest) DO NOTHING", core.NewID(), episode, x.Digest, x.Codec, x.DurationMS); err != nil {
+			if _, err = tx.ExecContext(ctx, "INSERT INTO podcast_editions VALUES(?,?,?,?,?) ON CONFLICT(episode,digest) DO NOTHING", audiocore.NewID(), episode, x.Digest, x.Codec, x.DurationMS); err != nil {
 				return err
 			}
 			if err = tx.QueryRowContext(ctx, "SELECT id FROM podcast_editions WHERE episode=? AND digest=?", episode, x.Digest).Scan(&edition); err != nil {
@@ -392,7 +392,7 @@ func copyPodcastFile(ctx context.Context, root *os.Root, src, dest, digest strin
 	defer os.Remove(out.Name())
 	defer out.Close()
 	h := sha256.New()
-	n, e := io.Copy(io.MultiWriter(out, h), io.LimitReader(core.ContextReader{Ctx: ctx, R: in}, size+1))
+	n, e := io.Copy(io.MultiWriter(out, h), io.LimitReader(audiocore.ContextReader{Ctx: ctx, R: in}, size+1))
 	if e != nil || n != size || hex.EncodeToString(h.Sum(nil)) != digest {
 		return 0, errors.New("podcast file digest mismatch")
 	}
@@ -409,7 +409,7 @@ func copyPodcastFile(ctx context.Context, root *os.Root, src, dest, digest strin
 	if e = os.Rename(out.Name(), dest); e != nil {
 		return 0, e
 	}
-	if e = core.SyncDir(filepath.Dir(dest)); e != nil {
+	if e = audiocore.SyncDir(filepath.Dir(dest)); e != nil {
 		_ = os.Remove(dest)
 		return 0, e
 	}
@@ -450,7 +450,7 @@ func (m *Module) issuePodcastReservations(ctx context.Context) error {
 		}
 		var old podReservation
 		if f, e := catalog.OpenRegular(rr, s.ID+".json"); e == nil {
-			_ = core.Decode(f, &old, 128<<10)
+			_ = audiocore.Decode(f, &old, 128<<10)
 			f.Close()
 		}
 		if old.Source == s.ID && old.Expires > time.Now().Unix()+3600 {
@@ -466,7 +466,7 @@ func (m *Module) issuePodcastReservations(ctx context.Context) error {
 		if e = m.app.Read().QueryRowContext(ctx, "SELECT coalesce(sum(size),0) FROM podcast_blobs WHERE present=1 AND library=?", s.Library).Scan(&used); e != nil {
 			return e
 		}
-		free := max(0, int64(core.FreeBytes(p.Store))-(64<<20))
+		free := max(0, int64(audiocore.FreeBytes(p.Store))-(64<<20))
 		capacity := max(0, min((p.MaxBytes-used)/count[s.Library], free/totalSources, 2*maxPodcastObject))
 		rows, e := m.app.Read().QueryContext(ctx, `SELECT DISTINCT ep.source_key FROM podcast_episodes ep JOIN podcast_shows s ON s.id=ep.show_id
  JOIN podcast_states st ON st.episode=ep.id AND st.pin=1 JOIN grants g ON g.account_id=st.account AND g.library_id=s.library
@@ -489,7 +489,7 @@ func (m *Module) issuePodcastReservations(ctx context.Context) error {
 		if e != nil {
 			return e
 		}
-		if e = atomicPodJSON(p.Requests, s.ID+".json", podReservation{s.ID, core.NewID(), capacity, time.Now().Add(4 * time.Hour).Unix(), keys}); e != nil {
+		if e = atomicPodJSON(p.Requests, s.ID+".json", podReservation{s.ID, audiocore.NewID(), capacity, time.Now().Add(4 * time.Hour).Unix(), keys}); e != nil {
 			return e
 		}
 	}
@@ -504,7 +504,7 @@ func podSeenGeneration(present bool, gen int64) int64 {
 }
 
 func validImage(a *podfeed.Artwork, batch string) bool {
-	return a == nil || filepath.IsLocal(a.File) && filepath.Clean(a.File) == a.File && strings.HasPrefix(a.File, batch+"/") && core.HashPattern.MatchString(a.Digest) &&
+	return a == nil || filepath.IsLocal(a.File) && filepath.Clean(a.File) == a.File && strings.HasPrefix(a.File, batch+"/") && audiocore.HashPattern.MatchString(a.Digest) &&
 		a.Bytes > 0 && a.Bytes <= podfeed.MaxArtwork && (a.Type == "image/jpeg" || a.Type == "image/png")
 }
 

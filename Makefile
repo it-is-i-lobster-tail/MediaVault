@@ -12,7 +12,7 @@ GO_IMAGE ?= golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707ab
 
 GO ?= go
 
-AUDIO_PKGS := ./audio/... ./music/... ./audiobooks/... ./podcasts/... ./shared/... ./media/audiotranscode/...
+AUDIO_PKGS := ./music/... ./audiobooks/... ./podcasts/... ./shared/... ./media/audiotranscode/...
 
 .PHONY: help
 help: ## Show this help
@@ -30,7 +30,7 @@ race: ## go test -race the audio packages
 
 FUZZTIME ?= 10s
 fuzz-smoke: ## Run every audio-side Fuzz* target briefly (FUZZTIME=10s)
-	audio/scripts/fuzz-smoke.sh "$(FUZZTIME)" $(AUDIO_PKGS)
+	shared/fuzzsmoke/fuzz-smoke.sh "$(FUZZTIME)" $(AUDIO_PKGS)
 
 GOVULNCHECK_VERSION ?= v1.11.0
 vulncheck: ## govulncheck ./... (pinned version)
@@ -38,17 +38,17 @@ vulncheck: ## govulncheck ./... (pinned version)
 
 .PHONY: fixtures fixtures-offline fixtures-synthetic
 fixtures: ## Download + verify the open-licensed corpus and build library roots
-	audio/scripts/fetch-fixtures.sh
+	shared/audiofixtures/fetch-fixtures.sh
 
-fixtures-offline: ## Same, from audio/fixtures/cache/downloads only (no network)
-	audio/scripts/fetch-fixtures.sh --offline
+fixtures-offline: ## Same, from shared/audiofixtures/cache/downloads only (no network)
+	shared/audiofixtures/fetch-fixtures.sh --offline
 
 fixtures-synthetic: ## Generate the tiny ffmpeg-only fixture set (seconds)
-	audio/scripts/fetch-fixtures.sh --synthetic
+	shared/audiofixtures/fetch-fixtures.sh --synthetic
 
 .PHONY: lint shellcheck
 lint: shellcheck ## shellcheck our scripts, actionlint the workflows
 	actionlint .github/workflows/*.yml
 
 shellcheck:
-	shellcheck audio/scripts/*.sh audio/api/lint.sh
+	shellcheck shared/audiofixtures/*.sh shared/fuzzsmoke/*.sh shared/audiocore/api/lint.sh

@@ -10,11 +10,10 @@ audiobooks and podcasts). This repository is the backend and the web app.
 | --- | --- |
 | `core/` | What every product runs on: sign-in and accounts (`core/auth`, `core/passkey`, `core/mail`), the database layer and its schema (`core/db`), the strict TLS front door (`core/frontdoor`) and the `mediavault` server binary (`core/cmd/mediavault`). See `core/README.md`. |
 | `video/` | The video product (formerly CueMarkD): `video/server` (what the combined server mounts), `cuemarkd`, `cuemarkdctl`, libraries, scanning, playback, its API spec, chart and tests. Its rules are in `video/CLAUDE.md`. |
-| `music/`, `audiobooks/`, `podcasts/` | The three audio products (formerly NeptoneD's modules). |
+| `music/`, `audiobooks/`, `podcasts/` | The three audio products (formerly NeptoneD's modules), each with its own docs. `podcasts/` also holds the feed collector (`podcasts/feed`, the only part with outbound network access), its TLS profile (`podcasts/collectortls`) and the collector and indexer tools (`podcasts/cmd`). |
 | `media/` | Media processing any product can use: `media/audiotranscode` (audio transcoding, e.g. FLAC to AAC or MP3), `media/worker` (the media worker's protocol and client) and `media/mediaworker` (the worker itself: ffprobe and ffmpeg, video transcoding and remuxing, HLS). |
-| `shared/` | Other code more than one product uses, one folder per thing: `shared/catalog`, `shared/downloads`, `shared/transport` (the strict TLS profile of the podcast collector). |
+| `shared/` | Code more than one product uses, one folder per thing: `shared/audiocore` (the `/v1` API host of the three audio products, its spec `shared/audiocore/api/neptone.yaml` and conventions in `shared/audiocore/docs`), `shared/audioserver` (the three products composed, as `mediavault` mounts them, and the contract tests), `shared/catalog` (library scanning and manifests, with the `neptone-indexer` tool), `shared/downloads`, `shared/audiofixtures` (the pinned test corpus) and `shared/fuzzsmoke`. |
 | `webApp/` | The browser app, `webApp/client` (React). It was NeptoneD's admin console and has no server to talk to until the admin console is rebuilt on the MediaVault APIs. |
-| `audio/` | Transitional: the API host for music, audiobooks and podcasts (`audio/core`, `audio/server`, the `/v1` API spec, its contract tests and docs) and the indexer and podcast collector tools. It is folded into `core`, `media` and the products next. |
 
 One Go module (`github.com/it-is-i-lobster-tail/mediavault`, Go 1.27.5)
 holds everything.
@@ -29,7 +28,7 @@ listener behind the front door.
 | --- | --- |
 | `/core/v1/…`, `/.well-known/apple-app-site-association` | the core API (`core/api/core.yaml`, `core/authapi`): sign-in, the account, its devices, setup |
 | `/api/v1/…` | video (`video/server`) |
-| `/v1/…` | music, audiobooks, podcasts (`audio/server`) |
+| `/v1/…` | music, audiobooks, podcasts (`shared/audioserver`) |
 
 Every app signs in at `/core/v1` (OIDC through Keycloak, email codes,
 passkeys, TV pairing) and sends the access token it gets to every
@@ -49,8 +48,8 @@ It reads the video settings (`CUEMARKD_*`, including `CUEMARKD_LISTEN`
 and `CUEMARKD_TRUSTED_PROXIES`) and, when `NEPTONE_CONFIG` names one, the
 audio configuration file; without it `/v1` answers 404. Everything is in
 one database, SQLite or PostgreSQL 18, with one set of users and devices
-(`audio/docs/storage.md`); libraries and library access are still two
-sets, video's and audio's.
+(`shared/audiocore/docs/storage.md`); libraries and library access are
+still two sets, video's and audio's.
 
 ## Build and test
 
@@ -69,6 +68,7 @@ video chart; the unified Compose and Helm deployment replaces it.
 
 - CueMark generates its client from `video/api/cuemarkd.yaml`
   (`Scripts/sync-spec.sh` in the CueMark repository copies it).
-- Neptone generates from `audio/api/neptone.yaml` and `core/api/core.yaml`.
-  The app still has to move from device certificates to this sign-in;
-  until it does it cannot talk to this server.
+- Neptone generates from `shared/audiocore/api/neptone.yaml` and
+  `core/api/core.yaml`. The app still has to move from device
+  certificates to this sign-in; until it does it cannot talk to this
+  server.

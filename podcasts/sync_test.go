@@ -13,9 +13,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core/coretest"
 	podfeed "github.com/it-is-i-lobster-tail/mediavault/podcasts/feed"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore/audiocoretest"
 )
 
 type syncChange struct {
@@ -28,16 +28,16 @@ type syncChange struct {
 
 type pods struct {
 	t    *testing.T
-	x    *coretest.Fixture
+	x    *audiocoretest.Fixture
 	m    *Module
 	h    http.Handler
-	a, b *coretest.Caller
+	a, b *audiocoretest.Caller
 	root *os.Root
 }
 
 func newPods(t *testing.T) *pods {
 	s := &pods{t: t}
-	s.x = coretest.New(t, func() []core.Module { s.m = New(); return []core.Module{s.m} })
+	s.x = audiocoretest.New(t, func() []audiocore.Module { s.m = New(); return []audiocore.Module{s.m} })
 	s.x.App.Close()
 	c := &s.x.Config
 	c.Podcasts = &PodcastConfig{Staging: filepath.Join(c.StateDir, "../pod-input"), Reports: filepath.Join(c.StateDir, "../pod-reports"), Store: filepath.Join(c.StateDir, "../pod-store"),
@@ -108,16 +108,16 @@ func (s *pods) batch(name string, gen int64, titles []string, art *podfeed.Artwo
 	}
 }
 
-func (s *pods) do(cert *coretest.Caller, method, path, body string, hdr map[string]string, want int) []byte {
+func (s *pods) do(cert *audiocoretest.Caller, method, path, body string, hdr map[string]string, want int) []byte {
 	s.t.Helper()
-	w := coretest.Serve(s.h, coretest.Request(cert, method, path, body, hdr))
+	w := audiocoretest.Serve(s.h, audiocoretest.Request(cert, method, path, body, hdr))
 	if w.Code != want {
 		s.t.Fatalf("%s %s: %d, want %d: %s", method, path, w.Code, want, w.Body)
 	}
 	return w.Body.Bytes()
 }
 
-func (s *pods) sync(cert *coretest.Caller, cursor string, limit int) (map[string]syncChange, string) {
+func (s *pods) sync(cert *audiocoretest.Caller, cursor string, limit int) (map[string]syncChange, string) {
 	s.t.Helper()
 	out := map[string]syncChange{}
 	for range 1000 {
@@ -298,7 +298,7 @@ func TestPodcastSyncStateSearchHomeArtwork(t *testing.T) {
 	}
 
 	// The media resolver names the edition, not the digest.
-	f, e := s.m.ResolveMedia(t.Context(), core.Principal{AccountID: "alice"}, core.MediaRef{Kind: core.KindPodcast, ID: pilot})
+	f, e := s.m.ResolveMedia(t.Context(), audiocore.Principal{AccountID: "alice"}, audiocore.MediaRef{Kind: audiocore.KindPodcast, ID: pilot})
 	if e != nil || f.EditionID != pilotEdition || f.Digest == pilotEdition {
 		t.Fatalf("resolved edition %q (digest %q): %v", f.EditionID, f.Digest, e)
 	}

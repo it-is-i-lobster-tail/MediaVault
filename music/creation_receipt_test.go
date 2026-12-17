@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core/coretest"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore/audiocoretest"
 )
 
 // Reproduce a lost response in a private test fixture. A SQLite trigger models a
@@ -30,7 +30,7 @@ func TestPlaylistCreationReceiptIsAtomic(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			create, drop := coretest.FailingTrigger(l.f.DB, "qa_receipt", "BEFORE UPDATE OF status ON idempotency", "NEW.status>0", "simulated storage error")
+			create, drop := audiocoretest.FailingTrigger(l.f.DB, "qa_receipt", "BEFORE UPDATE OF status ON idempotency", "NEW.status>0", "simulated storage error")
 			if interrupted {
 				for _, q := range create {
 					exec(q)

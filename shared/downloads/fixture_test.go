@@ -14,26 +14,26 @@ import (
 	"testing"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core/coretest"
 	audiobook "github.com/it-is-i-lobster-tail/mediavault/audiobooks"
 	"github.com/it-is-i-lobster-tail/mediavault/media/audiotranscode"
 	"github.com/it-is-i-lobster-tail/mediavault/media/audiotranscode/transcodetest"
 	"github.com/it-is-i-lobster-tail/mediavault/music"
 	podcast "github.com/it-is-i-lobster-tail/mediavault/podcasts"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore/audiocoretest"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
 )
 
 type fx struct {
 	t     *testing.T
-	x     *coretest.Fixture
-	app   *core.App
+	x     *audiocoretest.Fixture
+	app   *audiocore.App
 	h     http.Handler
 	fake  *transcodetest.Fake
 	mod   *Module
 	cache string
 	// listener device on account "listener" with the demo grant
-	leaf   *coretest.Caller
+	leaf   *audiocoretest.Caller
 	device string
 	// music root of the demo library and its manifest state
 	musicRoot   string
@@ -41,20 +41,20 @@ type fx struct {
 	musicTracks map[string]catalog.MusicTrack
 }
 
-func newFx(t *testing.T, tune func(*core.TranscodeConfig), run audiotranscode.Runner) *fx {
+func newFx(t *testing.T, tune func(*audiocore.TranscodeConfig), run audiotranscode.Runner) *fx {
 	t.Helper()
 	f := &fx{t: t, fake: &transcodetest.Fake{}}
 	if run == nil {
 		run = f.fake
 	}
-	mods := func() []core.Module {
+	mods := func() []audiocore.Module {
 		f.mod = NewWithRunner(func() audiotranscode.Runner { return run })
-		return []core.Module{audiobook.New(), podcast.New(), music.New(), f.mod}
+		return []audiocore.Module{audiobook.New(), podcast.New(), music.New(), f.mod}
 	}
-	f.x = coretest.New(t, mods)
+	f.x = audiocoretest.New(t, mods)
 	f.x.App.Close()
 	f.cache = filepath.Join(t.TempDir(), "cache")
-	tc := &core.TranscodeConfig{CacheDir: f.cache, CacheMaxBytes: 1 << 30, Workers: 1, LiveStreams: 2}
+	tc := &audiocore.TranscodeConfig{CacheDir: f.cache, CacheMaxBytes: 1 << 30, Workers: 1, LiveStreams: 2}
 	if tune != nil {
 		tune(tc)
 	}
@@ -66,7 +66,7 @@ func newFx(t *testing.T, tune func(*core.TranscodeConfig), run audiotranscode.Ru
 	if e := os.WriteFile(filepath.Join(f.musicRoot, ".neptone-library"), []byte("demo"), 0600); e != nil {
 		t.Fatal(e)
 	}
-	f.x.Config.LibraryRoots = map[string]map[string]string{"demo": {core.KindMusic: f.musicRoot}}
+	f.x.Config.LibraryRoots = map[string]map[string]string{"demo": {audiocore.KindMusic: f.musicRoot}}
 	f.musicTracks = map[string]catalog.MusicTrack{}
 	if e := f.x.Config.ValidateTranscode(); e != nil {
 		t.Fatal(e)
@@ -87,9 +87,9 @@ func (f *fx) restart(run audiotranscode.Runner) {
 	f.app.Close()
 	if run != nil {
 		f.fake = nil
-		mods := func() []core.Module {
+		mods := func() []audiocore.Module {
 			f.mod = NewWithRunner(func() audiotranscode.Runner { return run })
-			return []core.Module{audiobook.New(), podcast.New(), music.New(), f.mod}
+			return []audiocore.Module{audiobook.New(), podcast.New(), music.New(), f.mod}
 		}
 		f.x.Modules = mods
 	}
@@ -98,8 +98,8 @@ func (f *fx) restart(run audiotranscode.Runner) {
 
 func (f *fx) svc() *audiotranscode.Service { return f.mod.Service() }
 
-func (f *fx) req(leaf *coretest.Caller, method, path, body string, h map[string]string) *httptest.ResponseRecorder {
-	return coretest.Serve(f.h, coretest.Request(leaf, method, path, body, h))
+func (f *fx) req(leaf *audiocoretest.Caller, method, path, body string, h map[string]string) *httptest.ResponseRecorder {
+	return audiocoretest.Serve(f.h, audiocoretest.Request(leaf, method, path, body, h))
 }
 func (f *fx) as(method, path, body string, h map[string]string) *httptest.ResponseRecorder {
 	return f.req(f.leaf, method, path, body, h)
@@ -137,14 +137,14 @@ func decode[T any](t *testing.T, w *httptest.ResponseRecorder) T {
 // addBook writes fake source files and inserts a book with one track each.
 func (f *fx) addBook(title string, srcs ...audiotranscode.SourceInfo) (string, []string) {
 	f.t.Helper()
-	book := core.NewID()
+	book := audiocore.NewID()
 	var tracks []string
 	e := f.app.Write(f.t.Context(), func(tx *sql.Tx) error {
 		if _, e := tx.Exec("INSERT INTO books(id,library_id,title,author,narrator,series,available) VALUES(?,?,?,?,?,?,1)", book, "demo", title, "Author", "", ""); e != nil {
 			return e
 		}
 		for i, s := range srcs {
-			id := core.NewID()
+			id := audiocore.NewID()
 			rel := book + "-" + fmt.Sprint(i) + ".bin"
 			digest, size, mtime := f.writeSource(rel, s)
 			if _, e := tx.Exec("INSERT INTO tracks VALUES(?,?,?,?,?,?,?,?,?,?,1)", id, book, rel, digest, size, mtime, s.DurationMS, s.Codec, i, []byte("[]")); e != nil {
@@ -217,11 +217,11 @@ func (f *fx) eventuallyFor(what string, d time.Duration, cond func() bool) {
 }
 
 func (f *fx) cached(src audiotranscode.SourceInfo, track, profile string) (audiotranscode.Entry, bool) {
-	m, e := f.app.ResolveMedia(f.t.Context(), core.Principal{AccountID: "listener"}, core.MediaRef{Kind: core.KindAudiobook, ID: track})
+	m, e := f.app.ResolveMedia(f.t.Context(), audiocore.Principal{AccountID: "listener"}, audiocore.MediaRef{Kind: audiocore.KindAudiobook, ID: track})
 	if e != nil {
 		f.t.Fatal(e)
 	}
-	info, plan, e := f.svc().PlanFor(f.t.Context(), core.MediaRef{Kind: core.KindAudiobook, ID: track}, m)
+	info, plan, e := f.svc().PlanFor(f.t.Context(), audiocore.MediaRef{Kind: audiocore.KindAudiobook, ID: track}, m)
 	if e != nil {
 		f.t.Fatal(e)
 	}
@@ -234,7 +234,7 @@ func (f *fx) cached(src audiotranscode.SourceInfo, track, profile string) (audio
 
 // server serves the handler over a real HTTP connection, every request as
 // caller (for streaming tests).
-func (f *fx) server(caller *coretest.Caller) *httptest.Server {
+func (f *fx) server(caller *audiocoretest.Caller) *httptest.Server {
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.Header.Set("Authorization", "Bearer "+caller.Token)
 		f.h.ServeHTTP(w, r)

@@ -9,12 +9,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 )
 
-type principal = core.Principal
+type principal = audiocore.Principal
 
-var invalid = core.ErrInvalid
+var invalid = audiocore.ErrInvalid
 
 // BookView is the contract's Book (BookDetail when Tracks is set).
 // DurationMS and TrackCount cover the available tracks: the book a client
@@ -63,12 +63,12 @@ func readBook(row interface{ Scan(...any) error }, added bool) (v BookView, e er
 	return
 }
 func (m *Module) books(w http.ResponseWriter, r *http.Request, p principal) error {
-	qvals, e := core.StrictQuery(r.URL.RawQuery, "q", "library", "cursor", "limit")
+	qvals, e := audiocore.StrictQuery(r.URL.RawQuery, "q", "library", "cursor", "limit")
 	if e != nil {
 		return invalid
 	}
 	q, lib, cursor := qvals.Get("q"), qvals.Get("library"), qvals.Get("cursor")
-	if len(q) > 200 || (lib != "" && !core.LabelPattern.MatchString(lib)) || (cursor != "" && !core.ValidID(cursor)) {
+	if len(q) > 200 || (lib != "" && !audiocore.LabelPattern.MatchString(lib)) || (cursor != "" && !audiocore.ValidID(cursor)) {
 		return invalid
 	}
 	lim := 50
@@ -109,7 +109,7 @@ func (m *Module) books(w http.ResponseWriter, r *http.Request, p principal) erro
 		out = out[:lim]
 		next = out[len(out)-1].ID
 	}
-	core.JSON(w, 200, map[string]any{"books": out, "next_cursor": next})
+	audiocore.JSON(w, 200, map[string]any{"books": out, "next_cursor": next})
 	return nil
 }
 func (m *Module) book(w http.ResponseWriter, r *http.Request, p principal) error {
@@ -144,7 +144,7 @@ func (m *Module) book(w http.ResponseWriter, r *http.Request, p principal) error
 		return e
 	}
 	sequence(v.Tracks)
-	core.JSON(w, 200, v)
+	audiocore.JSON(w, 200, v)
 	return nil
 }
 
@@ -156,7 +156,7 @@ type Position struct {
 	Revision      string `json:"revision,omitempty"`
 }
 
-func validatePosition(ctx context.Context, q core.RowQuery, p principal, book string, v Position) error {
+func validatePosition(ctx context.Context, q audiocore.RowQuery, p principal, book string, v Position) error {
 	var d string
 	var dur int64
 	var available bool
@@ -165,7 +165,7 @@ func validatePosition(ctx context.Context, q core.RowQuery, p principal, book st
 		return e
 	}
 	if !available || d != v.MediaRevision {
-		return core.Problem{Status: 409, Code: "media_revision_changed"}
+		return audiocore.Problem{Status: 409, Code: "media_revision_changed"}
 	}
 	if v.MS < 0 || v.MS > dur || v.Revision != "" {
 		return invalid
@@ -179,8 +179,8 @@ func (m *Module) progress(w http.ResponseWriter, r *http.Request, p principal) e
 	if e != nil {
 		return e
 	}
-	w.Header().Set("ETag", core.RevETag(v.Revision))
-	core.JSON(w, 200, v)
+	w.Header().Set("ETag", audiocore.RevETag(v.Revision))
+	audiocore.JSON(w, 200, v)
 	return nil
 }
 func (m *Module) putProgress(w http.ResponseWriter, r *http.Request, p principal) error {
@@ -188,18 +188,18 @@ func (m *Module) putProgress(w http.ResponseWriter, r *http.Request, p principal
 	ctx, book := r.Context(), r.PathValue("id")
 	match, none := r.Header.Get("If-Match"), r.Header.Get("If-None-Match")
 	if match == "" && none == "" {
-		return core.Problem{Status: 428, Code: "precondition_required"}
+		return audiocore.Problem{Status: 428, Code: "precondition_required"}
 	}
-	if (match != "" && none != "") || (none != "" && none != "*") || (match != "" && (len(match) != 34 || match[0] != '"' || match[33] != '"' || !core.ValidID(match[1:33]))) {
+	if (match != "" && none != "") || (none != "" && none != "*") || (match != "" && (len(match) != 34 || match[0] != '"' || match[33] != '"' || !audiocore.ValidID(match[1:33]))) {
 		return invalid
 	}
 	var v Position
-	if e := core.DecodeBody(r, &v); e != nil {
+	if e := audiocore.DecodeBody(r, &v); e != nil {
 		return e
 	}
-	next := core.NewID()
+	next := audiocore.NewID()
 	e := m.app.Write(ctx, func(tx *sql.Tx) error {
-		if e := core.Alive(ctx, tx, p); e != nil {
+		if e := audiocore.Alive(ctx, tx, p); e != nil {
 			return e
 		}
 		if e := validatePosition(ctx, tx, p, book, v); e != nil {
@@ -224,7 +224,7 @@ func (m *Module) putProgress(w http.ResponseWriter, r *http.Request, p principal
 		}
 		if n != 1 {
 			m.app.Metrics.Conflicts.Add(1)
-			return core.Problem{Status: 412, Code: "stale_revision"}
+			return audiocore.Problem{Status: 412, Code: "stale_revision"}
 		}
 		return m.logState(ctx, tx, p.AccountID, "book_progress", book, book)
 	})
@@ -232,8 +232,8 @@ func (m *Module) putProgress(w http.ResponseWriter, r *http.Request, p principal
 		return e
 	}
 	v.Revision = next
-	w.Header().Set("ETag", core.RevETag(next))
-	core.JSON(w, 200, v)
+	w.Header().Set("ETag", audiocore.RevETag(next))
+	audiocore.JSON(w, 200, v)
 	return nil
 }
 
@@ -312,16 +312,16 @@ func (m *Module) ListBookmarks(ctx context.Context, p principal) (string, any, e
 }
 func (m *Module) AddBookmark(w http.ResponseWriter, r *http.Request, p principal, raw []byte) error {
 	var v bookmark
-	if e := core.Decode(strings.NewReader(string(raw)), &v, 16<<10); e != nil {
+	if e := audiocore.Decode(strings.NewReader(string(raw)), &v, 16<<10); e != nil {
 		return invalid
 	}
 	if strings.TrimSpace(v.Label) == "" || len(v.Label) > 200 || v.ID != "" || v.Completed || v.EpisodeID != "" || v.EditionID != "" {
 		return invalid
 	}
-	v.ID = core.NewID()
+	v.ID = audiocore.NewID()
 	ctx := r.Context()
 	return m.app.WriteCreation(ctx, w, m.Name(), v.ID, func(tx *sql.Tx, w http.ResponseWriter) error {
-		if e := core.Alive(ctx, tx, p); e != nil {
+		if e := audiocore.Alive(ctx, tx, p); e != nil {
 			return e
 		}
 		if e := validatePosition(ctx, tx, p, v.BookID, v.Position); e != nil {
@@ -333,7 +333,7 @@ func (m *Module) AddBookmark(w http.ResponseWriter, r *http.Request, p principal
 			return e
 		}
 		if n >= 500 {
-			return core.Problem{Status: 409, Code: "bookmark_limit"}
+			return audiocore.Problem{Status: 409, Code: "bookmark_limit"}
 		}
 		if _, e = tx.ExecContext(ctx, `INSERT INTO bookmarks(id,account_id,book_id,track_id,position_ms,media_revision,label,created_seq)
  SELECT ?,?,?,?,?,?,?,coalesce(max(created_seq),0)+1 FROM bookmarks`, v.ID, p.AccountID, v.BookID, v.TrackID, v.MS, v.MediaRevision, v.Label); e != nil {
@@ -342,35 +342,35 @@ func (m *Module) AddBookmark(w http.ResponseWriter, r *http.Request, p principal
 		if err := m.logState(ctx, tx, p.AccountID, "book_bookmark", v.BookID, v.ID); err != nil {
 			return err
 		}
-		core.JSON(w, 201, v)
+		audiocore.JSON(w, 201, v)
 		return nil
 	})
 }
 
 func (m *Module) audio(w http.ResponseWriter, r *http.Request, p principal) error {
-	if core.ProfileRequested(r) {
-		return m.app.ServeProfile(w, r, p, core.MediaRef{Kind: core.KindAudiobook, ID: r.PathValue("id")})
+	if audiocore.ProfileRequested(r) {
+		return m.app.ServeProfile(w, r, p, audiocore.MediaRef{Kind: audiocore.KindAudiobook, ID: r.PathValue("id")})
 	}
-	return m.app.ServeAudio(w, r, p, func(ctx context.Context) (core.Stream, error) {
+	return m.app.ServeAudio(w, r, p, func(ctx context.Context) (audiocore.Stream, error) {
 		var lib, path, codec, digest string
 		var size, mtime int64
 		var available bool
 		e := m.app.Read().QueryRowContext(ctx, `SELECT b.library_id,t.path,t.codec,t.digest,t.size,t.mtime_ns,t.available FROM tracks t JOIN books b ON b.id=t.book_id
  JOIN grants g ON g.library_id=b.library_id WHERE t.id=? AND g.account_id=?`, r.PathValue("id"), p.AccountID).Scan(&lib, &path, &codec, &digest, &size, &mtime, &available)
 		if e != nil {
-			return core.Stream{}, e
+			return audiocore.Stream{}, e
 		}
 		if !available || m.app.C.Libraries[lib] == "" {
-			return core.Stream{}, core.Problem{Status: 409, Code: "media_unavailable"}
+			return audiocore.Stream{}, audiocore.Problem{Status: 409, Code: "media_unavailable"}
 		}
-		return core.Stream{Root: m.app.C.Libraries[lib], Path: path, Digest: digest, Codec: codec, Size: size, MTimeNS: mtime,
-			RootFailed: core.Problem{Status: 409, Code: "media_unavailable"}, OpenFailed: core.Problem{Status: 409, Code: "media_revision_changed"}}, nil
+		return audiocore.Stream{Root: m.app.C.Libraries[lib], Path: path, Digest: digest, Codec: codec, Size: size, MTimeNS: mtime,
+			RootFailed: audiocore.Problem{Status: 409, Code: "media_unavailable"}, OpenFailed: audiocore.Problem{Status: 409, Code: "media_revision_changed"}}, nil
 	})
 }
 
 // ReplayCreation rechecks the library grant so a historic receipt cannot
 // disclose a bookmark after access to its library is removed.
-func (m *Module) ReplayCreation(ctx context.Context, tx *sql.Tx, w http.ResponseWriter, p core.Principal, id string) error {
+func (m *Module) ReplayCreation(ctx context.Context, tx *sql.Tx, w http.ResponseWriter, p audiocore.Principal, id string) error {
 	var v bookmark
 	var granted bool
 	err := tx.QueryRowContext(ctx, "SELECT n.id,n.book_id,n.label,n.track_id,n.position_ms,n.media_revision,g.account_id IS NOT NULL FROM bookmarks n JOIN books b ON n.book_id=b.id LEFT JOIN grants g ON g.library_id=b.library_id AND g.account_id=n.account_id WHERE n.account_id=? AND n.id=?", p.AccountID, id).Scan(&v.ID, &v.BookID, &v.Label, &v.TrackID, &v.MS, &v.MediaRevision, &granted)
@@ -378,8 +378,8 @@ func (m *Module) ReplayCreation(ctx context.Context, tx *sql.Tx, w http.Response
 		return err
 	}
 	if !granted {
-		return core.ErrNotFound
+		return audiocore.ErrNotFound
 	}
-	core.JSON(w, 201, v)
+	audiocore.JSON(w, 201, v)
 	return nil
 }

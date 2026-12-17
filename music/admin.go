@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 )
 
 // Unmatched tracks are new logical tracks created by an import that also
@@ -62,10 +62,10 @@ func score(u unmatched, c candidate) float64 {
 	return s
 }
 
-func (m *Module) unmatched(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+func (m *Module) unmatched(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	lib := r.PathValue("id")
-	if m.app.C.LibraryRoot(lib, core.KindMusic) == "" {
-		return core.ErrNotFound
+	if m.app.C.LibraryRoot(lib, audiocore.KindMusic) == "" {
+		return audiocore.ErrNotFound
 	}
 	l, e := parseList(r, []string{"path"}, "path", 100, 50)
 	if e != nil {
@@ -81,7 +81,7 @@ func (m *Module) unmatched(w http.ResponseWriter, r *http.Request, p core.Princi
 		out := []unmatched{}
 		var seen []int64
 		for rows.Next() {
-			u := unmatched{Media: core.KindMusic, Candidates: []candidate{}}
+			u := unmatched{Media: audiocore.KindMusic, Candidates: []candidate{}}
 			var at int64
 			if e = rows.Scan(&u.TrackID, &u.Path, &u.Title, &u.Artist, &u.Album, &u.DurationMS, &u.Version, &at); e != nil {
 				return nil, nil, e
@@ -108,7 +108,7 @@ func (m *Module) unmatched(w http.ResponseWriter, r *http.Request, p core.Princi
 	}
 	for i := range open {
 		for j, g := range gone {
-			c := candidate{TrackID: g.TrackID, Title: g.Title, Artist: g.Artist, Album: g.Album, DurationMS: g.DurationMS, LastSeenAt: core.Timestamp(at[j])}
+			c := candidate{TrackID: g.TrackID, Title: g.Title, Artist: g.Artist, Album: g.Album, DurationMS: g.DurationMS, LastSeenAt: audiocore.Timestamp(at[j])}
 			if c.Score = score(open[i], c); c.Score > 0 {
 				open[i].Candidates = append(open[i].Candidates, c)
 			}
@@ -116,23 +116,23 @@ func (m *Module) unmatched(w http.ResponseWriter, r *http.Request, p core.Princi
 		sort.SliceStable(open[i].Candidates, func(x, y int) bool { return open[i].Candidates[x].Score > open[i].Candidates[y].Score })
 		open[i].Candidates = open[i].Candidates[:min(10, len(open[i].Candidates))]
 	}
-	core.JSON(w, 200, map[string]any{"tracks": open, "next_cursor": next})
+	audiocore.JSON(w, 200, map[string]any{"tracks": open, "next_cursor": next})
 	return nil
 }
 
-func (m *Module) link(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+func (m *Module) link(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	lib := r.PathValue("id")
-	if m.app.C.LibraryRoot(lib, core.KindMusic) == "" {
-		return core.ErrNotFound
+	if m.app.C.LibraryRoot(lib, audiocore.KindMusic) == "" {
+		return audiocore.ErrNotFound
 	}
 	var b struct {
 		TrackID  string `json:"track_id"`
 		Replaces string `json:"replaces_track_id"`
 	}
-	if e := core.DecodeBody(r, &b); e != nil || !core.ValidID(b.TrackID) || !core.ValidID(b.Replaces) || b.TrackID == b.Replaces {
-		return core.ErrInvalid
+	if e := audiocore.DecodeBody(r, &b); e != nil || !audiocore.ValidID(b.TrackID) || !audiocore.ValidID(b.Replaces) || b.TrackID == b.Replaces {
+		return audiocore.ErrInvalid
 	}
-	ctx, aid := r.Context(), core.NewID()
+	ctx, aid := r.Context(), audiocore.NewID()
 	var version string
 	e := m.app.Write(ctx, func(tx *sql.Tx) error {
 		var fresh, old bool
@@ -144,7 +144,7 @@ func (m *Module) link(w http.ResponseWriter, r *http.Request, p core.Principal) 
 			return e
 		}
 		if !fresh || old {
-			return core.Problem{Status: 409, Code: "link_conflict"}
+			return audiocore.Problem{Status: 409, Code: "link_conflict"}
 		}
 		_ = tx.QueryRowContext(ctx, "SELECT generation FROM music_scans WHERE library_id=?", lib).Scan(&gen)
 		if e := mergeTrack(ctx, tx, b.TrackID, b.Replaces); e != nil {
@@ -170,12 +170,12 @@ func (m *Module) link(w http.ResponseWriter, r *http.Request, p core.Principal) 
 		if e := ix.set(ctx, "music_track", b.TrackID, false, "", ""); e != nil {
 			return e
 		}
-		return core.Audit(ctx, tx, aid, p.AccountID, "music-link", lib+":"+b.TrackID+">"+b.Replaces)
+		return audiocore.Audit(ctx, tx, aid, p.AccountID, "music-link", lib+":"+b.TrackID+">"+b.Replaces)
 	})
 	if e != nil {
 		return e
 	}
-	core.JSON(w, 200, map[string]string{"track_id": b.Replaces, "audio_version": version, "audit_id": aid})
+	audiocore.JSON(w, 200, map[string]string{"track_id": b.Replaces, "audio_version": version, "audit_id": aid})
 	return nil
 }
 
@@ -256,7 +256,7 @@ func mergeTrack(ctx context.Context, tx *sql.Tx, from, into string) error {
 	}
 	rows.Close()
 	for _, x := range qs {
-		if _, e = tx.ExecContext(ctx, "UPDATE music_queues SET state=?,revision=? WHERE account_id=?", strings.ReplaceAll(x.state, `"`+from+`"`, `"`+into+`"`), core.NewID(), x.account); e != nil {
+		if _, e = tx.ExecContext(ctx, "UPDATE music_queues SET state=?,revision=? WHERE account_id=?", strings.ReplaceAll(x.state, `"`+from+`"`, `"`+into+`"`), audiocore.NewID(), x.account); e != nil {
 			return e
 		}
 	}
@@ -272,12 +272,12 @@ func refreshAllAlbums(ctx context.Context, tx *sql.Tx, track string) error {
 }
 
 // ScanStatus reports the accepted music manifest of a library root.
-func (m *Module) ScanStatus(ctx context.Context, lib, kind string) (core.ScanStatus, bool, error) {
-	var s core.ScanStatus
+func (m *Module) ScanStatus(ctx context.Context, lib, kind string) (audiocore.ScanStatus, bool, error) {
+	var s audiocore.ScanStatus
 	var codes string
 	e := m.app.Read().QueryRowContext(ctx, "SELECT generation,accepted_ns,files,errors,overflow,error_codes FROM music_scans WHERE library_id=?", lib).Scan(&s.Generation, &s.AcceptedNS, &s.Files, &s.Errors, &s.Overflow, &codes)
-	if errors.Is(e, sql.ErrNoRows) || kind != core.KindMusic {
-		return core.ScanStatus{}, false, nil
+	if errors.Is(e, sql.ErrNoRows) || kind != audiocore.KindMusic {
+		return audiocore.ScanStatus{}, false, nil
 	}
 	if e == nil {
 		e = json.Unmarshal([]byte(codes), &s.ErrorCodes)

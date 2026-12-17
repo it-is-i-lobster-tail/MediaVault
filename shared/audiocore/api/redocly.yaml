@@ -1,0 +1,19 @@
+# Lint configuration for shared/audiocore/api/neptone.yaml (run api/lint.sh).
+extends:
+  - recommended-strict
+rules:
+  # OpenAPI 3.0 cannot express mutual TLS; authentication is declared with the
+  # x-neptone-security extension instead (see info.description).
+  security-defined: off
+  # Private service without a published licence.
+  info-license: off
+  info-license-strict: off
+  operation-4xx-response: error
+  operation-operationId: error
+  operation-operationId-unique: error
+  operation-operationId-url-safe: error
+  operation-tag-defined: error
+  tags-alphabetical: off
+  paths-kebab-case: off
+  no-invalid-media-type-examples: error
+  no-invalid-schema-examples: error

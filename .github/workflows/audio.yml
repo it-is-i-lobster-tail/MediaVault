@@ -7,7 +7,6 @@ on:
       - go.mod
       - go.sum
       - Makefile
-      - audio/**
       - core/**
       - music/**
       - audiobooks/**
@@ -20,7 +19,6 @@ on:
       - go.mod
       - go.sum
       - Makefile
-      - audio/**
       - core/**
       - music/**
       - audiobooks/**

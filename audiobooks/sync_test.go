@@ -15,8 +15,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core/coretest"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore/audiocoretest"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
 )
 
@@ -36,15 +36,15 @@ type syncPage struct {
 
 type spoken struct {
 	t    *testing.T
-	x    *coretest.Fixture
+	x    *audiocoretest.Fixture
 	h    http.Handler
-	a, b *coretest.Caller // two accounts
+	a, b *audiocoretest.Caller // two accounts
 }
 
 // newSpoken imports a two-book library (one book of two tracks) and enrolls
 // two listener accounts, alice and bob, both granted the library.
 func newSpoken(t *testing.T) *spoken {
-	x := coretest.New(t, modules)
+	x := audiocoretest.New(t, modules)
 	s := &spoken{t: t, x: x, h: x.Handler()}
 	s.publish(1, map[string][]string{"Saga": {"Saga/01.mp3", "Saga/02.mp3"}, "Short": {"Short/01.mp3"}})
 	s.a, _ = x.Enroll(t, s.h, "alice", "alice")
@@ -101,9 +101,9 @@ func (s *spoken) write(m catalog.Manifest) {
 	}
 }
 
-func (s *spoken) do(cert *coretest.Caller, method, path, body string, hdr map[string]string, want int) []byte {
+func (s *spoken) do(cert *audiocoretest.Caller, method, path, body string, hdr map[string]string, want int) []byte {
 	s.t.Helper()
-	w := coretest.Serve(s.h, coretest.Request(cert, method, path, body, hdr))
+	w := audiocoretest.Serve(s.h, audiocoretest.Request(cert, method, path, body, hdr))
 	if w.Code != want {
 		s.t.Fatalf("%s %s: %d, want %d: %s", method, path, w.Code, want, w.Body)
 	}
@@ -111,7 +111,7 @@ func (s *spoken) do(cert *coretest.Caller, method, path, body string, hdr map[st
 }
 
 // sync pages until has_more is false and returns every change and the cursor.
-func (s *spoken) sync(cert *coretest.Caller, cursor, query string, limit int) ([]syncChange, string) {
+func (s *spoken) sync(cert *audiocoretest.Caller, cursor, query string, limit int) ([]syncChange, string) {
 	s.t.Helper()
 	var all []syncChange
 	for range 1000 {
@@ -314,7 +314,7 @@ func TestSyncPagingUnderConcurrentWrites(t *testing.T) {
 				_ = json.Unmarshal(s.do(s.a, "GET", "/v1/me/progress/"+saga, "", nil, 200), &v)
 				rev = v["revision"].(string)
 			}
-			w := coretest.Serve(s.h, coretest.Request(s.a, "PUT", "/v1/me/progress/"+saga, fmt.Sprintf(`{"track_id":%q,"position_ms":%d,"media_revision":%q,"completed":false}`, tracks[0], i%999, digests[0]),
+			w := audiocoretest.Serve(s.h, audiocoretest.Request(s.a, "PUT", "/v1/me/progress/"+saga, fmt.Sprintf(`{"track_id":%q,"position_ms":%d,"media_revision":%q,"completed":false}`, tracks[0], i%999, digests[0]),
 				map[string]string{"If-Match": `"` + rev + `"`}))
 			var v map[string]any
 			_ = json.Unmarshal(w.Body.Bytes(), &v)
@@ -367,12 +367,12 @@ func TestSearchHomeAndIdempotentProgress(t *testing.T) {
 	}
 	key := map[string]string{"If-None-Match": "*", "Idempotency-Key": "8d6f0f9e-9d36-4b5c-9a43-2c1f1f0e8a11"}
 	pos := fmt.Sprintf(`{"track_id":%q,"position_ms":900,"media_revision":%q,"completed":false}`, tracks[1], digests[1])
-	first := coretest.Serve(s.h, coretest.Request(s.a, "PUT", "/v1/me/progress/"+saga, pos, key))
-	again := coretest.Serve(s.h, coretest.Request(s.a, "PUT", "/v1/me/progress/"+saga, pos, key))
+	first := audiocoretest.Serve(s.h, audiocoretest.Request(s.a, "PUT", "/v1/me/progress/"+saga, pos, key))
+	again := audiocoretest.Serve(s.h, audiocoretest.Request(s.a, "PUT", "/v1/me/progress/"+saga, pos, key))
 	if first.Code != 200 || again.Code != 200 || again.Header().Get("Idempotent-Replayed") != "true" || again.Body.String() != first.Body.String() {
 		t.Fatalf("idempotent replay: %d %d %q", first.Code, again.Code, again.Header().Get("Idempotent-Replayed"))
 	}
-	if w := coretest.Serve(s.h, coretest.Request(s.a, "PUT", "/v1/me/progress/"+saga, strings.Replace(pos, "900", "901", 1), key)); w.Code != 422 {
+	if w := audiocoretest.Serve(s.h, audiocoretest.Request(s.a, "PUT", "/v1/me/progress/"+saga, strings.Replace(pos, "900", "901", 1), key)); w.Code != 422 {
 		t.Fatalf("reused key: %d", w.Code)
 	}
 	home := string(s.do(s.a, "GET", "/v1/me/home", "", nil, 200))
@@ -434,7 +434,7 @@ func TestBookArtwork(t *testing.T) {
 		t.Fatalf("hostile image recorded as a cover: %v", got["artwork_hash"])
 	}
 	for _, size := range []string{"", "?size=96", "?size=600"} {
-		w := coretest.Serve(s.h, coretest.Request(s.a, "GET", "/v1/artwork/"+good.Hash+size, "", nil))
+		w := audiocoretest.Serve(s.h, audiocoretest.Request(s.a, "GET", "/v1/artwork/"+good.Hash+size, "", nil))
 		if w.Code != 200 || w.Header().Get("Content-Type") != "image/jpeg" || w.Body.Len() < 4 {
 			t.Fatalf("artwork %s: %d", size, w.Code)
 		}
@@ -447,7 +447,7 @@ func TestBookArtwork(t *testing.T) {
 	if b := state(snap)["book/"+saga]; !strings.Contains(string(b.Item["book"]), good.Hash) {
 		t.Fatalf("sync book lacks its cover: %s", b.Item["book"])
 	}
-	_ = core.ArtworkSizes
+	_ = audiocore.ArtworkSizes
 }
 
 // TestOverflowingManifestRemovesNothing: books missing from a manifest that

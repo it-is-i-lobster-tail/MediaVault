@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/shared/transport"
+	"github.com/it-is-i-lobster-tail/mediavault/podcasts/collectortls"
 )
 
 const feedXML = `<?xml version="1.0"?><rss version="2.0" xmlns:i="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel><title>Show</title><i:author>Someone</i:author><ttl>90</ttl><item><guid>e1</guid><title>Episode One</title><description>&lt;b&gt;hi&lt;/b&gt; &amp; fiction</description><pubDate>Mon, 7 Dec 2026 01:30:00 +0000</pubDate><i:duration>01:20</i:duration><enclosure url="https://pod.example/audio/e1.mp3" type="audio/mpeg"/></item></channel></rss>`
@@ -70,7 +70,7 @@ func TestOnlyExactAllowlistedPaths(t *testing.T) {
 	}
 }
 func TestPublisherMustRequestCertificate(t *testing.T) {
-	server, client, e := transport.DisposableCollector()
+	server, client, e := collectortls.DisposableCollector()
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -176,7 +176,7 @@ func TestOfflineBundleInspection(t *testing.T) {
 
 func TestCollectorStagesValidatedSnapshotAndConditionalRefresh(t *testing.T) {
 	linuxOnly(t)
-	server, client, e := transport.DisposableCollector()
+	server, client, e := collectortls.DisposableCollector()
 	if e != nil {
 		t.Fatal(e)
 	}

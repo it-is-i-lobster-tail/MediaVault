@@ -583,7 +583,7 @@ AS $$ SELECT cm_group_concat_step(acc, val, ',') $$;
 CREATE AGGREGATE group_concat(text) (SFUNC = cm_group_concat_comma, STYPE = text);
 
 -- neptone_fold(s): Unicode simple lower-casing, the function the SQLite
--- connection registers from Go (audio/core.Fold).
+-- connection registers from Go (shared/audiocore.Fold).
 CREATE FUNCTION neptone_fold(s text) RETURNS text
 LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
 AS $$ SELECT lower(s COLLATE pg_c_utf8) $$;

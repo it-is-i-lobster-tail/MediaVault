@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Neptone admin console web app (served and embedded by audio/cmd/neptone-console)",
+  "description": "Neptone admin console web app (parked until it is rebuilt on the MediaVault APIs)",
   "engines": {
     "node": ">=22"
   },
@@ -12,7 +12,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
     "lint": "eslint --max-warnings 0 .",
     "test": "vitest run",
-    "gen:api": "openapi-typescript ../../audio/api/neptone.yaml -o src/api/schema.d.ts",
+    "gen:api": "openapi-typescript ../../shared/audiocore/api/neptone.yaml -o src/api/schema.d.ts",
     "check:api": "node scripts/check-api-drift.mjs",
     "e2e": "playwright test"
   },

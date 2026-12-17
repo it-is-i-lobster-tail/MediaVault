@@ -10,7 +10,7 @@ import (
 
 	"github.com/getkin/kin-openapi/openapi3"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 )
 
 // strict makes object schemas reject undeclared properties (test-only), so
@@ -42,9 +42,9 @@ func strict(doc *openapi3.T) {
 }
 
 // TestResponsesMatchContract validates music responses against the planned
-// schemas of api/neptone.yaml.
+// schemas of shared/audiocore/api/neptone.yaml.
 func TestResponsesMatchContract(t *testing.T) {
-	doc, e := openapi3.NewLoader().LoadFromFile("../audio/api/neptone.yaml")
+	doc, e := openapi3.NewLoader().LoadFromFile("../shared/audiocore/api/neptone.yaml")
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -78,7 +78,7 @@ func TestResponsesMatchContract(t *testing.T) {
 		{"GET", "/v1/sync?limit=500", "/sync", ""},
 		{"GET", "/v1/me/home", "/me/home", ""},
 		{"GET", "/v1/admin/libraries/demo/unmatched", "/admin/libraries/{id}/unmatched", ""},
-		{"POST", "/v1/me/plays", "/me/plays", `{"plays":[{"play_id":"9b2f1c4e-0a1b-4c2d-8e3f-4a5b6c7d8e9f","kind":"music_track","item_id":"` + track + `","started_at":"` + core.Timestamp(nowNS()) + `","played_ms":1,"completed":false,"profile":"original","source":"stream"}]}`},
+		{"POST", "/v1/me/plays", "/me/plays", `{"plays":[{"play_id":"9b2f1c4e-0a1b-4c2d-8e3f-4a5b6c7d8e9f","kind":"music_track","item_id":"` + track + `","started_at":"` + audiocore.Timestamp(nowNS()) + `","played_ms":1,"completed":false,"profile":"original","source":"stream"}]}`},
 		{"POST", "/v1/me/playlists", "/me/playlists", `{"name":"D"}`},
 	}
 	for _, c := range cases {

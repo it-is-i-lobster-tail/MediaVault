@@ -1,8 +1,8 @@
 // Package downloads is the downloads module: per-device offline downloads of
 // any media kind in a chosen profile, the representations routes, the
 // ?profile= audio entry point every media module dispatches to (through
-// core.ProfileServer) and the transcode operator view. It owns the
-// transcode service (internal/transcode) and its tables.
+// audiocore.ProfileServer) and the transcode operator view. It owns the
+// transcode service (media/audiotranscode) and its tables.
 package downloads
 
 import (
@@ -10,15 +10,15 @@ import (
 	"database/sql"
 	"sync"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
 	"github.com/it-is-i-lobster-tail/mediavault/media/audiotranscode"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 )
 
-// Module implements core.Module, core.ProfileServer, core.DeviceObserver
-// and core.Closer.
+// Module implements audiocore.Module, audiocore.ProfileServer, audiocore.DeviceObserver
+// and audiocore.Closer.
 type Module struct {
 	policy policyState
-	app    *core.App
+	app    *audiocore.App
 	svc    *audiotranscode.Service
 	// newRunner overrides the FFmpeg runner (tests).
 	newRunner func() audiotranscode.Runner
@@ -36,7 +36,7 @@ func NewWithRunner(f func() audiotranscode.Runner) *Module { return &Module{newR
 
 func (m *Module) Name() string { return "downloads" }
 
-func (m *Module) Open(app *core.App) error {
+func (m *Module) Open(app *audiocore.App) error {
 	m.app = app
 	m.holds, m.pins, m.changed = map[string]func(){}, map[string]string{}, make(chan struct{})
 	if app.C.Transcode == nil {
@@ -64,7 +64,7 @@ func (m *Module) Open(app *core.App) error {
 }
 
 // Service exposes the transcode service (for example to music's handler
-// through core.App.ServeProfile, or to tests).
+// through audiocore.App.ServeProfile, or to tests).
 func (m *Module) Service() *audiotranscode.Service { return m.svc }
 
 func (m *Module) Close() error {
@@ -78,21 +78,21 @@ func (m *Module) Close() error {
 	return nil
 }
 
-func (m *Module) Register(r *core.Router) {
-	r.Handle("GET", "/music/tracks/{id}/representations", core.Listener, m.trackRepresentations)
-	r.Handle("GET", "/episodes/{id}/representations", core.Listener, m.episodeRepresentations)
-	r.Handle("GET", "/books/{id}/representations", core.Listener, m.bookRepresentations)
-	r.Handle("POST", "/me/downloads", core.Listener, m.app.Idempotent(m.create))
-	r.Handle("GET", "/me/downloads", core.Listener, m.list)
-	r.Handle("GET", "/me/downloads/{id}", core.Listener, m.get)
-	r.Handle("GET", "/me/downloads/{id}/files/{file}", core.Listener, m.file)
-	r.Handle("POST", "/me/downloads/{id}/confirm", core.Listener, m.app.Idempotent(m.confirm))
-	r.Handle("DELETE", "/me/downloads/{id}", core.Listener, m.app.Idempotent(m.remove))
-	r.Handle("GET", "/admin/transcodes/settings", core.AdminOnly, m.adminSettings)
-	r.Handle("PUT", "/admin/transcodes/settings", core.AdminOnly, m.adminSettings)
-	r.Handle("POST", "/admin/transcodes/clear", core.AdminOnly, m.clearCache)
-	r.Handle("GET", "/admin/transcodes", core.AdminOnly, m.adminTranscodes)
-	r.Handle("GET", "/admin/downloads", core.AdminOnly, m.adminDownloads)
+func (m *Module) Register(r *audiocore.Router) {
+	r.Handle("GET", "/music/tracks/{id}/representations", audiocore.Listener, m.trackRepresentations)
+	r.Handle("GET", "/episodes/{id}/representations", audiocore.Listener, m.episodeRepresentations)
+	r.Handle("GET", "/books/{id}/representations", audiocore.Listener, m.bookRepresentations)
+	r.Handle("POST", "/me/downloads", audiocore.Listener, m.app.Idempotent(m.create))
+	r.Handle("GET", "/me/downloads", audiocore.Listener, m.list)
+	r.Handle("GET", "/me/downloads/{id}", audiocore.Listener, m.get)
+	r.Handle("GET", "/me/downloads/{id}/files/{file}", audiocore.Listener, m.file)
+	r.Handle("POST", "/me/downloads/{id}/confirm", audiocore.Listener, m.app.Idempotent(m.confirm))
+	r.Handle("DELETE", "/me/downloads/{id}", audiocore.Listener, m.app.Idempotent(m.remove))
+	r.Handle("GET", "/admin/transcodes/settings", audiocore.AdminOnly, m.adminSettings)
+	r.Handle("PUT", "/admin/transcodes/settings", audiocore.AdminOnly, m.adminSettings)
+	r.Handle("POST", "/admin/transcodes/clear", audiocore.AdminOnly, m.clearCache)
+	r.Handle("GET", "/admin/transcodes", audiocore.AdminOnly, m.adminTranscodes)
+	r.Handle("GET", "/admin/downloads", audiocore.AdminOnly, m.adminDownloads)
 }
 
 // DeviceRevoked clears the device's holdings inside the revocation
@@ -136,13 +136,13 @@ func (m *Module) DeviceRevoked(ctx context.Context, tx *sql.Tx, device string) e
 }
 
 var _ interface {
-	core.Module
-	core.ProfileServer
-	core.DeviceObserver
-	core.Closer
-	core.TranscodeReporter
-	core.HoldingsReporter
+	audiocore.Module
+	audiocore.ProfileServer
+	audiocore.DeviceObserver
+	audiocore.Closer
+	audiocore.TranscodeReporter
+	audiocore.HoldingsReporter
 } = (*Module)(nil)
 
 // TranscodeSystem reports the transcode service for GET /v1/admin/system.
-func (m *Module) TranscodeSystem() core.SystemTranscode { return m.svc.System() }
+func (m *Module) TranscodeSystem() audiocore.SystemTranscode { return m.svc.System() }

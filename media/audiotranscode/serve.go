@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 )
 
 // Response headers of profile requests (see docs/transcoding.md).
@@ -52,7 +52,7 @@ func RangeStart(h http.Header) (int64, error) {
 		return -1, nil
 	}
 	if len(vals) > 1 || strings.Contains(vals[0], ",") {
-		return 0, core.Problem{Status: 416, Code: "single_range_only"}
+		return 0, audiocore.Problem{Status: 416, Code: "single_range_only"}
 	}
 	spec, ok := strings.CutPrefix(vals[0], "bytes=")
 	if !ok {
@@ -61,7 +61,7 @@ func RangeStart(h http.Header) (int64, error) {
 	first, last, ok := strings.Cut(spec, "-")
 	if ok && strings.TrimSpace(first) == "" {
 		if n, e := strconv.ParseInt(strings.TrimSpace(last), 10, 64); e == nil && n == 0 {
-			return 0, core.Problem{Status: 416, Code: "range_not_satisfiable"} // zero-length suffix
+			return 0, audiocore.Problem{Status: 416, Code: "range_not_satisfiable"} // zero-length suffix
 		}
 	}
 	if !ok || first == "" { // suffix range: counts from the unknown end
@@ -74,25 +74,25 @@ func RangeStart(h http.Header) (int64, error) {
 	return n, nil
 }
 
-var errPending = core.Problem{Status: 409, Code: "representation_not_ready"}
+var errPending = audiocore.Problem{Status: 409, Code: "representation_not_ready"}
 
 // EntryGone reports a ServeEntry failure meaning the cached file vanished or
 // failed verification before anything was written; the caller may rebuild.
 func EntryGone(e error) bool {
-	var prob core.Problem
+	var prob audiocore.Problem
 	return errors.As(e, &prob) && (prob.Code == "representation_evicted" || prob.Code == "representation_unavailable")
 }
 
 // errLimit: no live slot, the account's queue is full, or the service is
 // stopping (429 with Retry-After: 5).
-var errLimit = core.Problem{Status: 429, Code: "transcode_limit"}
+var errLimit = audiocore.Problem{Status: 429, Code: "transcode_limit"}
 
 // ErrProfileUnavailable: a valid profile this item does not offer.
-var ErrProfileUnavailable = core.Problem{Status: 409, Code: "profile_unavailable"}
+var ErrProfileUnavailable = audiocore.Problem{Status: 409, Code: "profile_unavailable"}
 
 type profileRequest struct {
-	ref     core.MediaRef
-	m       core.MediaFile
+	ref     audiocore.MediaRef
+	m       audiocore.MediaFile
 	src     SourceInfo
 	rep     Representation
 	startMS int64
@@ -100,25 +100,25 @@ type profileRequest struct {
 }
 
 // ServeProfile implements ?profile= for every kind's audio route; it is
-// what core.App.ServeProfile reaches. See docs/transcoding.md for the exact
+// what audiocore.App.ServeProfile reaches. See docs/transcoding.md for the exact
 // status codes and headers.
-func (s *Service) ServeProfile(w http.ResponseWriter, r *http.Request, p core.Principal, ref core.MediaRef) error {
+func (s *Service) ServeProfile(w http.ResponseWriter, r *http.Request, p audiocore.Principal, ref audiocore.MediaRef) error {
 	c, ok := ClassOf(ref.Kind)
 	if !ok {
-		return core.ErrNotFound
+		return audiocore.ErrNotFound
 	}
 	q := r.URL.Query()
 	if len(q["profile"]) > 1 || len(q["t"]) > 1 {
-		return core.ErrInvalid
+		return audiocore.ErrInvalid
 	}
 	prof, e := ParseProfile(c, q.Get("profile"))
 	if e != nil {
-		return core.ErrInvalid
+		return audiocore.ErrInvalid
 	}
 	pr := profileRequest{ref: ref}
 	if q.Has("t") {
 		if pr.startMS, e = ParseStart(q.Get("t")); e != nil {
-			return core.ErrInvalid
+			return audiocore.ErrInvalid
 		}
 		pr.hasT = true
 	}
@@ -137,10 +137,10 @@ func (s *Service) ServeProfile(w http.ResponseWriter, r *http.Request, p core.Pr
 		return ErrProfileUnavailable
 	}
 	if pr.hasT && pr.rep.Passthrough {
-		return core.Problem{Status: 400, Code: "t_requires_transcode"}
+		return audiocore.Problem{Status: 400, Code: "t_requires_transcode"}
 	}
 	if pr.hasT && pr.startMS >= pr.src.DurationMS {
-		return core.Problem{Status: 400, Code: "start_out_of_range"}
+		return audiocore.Problem{Status: 400, Code: "start_out_of_range"}
 	}
 	h := w.Header()
 	h.Set(HeaderProfile, pr.rep.Profile)
@@ -167,7 +167,7 @@ func (s *Service) ServeProfile(w http.ResponseWriter, r *http.Request, p core.Pr
 			return ErrProfileUnavailable
 		}
 		if code, ok := s.rememberedFailure(key); ok {
-			return core.Problem{Status: 409, Code: code}
+			return audiocore.Problem{Status: 409, Code: code}
 		}
 		_, cached := s.Cache.Peek(key)
 		if !pr.hasT && rangeStart > 0 || !s.liveFor(ref.Kind) || pr.rep.Encoder.LiveMuxer == "" {
@@ -180,7 +180,7 @@ func (s *Service) ServeProfile(w http.ResponseWriter, r *http.Request, p core.Pr
 	}
 	// Uncached (or a time offset): start background completion either way.
 	if _, _, e = s.Ensure(r.Context(), ref, p.AccountID, pr.m, pr.src, pr.rep, PriorityFill, false); e != nil {
-		var prob core.Problem
+		var prob audiocore.Problem
 		if errors.As(e, &prob) && (prob.Status == 429 || prob.Status == 503) {
 			return errLimit // queue full or shutting down: retry shortly
 		}
@@ -196,22 +196,22 @@ func (s *Service) ServeProfile(w http.ResponseWriter, r *http.Request, p core.Pr
 
 // ServeSource serves the stored file unchanged through core's ranged
 // transport (strong ETag = source digest).
-func (s *Service) ServeSource(w http.ResponseWriter, r *http.Request, p core.Principal, ref core.MediaRef, m core.MediaFile) error {
-	unavailable := core.Problem{Status: 409, Code: "media_unavailable"}
-	return s.app.ServeAudio(w, r, p, func(ctx context.Context) (core.Stream, error) {
+func (s *Service) ServeSource(w http.ResponseWriter, r *http.Request, p audiocore.Principal, ref audiocore.MediaRef, m audiocore.MediaFile) error {
+	unavailable := audiocore.Problem{Status: 409, Code: "media_unavailable"}
+	return s.app.ServeAudio(w, r, p, func(ctx context.Context) (audiocore.Stream, error) {
 		now, e := s.app.ResolveMedia(ctx, p, ref)
 		if e != nil {
-			return core.Stream{}, e
+			return audiocore.Stream{}, e
 		}
 		if now.Digest != m.Digest {
-			return core.Stream{}, core.Problem{Status: 409, Code: "media_revision_changed"}
+			return audiocore.Stream{}, audiocore.Problem{Status: 409, Code: "media_revision_changed"}
 		}
 		info := SourceInfo{Codec: now.Codec, Container: containerFromCodec(now.Codec)}
 		if a, ok := s.cachedInfo(now.Digest); ok {
 			info = a
 		}
-		return core.Stream{Root: now.Root, Path: now.RelPath, Digest: now.Digest, Codec: now.Codec, Size: now.Size, MTimeNS: now.MTimeNS,
-			Header: map[string]string{HeaderState: "cached", "Content-Type": sourceMIME(info)}, RootFailed: unavailable, OpenFailed: core.Problem{Status: 409, Code: "media_revision_changed"}}, nil
+		return audiocore.Stream{Root: now.Root, Path: now.RelPath, Digest: now.Digest, Codec: now.Codec, Size: now.Size, MTimeNS: now.MTimeNS,
+			Header: map[string]string{HeaderState: "cached", "Content-Type": sourceMIME(info)}, RootFailed: unavailable, OpenFailed: audiocore.Problem{Status: 409, Code: "media_revision_changed"}}, nil
 	})
 }
 
@@ -225,32 +225,32 @@ func (s *Service) cachedInfo(digest string) (SourceInfo, bool) {
 // ServeEntry serves a published cache entry with byte ranges, a strong ETag
 // (the entry's SHA-256) and If-Range, after rechecking the grant and that
 // the source digest is unchanged. The entry cannot be evicted while served.
-func (s *Service) ServeEntry(w http.ResponseWriter, r *http.Request, p core.Principal, ref core.MediaRef, sourceDigest, key string) error {
+func (s *Service) ServeEntry(w http.ResponseWriter, r *http.Request, p audiocore.Principal, ref audiocore.MediaRef, sourceDigest, key string) error {
 	return s.ServeDownload(w, r, p, ref, sourceDigest, key, "", 0)
 }
 
 // ServeDownload checks any published manifest against the exact entry held
 // for the response. Another replica may have produced different bytes.
-func (s *Service) ServeDownload(w http.ResponseWriter, r *http.Request, p core.Principal, ref core.MediaRef, sourceDigest, key, sha string, size int64) error {
-	gone := core.Problem{Status: 409, Code: "representation_evicted"}
-	var corrupt = core.Problem{Status: 409, Code: "representation_unavailable"}
-	e := s.app.ServeAudio(w, r, p, func(ctx context.Context) (core.Stream, error) {
+func (s *Service) ServeDownload(w http.ResponseWriter, r *http.Request, p audiocore.Principal, ref audiocore.MediaRef, sourceDigest, key, sha string, size int64) error {
+	gone := audiocore.Problem{Status: 409, Code: "representation_evicted"}
+	var corrupt = audiocore.Problem{Status: 409, Code: "representation_unavailable"}
+	e := s.app.ServeAudio(w, r, p, func(ctx context.Context) (audiocore.Stream, error) {
 		now, e := s.app.ResolveMedia(ctx, p, ref)
 		if e != nil {
-			return core.Stream{}, e
+			return audiocore.Stream{}, e
 		}
 		if now.Digest != sourceDigest {
-			return core.Stream{}, core.Problem{Status: 409, Code: "media_revision_changed"}
+			return audiocore.Stream{}, audiocore.Problem{Status: 409, Code: "media_revision_changed"}
 		}
 		ent, release, ok := s.Cache.Acquire(key)
 		if !ok {
-			return core.Stream{}, gone
+			return audiocore.Stream{}, gone
 		}
 		if sha != "" && (ent.SHA256 != sha || ent.Size != size) {
 			release()
-			return core.Stream{}, core.Problem{Status: 409, Code: "media_revision_changed"}
+			return audiocore.Stream{}, audiocore.Problem{Status: 409, Code: "media_revision_changed"}
 		}
-		return core.Stream{Root: s.Cache.ObjectsDir(), Path: ent.RelPath(), Digest: ent.SHA256, Size: ent.Size, MTimeNS: ent.MTimeNS(),
+		return audiocore.Stream{Root: s.Cache.ObjectsDir(), Path: ent.RelPath(), Digest: ent.SHA256, Size: ent.Size, MTimeNS: ent.MTimeNS(),
 			Header: map[string]string{HeaderState: "cached", "Content-Type": ent.MIME}, RootFailed: gone, OpenFailed: corrupt, Release: release}, nil
 	})
 	if errors.Is(e, corrupt) {
@@ -263,7 +263,7 @@ func (s *Service) ServeDownload(w http.ResponseWriter, r *http.Request, p core.P
 // liveFirstByte bounds how long a live encode may take to produce output.
 var liveFirstByte = 20 * time.Second
 
-func (s *Service) serveLive(w http.ResponseWriter, r *http.Request, p core.Principal, pr profileRequest, key string, cached bool) error {
+func (s *Service) serveLive(w http.ResponseWriter, r *http.Request, p audiocore.Principal, pr profileRequest, key string, cached bool) error {
 	select {
 	case s.live <- struct{}{}:
 	default:
@@ -285,7 +285,7 @@ func (s *Service) serveLive(w http.ResponseWriter, r *http.Request, p core.Princ
 			return nil, e
 		}
 		if now.Digest != pr.m.Digest {
-			return nil, core.Problem{Status: 409, Code: "media_revision_changed"}
+			return nil, audiocore.Problem{Status: 409, Code: "media_revision_changed"}
 		}
 		return nil, nil
 	})
@@ -297,7 +297,7 @@ func (s *Service) serveLive(w http.ResponseWriter, r *http.Request, p core.Princ
 	liveHeaders(h, pr, cached)
 	f, verify, e := s.app.OpenMediaDeferred(ctx, pr.m)
 	if e != nil {
-		return core.Problem{Status: 409, Code: "media_revision_changed"}
+		return audiocore.Problem{Status: 409, Code: "media_revision_changed"}
 	}
 	defer f.Close()
 	ctx, cancel := context.WithCancel(ctx)
@@ -345,9 +345,9 @@ func (s *Service) serveLive(w http.ResponseWriter, r *http.Request, p core.Princ
 	if n == 0 || e != nil && !errors.Is(e, io.EOF) || errors.Is(e, io.EOF) && badSource.Load() {
 		switch {
 		case badSource.Load():
-			return core.Problem{Status: 409, Code: "media_revision_changed"}
+			return audiocore.Problem{Status: 409, Code: "media_revision_changed"}
 		case r.Context().Err() != nil || ctx.Err() != nil && errors.Is(e, context.Canceled):
-			return core.Problem{Status: 403, Code: "stream_ended"}
+			return audiocore.Problem{Status: 403, Code: "stream_ended"}
 		}
 		// The encoder refused or failed before anything was sent: a
 		// predictable refusal is a problem code, never a 500.
@@ -356,7 +356,7 @@ func (s *Service) serveLive(w http.ResponseWriter, r *http.Request, p core.Princ
 		if errCode(e) == "output_verification_failed" {
 			code = "output_verification_failed"
 		}
-		return core.Problem{Status: 409, Code: code}
+		return audiocore.Problem{Status: 409, Code: code}
 	}
 	s.counter("live_started")
 	h.Set("Trailer", HeaderReadyFinal)
@@ -400,11 +400,11 @@ func liveHeaders(h http.Header, pr profileRequest, cached bool) {
 }
 
 // AudioPath is the audio route of a playable item.
-func AudioPath(ref core.MediaRef) string {
+func AudioPath(ref audiocore.MediaRef) string {
 	switch ref.Kind {
-	case core.KindMusic:
+	case audiocore.KindMusic:
 		return "/v1/music/tracks/" + ref.ID + "/audio"
-	case core.KindPodcast:
+	case audiocore.KindPodcast:
 		return "/v1/episodes/" + ref.ID + "/audio"
 	}
 	return "/v1/tracks/" + ref.ID + "/audio"
@@ -434,7 +434,7 @@ type SourceView struct {
 
 // Representations lists what a resolved item offers, with exact sizes and
 // digests for cached entries.
-func (s *Service) Representations(ctx context.Context, p core.Principal, ref core.MediaRef) (ItemRepresentations, error) {
+func (s *Service) Representations(ctx context.Context, p audiocore.Principal, ref audiocore.MediaRef) (ItemRepresentations, error) {
 	m, e := s.app.ResolveMedia(ctx, p, ref)
 	if e != nil {
 		return ItemRepresentations{}, e
@@ -471,16 +471,16 @@ func (s *Service) liveStreaming() bool {
 
 // Capabilities describes the service for GET /v1/me; ok is false when only
 // originals are served.
-func (s *Service) Capabilities() (core.Transcoding, bool) {
+func (s *Service) Capabilities() (audiocore.Transcoding, bool) {
 	if !s.Enabled() || s.enc == nil {
-		return core.Transcoding{}, false
+		return audiocore.Transcoding{}, false
 	}
-	t := core.Transcoding{LossyCodec: s.enc.ID, Profiles: map[string][]string{}}
+	t := audiocore.Transcoding{LossyCodec: s.enc.ID, Profiles: map[string][]string{}}
 	if s.lossless != nil {
 		t.LosslessCodec = s.lossless.ID
 	}
 	policies := s.Cache.Policies()
-	for _, k := range []string{core.KindAudiobook, core.KindPodcast, core.KindMusic} {
+	for _, k := range []string{audiocore.KindAudiobook, audiocore.KindPodcast, audiocore.KindMusic} {
 		c, _ := ClassOf(k)
 		policy := policies.For(k)
 		t.Profiles[k] = []string{Original}

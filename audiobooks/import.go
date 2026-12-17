@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
 )
 
@@ -31,7 +31,7 @@ func (m *Module) Import(ctx context.Context, lib string) error {
 func (m *Module) importManifest(ctx context.Context, lib string, status *string) error {
 	a := m.app
 	rootPath, ok := a.C.Libraries[lib]
-	if !ok || a.C.LibraryKind(lib) != core.KindAudiobook {
+	if !ok || a.C.LibraryKind(lib) != audiocore.KindAudiobook {
 		return errors.New("unknown library")
 	}
 	exchange, e := os.OpenRoot(a.C.ExchangeDir)
@@ -49,7 +49,7 @@ func (m *Module) importManifest(ctx context.Context, lib string, status *string)
 		return e
 	}
 	mf, e := catalog.Decode(bytes.NewReader(b))
-	if e != nil || !mf.Complete || mf.LibraryID != lib || (mf.MediaKind != "" && mf.MediaKind != core.KindAudiobook) {
+	if e != nil || !mf.Complete || mf.LibraryID != lib || (mf.MediaKind != "" && mf.MediaKind != audiocore.KindAudiobook) {
 		return errors.New("incomplete or invalid manifest")
 	}
 	sum := sha256.Sum256(b)
@@ -175,7 +175,7 @@ func (m *Module) importManifest(ctx context.Context, lib string, status *string)
 				pTrack.id = old[0].id
 			}
 			if pTrack.id == "" {
-				pTrack.id = core.NewID()
+				pTrack.id = audiocore.NewID()
 			}
 			if keep[pTrack.id] {
 				return errors.New("ambiguous track identity")
@@ -190,7 +190,7 @@ func (m *Module) importManifest(ctx context.Context, lib string, status *string)
 			p.id = k
 		}
 		if p.id == "" {
-			p.id = core.NewID()
+			p.id = audiocore.NewID()
 		}
 		if usedBooks[p.id] {
 			return errors.New("ambiguous book split; catalog retained")

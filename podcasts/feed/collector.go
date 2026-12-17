@@ -21,7 +21,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/shared/transport"
+	"github.com/it-is-i-lobster-tail/mediavault/podcasts/collectortls"
 )
 
 var uriInMetadata = regexp.MustCompile(`(?i)https?://[^\s<>]+`)
@@ -207,7 +207,7 @@ func makeEndpoint(o Origin) (*endpoint, error) {
 	if e := validateOrigin(o); e != nil {
 		return nil, e
 	}
-	cfg, e := transport.LoadCollector(o.Cert, o.Key, o.OwnCA, o.PeerCA, o.Host)
+	cfg, e := collectortls.LoadCollector(o.Cert, o.Key, o.OwnCA, o.PeerCA, o.Host)
 	if e != nil {
 		return nil, errors.New("collector_credentials_invalid")
 	}

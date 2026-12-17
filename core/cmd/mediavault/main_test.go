@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	audio "github.com/it-is-i-lobster-tail/mediavault/audio/server"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audioserver"
 	video "github.com/it-is-i-lobster-tail/mediavault/video/server"
 )
 
@@ -65,7 +65,7 @@ func signIn(t *testing.T, cfg video.Config) auth.TokenSet {
 	return ts
 }
 
-func audioConfig(t *testing.T) *audio.Config {
+func audioConfig(t *testing.T) *audioserver.Config {
 	t.Helper()
 	d := t.TempDir()
 	for _, sub := range []string{"state", "exchange", "scratch", "media"} {
@@ -73,7 +73,7 @@ func audioConfig(t *testing.T) *audio.Config {
 			t.Fatal(err)
 		}
 	}
-	return &audio.Config{StateDir: d + "/state", ExchangeDir: d + "/exchange", ScratchDir: d + "/scratch",
+	return &audioserver.Config{StateDir: d + "/state", ExchangeDir: d + "/exchange", ScratchDir: d + "/scratch",
 		Libraries: map[string]string{"demo": d + "/media"}}
 }
 

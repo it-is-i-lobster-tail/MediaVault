@@ -25,9 +25,9 @@ import (
 	"syscall"
 	"time"
 
-	audiocore "github.com/it-is-i-lobster-tail/mediavault/audio/core"
-	audio "github.com/it-is-i-lobster-tail/mediavault/audio/server"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	audiocore "github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audioserver"
 	video "github.com/it-is-i-lobster-tail/mediavault/video/server"
 )
 
@@ -49,9 +49,9 @@ func run(args []string, getenv func(string) string, stderr io.Writer) error {
 	}
 	// The audio side still reads its JSON configuration file; without one
 	// music, audiobooks and podcasts are off.
-	var acfg *audio.Config
+	var acfg *audioserver.Config
 	if path := getenv("NEPTONE_CONFIG"); path != "" {
-		c, err := audio.LoadConfig(path)
+		c, err := audioserver.LoadConfig(path)
 		if err != nil {
 			return fmt.Errorf("NEPTONE_CONFIG: %w", err)
 		}
@@ -70,7 +70,7 @@ func run(args []string, getenv func(string) string, stderr io.Writer) error {
 }
 
 // serve runs everything on ln until ctx ends or a part fails.
-func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audio.Config, log *slog.Logger) error {
+func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audioserver.Config, log *slog.Logger) error {
 	defer ln.Close()
 
 	ctx, stop := context.WithCancel(ctx)
@@ -81,11 +81,11 @@ func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audio.
 	}
 	// Music, audiobooks and podcasts use the same database and the same
 	// accounts; without their configuration file they are off.
-	var as *audio.App
+	var as *audioserver.App
 	var audioH http.Handler
 	audioBg := make(chan struct{})
 	if acfg != nil {
-		if as, err = audio.Open(*acfg, vs.DB()); err != nil {
+		if as, err = audioserver.Open(*acfg, vs.DB()); err != nil {
 			stop()
 			vs.Close(context.Background())
 			return fmt.Errorf("NEPTONE_CONFIG: %w", err)

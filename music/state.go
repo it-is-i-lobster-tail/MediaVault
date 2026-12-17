@@ -14,7 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 )
 
 // Per-account state is private to the account and revision-checked like the
@@ -32,13 +32,13 @@ const (
 	maxPlaySkew = time.Hour
 )
 
-var stale = core.Problem{Status: 412, Code: "stale_revision"}
+var stale = audiocore.Problem{Status: 412, Code: "stale_revision"}
 
 // condition parses the single write precondition.
 func condition(r *http.Request, createAllowed bool) (rev string, create bool, err error) {
 	match, none := r.Header.Get("If-Match"), r.Header.Get("If-None-Match")
 	if match == "" && none == "" {
-		return "", false, core.Problem{Status: 428, Code: "precondition_required"}
+		return "", false, audiocore.Problem{Status: 428, Code: "precondition_required"}
 	}
 	if match != "" && none != "" || none != "" && (none != "*" || !createAllowed) {
 		return "", false, invalid
@@ -46,17 +46,17 @@ func condition(r *http.Request, createAllowed bool) (rev string, create bool, er
 	if none == "*" {
 		return "", true, nil
 	}
-	if len(match) != 34 || match[0] != '"' || match[33] != '"' || !core.ValidID(match[1:33]) {
+	if len(match) != 34 || match[0] != '"' || match[33] != '"' || !audiocore.ValidID(match[1:33]) {
 		return "", false, invalid
 	}
 	return match[1:33], false, nil
 }
 
 // visibleTrack checks a track exists in a granted library.
-func visibleTrack(ctx context.Context, q core.RowQuery, p core.Principal, id string) error {
+func visibleTrack(ctx context.Context, q audiocore.RowQuery, p audiocore.Principal, id string) error {
 	var one int
-	if !core.ValidID(id) {
-		return core.ErrNotFound
+	if !audiocore.ValidID(id) {
+		return audiocore.ErrNotFound
 	}
 	return q.QueryRowContext(ctx, "SELECT 1 FROM music_tracks t JOIN grants g ON g.library_id=t.library_id WHERE t.id=? AND g.account_id=?", id, p.AccountID).Scan(&one)
 }
@@ -96,16 +96,16 @@ func scanPlaylist(row interface{ Scan(...any) error }) (Playlist, error) {
 	var created, updated int64
 	var art string
 	e := row.Scan(&v.ID, &v.Name, &v.Description, &v.Revision, &created, &updated, &v.ItemCount, &v.DurationMS, &art)
-	v.CreatedAt, v.UpdatedAt, v.Artwork = core.Timestamp(created), core.Timestamp(updated), []string{}
+	v.CreatedAt, v.UpdatedAt, v.Artwork = audiocore.Timestamp(created), audiocore.Timestamp(updated), []string{}
 	if art != "" {
 		v.Artwork = strings.Split(art, ",")
 	}
 	return v, e
 }
 
-func (m *Module) loadPlaylist(ctx context.Context, q querier, p core.Principal, id string) (Playlist, error) {
-	if !core.ValidID(id) {
-		return Playlist{}, core.ErrNotFound
+func (m *Module) loadPlaylist(ctx context.Context, q querier, p audiocore.Principal, id string) (Playlist, error) {
+	if !audiocore.ValidID(id) {
+		return Playlist{}, audiocore.ErrNotFound
 	}
 	v, e := scanPlaylist(q.QueryRowContext(ctx, "SELECT "+playlistCols+" FROM music_playlists p WHERE p.id=? AND p.account_id=?", id, p.AccountID))
 	if e != nil {
@@ -124,14 +124,14 @@ func (m *Module) loadPlaylist(ctx context.Context, q querier, p core.Principal, 
 		if e = rows.Scan(&x.ID, &x.TrackID, &added, &x.Available); e != nil {
 			return v, e
 		}
-		x.AddedAt = core.Timestamp(added)
+		x.AddedAt = audiocore.Timestamp(added)
 		entries = append(entries, x)
 	}
 	v.Entries = &entries
 	return v, rows.Err()
 }
 
-func (m *Module) playlists(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+func (m *Module) playlists(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	l, e := parseList(r, []string{"name", "updated"}, "name", 100, 50)
 	if e != nil {
 		return e
@@ -166,29 +166,29 @@ func (m *Module) playlists(w http.ResponseWriter, r *http.Request, p core.Princi
 	return nil
 }
 
-func (m *Module) playlist(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+func (m *Module) playlist(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	v, e := m.loadPlaylist(r.Context(), m.app.Read(), p, r.PathValue("id"))
 	if e != nil {
 		return e
 	}
-	tag := core.RevETag(v.Revision)
+	tag := audiocore.RevETag(v.Revision)
 	w.Header().Set("ETag", tag)
 	if r.Header.Get("If-None-Match") == tag {
 		w.WriteHeader(304)
 		return nil
 	}
-	core.JSON(w, 200, v)
+	audiocore.JSON(w, 200, v)
 	return nil
 }
 
 // insertEntries puts track IDs into a playlist at index (or the end).
-func insertEntries(ctx context.Context, tx *sql.Tx, p core.Principal, playlist string, ids []string, index int) error {
+func insertEntries(ctx context.Context, tx *sql.Tx, p audiocore.Principal, playlist string, ids []string, index int) error {
 	var n int
 	if e := tx.QueryRowContext(ctx, "SELECT count(*) FROM music_playlist_entries WHERE playlist_id=?", playlist).Scan(&n); e != nil {
 		return e
 	}
 	if n+len(ids) > maxPlaylistItems {
-		return core.Problem{Status: 409, Code: "playlist_item_limit"}
+		return audiocore.Problem{Status: 409, Code: "playlist_item_limit"}
 	}
 	for _, id := range ids {
 		if e := visibleTrack(ctx, tx, p, id); e != nil {
@@ -204,7 +204,7 @@ func insertEntries(ctx context.Context, tx *sql.Tx, p core.Principal, playlist s
 	}
 	now := time.Now().UnixNano()
 	for i, id := range ids {
-		if _, e := tx.ExecContext(ctx, "INSERT INTO music_playlist_entries VALUES(?,?,?,?,?)", core.NewID(), playlist, index+i, id, now); e != nil {
+		if _, e := tx.ExecContext(ctx, "INSERT INTO music_playlist_entries VALUES(?,?,?,?,?)", audiocore.NewID(), playlist, index+i, id, now); e != nil {
 			return e
 		}
 	}
@@ -249,19 +249,19 @@ func (b playlistBody) valid(update bool) bool {
 
 // mutate runs fn for an owned playlist at the If-Match revision and responds
 // with the playlist after the change and its new revision.
-func (m *Module) mutate(w http.ResponseWriter, r *http.Request, p core.Principal, fn func(ctx context.Context, tx *sql.Tx, id string) error) error {
+func (m *Module) mutate(w http.ResponseWriter, r *http.Request, p audiocore.Principal, fn func(ctx context.Context, tx *sql.Tx, id string) error) error {
 	rev, _, e := condition(r, false)
 	if e != nil {
 		return e
 	}
 	ctx, id := r.Context(), r.PathValue("id")
-	if !core.ValidID(id) {
-		return core.ErrNotFound
+	if !audiocore.ValidID(id) {
+		return audiocore.ErrNotFound
 	}
-	next := core.NewID()
+	next := audiocore.NewID()
 	var v Playlist
 	e = m.app.Write(ctx, func(tx *sql.Tx) error {
-		if e := core.Alive(ctx, tx, p); e != nil {
+		if e := audiocore.Alive(ctx, tx, p); e != nil {
 			return e
 		}
 		var cur string
@@ -295,24 +295,24 @@ func (m *Module) mutate(w http.ResponseWriter, r *http.Request, p core.Principal
 		w.WriteHeader(204)
 		return nil
 	}
-	w.Header().Set("ETag", core.RevETag(v.Revision))
-	core.JSON(w, 200, v)
+	w.Header().Set("ETag", audiocore.RevETag(v.Revision))
+	audiocore.JSON(w, 200, v)
 	return nil
 }
 
-func (m *Module) createPlaylist(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+func (m *Module) createPlaylist(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	var b playlistBody
-	if e := core.DecodeBody(r, &b); e != nil || !b.valid(false) {
+	if e := audiocore.DecodeBody(r, &b); e != nil || !b.valid(false) {
 		return invalid
 	}
-	ctx, id, rev, now := r.Context(), core.NewID(), core.NewID(), time.Now().UnixNano()
+	ctx, id, rev, now := r.Context(), audiocore.NewID(), audiocore.NewID(), time.Now().UnixNano()
 	desc := ""
 	if b.Description != nil {
 		desc = *b.Description
 	}
 	var v Playlist
 	return m.app.WriteCreation(ctx, w, m.Name(), id, func(tx *sql.Tx, w http.ResponseWriter) error {
-		if e := core.Alive(ctx, tx, p); e != nil {
+		if e := audiocore.Alive(ctx, tx, p); e != nil {
 			return e
 		}
 		var n int
@@ -320,7 +320,7 @@ func (m *Module) createPlaylist(w http.ResponseWriter, r *http.Request, p core.P
 			return e
 		}
 		if n >= maxPlaylists {
-			return core.Problem{Status: 409, Code: "playlist_limit"}
+			return audiocore.Problem{Status: 409, Code: "playlist_limit"}
 		}
 		if _, e := tx.ExecContext(ctx, "INSERT INTO music_playlists VALUES(?,?,?,?,?,?,?)", id, p.AccountID, *b.Name, desc, rev, now, now); e != nil {
 			return e
@@ -338,16 +338,16 @@ func (m *Module) createPlaylist(w http.ResponseWriter, r *http.Request, p core.P
 		if e != nil {
 			return e
 		}
-		w.Header().Set("ETag", core.RevETag(rev))
+		w.Header().Set("ETag", audiocore.RevETag(rev))
 		w.Header().Set("Location", "/v1/me/playlists/"+id)
-		core.JSON(w, 201, v)
+		audiocore.JSON(w, 201, v)
 		return nil
 	})
 }
 
-func (m *Module) putPlaylist(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+func (m *Module) putPlaylist(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	var b playlistBody
-	if e := core.DecodeBody(r, &b); e != nil || !b.valid(true) {
+	if e := audiocore.DecodeBody(r, &b); e != nil || !b.valid(true) {
 		return invalid
 	}
 	return m.mutate(w, r, p, func(ctx context.Context, tx *sql.Tx, id string) error {
@@ -364,19 +364,19 @@ func (m *Module) putPlaylist(w http.ResponseWriter, r *http.Request, p core.Prin
 	})
 }
 
-func (m *Module) deletePlaylist(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+func (m *Module) deletePlaylist(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	return m.mutate(w, r, p, func(ctx context.Context, tx *sql.Tx, id string) error {
 		_, e := tx.ExecContext(ctx, "DELETE FROM music_playlists WHERE id=?", id)
 		return e
 	})
 }
 
-func (m *Module) addItems(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+func (m *Module) addItems(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	var b struct {
 		TrackIDs []string `json:"track_ids"`
 		Index    *int     `json:"index"`
 	}
-	if e := core.DecodeBody(r, &b); e != nil || len(b.TrackIDs) == 0 || len(b.TrackIDs) > 500 || (b.Index != nil && *b.Index < 0) {
+	if e := audiocore.DecodeBody(r, &b); e != nil || len(b.TrackIDs) == 0 || len(b.TrackIDs) > 500 || (b.Index != nil && *b.Index < 0) {
 		return invalid
 	}
 	index := -1
@@ -394,7 +394,7 @@ func uniqueIDs(ids []string, max int, allowEmpty bool) bool {
 	}
 	seen := map[string]bool{}
 	for _, id := range ids {
-		if !core.ValidID(id) || seen[id] {
+		if !audiocore.ValidID(id) || seen[id] {
 			return false
 		}
 		seen[id] = true
@@ -402,11 +402,11 @@ func uniqueIDs(ids []string, max int, allowEmpty bool) bool {
 	return true
 }
 
-func (m *Module) removeItems(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+func (m *Module) removeItems(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	var b struct {
 		EntryIDs []string `json:"entry_ids"`
 	}
-	if e := core.DecodeBody(r, &b); e != nil || !uniqueIDs(b.EntryIDs, 500, false) {
+	if e := audiocore.DecodeBody(r, &b); e != nil || !uniqueIDs(b.EntryIDs, 500, false) {
 		return invalid
 	}
 	return m.mutate(w, r, p, func(ctx context.Context, tx *sql.Tx, id string) error {
@@ -421,17 +421,17 @@ func (m *Module) removeItems(w http.ResponseWriter, r *http.Request, p core.Prin
 
 // moveItem moves one entry before or after another, so reordering a long
 // playlist never needs the whole order in one request.
-func (m *Module) moveItem(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+func (m *Module) moveItem(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	var b struct {
 		EntryID string `json:"entry_id"`
 		Before  string `json:"before"`
 		After   string `json:"after"`
 	}
-	if e := core.DecodeBody(r, &b); e != nil || !core.ValidID(b.EntryID) || (b.Before == "") == (b.After == "") {
+	if e := audiocore.DecodeBody(r, &b); e != nil || !audiocore.ValidID(b.EntryID) || (b.Before == "") == (b.After == "") {
 		return invalid
 	}
 	anchor := b.Before + b.After
-	if !core.ValidID(anchor) || anchor == b.EntryID {
+	if !audiocore.ValidID(anchor) || anchor == b.EntryID {
 		return invalid
 	}
 	return m.mutate(w, r, p, func(ctx context.Context, tx *sql.Tx, id string) error {
@@ -457,11 +457,11 @@ func (m *Module) moveItem(w http.ResponseWriter, r *http.Request, p core.Princip
 			return e
 		}
 		if from < 0 {
-			return core.Problem{Status: 409, Code: "playlist_entry_missing"}
+			return audiocore.Problem{Status: 409, Code: "playlist_entry_missing"}
 		}
 		order = slices.Delete(order, from, from+1)
 		if at = slices.Index(order, anchor); at < 0 {
-			return core.Problem{Status: 409, Code: "playlist_entry_missing"}
+			return audiocore.Problem{Status: 409, Code: "playlist_entry_missing"}
 		}
 		if b.After != "" {
 			at++
@@ -476,11 +476,11 @@ func (m *Module) moveItem(w http.ResponseWriter, r *http.Request, p core.Princip
 	})
 }
 
-func (m *Module) orderItems(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+func (m *Module) orderItems(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	var b struct {
 		EntryIDs []string `json:"entry_ids"`
 	}
-	if e := core.DecodeBody(r, &b); e != nil || !uniqueIDs(b.EntryIDs, maxPlaylistItems, true) {
+	if e := audiocore.DecodeBody(r, &b); e != nil || !uniqueIDs(b.EntryIDs, maxPlaylistItems, true) {
 		return invalid
 	}
 	return m.mutate(w, r, p, func(ctx context.Context, tx *sql.Tx, id string) error {
@@ -489,7 +489,7 @@ func (m *Module) orderItems(w http.ResponseWriter, r *http.Request, p core.Princ
 			return e
 		}
 		if n != len(b.EntryIDs) {
-			return core.Problem{Status: 409, Code: "playlist_order_mismatch"}
+			return audiocore.Problem{Status: 409, Code: "playlist_order_mismatch"}
 		}
 		for i, entry := range b.EntryIDs {
 			res, e := tx.ExecContext(ctx, "UPDATE music_playlist_entries SET ordinal=? WHERE playlist_id=? AND id=?", maxPlaylistItems*2+i, id, entry)
@@ -497,7 +497,7 @@ func (m *Module) orderItems(w http.ResponseWriter, r *http.Request, p core.Princ
 				return e
 			}
 			if k, _ := res.RowsAffected(); k != 1 {
-				return core.Problem{Status: 409, Code: "playlist_order_mismatch"}
+				return audiocore.Problem{Status: 409, Code: "playlist_order_mismatch"}
 			}
 		}
 		return renumber(ctx, tx, id)
@@ -517,9 +517,9 @@ func favouriteKind(k string) (string, bool) {
 }
 
 // visibleItem checks an artist, album or track is visible to p.
-func visibleItem(ctx context.Context, q querier, p core.Principal, kind, id string) error {
-	if !core.ValidID(id) {
-		return core.ErrNotFound
+func visibleItem(ctx context.Context, q querier, p audiocore.Principal, kind, id string) error {
+	if !audiocore.ValidID(id) {
+		return audiocore.ErrNotFound
 	}
 	var one int
 	switch kind {
@@ -530,17 +530,17 @@ func visibleItem(ctx context.Context, q querier, p core.Principal, kind, id stri
 	case "artist":
 		return q.QueryRowContext(ctx, "SELECT 1 FROM music_artists a WHERE a.id=?2 AND "+visibleArtist, p.AccountID, id).Scan(&one)
 	}
-	return core.ErrNotFound
+	return audiocore.ErrNotFound
 }
 
-func (m *Module) putFavourite(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+func (m *Module) putFavourite(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	kind, ok := favouriteKind(r.PathValue("kind"))
 	if !ok {
 		return invalid
 	}
 	ctx, id := r.Context(), r.PathValue("id")
 	e := m.app.Write(ctx, func(tx *sql.Tx) error {
-		if e := core.Alive(ctx, tx, p); e != nil {
+		if e := audiocore.Alive(ctx, tx, p); e != nil {
 			return e
 		}
 		if e := visibleItem(ctx, tx, p, kind, id); e != nil {
@@ -551,7 +551,7 @@ func (m *Module) putFavourite(w http.ResponseWriter, r *http.Request, p core.Pri
 			return e
 		}
 		if n >= maxFavourites {
-			return core.Problem{Status: 409, Code: "favourite_limit"}
+			return audiocore.Problem{Status: 409, Code: "favourite_limit"}
 		}
 		res, e := tx.ExecContext(ctx, "INSERT INTO music_favourites VALUES(?,?,?,?) ON CONFLICT DO NOTHING", p.AccountID, kind, id, time.Now().UnixNano())
 		if e != nil {
@@ -569,19 +569,19 @@ func (m *Module) putFavourite(w http.ResponseWriter, r *http.Request, p core.Pri
 	return nil
 }
 
-func (m *Module) deleteFavourite(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+func (m *Module) deleteFavourite(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	kind, ok := favouriteKind(r.PathValue("kind"))
 	if !ok {
 		return invalid
 	}
 	ctx, id := r.Context(), r.PathValue("id")
 	e := m.app.Write(ctx, func(tx *sql.Tx) error {
-		if e := core.Alive(ctx, tx, p); e != nil {
+		if e := audiocore.Alive(ctx, tx, p); e != nil {
 			return e
 		}
 		// Absent is success; an unknown or invisible item is just absent,
 		// so nothing about other libraries is revealed.
-		if !core.ValidID(id) {
+		if !audiocore.ValidID(id) {
 			return invalid
 		}
 		res, e := tx.ExecContext(ctx, "DELETE FROM music_favourites WHERE account_id=? AND kind=? AND item_id=?", p.AccountID, kind, id)
@@ -600,7 +600,7 @@ func (m *Module) deleteFavourite(w http.ResponseWriter, r *http.Request, p core.
 	return nil
 }
 
-func (m *Module) favourites(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+func (m *Module) favourites(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	l, e := parseList(r, []string{"added"}, "added", 100, 50)
 	if e != nil {
 		return e
@@ -642,7 +642,7 @@ func (m *Module) favourites(w http.ResponseWriter, r *http.Request, p core.Princ
 			rows.Close()
 			return e
 		}
-		f.At = core.Timestamp(f.ns)
+		f.At = audiocore.Timestamp(f.ns)
 		out = append(out, f)
 	}
 	rows.Close()
@@ -684,7 +684,7 @@ func ratingKind(k string) (string, bool) {
 	return "", false
 }
 
-func readRating(ctx context.Context, q core.RowQuery, p core.Principal, kind, id string) (rating, error) {
+func readRating(ctx context.Context, q audiocore.RowQuery, p audiocore.Principal, kind, id string) (rating, error) {
 	v := rating{Kind: kind, ID: id}
 	var n int
 	var at int64
@@ -692,12 +692,12 @@ func readRating(ctx context.Context, q core.RowQuery, p core.Principal, kind, id
 	if errors.Is(e, sql.ErrNoRows) {
 		return v, nil
 	}
-	ts := core.Timestamp(at)
+	ts := audiocore.Timestamp(at)
 	v.Rating, v.RatedAt = &n, &ts
 	return v, e
 }
 
-func (m *Module) rating(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+func (m *Module) rating(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	kind, ok := ratingKind(r.PathValue("kind"))
 	if !ok {
 		return invalid
@@ -710,11 +710,11 @@ func (m *Module) rating(w http.ResponseWriter, r *http.Request, p core.Principal
 	if e != nil {
 		return e
 	}
-	core.JSON(w, 200, v)
+	audiocore.JSON(w, 200, v)
 	return nil
 }
 
-func (m *Module) putRating(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+func (m *Module) putRating(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	kind, ok := ratingKind(r.PathValue("kind"))
 	if !ok {
 		return invalid
@@ -723,7 +723,7 @@ func (m *Module) putRating(w http.ResponseWriter, r *http.Request, p core.Princi
 		Rating *int `json:"rating"`
 	}
 	raw := map[string]json.RawMessage{}
-	if e := core.DecodeBody(r, &raw); e != nil {
+	if e := audiocore.DecodeBody(r, &raw); e != nil {
 		return e
 	}
 	if _, present := raw["rating"]; !present || len(raw) != 1 || json.Unmarshal(raw["rating"], &b.Rating) != nil {
@@ -735,7 +735,7 @@ func (m *Module) putRating(w http.ResponseWriter, r *http.Request, p core.Princi
 	ctx, id := r.Context(), r.PathValue("id")
 	var v rating
 	e := m.app.Write(ctx, func(tx *sql.Tx) error {
-		if e := core.Alive(ctx, tx, p); e != nil {
+		if e := audiocore.Alive(ctx, tx, p); e != nil {
 			return e
 		}
 		if e := visibleItem(ctx, tx, p, kind, id); e != nil {
@@ -756,7 +756,7 @@ func (m *Module) putRating(w http.ResponseWriter, r *http.Request, p core.Princi
 	if e != nil {
 		return e
 	}
-	core.JSON(w, 200, v)
+	audiocore.JSON(w, 200, v)
 	return nil
 }
 
@@ -785,7 +785,7 @@ type queueView struct {
 
 var contextKinds = map[string]bool{"album": true, "artist": true, "genre": true, "playlist": true, "search": true, "library": true, "favourites": true}
 
-func (m *Module) readQueue(ctx context.Context, q core.RowQuery, p core.Principal) (queueView, error) {
+func (m *Module) readQueue(ctx context.Context, q audiocore.RowQuery, p audiocore.Principal) (queueView, error) {
 	v := queueView{queueState: queueState{TrackIDs: []string{}, Repeat: "off"}}
 	var state string
 	var at int64
@@ -796,25 +796,25 @@ func (m *Module) readQueue(ctx context.Context, q core.RowQuery, p core.Principa
 	if e != nil {
 		return v, e
 	}
-	v.UpdatedAt = core.Timestamp(at)
+	v.UpdatedAt = audiocore.Timestamp(at)
 	return v, json.Unmarshal([]byte(state), &v.queueState)
 }
 
-func (m *Module) queue(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+func (m *Module) queue(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	v, e := m.readQueue(r.Context(), m.app.Read(), p)
 	if e != nil {
 		return e
 	}
 	if v.Revision != "" {
-		w.Header().Set("ETag", core.RevETag(v.Revision))
+		w.Header().Set("ETag", audiocore.RevETag(v.Revision))
 	}
-	core.JSON(w, 200, v)
+	audiocore.JSON(w, 200, v)
 	return nil
 }
 
-func (m *Module) putQueue(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+func (m *Module) putQueue(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	var s queueState
-	if e := core.DecodeBody(r, &s); e != nil || s.TrackIDs == nil || len(s.TrackIDs) > maxQueue || s.PositionMS < 0 {
+	if e := audiocore.DecodeBody(r, &s); e != nil || s.TrackIDs == nil || len(s.TrackIDs) > maxQueue || s.PositionMS < 0 {
 		return invalid
 	}
 	if s.Repeat != "off" && s.Repeat != "one" && s.Repeat != "all" {
@@ -827,7 +827,7 @@ func (m *Module) putQueue(w http.ResponseWriter, r *http.Request, p core.Princip
 		return invalid
 	}
 	for _, id := range s.TrackIDs {
-		if !core.ValidID(id) {
+		if !audiocore.ValidID(id) {
 			return invalid
 		}
 	}
@@ -835,10 +835,10 @@ func (m *Module) putQueue(w http.ResponseWriter, r *http.Request, p core.Princip
 	if e != nil {
 		return e
 	}
-	ctx, rev := r.Context(), core.NewID()
+	ctx, rev := r.Context(), audiocore.NewID()
 	var v queueView
 	e = m.app.Write(ctx, func(tx *sql.Tx) error {
-		if e := core.Alive(ctx, tx, p); e != nil {
+		if e := audiocore.Alive(ctx, tx, p); e != nil {
 			return e
 		}
 		var prior string
@@ -871,8 +871,8 @@ func (m *Module) putQueue(w http.ResponseWriter, r *http.Request, p core.Princip
 	if e != nil {
 		return e
 	}
-	w.Header().Set("ETag", core.RevETag(rev))
-	core.JSON(w, 200, v)
+	w.Header().Set("ETag", audiocore.RevETag(rev))
+	audiocore.JSON(w, 200, v)
 	return nil
 }
 
@@ -893,11 +893,11 @@ type play struct {
 	Context   json.RawMessage `json:"context,omitempty"`
 }
 
-func (m *Module) plays(w http.ResponseWriter, r *http.Request, p core.Principal) error {
+func (m *Module) plays(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	var b struct {
 		Plays []play `json:"plays"`
 	}
-	if e := core.DecodeBody(r, &b); e != nil || len(b.Plays) == 0 || len(b.Plays) > 500 {
+	if e := audiocore.DecodeBody(r, &b); e != nil || len(b.Plays) == 0 || len(b.Plays) > 500 {
 		return invalid
 	}
 	type rejected struct {
@@ -911,7 +911,7 @@ func (m *Module) plays(w http.ResponseWriter, r *http.Request, p core.Principal)
 	}{Rejected: []rejected{}}
 	ctx, now := r.Context(), time.Now()
 	e := m.app.Write(ctx, func(tx *sql.Tx) error {
-		if e := core.Alive(ctx, tx, p); e != nil {
+		if e := audiocore.Alive(ctx, tx, p); e != nil {
 			return e
 		}
 		for _, x := range b.Plays {
@@ -956,18 +956,18 @@ func (m *Module) plays(w http.ResponseWriter, r *http.Request, p core.Principal)
 	if e != nil {
 		return e
 	}
-	core.JSON(w, 200, result)
+	audiocore.JSON(w, 200, result)
 	return nil
 }
 
 // ReplayCreation reads the current revision, including edits on another device.
-func (m *Module) ReplayCreation(ctx context.Context, tx *sql.Tx, w http.ResponseWriter, p core.Principal, id string) error {
+func (m *Module) ReplayCreation(ctx context.Context, tx *sql.Tx, w http.ResponseWriter, p audiocore.Principal, id string) error {
 	v, err := m.loadPlaylist(ctx, tx, p, id)
 	if err != nil {
 		return err
 	}
-	w.Header().Set("ETag", core.RevETag(v.Revision))
+	w.Header().Set("ETag", audiocore.RevETag(v.Revision))
 	w.Header().Set("Location", "/v1/me/playlists/"+id)
-	core.JSON(w, 201, v)
+	audiocore.JSON(w, 201, v)
 	return nil
 }

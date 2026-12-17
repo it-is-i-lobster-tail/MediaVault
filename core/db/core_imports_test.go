@@ -17,7 +17,7 @@ import (
 // one exception.
 func TestCoreImportsNoProduct(t *testing.T) {
 	const module = "github.com/it-is-i-lobster-tail/mediavault/"
-	products := []string{"video", "audio", "media", "music", "audiobooks", "podcasts", "webApp", "shared"}
+	products := []string{"video", "media", "music", "audiobooks", "podcasts", "webApp", "shared"}
 	core, err := filepath.Abs("..")
 	if err != nil {
 		t.Fatal(err)
