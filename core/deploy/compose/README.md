@@ -1,0 +1,143 @@
+# MediaVault with Docker Compose
+
+One machine, three containers: the front door (the only published port),
+the server (sign-in, video, the web app and the admin console) and the
+media worker (the only one that opens media files). The database is a
+SQLite file, or a PostgreSQL 18 you already run; Compose does not start
+one.
+
+## Start
+
+Build the three images from the repository root (the worker builds its
+own ffmpeg, about ten minutes the first time):
+
+```sh
+make -C video image-mediavault image-cuemarkd-media
+docker build -t mediavault-frontdoor:dev core/frontdoor
+```
+
+Then, in this folder:
+
+```sh
+cp example.env .env      # set MEDIAVAULT_PUBLIC_URL and MEDIAVAULT_MEDIA_DIR
+docker compose up -d
+```
+
+The first start makes a self-signed certificate for the host in
+`MEDIAVAULT_PUBLIC_URL` (`tls/bundle.pem`; `tls/cert.pem` is the part to
+trust on your devices). To use your own, put the leaf, its chain and the
+key, in that order, into `tls/bundle.pem` before starting. It must be an
+ECDSA P-256 certificate: the front door serves TLS 1.3 with
+X25519MLKEM768 and AES-256-GCM and nothing else, so a client or
+certificate that cannot do that is refused (`docker compose logs
+frontdoor | grep tls_refused` says what a refused client offered).
+
+## Sign-in
+
+Nobody can sign in until one method is configured. Put the settings in
+`mediavault.env` beside `compose.yaml` and each secret in a file under
+`secrets/` (readable by user 65532), then `docker compose up -d` again.
+
+Keycloak or another OIDC issuer (register
+`<public url>/core/v1/auth/oidc/callback` as the client's redirect URI
+there):
+
+```sh
+CUEMARKD_OIDC_ISSUER=https://id.example.com/realms/home
+CUEMARKD_OIDC_CLIENT_ID=mediavault
+CUEMARKD_OIDC_CLIENT_SECRET_FILE=/run/mediavault/secrets/oidc-client-secret
+# The web app's two pages, then the apps.
+CUEMARKD_OIDC_REDIRECTS=https://media.home.arpa:8443/auth/callback,https://media.home.arpa:8443/admin/auth/callback,cuemark://auth/callback,neptone://auth/callback
+```
+
+Emailed codes through an SMTP relay:
+
+```sh
+CUEMARKD_SMTP_ADDR=smtp.example.com:587
+CUEMARKD_SMTP_FROM=MediaVault <media@example.com>
+CUEMARKD_SMTP_USERNAME=media@example.com
+CUEMARKD_SMTP_PASSWORD_FILE=/run/mediavault/secrets/smtp-password
+```
+
+Every `CUEMARKD_*` setting in `video/README.md` can go in that file.
+Passkeys work once you are signed in, when the public URL is https with a
+host name.
+
+## The first admin
+
+Either sign in and enter the one-time setup code the server logs while no
+admin exists (`docker compose logs server | grep setup_code`) on the
+account page, or create one directly:
+
+```sh
+docker compose run --rm server user create --admin --email you@example.com
+docker compose run --rm server user create --admin --oidc-subject <subject at the issuer>
+```
+
+Then open `<public url>/admin`, add a library (its folder is named
+`media:<folder inside MEDIAVAULT_MEDIA_DIR>`) and scan it.
+
+## PostgreSQL
+
+Compose does not run a database. To use a PostgreSQL 18 you already have
+instead of the SQLite file, create an empty database and a user for it
+there, put the connection string into `secrets/postgres-url` (readable by
+user 65532):
+
+```
+postgres://mediavault:<password>@db.home.arpa:5432/mediavault?sslmode=verify-full
+```
+
+and start with
+
+```sh
+docker compose -f compose.yaml -f postgres.yaml up -d
+```
+
+or add `COMPOSE_FILE=compose.yaml:postgres.yaml` to `.env`. Choose before
+the first start. The server offers the hybrid post-quantum key exchange
+on that link and logs what the database agreed;
+`MEDIAVAULT_POSTGRES_PQC=require` in `.env` refuses a link without it
+(the database needs `ssl_groups = 'X25519MLKEM768'`).
+
+## Backups, restore, upgrades
+
+```sh
+docker compose run --rm backup
+```
+
+writes one verified SQLite file (whichever database is in use) and the
+URL-signing key into `backups/` and keeps the newest seven; run it from
+cron. Artwork and subtitle caches are not in it: a scan rebuilds them.
+
+To restore, or to move between SQLite and PostgreSQL: stop the server
+(`docker compose stop server`), start from empty volumes or an empty
+database, copy the backup file into `backups/`, then
+
+```sh
+docker compose run --rm --entrypoint /mediavault backup restore --from /backups/<file>
+docker compose up -d
+```
+
+To upgrade: back up, build or pull the new images, `docker compose up -d`.
+
+## What is not here yet
+
+- Music, audiobooks and podcasts. The server has them (`NEPTONE_CONFIG`),
+  but their scanner needs an ffprobe that reads audio files, which the
+  worker image's trimmed ffmpeg does not; `/v1` answers 404 until that
+  image exists.
+- GPU transcoding (the worker runs in software here).
+- The admin console on its own address: it shares the front door with the
+  media pages, under `/admin`.
+
+## Test
+
+```sh
+core/deploy/compose/test.sh [mediavault-image] [frontdoor-image]
+```
+
+starts the stack on SQLite and then against a PostgreSQL beside it,
+without the worker,
+and checks it through the front door: the certificate, the TLS profile,
+the API, the console, an admin made from the command line, a backup, and that nothing but the front door is published.

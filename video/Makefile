@@ -1,11 +1,11 @@
-.PHONY: build build-server build-worker test lint generate images image-cuemarkd image-cuemarkd-media images-smoke images-gotest image-sources passkey-test
+.PHONY: build build-server build-mediavault build-worker test lint generate images image-cuemarkd image-cuemarkd-media image-mediavault images-smoke images-gotest image-sources passkey-test
 export CGO_ENABLED=0
 
 # Reproducible: -trimpath drops paths, -buildid= the build ID; the VCS stamp is
 # the commit. Two builds of one commit are identical (CI job `reproducible`).
 # VERSION, when set, is stamped instead (images and releases, which build
 # without .git).
-LDFLAGS := -s -w -buildid=$(if $(VERSION), -X main.version=$(VERSION))
+LDFLAGS := -s -w -buildid=$(if $(VERSION), -X github.com/it-is-i-lobster-tail/mediavault/video/servercmd.Version=$(VERSION))
 GOBUILD = go build -trimpath -ldflags='$(LDFLAGS)'
 
 build:
@@ -14,6 +14,10 @@ build:
 # One binary per image, with the flags of build.
 build-server:
 	$(GOBUILD) -o bin/ ./cmd/cuemarkd ./cmd/cuemarkdctl
+
+# The one server (core/cmd/mediavault) with the command-line client.
+build-mediavault:
+	$(GOBUILD) -o bin/ ../core/cmd/mediavault ./cmd/cuemarkdctl
 
 build-worker:
 	$(GOBUILD) -o bin/ ./cmd/cuemarkd-media
@@ -38,7 +42,10 @@ IMAGE_TAG ?= dev
 IMAGE_VERSION ?= dev-$(shell git rev-parse --short=12 HEAD 2>/dev/null)
 DOCKER_BUILD ?= docker build
 
-images: image-cuemarkd image-cuemarkd-media
+images: image-cuemarkd image-cuemarkd-media image-mediavault
+
+image-mediavault:
+	$(DOCKER_BUILD) -f ../core/deploy/docker/mediavault.Dockerfile --build-arg VERSION=$(IMAGE_VERSION) -t mediavault:$(IMAGE_TAG) ..
 
 image-cuemarkd:
 	$(DOCKER_BUILD) -f deploy/docker/cuemarkd.Dockerfile --build-arg VERSION=$(IMAGE_VERSION) -t cuemarkd:$(IMAGE_TAG) ..

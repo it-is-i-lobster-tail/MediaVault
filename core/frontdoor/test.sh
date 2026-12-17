@@ -13,7 +13,7 @@ chmod 0755 "$work"
 image=$(sed -n 's/^FROM //p' "$here/Dockerfile")
 
 cleanup() {
-	docker rm -f "$run-fd" "$run-server" "$run-web" >/dev/null 2>&1 || true
+	docker rm -f "$run-fd" "$run-server" >/dev/null 2>&1 || true
 	docker network rm "$net" >/dev/null 2>&1 || true
 	rm -rf "$work"
 }
@@ -49,13 +49,13 @@ frontend be
     bind :8080
     http-request return status 200 content-type text/plain lf-string "backend=%[env(NAME)] path=%[path] xff=%[req.hdr(X-Forwarded-For)] fwd=%[req.hdr(Forwarded)] proto=%[req.hdr(X-Forwarded-Proto)]\n"
 CFG
-for be in server web; do
+for be in server; do
 	docker run -d --name "$run-$be" --network "$net" --network-alias "$be" \
 		-e NAME=$be -v "$work/backend.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro" "$image" >/dev/null
 done
 
 docker run -d --name "$run-fd" --network "$net" --network-alias frontdoor.test \
-	-e MV_FRONTDOOR_CERT=/certs/bundle.pem -e MV_SERVER_ADDR=server:8080 -e MV_WEB_ADDR=web:8080 \
+	-e MV_FRONTDOOR_CERT=/certs/bundle.pem -e MV_SERVER_ADDR=server:8080 \
 	-v "$work:/certs:ro" "$tag" >/dev/null
 
 client() {
@@ -93,10 +93,9 @@ route /v1/libraries server
 route /v1 server
 route /core/v1/auth/oidc/start server
 route /core/v1 server
-route /core/v1x web
 route /.well-known/apple-app-site-association server
-route /admin web
-route /v1x web
+route /admin server
+route / server
 if [ $fail -ne 0 ]; then
 	docker logs "$run-fd" 2>&1 | tail -20
 	exit 1

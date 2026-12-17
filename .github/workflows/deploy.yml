@@ -1,0 +1,55 @@
+name: deploy
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - core/**
+      - video/**
+      - music/**
+      - audiobooks/**
+      - podcasts/**
+      - shared/**
+      - media/**
+      - webApp/**
+      - go.mod
+      - go.sum
+      - .dockerignore
+      - .github/workflows/deploy.yml
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compose:
+    # The server image (with the web app built in) and the front door,
+    # started by the Compose files on SQLite and against a PostgreSQL.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: mediavault image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: core/deploy/docker/mediavault.Dockerfile
+          build-args: VERSION=ci-${{ github.sha }}
+          tags: mediavault:ci
+          load: true
+          cache-from: type=gha,scope=ci-mediavault
+          cache-to: type=gha,mode=max,scope=ci-mediavault
+      - name: front door image
+        run: docker build -t mediavault-frontdoor:ci core/frontdoor
+      - name: Image size
+        run: docker image ls --format '{{.Repository}}:{{.Tag}} {{.Size}}' | grep ':ci '
+      - name: Compose
+        run: core/deploy/compose/test.sh mediavault:ci mediavault-frontdoor:ci

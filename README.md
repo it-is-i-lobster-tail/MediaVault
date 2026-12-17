@@ -8,7 +8,7 @@ audiobooks and podcasts). This repository is the backend and the web app.
 
 | Directory | What it holds |
 | --- | --- |
-| `core/` | What every product runs on: sign-in and accounts (`core/auth`, `core/passkey`, `core/mail`), the database layer and its schema (`core/db`), the strict TLS front door (`core/frontdoor`) and the `mediavault` server binary (`core/cmd/mediavault`). See `core/README.md`. |
+| `core/` | What every product runs on: sign-in and accounts (`core/auth`, `core/passkey`, `core/mail`), the database layer and its schema (`core/db`), the strict TLS front door (`core/frontdoor`), the `mediavault` server binary (`core/cmd/mediavault`) and its image and Compose files (`core/deploy`). See `core/README.md`. |
 | `video/` | The video product (formerly CueMarkD): `video/server` (what the combined server mounts), `cuemarkd`, `cuemarkdctl`, libraries, scanning, playback, its API spec, chart and tests. Its rules are in `video/CLAUDE.md`. |
 | `music/`, `audiobooks/`, `podcasts/` | The three audio products (formerly NeptoneD's modules), each with its own docs. `podcasts/` also holds the feed collector (`podcasts/feed`, the only part with outbound network access), its TLS profile (`podcasts/collectortls`) and the collector and indexer tools (`podcasts/cmd`). |
 | `media/` | Media processing any product can use: `media/audiotranscode` (audio transcoding, e.g. FLAC to AAC or MP3), `media/worker` (the media worker's protocol and client) and `media/mediaworker` (the worker itself: ffprobe and ffmpeg, video transcoding and remuxing, HLS). |
@@ -72,9 +72,14 @@ make -C video test              # video packages
 npm --prefix webApp/client ci && npm --prefix webApp/client test   # the web app; also: run typecheck, run lint, run check:api
 ```
 
-There is no deployment for the one server yet: the old Compose file and
-charts described the two separate servers. `video/deploy` still holds the
-video chart; the unified Compose and Helm deployment replaces it.
+## Deploy
+
+`core/deploy/compose` runs the one server on one machine with Docker
+Compose: the front door, the server image (`core/deploy/docker`, with the
+web app built in) and the media worker, on SQLite or a PostgreSQL 18
+you already run. See
+its `README.md`. The Helm chart for the one server is not written yet:
+`video/deploy` still holds the video server's chart, which it replaces.
 
 ## Apple clients
 

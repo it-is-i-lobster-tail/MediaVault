@@ -198,6 +198,9 @@ Build tools are `tool` lines in go.mod and run as `go tool sqlc`,
 ```
 api/cuemarkd.yaml             the API spec
 cmd/cuemarkd  cmd/cuemarkd-media  cmd/cuemarkdctl
+servercmd/       the server's command line (serve, user, backup, restore,
+                 version, healthcheck): cmd/cuemarkd runs it as it is,
+                 core/cmd/mediavault with its own serve
 internal/
   config/        env-based configuration for all three binaries
   (auth, passkey, mail and db live in ../core: core/auth, core/passkey,
