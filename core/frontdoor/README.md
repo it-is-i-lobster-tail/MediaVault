@@ -41,15 +41,9 @@ HTTP to the front door. The front door drops any `X-Forwarded-For`,
 the connection, so the server's `CUEMARKD_TRUSTED_PROXIES` names the
 front door's address and nothing else.
 
-| Path | Service |
-| --- | --- |
-| `/core/v1`, `/core/v1/…`, `/.well-known/apple-app-site-association` | the mediavault server's core API: sign-in, the account and its devices (`MV_SERVER_ADDR`) |
-| `/api/v1`, `/api/v1/…` | the mediavault server's video API (`MV_SERVER_ADDR`) |
-| `/v1`, `/v1/…` | the mediavault server's music, audiobook and podcast API, with access tokens (`MV_SERVER_ADDR`) |
-| everything else | web app (`MV_WEB_ADDR`) |
-
-The audio API's certificate listener keeps its own port until the Neptone
-app has moved to access tokens.
+Everything goes to the one mediavault server (`MV_SERVER_ADDR`): sign-in
+and accounts under `/core/v1`, video under `/api/v1`, music, audiobooks
+and podcasts under `/v1`, and the web app on every other path.
 
 ## Test
 

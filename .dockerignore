@@ -1,0 +1,5 @@
+# Nothing built on the host goes into an image: every stage builds its own.
+.git
+**/node_modules
+webApp/client/dist
+**/bin

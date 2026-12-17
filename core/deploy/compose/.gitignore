@@ -1,0 +1,5 @@
+.env
+mediavault.env
+tls/
+secrets/
+backups/

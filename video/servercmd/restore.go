@@ -1,4 +1,4 @@
-package main
+package servercmd
 
 import (
 	"bytes"
@@ -39,9 +39,9 @@ func restoreCmd(args []string, getenv func(string) string, stdout, stderr io.Wri
 	}
 	switch {
 	case fs.NArg() > 0:
-		return usageError{msg: "restore takes no arguments; usage: cuemarkd " + restoreLine}
+		return usageError{msg: "restore takes no arguments; usage: " + prog + " " + restoreLine}
 	case *from == "":
-		return usageError{msg: "restore: --from is required; usage: cuemarkd " + restoreLine}
+		return usageError{msg: "restore: --from is required; usage: " + prog + " " + restoreLine}
 	}
 	src, err := filepath.Abs(*from)
 	if err != nil {
