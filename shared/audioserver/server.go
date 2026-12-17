@@ -73,8 +73,12 @@ func Open(c Config, d *sql.DB) (*App, error) {
 func (a *App) ImportPodcasts(ctx context.Context) error { return a.Podcasts.ImportPodcasts(ctx) }
 
 // Run imports published library manifests and podcast reports once a
-// minute until ctx ends.
+// minute until ctx ends; the artwork warm-up runs beside it and is waited
+// for on the way out.
 func (a *App) Run(ctx context.Context) {
+	warmed := make(chan struct{})
+	go func() { defer close(warmed); a.WarmArtwork(ctx) }()
+	defer func() { <-warmed }()
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
 	for {

@@ -5,7 +5,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+
+	"github.com/it-is-i-lobster-tail/mediavault/shared/storagelayout"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/warmcache"
 )
 
 // Config is the configuration file of music, audiobooks and podcasts.
@@ -29,6 +33,63 @@ type Config struct {
 	// FFmpeg is the absolute path of the local ffmpeg used for artwork
 	// (default /usr/bin/ffmpeg); a missing binary only disables artwork.
 	FFmpeg string `json:"ffmpeg,omitempty"`
+	// ArtworkWarmBytes is the byte budget of the warm-up that reads the
+	// grid sizes of artwork (96 and 300) once after start-up, so the page
+	// cache holds them; absent is warmcache.DefaultBudget (2 GiB), 0 turns
+	// it off.
+	ArtworkWarmBytes *int64 `json:"artwork_warm_bytes,omitempty"`
+}
+
+// MaxArtworkWarmBytes bounds artwork_warm_bytes: more than any server's
+// RAM, so a typo with too many digits is caught.
+const MaxArtworkWarmBytes = 1 << 40
+
+// ArtworkWarmBudget is the configured or default warm-up budget.
+func (c Config) ArtworkWarmBudget() int64 {
+	if c.ArtworkWarmBytes == nil {
+		return warmcache.DefaultBudget
+	}
+	return *c.ArtworkWarmBytes
+}
+
+// LayoutDirs are the audio side's configured directories and the storage
+// tier each belongs on (core/docs/storage-layout.md). Library roots are
+// media; the podcast collector's directories and store are cold but not
+// read by players, so they are not media roots.
+func (c Config) LayoutDirs() []storagelayout.Dir {
+	fast := func(setting, path string) storagelayout.Dir {
+		return storagelayout.Dir{Setting: setting, Path: path, Tier: storagelayout.Fast}
+	}
+	cold := func(setting, path string, media bool) storagelayout.Dir {
+		return storagelayout.Dir{Setting: setting, Path: path, Tier: storagelayout.Cold, Media: media}
+	}
+	dirs := []storagelayout.Dir{fast("state_dir", c.StateDir), fast("exchange_dir", c.ExchangeDir), fast("scratch_dir", c.ScratchDir)}
+	if c.Transcode != nil {
+		dirs = append(dirs, fast("transcode.cache_dir", c.Transcode.CacheDir))
+	}
+	ids := make([]string, 0, len(c.Libraries))
+	for id := range c.Libraries {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	for _, id := range ids {
+		if root := c.Libraries[id]; root != "" {
+			dirs = append(dirs, cold("libraries "+id, root, true))
+		}
+		for kind, root := range c.LibraryRoots[id] {
+			dirs = append(dirs, cold("library_roots "+id+"."+kind, root, true))
+		}
+	}
+	if p := c.Podcasts; p != nil {
+		dirs = append(dirs, cold("podcasts.store", p.Store, false), cold("podcasts.staging", p.Staging, false))
+		if p.Reports != "" {
+			dirs = append(dirs, cold("podcasts.reports", p.Reports, false))
+		}
+		if p.Requests != "" {
+			dirs = append(dirs, cold("podcasts.requests", p.Requests, false))
+		}
+	}
+	return dirs
 }
 
 type PodcastSource struct {
@@ -121,6 +182,9 @@ func LoadConfig(path string) (Config, error) {
 	}
 	if c.FFmpeg != "" && (!filepath.IsAbs(c.FFmpeg) || filepath.Clean(c.FFmpeg) != c.FFmpeg) {
 		return c, errors.New("ffmpeg path must be absolute")
+	}
+	if w := c.ArtworkWarmBytes; w != nil && (*w < 0 || *w > MaxArtworkWarmBytes) {
+		return c, errors.New("artwork_warm_bytes must be from 0 (off) to 1099511627776")
 	}
 	if e = c.ValidatePodcasts(); e != nil {
 		return c, e

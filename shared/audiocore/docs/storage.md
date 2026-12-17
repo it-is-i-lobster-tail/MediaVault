@@ -41,6 +41,14 @@ sorting folds ASCII only, on both.
 | `podcasts.store` | Imported podcast audio, by digest. |
 | `transcode.cache_dir` | Transcoded representations; rebuilt on demand, never backed up. |
 
+`state_dir` also holds the artwork cache (`artwork/<hash[0:2]>/<hash>-<size>.jpg`,
+sizes 1200, 600, 300 and 96). Some 10 s after start-up the server reads
+the grid sizes, 96 and 300, once so that the page cache holds them, one
+file at a time through a root on `state_dir`, and logs one line (files,
+bytes, duration) when done. `artwork_warm_bytes` is its byte budget
+(absent: 2 GiB; `0` turns it off; at most 1 TiB). Which of these
+directories belong on fast storage is in `core/docs/storage-layout.md`.
+
 ## Not built yet
 
 - A backup of the podcast store (`cuemarkd backup` copies the database,

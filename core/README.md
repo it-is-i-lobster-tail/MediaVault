@@ -20,4 +20,7 @@ Sign-in methods, Tokens). The schema in `db/migrations` still holds the
 video tables too; they move out when the audio services join the same
 account directory.
 
+Which directories belong on fast storage, and how much of it a server
+needs, is in `docs/storage-layout.md`.
+
 Tests run with the video suite: `make -C video test`.

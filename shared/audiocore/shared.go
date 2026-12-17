@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/warmcache"
 )
 
 // Kind-neutral routes composed from the module providers: search, home,
@@ -359,9 +361,40 @@ func (a *App) grantsOf(ctx context.Context, account string) ([]string, error) {
 // upscaled.
 var ArtworkSizes = []int{1200, 600, 300, 96}
 
+// ArtworkGridSizes are the sizes the apps' grids and lists show, smallest
+// first: the ones the warm-up reads after start-up.
+var ArtworkGridSizes = []int{96, 300}
+
 // ArtworkPath is the cached JPEG of hash at size below the state directory.
 func (a *App) ArtworkPath(hash string, size int) string {
-	return filepath.Join(a.C.StateDir, "artwork", hash[:2], hash+"-"+strconv.Itoa(size)+".jpg")
+	return filepath.Join(a.C.StateDir, "artwork", hash[:2], hash+artworkSuffix(size))
+}
+
+// artworkSuffix is how the file name of an artwork size ends.
+func artworkSuffix(size int) string { return "-" + strconv.Itoa(size) + ".jpg" }
+
+// WarmArtwork reads the grid sizes of artwork once (artwork_warm_bytes),
+// through a root on the state directory, so that a restart does not leave
+// every thumbnail cold. It returns when done or soon after ctx ends.
+func (a *App) WarmArtwork(ctx context.Context) {
+	budget := a.C.ArtworkWarmBudget()
+	if budget <= 0 {
+		return
+	}
+	root, e := os.OpenRoot(a.C.StateDir)
+	if e != nil {
+		slog.Warn("artwork warm-up: open the state directory", "err", e)
+		return
+	}
+	defer root.Close()
+	suffixes := make([]string, len(ArtworkGridSizes))
+	for i, s := range ArtworkGridSizes {
+		suffixes[i] = artworkSuffix(s)
+	}
+	warmcache.Warm(ctx, root, warmcache.Options{
+		Label: "audio artwork", Dir: "artwork", Suffixes: suffixes, Budget: budget,
+		Delay: warmcache.DefaultDelay, Pause: warmcache.DefaultPause,
+	})
 }
 
 // HasArtwork reports whether every size of hash is cached.

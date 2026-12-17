@@ -152,6 +152,10 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger) (s
 		return nil, err
 	}
 
+	// Started last, after everything a request needs: it waits out its
+	// delay before reading anything.
+	waitWarm := startArtworkWarm(ctx, cfg, log)
+
 	bg := make(chan struct{}, 2)
 	go func() {
 		defer func() { bg <- struct{}{} }()
@@ -193,7 +197,7 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger) (s
 	}()
 
 	return &Server{db: d, auth: authSvc, handler: srv.Handler(), hub: hub, scans: scans, pb: pb, log: log,
-		waitBg: func() { waitWatch(); <-bg; <-bg }}, nil
+		waitBg: func() { waitWatch(); waitWarm(); <-bg; <-bg }}, nil
 }
 
 // Handler serves the video API (/api/v1/...), its signed media routes and
