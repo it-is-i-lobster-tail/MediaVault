@@ -84,26 +84,21 @@ VALUES (?, 0, 10, 20, ?, 1000, 1, ?)`, mf, []byte{1, 2, 3}, gop); err != nil {
 func dumpTables(t *testing.T, d *sql.DB) map[string]string {
 	t.Helper()
 	ctx := context.Background()
-	list := `SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'search_index_%' AND name <> 'schema_migrations'`
-	if db.DialectOf(d) == db.Postgres {
-		list = `SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema() AND table_name <> 'schema_migrations'`
-	}
-	rows, err := d.QueryContext(ctx, list)
+	// db.Tables leaves out SQLite's FTS5 shadow tables and the search tables
+	// triggers fill.
+	names, err := db.Tables(ctx, d)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var names []string
-	for rows.Next() {
-		var n string
-		_ = rows.Scan(&n)
-		names = append(names, n)
-	}
-	rows.Close()
+	names = slices.DeleteFunc(names, func(n string) bool { return n == "schema_migrations" })
 	out := map[string]string{}
 	for _, n := range names {
 		cols := "*"
-		if n == "search_index" {
+		switch n {
+		case "search_index":
 			cols = "rowid, title, original_title, overview, people, ref_id, ref_kind, library_id"
+		case "music_search":
+			cols = "kind, id, name, extra"
 		}
 		r, err := d.QueryContext(ctx, `SELECT `+cols+` FROM "`+n+`"`)
 		if err != nil {
@@ -252,7 +247,9 @@ func TestPostgresBackupAndRestore(t *testing.T) {
 		})
 	}
 	time.Sleep(50 * time.Millisecond)
-	bo, be, code := runCmd(pgEnv, "backup", "--out", out)
+	// Its own directory: backups are named to the second, and the SQLite
+	// one above can be that recent.
+	bo, be, code := runCmd(pgEnv, "backup", "--out", t.TempDir())
 	stop.Store(true)
 	wg.Wait()
 	m = backupOut.FindStringSubmatch(bo)
@@ -303,23 +300,15 @@ func TestPostgresBackupAndRestore(t *testing.T) {
 
 func equalDumps(t *testing.T, what string, want, got map[string]string) bool {
 	t.Helper()
-	// The SQLite schema also has the music, audiobook and podcast tables,
-	// which Postgres lacks so far: compare the tables both dumps have.
-	ok, both := true, 0
+	ok := len(want) == len(got)
+	if !ok {
+		t.Errorf("%s: %d tables, want %d", what, len(got), len(want))
+	}
 	for k, w := range want {
-		g, found := got[k]
-		if !found {
-			continue
-		}
-		both++
-		if g != w {
+		if g, found := got[k]; !found || g != w {
 			ok = false
 			t.Errorf("%s: table %s differs:\nwant\n%s\ngot\n%s", what, k, w, g)
 		}
-	}
-	if both < 25 {
-		ok = false
-		t.Errorf("%s: only %d tables in both dumps", what, both)
 	}
 	return ok
 }

@@ -189,13 +189,17 @@ func (m *Module) logEpisode(ctx context.Context, tx *sql.Tx, account, kind, epis
 	return m.log.LogChange(ctx, tx, lib, account, kind, id)
 }
 
+// printSep separates the fields of a fingerprint: the unit separator, which
+// no stored text holds (a NUL cannot be in PostgreSQL text).
+const printSep = "\x1f"
+
 // catalogPrints fingerprints the shows and episodes selected by where (on
 // s and e) as every listener sees them, so a write can log what it changed.
 func catalogPrints(ctx context.Context, tx *sql.Tx, where string, args ...any) (map[string]string, error) {
 	out := map[string]string{}
-	rows, e := tx.QueryContext(ctx, `SELECT 'show',s.id,s.library,s.title||char(0)||s.publisher||char(0)||s.refreshed||char(0)||s.artwork FROM podcast_shows s WHERE s.id IN
+	rows, e := tx.QueryContext(ctx, `SELECT 'show',s.id,s.library,s.title||'`+printSep+`'||s.publisher||'`+printSep+`'||s.refreshed||'`+printSep+`'||s.artwork FROM podcast_shows s WHERE s.id IN
  (SELECT s.id FROM podcast_shows s LEFT JOIN podcast_episodes e ON e.show_id=s.id WHERE `+where+`)
- UNION ALL SELECT 'episode',e.id,s.library,e.title||char(0)||e.notes||char(0)||e.published||char(0)||e.status||char(0)||coalesce(d.id,'')||char(0)||coalesce(d.duration,0)||char(0)||coalesce(b.present,-1)||char(0)||e.artwork||char(0)||s.artwork
+ UNION ALL SELECT 'episode',e.id,s.library,e.title||'`+printSep+`'||e.notes||'`+printSep+`'||e.published||'`+printSep+`'||e.status||'`+printSep+`'||coalesce(d.id,'')||'`+printSep+`'||coalesce(d.duration,0)||'`+printSep+`'||coalesce(b.present,-1)||'`+printSep+`'||e.artwork||'`+printSep+`'||s.artwork
  FROM podcast_episodes e JOIN podcast_shows s ON s.id=e.show_id LEFT JOIN podcast_editions d ON d.id=e.current_edition LEFT JOIN podcast_blobs b ON b.library=s.library AND b.digest=d.digest WHERE `+where, append(args, args...)...)
 	if e != nil {
 		return nil, e
@@ -265,16 +269,18 @@ func (m *Module) showList(ctx context.Context, q core.RowQueries, p principal, i
 }
 
 // Search matches granted shows (title, publisher) and episodes (title) by
-// prefix with FTS5; the query is one quoted literal.
+// prefix; the query is one phrase.
 func (m *Module) Search(ctx context.Context, p principal, q string, limit int) ([]core.SearchHit, error) {
 	out := []core.SearchHit{}
 	if strings.TrimSpace(q) == "" || !podText(q, 200, false) || limit < 1 {
 		return out, nil
 	}
 	db := m.app.Read()
+	cond, rank, condArgs, rankArgs := m.app.SearchMatch("podcast_search", "x", q)
+	args := append(append(append([]any{p.AccountID}, condArgs...), rankArgs...), limit)
 	rows, e := db.QueryContext(ctx, `SELECT x.kind,x.id FROM podcast_search x
  JOIN podcast_shows s ON s.id=CASE x.kind WHEN 'show' THEN x.id ELSE (SELECT show_id FROM podcast_episodes WHERE id=x.id) END
- JOIN grants g ON g.library_id=s.library AND g.account_id=? WHERE podcast_search MATCH ? ORDER BY x.rank,x.kind DESC,x.id LIMIT ?`, p.AccountID, `"`+strings.ReplaceAll(q, `"`, `""`)+`"*`, limit)
+ JOIN grants g ON g.library_id=s.library AND g.account_id=? WHERE `+cond+` ORDER BY `+rank+`,x.kind DESC,x.id LIMIT ?`, args...)
 	if e != nil {
 		return nil, e
 	}

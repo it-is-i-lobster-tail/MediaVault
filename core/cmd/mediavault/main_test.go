@@ -15,6 +15,7 @@ import (
 
 	audio "github.com/it-is-i-lobster-tail/mediavault/audio/server"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	video "github.com/it-is-i-lobster-tail/mediavault/video/server"
 )
 
@@ -84,6 +85,19 @@ func TestOneServer(t *testing.T) {
 		"CUEMARKD_WORKER_URL":  "http://127.0.0.1:1",
 		"CUEMARKD_LISTEN":      "127.0.0.1:0",
 		"CUEMARKD_WATCH":       "off",
+	}
+	// On the Postgres run, the one server keeps video and audio there.
+	if db.TestPostgresURL() != "" {
+		dsn, drop, err := db.NewTestPostgresSchema(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(drop)
+		file := filepath.Join(t.TempDir(), "postgres-url")
+		if err := os.WriteFile(file, []byte(dsn), 0600); err != nil {
+			t.Fatal(err)
+		}
+		env["CUEMARKD_DATABASE"], env["CUEMARKD_POSTGRES_URL_FILE"] = "postgres", file
 	}
 	vcfg, err := video.LoadConfig(func(k string) string { return env[k] })
 	if err != nil {

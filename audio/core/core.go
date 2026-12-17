@@ -84,10 +84,6 @@ type App struct {
 // migrated by core/db), registers the configured libraries and opens every
 // module. The caller keeps ownership of d and closes it after Close.
 func Open(c Config, d *sql.DB, mods ...Module) (*App, error) {
-	// The audio tables and queries exist for SQLite only so far.
-	if db.DialectOf(d) != db.SQLite {
-		return nil, errors.New("music, audiobooks and podcasts need the SQLite database for now: unset NEPTONE_CONFIG to run without them on PostgreSQL")
-	}
 	l, e := acquire(c.StateDir)
 	if e != nil {
 		return nil, e
@@ -154,6 +150,18 @@ func (a *App) Close() {
 
 // Read is the database for reads outside a transaction.
 func (a *App) Read() *sql.DB { return a.db }
+
+// ReadTx begins a read-only transaction whose statements all see one
+// state of the database: a page and the cursor read beside it belong
+// together. SQLite's read transactions are snapshots already; PostgreSQL
+// needs REPEATABLE READ for it.
+func (a *App) ReadTx(ctx context.Context) (*sql.Tx, error) {
+	opts := &sql.TxOptions{ReadOnly: true}
+	if db.DialectOf(a.db) == db.Postgres {
+		opts.Isolation = sql.LevelRepeatableRead
+	}
+	return a.db.BeginTx(ctx, opts)
+}
 
 // Write runs fn in the server's one write transaction at a time (db.Tx):
 // never call Write, or anything that writes, inside fn.

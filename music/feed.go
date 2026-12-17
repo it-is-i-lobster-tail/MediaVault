@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
+	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 )
 
 // The change feed. A cursor records the log position S processed for the
@@ -212,7 +213,7 @@ func (m *Module) resolve(ctx context.Context, q querier, p core.Principal, kind 
 // ChangesSince implements core.ChangeFeed for artists, albums, genres,
 // music tracks, and the caller's playlists and favourites.
 func (m *Module) ChangesSince(ctx context.Context, p core.Principal, raw string, limit int) ([]core.Change, string, bool, error) {
-	tx, e := m.app.Read().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, e := m.app.ReadTx(ctx)
 	if e != nil {
 		return nil, "", false, e
 	}
@@ -391,7 +392,17 @@ func (m *Module) Search(ctx context.Context, p core.Principal, q string, limit i
 		order = ""
 	}
 	for _, kind := range []string{"artist", "album", "music_track"} {
-		rows, e := m.app.Read().QueryContext(ctx, "SELECT id FROM music_search WHERE music_search MATCH ?"+order+" LIMIT ?", `kind:"`+kind+`" AND `+term, limit*4)
+		query, args := "SELECT id FROM music_search WHERE music_search MATCH ?"+order+" LIMIT ?", []any{`kind:"` + kind + `" AND ` + term, limit * 4}
+		if db.DialectOf(m.app.Read()) == db.Postgres {
+			// The same search over the tsvector PostgreSQL keeps.
+			cond, rank, condArgs, rankArgs := m.app.SearchMatch("music_search", "music_search", q)
+			query, args = "SELECT id FROM music_search WHERE kind=? AND "+cond, append([]any{kind}, condArgs...)
+			if order != "" {
+				query, args = query+" ORDER BY "+rank+",id", append(args, rankArgs...)
+			}
+			query, args = query+" LIMIT ?", append(args, limit*4)
+		}
+		rows, e := m.app.Read().QueryContext(ctx, query, args...)
 		if e != nil {
 			return nil, e
 		}
@@ -434,14 +445,14 @@ func (m *Module) Search(ctx context.Context, p core.Principal, q string, limit i
 	// Genres and the caller's own playlists match by case-insensitive
 	// substring; they are few.
 	like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(strings.ToLower(q)) + "%"
-	gs, e := loadGenres(ctx, m.app.Read(), `AND lower(ge.name) LIKE ?3 ESCAPE '\' ORDER BY ge.name COLLATE NOCASE,ge.id LIMIT ?4`, p.AccountID, "", like, limit)
+	gs, e := loadGenres(ctx, m.app.Read(), `AND lower(ge.name) LIKE ?3 ESCAPE '\' ORDER BY lower(ge.name),ge.id LIMIT ?4`, p.AccountID, "", like, limit)
 	if e != nil {
 		return nil, e
 	}
 	for _, g := range gs {
 		out = append(out, core.SearchHit{Kind: "genre", ID: g.ID, Title: g.Name, Item: wrapGenre(g)})
 	}
-	rows, e := m.app.Read().QueryContext(ctx, "SELECT "+playlistCols+` FROM music_playlists p WHERE p.account_id=? AND lower(p.name) LIKE ? ESCAPE '\' ORDER BY p.name COLLATE NOCASE,p.id LIMIT ?`, p.AccountID, like, limit)
+	rows, e := m.app.Read().QueryContext(ctx, "SELECT "+playlistCols+` FROM music_playlists p WHERE p.account_id=? AND lower(p.name) LIKE ? ESCAPE '\' ORDER BY lower(p.name),p.id LIMIT ?`, p.AccountID, like, limit)
 	if e != nil {
 		return nil, e
 	}

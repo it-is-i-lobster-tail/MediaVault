@@ -18,6 +18,7 @@ func TestRewrite(t *testing.T) {
 		{`SELECT ?`, `SELECT $1`, bindPlan{{pos: 1}}},
 		{`SELECT ?, ?`, `SELECT $1, $2`, bindPlan{{pos: 1}, {pos: 2}}},
 		{`UPDATE t SET a = ?1 WHERE b = ?2 AND c = ?1`, `UPDATE t SET a = $1 WHERE b = $2 AND c = $1`, bindPlan{{pos: 1}, {pos: 2}}},
+		{`SELECT a = ?1, b = ?1, c IN (?, ?)`, `SELECT a = $1, b = $1, c IN ($2, $3)`, bindPlan{{pos: 1}, {pos: 2}, {pos: 3}}},
 		{`SELECT @a, @b, @a`, `SELECT $1, $2, $1`, bindPlan{{name: "a"}, {name: "b"}}},
 		{`SELECT '?', "?", ? -- ?
 /* ? @x */ FROM t`, `SELECT '?', "?", $1 -- ?

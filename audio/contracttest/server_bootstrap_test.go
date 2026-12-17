@@ -69,7 +69,7 @@ func startServerWith(t *testing.T, tune func(c *server.Config, d string)) *fixtu
 	if tune != nil {
 		tune(&c, d)
 	}
-	database, e := db.Open(context.Background(), c.StateDir+"/mediavault.db")
+	database, e := db.OpenTest(context.Background(), c.StateDir+"/mediavault.db")
 	must(t, e)
 	t.Cleanup(func() { database.Close() })
 	a, e := server.Open(c, database)

@@ -83,8 +83,9 @@ func (m *Module) books(w http.ResponseWriter, r *http.Request, p principal) erro
  WHERE g.account_id=? AND b.id>? AND (?='' OR b.library_id=?)`
 	args := []any{p.AccountID, cursor, lib, lib}
 	if strings.TrimSpace(q) != "" {
-		query += ` AND b.id IN (SELECT id FROM book_search WHERE book_search MATCH ?)`
-		args = append(args, `"`+strings.ReplaceAll(q, `"`, `""`)+`"*`)
+		cond, _, condArgs, _ := m.app.SearchMatch("book_search", "book_search", q)
+		query += ` AND b.id IN (SELECT id FROM book_search WHERE ` + cond + `)`
+		args = append(args, condArgs...)
 	}
 	query += " ORDER BY b.id LIMIT ?"
 	rows, e := m.app.Read().QueryContext(r.Context(), query, append(args, lim+1)...)
@@ -113,7 +114,7 @@ func (m *Module) books(w http.ResponseWriter, r *http.Request, p principal) erro
 }
 func (m *Module) book(w http.ResponseWriter, r *http.Request, p principal) error {
 	ctx := r.Context()
-	tx, e := m.app.Read().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, e := m.app.ReadTx(ctx)
 	if e != nil {
 		return e
 	}

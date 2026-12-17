@@ -65,21 +65,7 @@ func Copy(ctx context.Context, src Querier, from Dialect, dst *sql.DB) (CopyResu
 	if err != nil {
 		return res, err
 	}
-	// The music, audiobook and podcast tables exist only in the SQLite
-	// schema so far: the copy carries the tables both sides have, and
-	// refuses a source whose audio side is in use rather than drop its rows.
-	inSrc, err := listTables(ctx, src, from)
-	if err != nil {
-		return res, err
-	}
-	if from == SQLite && to == Postgres && slices.Contains(inSrc, "audio_libraries") {
-		if n, err := tableRows(ctx, src, "audio_libraries"); err != nil {
-			return res, err
-		} else if n != 0 {
-			return res, errors.New("db: copy: the source holds music, audiobook or podcast libraries, which a PostgreSQL database cannot hold yet")
-		}
-	}
-	tables = slices.DeleteFunc(tables, func(t string) bool { return !slices.Contains(inSrc, t) })
+	bothSQLite := from == SQLite && to == SQLite
 	err = Tx(ctx, dst, func(tx *sql.Tx) error {
 		if to == SQLite {
 			// The tables are copied in name order, children before their
@@ -106,7 +92,20 @@ func Copy(ctx context.Context, src Querier, from Dialect, dst *sql.DB) (CopyResu
 					return err
 				}
 			}
-			cols, err := tableColumns(ctx, tx, to, t)
+			if t == "music_search_rows" && !bothSQLite {
+				// The map from music's search rows to FTS5 rowids: PostgreSQL
+				// has no use for it, and a SQLite copy of a PostgreSQL
+				// database numbers its rows afresh.
+				if to == SQLite {
+					r, err := tx.ExecContext(ctx, `INSERT INTO music_search_rows SELECT kind, id, rowid FROM music_search`)
+					if err != nil {
+						return fmt.Errorf("db: copy %s: %w", t, err)
+					}
+					res.Rows[t], _ = r.RowsAffected()
+				}
+				continue
+			}
+			cols, err := tableColumns(ctx, tx, to, t, bothSQLite)
 			if err != nil {
 				return err
 			}
@@ -127,6 +126,9 @@ func Copy(ctx context.Context, src Querier, from Dialect, dst *sql.DB) (CopyResu
 		return res, err
 	}
 	for _, t := range tables {
+		if t == "music_search_rows" && !bothSQLite {
+			continue
+		}
 		want, err := tableRows(ctx, src, t)
 		if err != nil {
 			return res, fmt.Errorf("db: copy: count the source's %s: %w", t, err)
@@ -169,7 +171,8 @@ func listTables(ctx context.Context, d Querier, dialect Dialect) ([]string, erro
   AND name NOT LIKE 'sqlite\_%' ESCAPE '\' AND name NOT IN ('book_search', 'podcast_search') ORDER BY name`
 	if dialect == Postgres {
 		q = `SELECT table_name FROM information_schema.tables
-WHERE table_schema = current_schema() AND table_type = 'BASE TABLE' ORDER BY table_name`
+WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'
+  AND table_name NOT IN ('book_search', 'podcast_search') ORDER BY table_name`
 	}
 	rows, err := d.QueryContext(ctx, q)
 	if err != nil {
@@ -196,8 +199,9 @@ var seeded = []string{"schema_migrations", "book_changes_feed", "podcast_changes
 
 // tableColumns lists t's columns in d as the copy addresses them: on
 // search_index, the FTS5 table's rowid first and Postgres's terms left out
-// (computed from the text).
-func tableColumns(ctx context.Context, d Querier, dialect Dialect, t string) ([]string, error) {
+// (computed from the text); on music_search likewise, the rowid only
+// between two SQLite files.
+func tableColumns(ctx context.Context, d Querier, dialect Dialect, t string, bothSQLite bool) ([]string, error) {
 	var q string
 	var args []any
 	if dialect == Postgres {
@@ -220,7 +224,7 @@ WHERE table_schema = current_schema() AND table_name = ? ORDER BY ordinal_positi
 		if err := rows.Scan(&c); err != nil {
 			return nil, err
 		}
-		if t == "search_index" && (c == "terms" || c == "rowid") {
+		if (t == "search_index" && (c == "terms" || c == "rowid")) || (t == "music_search" && c == "terms") {
 			continue
 		}
 		cols = append(cols, c)
@@ -231,8 +235,9 @@ WHERE table_schema = current_schema() AND table_name = ? ORDER BY ordinal_positi
 	if len(cols) == 0 {
 		return nil, fmt.Errorf("db: table %s has no columns", t)
 	}
-	// music_search_rows refers to music_search's rows by rowid.
-	if t == "search_index" || t == "music_search" {
+	// music_search_rows refers to music_search's rows by rowid, between two
+	// SQLite files; PostgreSQL computes music_search's terms by trigger.
+	if t == "search_index" || (t == "music_search" && bothSQLite) {
 		cols = append([]string{"rowid"}, cols...)
 	}
 	return cols, nil

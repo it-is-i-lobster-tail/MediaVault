@@ -869,11 +869,16 @@ func TestDurableJobAdmissionAndPromotion(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec("CREATE TRIGGER fail_enqueue BEFORE INSERT ON transcode_jobs BEGIN SELECT RAISE(ABORT, 'journal unavailable'); END")
+	create, drop := coretest.FailingTrigger(coretest.DB(f.app.C), "fail_enqueue", "BEFORE INSERT ON transcode_jobs", "", "journal unavailable")
+	for _, q := range create {
+		exec(q)
+	}
 	if _, err := submit(0, audiotranscode.PriorityDownload); err == nil {
 		t.Fatal("admitted undurable job")
 	}
-	exec("DROP TRIGGER fail_enqueue")
+	for _, q := range drop {
+		exec(q)
+	}
 	first, err := submit(0, audiotranscode.PriorityDownload)
 	if err != nil {
 		t.Fatal(err)

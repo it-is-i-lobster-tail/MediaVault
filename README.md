@@ -48,9 +48,9 @@ CUEMARKD_APPLE_APP_IDS=TEAMID.<cuemark bundle id>,TEAMID.<neptone bundle id>
 It reads the video settings (`CUEMARKD_*`, including `CUEMARKD_LISTEN`
 and `CUEMARKD_TRUSTED_PROXIES`) and, when `NEPTONE_CONFIG` names one, the
 audio configuration file; without it `/v1` answers 404. Everything is in
-one database with one set of users and devices. Music, audiobooks and
-podcasts need SQLite for now (`audio/docs/storage.md`); libraries and
-library access are still two sets, video's and audio's.
+one database, SQLite or PostgreSQL 18, with one set of users and devices
+(`audio/docs/storage.md`); libraries and library access are still two
+sets, video's and audio's.
 
 ## Build and test
 

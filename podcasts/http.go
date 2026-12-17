@@ -337,8 +337,8 @@ func (m *Module) podState(w http.ResponseWriter, r *http.Request, p principal) e
 				return problem{Status: 409, Code: "pin_limit"}
 			}
 		}
-		if _, e := tx.ExecContext(ctx, `INSERT INTO podcast_states(account,episode,read,pin,played,played_at) VALUES(?,?,coalesce(?,0),coalesce(?,0),coalesce(?,0),CASE WHEN ? THEN ? ELSE 0 END)
-  ON CONFLICT(account,episode) DO UPDATE SET read=coalesce(?,podcast_states.read),pin=coalesce(?,podcast_states.pin),played=coalesce(?,podcast_states.played),played_at=CASE WHEN ? IS NULL THEN podcast_states.played_at WHEN ? THEN ? ELSE 0 END`,
+		if _, e := tx.ExecContext(ctx, `INSERT INTO podcast_states(account,episode,read,pin,played,played_at) VALUES(?,?,coalesce(?,0),coalesce(?,0),coalesce(?,0),CASE WHEN CAST(? AS INTEGER)=1 THEN CAST(? AS INTEGER) ELSE 0 END)
+  ON CONFLICT(account,episode) DO UPDATE SET read=coalesce(?,podcast_states.read),pin=coalesce(?,podcast_states.pin),played=coalesce(?,podcast_states.played),played_at=CASE WHEN CAST(? AS INTEGER) IS NULL THEN podcast_states.played_at WHEN CAST(? AS INTEGER)=1 THEN CAST(? AS INTEGER) ELSE 0 END`,
 			p.AccountID, ep, patch.Read, patch.Pin, patch.Completed, patch.Completed, time.Now().Unix(), patch.Read, patch.Pin, patch.Completed, patch.Completed, patch.Completed, time.Now().Unix()); e != nil {
 			return e
 		}
@@ -486,7 +486,7 @@ func readQueue(ctx context.Context, tx core.RowQueries, account string) (podQueu
 func (m *Module) podQueue(w http.ResponseWriter, r *http.Request, p principal) error {
 	ctx := r.Context()
 	if r.Method == "GET" {
-		tx, e := m.app.Read().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+		tx, e := m.app.ReadTx(ctx)
 		if e != nil {
 			return e
 		}

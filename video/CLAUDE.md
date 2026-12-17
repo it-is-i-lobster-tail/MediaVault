@@ -95,7 +95,9 @@ Build tools are `tool` lines in go.mod and run as `go tool sqlc`,
   the connector in `core/db/postgres.go` rewrites only spelling (`?`,
   `?NNN`, `@name` to `$N`; `INTEGER` to `BIGINT`; `BLOB` to `BYTEA`;
   `x'..'` blob literals; `json_each` to `cm_json_each`) and maps booleans
-  in results to 0/1. Write queries both databases read the same way:
+  in results to 0/1; parameters are numbered as SQLite numbers them (a
+  plain `?` after `?1` is argument 2) and a pointer argument is its value
+  or NULL. Write queries both databases read the same way:
   `ON CONFLICT DO NOTHING`, not `INSERT OR IGNORE`; `CASE`, not scalar
   `MAX(a, b)`; `COUNT(col)` or `CASE`, not arithmetic on comparisons;
   `CAST(param AS INTEGER)` where a bare parameter's type is ambiguous;

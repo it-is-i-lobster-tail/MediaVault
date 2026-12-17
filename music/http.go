@@ -191,7 +191,8 @@ func (l *listQuery) randomPage(ctx context.Context, q querier, query string, arg
 }
 
 // page builds the ORDER BY and keyset condition. exprs maps a sort name to
-// its SQL key; text keys compare case-insensitively.
+// its SQL key; text keys compare case-insensitively (lower(), which
+// folds ASCII only on both databases, compared by byte).
 func (l *listQuery) page(idCol string, exprs map[string]string, text map[string]bool) (string, error) {
 	if l.sort == "random" {
 		// Ordered and paged by randomPage.
@@ -203,7 +204,7 @@ func (l *listQuery) page(idCol string, exprs map[string]string, text map[string]
 	}
 	expr := exprs[l.sort]
 	if text[l.sort] {
-		expr += " COLLATE NOCASE"
+		expr = "lower(" + expr + ")"
 	}
 	dir, cmp := "ASC", ">"
 	if l.desc {
@@ -226,8 +227,8 @@ func (l *listQuery) page(idCol string, exprs map[string]string, text map[string]
 		}
 		rhs := "?"
 		if text[l.sort] {
-			// PostgreSQL folds the indexed text expression explicitly.
-			// Fold its cursor key too, or uppercase pages repeat.
+			// The sort key is folded, so its cursor key is too, or
+			// uppercase pages repeat.
 			rhs = "lower(?)"
 		}
 		l.where("("+expr+","+idCol+")"+cmp+"("+rhs+",?)", key, l.after.ID)
@@ -305,7 +306,7 @@ func (m *Module) tracks(w http.ResponseWriter, r *http.Request, p core.Principal
 	if v, ok, e := l.boolParam("favourite"); e != nil {
 		return e
 	} else if ok {
-		l.where("EXISTS(SELECT 1 FROM music_favourites f WHERE f.account_id=? AND f.kind='music_track' AND f.item_id=t.id)=?", p.AccountID, v)
+		l.where("CASE WHEN EXISTS(SELECT 1 FROM music_favourites f WHERE f.account_id=? AND f.kind='music_track' AND f.item_id=t.id) THEN 1 ELSE 0 END=?", p.AccountID, v)
 	}
 	exprs := map[string]string{"title": "t.sort_title", "name": "t.sort_title", "artist": "t.artist_sort", "album": "al.sort_title", "year": "t.year", "added": "t.added_ns"}
 	tail, e := l.page("t.id", exprs, map[string]bool{"title": true, "name": true, "artist": true, "album": true})
@@ -480,7 +481,7 @@ func (m *Module) albums(w http.ResponseWriter, r *http.Request, p core.Principal
 	if v, ok, e := l.boolParam("favourite"); e != nil {
 		return e
 	} else if ok {
-		l.where("EXISTS(SELECT 1 FROM music_favourites f WHERE f.account_id=? AND f.kind='album' AND f.item_id=al.id)=?", p.AccountID, v)
+		l.where("CASE WHEN EXISTS(SELECT 1 FROM music_favourites f WHERE f.account_id=? AND f.kind='album' AND f.item_id=al.id) THEN 1 ELSE 0 END=?", p.AccountID, v)
 	}
 	if v, ok, e := l.boolParam("compilation"); e != nil {
 		return e
@@ -531,7 +532,7 @@ func (m *Module) album(w http.ResponseWriter, r *http.Request, p core.Principal)
 		return core.ErrNotFound
 	}
 	ctx := r.Context()
-	tx, e := m.app.Read().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, e := m.app.ReadTx(ctx)
 	if e != nil {
 		return e
 	}
@@ -573,7 +574,7 @@ func (m *Module) artists(w http.ResponseWriter, r *http.Request, p core.Principa
 	if v, ok, e := l.boolParam("favourite"); e != nil {
 		return e
 	} else if ok {
-		l.where("EXISTS(SELECT 1 FROM music_favourites f WHERE f.account_id=?1 AND f.kind='artist' AND f.item_id=a.id)=?", v)
+		l.where("CASE WHEN EXISTS(SELECT 1 FROM music_favourites f WHERE f.account_id=?1 AND f.kind='artist' AND f.item_id=a.id) THEN 1 ELSE 0 END=?", v)
 	}
 	switch l.q.Get("role") {
 	case "", "any":
@@ -618,7 +619,7 @@ func (m *Module) artist(w http.ResponseWriter, r *http.Request, p core.Principal
 		return core.ErrNotFound
 	}
 	ctx := r.Context()
-	tx, e := m.app.Read().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, e := m.app.ReadTx(ctx)
 	if e != nil {
 		return e
 	}
@@ -630,12 +631,12 @@ func (m *Module) artist(w http.ResponseWriter, r *http.Request, p core.Principal
 	if len(as) == 0 {
 		return sql.ErrNoRows
 	}
-	own, e := loadAlbums(ctx, tx, "WHERE al.artist_id=? AND al.available=1 ORDER BY al.year,al.sort_title COLLATE NOCASE,al.id", p.AccountID, id)
+	own, e := loadAlbums(ctx, tx, "WHERE al.artist_id=? AND al.available=1 ORDER BY al.year,lower(al.sort_title),al.id", p.AccountID, id)
 	if e != nil {
 		return e
 	}
 	appears, e := loadAlbums(ctx, tx, `WHERE al.artist_id<>? AND al.available=1 AND EXISTS(SELECT 1 FROM music_tracks t JOIN music_track_artists ta ON ta.track_id=t.id
- WHERE t.album_id=al.id AND t.available=1 AND ta.artist_id=?) ORDER BY al.year,al.sort_title COLLATE NOCASE,al.id`, p.AccountID, id, id)
+ WHERE t.album_id=al.id AND t.available=1 AND ta.artist_id=?) ORDER BY al.year,lower(al.sort_title),al.id`, p.AccountID, id, id)
 	if e != nil {
 		return e
 	}

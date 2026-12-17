@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"testing"
 	"time"
+
+	"github.com/it-is-i-lobster-tail/mediavault/audio/core/coretest"
 )
 
 // Reproduce a lost response in a private test fixture. A SQLite trigger models a
@@ -28,8 +30,11 @@ func TestPlaylistCreationReceiptIsAtomic(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			create, drop := coretest.FailingTrigger(l.f.DB, "qa_receipt", "BEFORE UPDATE OF status ON idempotency", "NEW.status>0", "simulated storage error")
 			if interrupted {
-				exec("CREATE TRIGGER qa_receipt BEFORE UPDATE OF status ON idempotency WHEN NEW.status>0 BEGIN SELECT RAISE(ABORT,'simulated storage error'); END")
+				for _, q := range create {
+					exec(q)
+				}
 			}
 			send := func() int { return l.do(l.alice, "POST", "/v1/me/playlists", `{"name":"Receipt test"}`, header).Code }
 			first := send()
@@ -37,7 +42,9 @@ func TestPlaylistCreationReceiptIsAtomic(t *testing.T) {
 				t.Fatalf("first status %d", first)
 			}
 			if interrupted {
-				exec("DROP TRIGGER qa_receipt")
+				for _, q := range drop {
+					exec(q)
+				}
 			}
 			// End the normal one-minute wait without altering the stored result or playlist.
 			exec("UPDATE idempotency SET created_ns=? WHERE key=?", time.Now().Add(-2*time.Minute).UnixNano(), key)
