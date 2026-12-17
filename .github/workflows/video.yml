@@ -242,8 +242,8 @@ jobs:
     # The chart: helm lint, golden renders and kubeconform
     # (deploy/test/render), then deploy/test/kind.sh on a kind cluster under
     # the restricted Pod Security Standard: install of the previous release
-    # (the merge base with main), smoke, upgrade to this commit, smoke again
-    # with the data checked, isolation probes, a backup. helm, kubectl and
+    # (the newest v* tag; this commit until one exists), smoke, upgrade to
+    # this commit, smoke again with the data checked, isolation probes, a backup. helm, kubectl and
     # kind come from the cuemarkd-k8s-tools image, not the runner's, so the
     # renders match the goldens (Helm 4) and a local run uses the same
     # versions. The images are built here with the images job's cache.
@@ -252,7 +252,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The merge base with main is the "previous release".
+          # The newest v* tag is the "previous release".
           fetch-depth: 0
       - name: Go version from go.mod
         id: go

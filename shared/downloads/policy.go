@@ -57,11 +57,7 @@ func (m *Module) startPolicy() error {
 	m.policy.done = make(chan struct{})
 	go func() {
 		defer close(m.policy.done)
-		interval := time.Minute
-		if m.svc.Replicated() {
-			interval = 10 * time.Second
-		}
-		tick := time.NewTicker(interval)
+		tick := time.NewTicker(time.Minute)
 		defer tick.Stop()
 		for {
 			select {
@@ -69,11 +65,6 @@ func (m *Module) startPolicy() error {
 				return
 			case <-tick.C:
 				m.policy.mu.Lock()
-				if m.svc.Replicated() {
-					if err := m.refreshPolicy(ctx); err != nil && ctx.Err() == nil {
-						m.app.Log.Warn("transcode_policy_refresh", "error", err)
-					}
-				}
 				m.svc.Cache.Sweep()
 				m.policy.mu.Unlock()
 			}

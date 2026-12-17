@@ -20,7 +20,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/audio/core/coretest"
 )
 
-// fake is a minimal module: one table, a listener route, an admin route, a
+// fake is a minimal module: a listener route, an admin route, a
 // ranged audio route over a file in the demo library, and a bookmark provider.
 type fake struct {
 	app      *core.App
@@ -30,17 +30,14 @@ type fake struct {
 	got      []string
 }
 
-func (f *fake) Name() string { return f.name }
-func (f *fake) Migrations() []core.Migration {
-	return []core.Migration{{Version: 1, Name: "t", SQL: "CREATE TABLE " + f.name + "_t(x)"}}
-}
+func (f *fake) Name() string           { return f.name }
 func (f *fake) Open(a *core.App) error { f.app = a; return nil }
 func (f *fake) Register(r *core.Router) {
 	if f.name != "fake" {
 		return
 	}
 	r.Handle("GET", "/fake", core.Listener, func(w http.ResponseWriter, r *http.Request, p core.Principal) error {
-		core.JSON(w, 200, map[string]string{"account": p.AccountID, "role": p.Role})
+		core.JSON(w, 200, map[string]any{"account": p.AccountID, "admin": p.Admin})
 		return nil
 	})
 	r.Handle("GET", "/fake/panic", core.Listener, func(w http.ResponseWriter, r *http.Request, p core.Principal) error {
@@ -107,18 +104,14 @@ func newHarness(t *testing.T) harness {
 	if e := os.WriteFile(filepath.Join(x.Config.Libraries["demo"], "a.mp3"), []byte("0123456789"), 0600); e != nil {
 		t.Fatal(e)
 	}
-	x.h = x.App.Handler()
+	x.h = x.Handler()
 	return x
 }
 
 func TestAuthMiddleware(t *testing.T) {
 	x := newHarness(t)
 	listener, _ := x.Enroll(t, x.h, "listener", "listener")
-	stranger, _ := coretest.Device(t, "stranger")
-	expired := *x.Cert
-	expired.NotAfter = time.Now().Add(-time.Minute)
-	twoURIs := *x.Cert
-	twoURIs.URIs = append(append(twoURIs.URIs[:0:0], x.Cert.URIs...), x.Cert.URIs...)
+	stranger := &coretest.Caller{Token: "token-nobody-holds"}
 	for _, tc := range []struct {
 		name       string
 		req        *http.Request
@@ -126,21 +119,16 @@ func TestAuthMiddleware(t *testing.T) {
 		body       string
 		deniedStep uint64
 	}{
-		{"no TLS", coretest.Request(nil, "GET", "/v1/fake", "", nil), 401, "device_required", 1},
-		{"unverified chain", func() *http.Request {
-			r := coretest.Request(x.Cert, "GET", "/v1/fake", "", nil)
-			r.TLS.VerifiedChains = nil
-			return r
-		}(), 401, "device_required", 1},
-		{"expired leaf", coretest.Request(&expired, "GET", "/v1/fake", "", nil), 403, "device_expired", 1},
-		{"two URIs", coretest.Request(&twoURIs, "GET", "/v1/fake", "", nil), 403, "device_denied", 1},
-		{"unenrolled key", coretest.Request(stranger, "GET", "/v1/fake", "", nil), 403, "device_denied", 1},
-		{"listener on admin route", coretest.Request(listener, "GET", "/v1/admin/fake", "", nil), 403, "operator_required", 1},
-		{"listener on core admin route", coretest.Request(listener, "GET", "/v1/admin/metrics", "", nil), 403, "operator_required", 1},
-		{"listener ok", coretest.Request(listener, "GET", "/v1/fake", "", nil), 200, `"role":"listener"`, 0},
-		{"operator on admin", coretest.Request(x.Cert, "GET", "/v1/admin/fake", "", nil), 204, "", 0},
-		{"unknown route", coretest.Request(x.Cert, "GET", "/v1/nothing", "", nil), 404, "not_found", 0},
-		{"oversized query", coretest.Request(x.Cert, "GET", "/v1/fake?"+strings.Repeat("a", 2049), "", nil), 400, "invalid_request", 0},
+		{"no token", coretest.Request(nil, "GET", "/v1/fake", "", nil), 401, "unauthenticated", 1},
+		{"not a bearer token", coretest.Request(nil, "GET", "/v1/fake", "", map[string]string{"Authorization": "Basic " + listener.Token}), 401, "unauthenticated", 1},
+		{"unknown token", coretest.Request(stranger, "GET", "/v1/fake", "", nil), 401, "unauthenticated", 1},
+		{"listener on admin route", coretest.Request(listener, "GET", "/v1/admin/fake", "", nil), 403, "forbidden", 1},
+		{"listener on core admin route", coretest.Request(listener, "GET", "/v1/admin/metrics", "", nil), 403, "forbidden", 1},
+		{"listener ok", coretest.Request(listener, "GET", "/v1/fake", "", nil), 200, `"admin":false`, 0},
+		{"admin on a listener route", coretest.Request(x.Admin, "GET", "/v1/fake", "", nil), 200, `"admin":true`, 0},
+		{"admin on admin", coretest.Request(x.Admin, "GET", "/v1/admin/fake", "", nil), 204, "", 0},
+		{"unknown route", coretest.Request(x.Admin, "GET", "/v1/nothing", "", nil), 404, "not_found", 0},
+		{"oversized query", coretest.Request(x.Admin, "GET", "/v1/fake?"+strings.Repeat("a", 2049), "", nil), 400, "invalid_request", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			before := x.App.Metrics.Denied.Load()
@@ -161,7 +149,7 @@ func TestAuthMiddleware(t *testing.T) {
 func TestRateLimitPerDevice(t *testing.T) {
 	x := newHarness(t)
 	listener, _ := x.Enroll(t, x.h, "listener", "listener")
-	for i := 0; i < 599; i++ { // the enroll call used one operator request
+	for i := 0; i < 600; i++ {
 		if w := x.Req(x.h, "GET", "/v1/fake", "", nil); w.Code != 200 {
 			t.Fatalf("request %d: %d", i, w.Code)
 		}
@@ -342,16 +330,24 @@ func TestHandlerPanicIsRecovered(t *testing.T) {
 	}
 }
 
-func TestPrincipalIsRecheckedOnRevocation(t *testing.T) {
+func TestSignedOutDeviceIsRefused(t *testing.T) {
 	x := newHarness(t)
 	listener, did := x.Enroll(t, x.h, "listener", "listener")
-	if w := x.Req(x.h, "DELETE", "/v1/admin/devices/"+did, "", nil); w.Code != 200 {
-		t.Fatal(w.Code)
+	p := core.Principal{DeviceID: did, AccountID: "listener", Expiry: time.Now().Add(time.Hour)}
+	if e := core.Alive(t.Context(), x.App.Read(), p); e != nil {
+		t.Fatalf("Alive refused a signed-in device: %v", e)
 	}
-	if w := coretest.Serve(x.h, coretest.Request(listener, "GET", "/v1/fake", "", nil)); w.Code != 403 {
-		t.Fatalf("revoked device allowed: %d", w.Code)
+	x.SignOut(t, listener)
+	if w := coretest.Serve(x.h, coretest.Request(listener, "GET", "/v1/fake", "", nil)); w.Code != 401 {
+		t.Fatalf("signed-out device allowed: %d", w.Code)
 	}
-	if e := core.Alive(t.Context(), x.App.Read(), core.Principal{DeviceID: did, AccountID: "listener", Expiry: time.Now().Add(time.Hour)}); e == nil {
-		t.Fatal("Alive accepted a revoked device")
+	if e := core.Alive(t.Context(), x.App.Read(), p); e == nil {
+		t.Fatal("Alive accepted a signed-out device")
+	}
+	if _, e := x.DB.ExecContext(t.Context(), `UPDATE users SET disabled=1 WHERE id='admin'`); e != nil {
+		t.Fatal(e)
+	}
+	if e := core.Alive(t.Context(), x.App.Read(), core.Principal{DeviceID: x.Admin.DeviceID, AccountID: "admin", Expiry: time.Now().Add(time.Hour)}); e == nil {
+		t.Fatal("Alive accepted a disabled user")
 	}
 }

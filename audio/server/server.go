@@ -1,12 +1,16 @@
-// Package server is the composition root: it builds the shared core with the
-// audiobook, podcast and music modules for each API process.
+// Package server composes music, audiobooks and podcasts over the shared
+// audio core for the MediaVault server.
 package server
 
 import (
 	"context"
+	"database/sql"
+	"errors"
+	"log/slog"
+	"os"
+	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
-	"github.com/it-is-i-lobster-tail/mediavault/audio/enroll"
 	"github.com/it-is-i-lobster-tail/mediavault/audiobooks"
 	"github.com/it-is-i-lobster-tail/mediavault/music"
 	"github.com/it-is-i-lobster-tail/mediavault/podcasts"
@@ -17,21 +21,17 @@ type (
 	Config          = core.Config
 	PodcastConfig   = core.PodcastConfig
 	PodcastSource   = core.PodcastSource
-	Enrollment      = core.Enrollment
 	TranscodeConfig = core.TranscodeConfig
-	// EnrollmentConfig configures the enrollment listener and online issuing.
-	EnrollmentConfig = core.EnrollmentConfig
 )
 
-// App is the core with the registered modules. Handler, Backup, Healthy,
-// Close and the other core methods are promoted.
+// App is the core with the registered modules. Handler, Healthy, Close and
+// the other core methods are promoted.
 type App struct {
 	*core.App
 	Audiobooks *audiobook.Module
 	Podcasts   *podcast.Module
 	Music      *music.Module
 	Downloads  *downloads.Module
-	Enroll     *enroll.Module
 }
 
 type modules struct {
@@ -39,40 +39,70 @@ type modules struct {
 	podcasts   *podcast.Module
 	music      *music.Module
 	downloads  *downloads.Module
-	enroll     *enroll.Module
 }
 
 func newModules() modules {
-	return modules{audiobook.New(), podcast.New(), music.New(), downloads.New(), enroll.New()}
+	return modules{audiobook.New(), podcast.New(), music.New(), downloads.New()}
 }
 
-// list is the registration order: it fixes migration order and the order in
-// which shared providers (continue, bookmarks) are consulted. Downloads comes
-// after the media modules: it depends on them only through core's dispatch.
+// list is the registration order: the order in which shared providers
+// (continue, bookmarks) are consulted. Downloads comes after the media
+// modules: it depends on them only through core's dispatch.
 func (m modules) list() []core.Module {
-	return []core.Module{m.audiobooks, m.podcasts, m.music, m.downloads, m.enroll}
+	return []core.Module{m.audiobooks, m.podcasts, m.music, m.downloads}
 }
 
 // Modules returns fresh instances of every module in registration order.
 func Modules() []core.Module { return newModules().list() }
 
+// LoadConfig reads and validates the configuration file.
 func LoadConfig(path string) (Config, error) { return core.LoadConfig(path) }
-func Initialize(c Config) error              { return core.Initialize(c, Modules()...) }
 
-func Open(c Config) (*App, error) {
+// Open attaches music, audiobooks and podcasts to d, the server's
+// database. The caller closes the App before d.
+func Open(c Config, d *sql.DB) (*App, error) {
 	m := newModules()
-	a, e := core.Open(c, m.list()...)
+	a, e := core.Open(c, d, m.list()...)
 	if e != nil {
 		return nil, e
 	}
-	return &App{a, m.audiobooks, m.podcasts, m.music, m.downloads, m.enroll}, nil
-}
-func ApproveRemoval(c Config, library, digest string) error {
-	return core.ApproveRemoval(c, library, digest, Modules()...)
-}
-func RecoverOperator(c Config, enrollmentPath string) error {
-	return core.RecoverOperator(c, enrollmentPath, Modules()...)
+	return &App{a, m.audiobooks, m.podcasts, m.music, m.downloads}, nil
 }
 
 // ImportPodcasts runs podcast report ingestion (a no-op without podcasts).
 func (a *App) ImportPodcasts(ctx context.Context) error { return a.Podcasts.ImportPodcasts(ctx) }
+
+// Run imports published library manifests and podcast reports once a
+// minute until ctx ends.
+func (a *App) Run(ctx context.Context) {
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	for {
+		for lib, root := range a.C.Libraries {
+			if root == "" {
+				continue
+			}
+			if ctx.Err() != nil {
+				return
+			}
+			scanCtx, cancel := context.WithTimeout(ctx, 15*time.Minute)
+			e := a.Import(scanCtx, lib)
+			cancel()
+			if e != nil && !errors.Is(e, os.ErrNotExist) {
+				slog.Warn("catalog_import_failed", "library_id", lib)
+			}
+		}
+		if a.C.Podcasts != nil {
+			pctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
+			if e := a.ImportPodcasts(pctx); e != nil && ctx.Err() == nil {
+				slog.Warn("podcast_import_failed")
+			}
+			cancel()
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}

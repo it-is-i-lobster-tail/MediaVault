@@ -8,7 +8,7 @@ audio only through core's `MediaResolver` and expand download items through
 `DownloadExpander`, so audiobooks, podcasts and music share one
 implementation.
 
-## Admin console policies
+## Admin policies
 
 Open **Downloads & transcoding → Transcoding & cache settings**. Choose
 **Music**, **Audiobooks** or **Podcasts**. Edits stay in the form when you
@@ -50,15 +50,8 @@ for actual codecs and availability.
 ceiling and local usage. Send the revision and settings to `PUT` on the same
 path. A stale revision returns `409 settings_changed`. Use
 `POST /v1/admin/transcodes/clear` with a JSON body such as
-`{"kind":"podcast"}` or `{"kind":"all"}`. Both operations require operator
-access and write audit records. Settings persist in the catalog and refresh
-on other active replicas every ten seconds. Each replica owns its cache.
-
-SQLite uses the downloads module's version 3 migration. For PostgreSQL
-installations at downloads version 2, back up the database and stop all
-replicas before applying [the offline upgrade](../internal/pgstore/upgrade-transcode-policy.sql)
-as the schema owner. Upgrade all replicas before restarting. New PostgreSQL
-installs already include the table.
+`{"kind":"podcast"}` or `{"kind":"all"}`. Both operations require an admin
+and write audit records.
 
 ## Profiles
 
@@ -225,8 +218,7 @@ Lossy targets are capped at what the encoder accepts for the output channel
 count (libopus: 256 kbps per channel; native AAC: 6144 bits per frame per
 channel), noted `capped_<n>k`; rungs that collapse onto the same bitrate are
 dropped. Mono music offers `320` at 256 kbps; 5.1 is downmixed to stereo. Live and cached streams count toward the core
-stream limits (4 per device, 64 total, `429 stream_limit`), end when the
-certificate expires, and are cut immediately on device revocation or grant
+stream limits (4 per device, 64 total, `429 stream_limit`), and are cut immediately when the device signs out or its grants
 change (the connection is aborted, so a truncated live body never looks
 complete). A live request starts (or joins) background completion of the
 same representation, which keeps running if the listener leaves; the next
@@ -498,10 +490,6 @@ album download at `flac` takes lossy tracks as their `original`.
   described above, live seek accuracy, first bytes on a two-hour source
   (about 40 ms from 0 and 100 ms from 1.5 h), and an end-to-end HTTP
   download and live stream.
-- `scripts/transcode-pilot.sh` (part of `make pilots`): the real API,
-  indexer and production ffmpeg over mTLS with a header-capable client
-  (`media/audiotranscode/pilot`), including a music leg (ladder, no upscale,
-  live seek, album download with bit-exact FLAC-in-MP4).
 - Contract (`audio/contracttest`): every representations, transcoded
   audio, downloads and admin transcodes/downloads operation through its
   success and error statuses, validated against `api/neptone.yaml`.

@@ -225,7 +225,7 @@ func FuzzPlaylistOps(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, ops []byte) {
 		// The request limiter belongs to a handler: a fresh one per input.
-		l.t, l.h = t, l.f.App.Handler()
+		l.t, l.h = t, l.f.Handler()
 		w := l.do(l.alice, "POST", "/v1/me/playlists", `{"name":"fuzz"}`, nil)
 		if w.Code != 201 {
 			t.Fatalf("%d %s", w.Code, w.Body)
@@ -379,7 +379,7 @@ func TestMixedLibrary(t *testing.T) {
 		t.Fatalf("audio %d %s", w.Code, w.Body)
 	}
 	var kind string
-	if e := l.f.App.Read().QueryRow("SELECT count(*) FROM scans").Scan(&kind); e != nil || kind != "0" {
+	if e := l.f.App.Read().QueryRow("SELECT count(*) FROM audio_scans").Scan(&kind); e != nil || kind != "0" {
 		t.Fatalf("music wrote the primary scan row: %v %s", e, kind)
 	}
 }

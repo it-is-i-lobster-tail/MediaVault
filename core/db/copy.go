@@ -65,6 +65,21 @@ func Copy(ctx context.Context, src Querier, from Dialect, dst *sql.DB) (CopyResu
 	if err != nil {
 		return res, err
 	}
+	// The music, audiobook and podcast tables exist only in the SQLite
+	// schema so far: the copy carries the tables both sides have, and
+	// refuses a source whose audio side is in use rather than drop its rows.
+	inSrc, err := listTables(ctx, src, from)
+	if err != nil {
+		return res, err
+	}
+	if from == SQLite && to == Postgres && slices.Contains(inSrc, "audio_libraries") {
+		if n, err := tableRows(ctx, src, "audio_libraries"); err != nil {
+			return res, err
+		} else if n != 0 {
+			return res, errors.New("db: copy: the source holds music, audiobook or podcast libraries, which a PostgreSQL database cannot hold yet")
+		}
+	}
+	tables = slices.DeleteFunc(tables, func(t string) bool { return !slices.Contains(inSrc, t) })
 	err = Tx(ctx, dst, func(tx *sql.Tx) error {
 		if to == SQLite {
 			// The tables are copied in name order, children before their
@@ -80,14 +95,14 @@ func Copy(ctx context.Context, src Querier, from Dialect, dst *sql.DB) (CopyResu
 		for _, t := range tables {
 			if n, err := tableRows(ctx, tx, t); err != nil {
 				return err
-			} else if n != 0 && t != "schema_migrations" {
+			} else if n != 0 && !slices.Contains(seeded, t) {
 				return fmt.Errorf("db: copy: the destination table %s is not empty", t)
 			}
-			if t == "schema_migrations" {
-				// The destination's own history (written when it was
-				// created) gives way to the source's, applied times
-				// included.
-				if _, err := tx.ExecContext(ctx, `DELETE FROM schema_migrations`); err != nil {
+			if slices.Contains(seeded, t) {
+				// The rows the destination's schema came with (its own
+				// history, applied times included, and the change feeds'
+				// counters) give way to the source's.
+				if _, err := tx.ExecContext(ctx, `DELETE FROM "`+t+`"`); err != nil {
 					return err
 				}
 			}
@@ -148,8 +163,10 @@ func Tables(ctx context.Context, d *sql.DB) ([]string, error) {
 // listTables lists the cuemarkd tables of d (SQLite's own and the FTS5
 // table's shadow tables left out), in name order.
 func listTables(ctx context.Context, d Querier, dialect Dialect) ([]string, error) {
-	q := `SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite\_%' ESCAPE '\'
-  AND name NOT LIKE 'search\_index\_%' ESCAPE '\' ORDER BY name`
+	// Without the FTS5 tables' shadow tables, and without the two search
+	// tables that triggers fill as their source rows are copied.
+	q := `SELECT name FROM pragma_table_list WHERE schema = 'main' AND type IN ('table', 'virtual')
+  AND name NOT LIKE 'sqlite\_%' ESCAPE '\' AND name NOT IN ('book_search', 'podcast_search') ORDER BY name`
 	if dialect == Postgres {
 		q = `SELECT table_name FROM information_schema.tables
 WHERE table_schema = current_schema() AND table_type = 'BASE TABLE' ORDER BY table_name`
@@ -173,6 +190,9 @@ WHERE table_schema = current_schema() AND table_type = 'BASE TABLE' ORDER BY tab
 	slices.Sort(out) // one order whatever the collation
 	return out, nil
 }
+
+// seeded are the tables a fresh schema already has rows in.
+var seeded = []string{"schema_migrations", "book_changes_feed", "podcast_changes_feed", "music_feed"}
 
 // tableColumns lists t's columns in d as the copy addresses them: on
 // search_index, the FTS5 table's rowid first and Postgres's terms left out
@@ -211,7 +231,8 @@ WHERE table_schema = current_schema() AND table_name = ? ORDER BY ordinal_positi
 	if len(cols) == 0 {
 		return nil, fmt.Errorf("db: table %s has no columns", t)
 	}
-	if t == "search_index" {
+	// music_search_rows refers to music_search's rows by rowid.
+	if t == "search_index" || t == "music_search" {
 		cols = append([]string{"rowid"}, cols...)
 	}
 	return cols, nil

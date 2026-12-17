@@ -2,7 +2,6 @@ package podcast
 
 import (
 	"crypto/sha256"
-	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -16,7 +15,7 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
 	"github.com/it-is-i-lobster-tail/mediavault/audio/core/coretest"
-	"github.com/it-is-i-lobster-tail/mediavault/podcasts/feed"
+	podfeed "github.com/it-is-i-lobster-tail/mediavault/podcasts/feed"
 )
 
 type syncChange struct {
@@ -32,7 +31,7 @@ type pods struct {
 	x    *coretest.Fixture
 	m    *Module
 	h    http.Handler
-	a, b *x509.Certificate
+	a, b *coretest.Caller
 	root *os.Root
 }
 
@@ -52,7 +51,7 @@ func newPods(t *testing.T) *pods {
 		c.FFmpeg = ff
 	}
 	s.x.App = s.x.Open(t)
-	s.h = s.x.App.Handler()
+	s.h = s.x.Handler()
 	var e error
 	if s.root, e = os.OpenRoot(c.Podcasts.Staging); e != nil {
 		t.Fatal(e)
@@ -109,7 +108,7 @@ func (s *pods) batch(name string, gen int64, titles []string, art *podfeed.Artwo
 	}
 }
 
-func (s *pods) do(cert *x509.Certificate, method, path, body string, hdr map[string]string, want int) []byte {
+func (s *pods) do(cert *coretest.Caller, method, path, body string, hdr map[string]string, want int) []byte {
 	s.t.Helper()
 	w := coretest.Serve(s.h, coretest.Request(cert, method, path, body, hdr))
 	if w.Code != want {
@@ -118,7 +117,7 @@ func (s *pods) do(cert *x509.Certificate, method, path, body string, hdr map[str
 	return w.Body.Bytes()
 }
 
-func (s *pods) sync(cert *x509.Certificate, cursor string, limit int) (map[string]syncChange, string) {
+func (s *pods) sync(cert *coretest.Caller, cursor string, limit int) (map[string]syncChange, string) {
 	s.t.Helper()
 	out := map[string]syncChange{}
 	for range 1000 {

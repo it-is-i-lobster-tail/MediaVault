@@ -45,7 +45,7 @@ func TestCorpus(t *testing.T) {
 	f.App.C.LibraryKinds = map[string]string{id: core.KindMusic}
 	f.App.C.FFmpeg = ffmpeg
 	if e := f.App.Write(context.Background(), func(tx *sql.Tx) error {
-		_, e := tx.Exec("INSERT INTO libraries(id) VALUES(?)", id)
+		_, e := tx.Exec("INSERT INTO audio_libraries(id) VALUES(?)", id)
 		return e
 	}); e != nil {
 		t.Fatal(e)
@@ -60,7 +60,7 @@ func TestCorpus(t *testing.T) {
 	if e := f.App.Import(context.Background(), id); e != nil {
 		t.Fatal(e)
 	}
-	h := f.App.Handler()
+	h := f.Handler()
 	listener, _ := f.Enroll(t, h, "corpus-phone", "listener")
 	if w := f.Req(h, "PUT", "/v1/admin/accounts/listener/grants", `{"libraries":["`+id+`"]}`, nil); w.Code != 200 {
 		t.Fatalf("grant %d", w.Code)

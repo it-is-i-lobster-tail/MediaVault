@@ -1,107 +1,187 @@
-// Package coretest builds a real initialized core with chosen modules for
-// module tests: a temporary state tree, a bootstrap operator device and
-// helpers that issue authenticated requests through the full handler.
+// Package coretest builds an audio core on a fresh SQLite database (the
+// audio side does not run on Postgres yet) with signed-in callers for
+// module tests.
 package coretest
 
 import (
+	"context"
 	"crypto/sha256"
-	"crypto/tls"
-	"crypto/x509"
-	"encoding/hex"
-	"encoding/json"
-	"encoding/pem"
+	"database/sql"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
-	"github.com/it-is-i-lobster-tail/mediavault/shared/transport"
+	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 )
 
-// Fixture is an open App with the "demo" library and an operator device.
+// Caller is a signed-in device: Token is its access token.
+type Caller struct {
+	Token, UserID, DeviceID string
+	Admin                   bool
+}
+
+// Fixture is an open App with the "demo" library and an admin.
 type Fixture struct {
 	App     *core.App
 	Config  core.Config
-	Cert    *x509.Certificate // operator leaf
+	DB      *sql.DB
+	Admin   *Caller
 	Modules func() []core.Module
+
+	mu      sync.Mutex
+	callers map[string]*Caller // by token
 }
 
-// New initializes and opens a fresh database. mods returns new module
+// New opens a fresh database and the App on it. mods returns new module
 // instances; it is called for every Open.
 func New(t testing.TB, mods func() []core.Module) *Fixture {
 	t.Helper()
 	d := t.TempDir()
-	c := core.Config{ServerName: "localhost", StateDir: d + "/state", BackupDir: d + "/backup", ExchangeDir: d + "/exchange", TLSDir: d + "/tls", ScratchDir: d + "/scratch", Libraries: map[string]string{"demo": d + "/media"}, BootstrapFile: d + "/enroll"}
-	for _, p := range []string{c.StateDir, c.BackupDir, c.ExchangeDir, c.TLSDir, c.ScratchDir, c.Libraries["demo"]} {
+	c := core.Config{StateDir: d + "/state", ExchangeDir: d + "/exchange", ScratchDir: d + "/scratch", Libraries: map[string]string{"demo": d + "/media"}}
+	for _, p := range []string{c.StateDir, c.ExchangeDir, c.ScratchDir, c.Libraries["demo"]} {
 		if e := os.Mkdir(p, 0700); e != nil {
 			t.Fatal(e)
 		}
 	}
-	checked := func(e error) {
-		t.Helper()
-		if e != nil {
-			t.Fatal(e)
-		}
+	if e := os.WriteFile(c.Libraries["demo"]+"/.neptone-library", []byte("demo"), 0600); e != nil {
+		t.Fatal(e)
 	}
-	checked(os.WriteFile(c.Libraries["demo"]+"/.neptone-library", []byte("demo"), 0600))
-	cert, fp := Device(t, "operator")
-	b, _ := json.Marshal(core.Enrollment{URI: cert.URIs[0].String(), AccountID: "operator", Role: "operator", Fingerprint: fp})
-	checked(os.WriteFile(c.BootstrapFile, b, 0600))
-	checked(core.Initialize(c, mods()...))
-	if e := core.Initialize(c, mods()...); e == nil {
-		t.Fatal("accepted second init")
+	database, e := db.Open(context.Background(), d+"/state/mediavault.db")
+	if e != nil {
+		t.Fatal(e)
 	}
-	c.BootstrapFile = ""
-	f := &Fixture{Config: c, Cert: cert, Modules: mods}
-	f.App = f.Open(t)
-	if same, e := core.Open(c, mods()...); e == nil {
+	databases.Store(c.StateDir, database)
+	t.Cleanup(func() { databases.Delete(c.StateDir); database.Close() })
+	f := &Fixture{Config: c, DB: database, Modules: mods, callers: map[string]*Caller{}}
+	f.Open(t)
+	if same, e := core.Open(c, database, mods()...); e == nil {
 		same.Close()
-		t.Fatal("accepted second writer")
+		t.Fatal("accepted a second server on the state directory")
 	}
+	f.Admin = f.SignIn(t, "admin-device", "admin")
 	return f
 }
 
-// Open opens Config with fresh modules and closes it at cleanup.
+var databases sync.Map // state directory -> *sql.DB
+
+// DB is the database of the fixture that made c, for tests that open an
+// App from a configuration themselves.
+func DB(c core.Config) *sql.DB {
+	d, _ := databases.Load(c.StateDir)
+	return d.(*sql.DB)
+}
+
+// Open opens Config with fresh modules as the fixture's App and closes it
+// at cleanup.
 func (f *Fixture) Open(t testing.TB) *core.App {
 	t.Helper()
-	a, e := core.Open(f.Config, f.Modules()...)
+	a, e := core.Open(f.Config, f.DB, f.Modules()...)
 	if e != nil {
 		t.Fatal(e)
 	}
 	a.Log = Quiet()
 	t.Cleanup(a.Close)
+	f.App = a
 	return a
 }
 
 // Quiet discards logs.
 func Quiet() *slog.Logger { return slog.New(slog.NewJSONHandler(io.Discard, nil)) }
 
-// Device returns a fresh client leaf for urn:neptone:device:name and its
-// SPKI SHA-256 fingerprint.
-func Device(t testing.TB, name string) (*x509.Certificate, string) {
+// SignIn makes the user (an admin when its id is "admin") if it does not
+// exist, gives it a device called name with a session, and returns the
+// caller. Its token is the one Check accepts.
+func (f *Fixture) SignIn(t testing.TB, name, user string) *Caller {
 	t.Helper()
-	p, e := transport.Fixture("urn:neptone:device:"+name, false)
-	if e != nil {
+	c := &Caller{Token: "token-" + core.NewID(), UserID: user, DeviceID: core.NewID(), Admin: user == "admin"}
+	now := time.Now().UnixMilli()
+	ctx := context.Background()
+	hash := func(s string) []byte { h := sha256.Sum256([]byte(s)); return h[:] }
+	admin := 0
+	if c.Admin {
+		admin = 1
+	}
+	if e := db.Tx(ctx, f.DB, func(tx *sql.Tx) error {
+		if _, e := tx.ExecContext(ctx, `INSERT INTO users(id,display_name,is_admin,created_at,updated_at) VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING`, user, user, admin, now, now); e != nil {
+			return e
+		}
+		if _, e := tx.ExecContext(ctx, `INSERT INTO devices(id,user_id,name,platform,created_at,last_seen_at) VALUES(?,?,?,'other',?,?)`, c.DeviceID, user, name, now, now); e != nil {
+			return e
+		}
+		_, e := tx.ExecContext(ctx, `INSERT INTO sessions(id,device_id,user_id,access_hash,access_expires_at,refresh_hash,refresh_expires_at,created_at,rotated_at) VALUES(?,?,?,?,?,?,?,?,?)`,
+			core.NewID(), c.DeviceID, user, hash(c.Token), now+900_000, hash("refresh-"+c.Token), now+86_400_000, now, now)
+		return e
+	}); e != nil {
 		t.Fatal(e)
 	}
-	block, _ := pem.Decode(p.Cert)
-	cert, e := x509.ParseCertificate(block.Bytes)
-	if e != nil {
-		t.Fatal(e)
-	}
-	sum := sha256.Sum256(cert.RawSubjectPublicKeyInfo)
-	return cert, hex.EncodeToString(sum[:])
+	f.mu.Lock()
+	f.callers[c.Token] = c
+	f.mu.Unlock()
+	return c
 }
 
-// Request builds a request that arrives over a verified mTLS connection with leaf.
-func Request(leaf *x509.Certificate, method, path, body string, headers map[string]string) *http.Request {
+// Enroll signs a device in for the user account and returns the caller and
+// its device id.
+func (f *Fixture) Enroll(t testing.TB, _ http.Handler, name, account string) (*Caller, string) {
+	t.Helper()
+	c := f.SignIn(t, name, account)
+	return c, c.DeviceID
+}
+
+// SignOut ends the caller's session as the account directory would: the
+// modules drop what the device holds, its streams end and its token stops
+// working.
+func (f *Fixture) SignOut(t testing.TB, c *Caller) {
+	t.Helper()
+	ctx := context.Background()
+	var after func()
+	if e := db.Tx(ctx, f.DB, func(tx *sql.Tx) error {
+		var id string
+		if e := tx.QueryRowContext(ctx, `SELECT id FROM sessions WHERE device_id=?`, c.DeviceID).Scan(&id); e != nil {
+			return e
+		}
+		var e error
+		if after, e = f.App.SessionsEnding(ctx, tx, []string{id}); e != nil {
+			return e
+		}
+		_, e = tx.ExecContext(ctx, `DELETE FROM sessions WHERE id=?`, id)
+		return e
+	}); e != nil {
+		t.Fatal(e)
+	}
+	f.mu.Lock()
+	delete(f.callers, c.Token)
+	f.mu.Unlock()
+	after()
+}
+
+// Check is the fixture's account directory: it accepts the tokens of the
+// callers it signed in.
+func (f *Fixture) Check(_ context.Context, token string) (core.TokenOwner, error) {
+	f.mu.Lock()
+	c := f.callers[token]
+	f.mu.Unlock()
+	if c == nil {
+		return core.TokenOwner{}, core.ErrTokenInvalid
+	}
+	return core.TokenOwner{UserID: c.UserID, DeviceID: c.DeviceID, Admin: c.Admin}, nil
+}
+
+// Handler is the App's API behind the fixture's Check.
+func (f *Fixture) Handler() http.Handler { return f.App.Handler(f.Check) }
+
+// Request builds a request carrying the caller's access token (none for nil).
+func Request(c *Caller, method, path, body string, headers map[string]string) *http.Request {
 	r := httptest.NewRequest(method, path, strings.NewReader(body))
-	if leaf != nil {
-		r.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{leaf}, VerifiedChains: [][]*x509.Certificate{{leaf}}}
+	if c != nil {
+		r.Header.Set("Authorization", "Bearer "+c.Token)
 	}
 	for k, v := range headers {
 		r.Header.Set(k, v)
@@ -109,9 +189,9 @@ func Request(leaf *x509.Certificate, method, path, body string, headers map[stri
 	return r
 }
 
-// Req serves a request as the operator.
+// Req serves a request as the admin.
 func (f *Fixture) Req(h http.Handler, method, path, body string, headers map[string]string) *httptest.ResponseRecorder {
-	return Serve(h, Request(f.Cert, method, path, body, headers))
+	return Serve(h, Request(f.Admin, method, path, body, headers))
 }
 
 // Serve records h's response to r.
@@ -121,16 +201,8 @@ func Serve(h http.Handler, r *http.Request) *httptest.ResponseRecorder {
 	return w
 }
 
-// Enroll registers a listener device through the operator API.
-func (f *Fixture) Enroll(t testing.TB, h http.Handler, name, account string) (*x509.Certificate, string) {
-	t.Helper()
-	leaf, fp := Device(t, name)
-	b, _ := json.Marshal(core.Enrollment{URI: leaf.URIs[0].String(), Fingerprint: fp, AccountID: account, Role: "listener"})
-	w := f.Req(h, "POST", "/v1/admin/devices", string(b), nil)
-	if w.Code != 201 {
-		t.Fatalf("enroll %d: %s", w.Code, w.Body)
-	}
-	var result map[string]string
-	_ = json.Unmarshal(w.Body.Bytes(), &result)
-	return leaf, result["device_id"]
+// On is a fixture for a configuration and database the caller prepared;
+// the caller sets App once it has opened one.
+func On(c core.Config, d *sql.DB) *Fixture {
+	return &Fixture{Config: c, DB: d, callers: map[string]*Caller{}}
 }

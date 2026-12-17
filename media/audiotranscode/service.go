@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"runtime"
 	"slices"
 	"sort"
@@ -15,17 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"golang.org/x/sys/unix"
-
 	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
 )
-
-// SchemaSQL creates the transcode tables. internal/downloads includes it in
-// its migrations because the transcode package is not a core.Module.
-const SchemaSQL = `
-CREATE TABLE transcode_sources(digest TEXT PRIMARY KEY,info TEXT NOT NULL,probed_ns INTEGER NOT NULL);
-CREATE TABLE transcode_jobs(key TEXT PRIMARY KEY,kind TEXT NOT NULL,media_id TEXT NOT NULL,account TEXT NOT NULL,profile TEXT NOT NULL,source_digest TEXT NOT NULL,priority INTEGER NOT NULL,created_ns INTEGER NOT NULL);
-`
 
 // Priority orders cache jobs. Live streams are not jobs: they have their own
 // admission (Settings.LiveStreams) and run un-niced, so a download backlog
@@ -125,14 +115,12 @@ var deterministicFailures = map[string]bool{"encode_failed": true, "output_verif
 
 // Service is the shared transcoding service.
 type Service struct {
-	cacheLock  *os.File
-	replicated bool
-	app        *core.App
-	S          Settings
-	enc        *Encoder // configured lossy row, nil when unavailable
-	lossless   *Encoder // configured lossless row
-	run        Runner
-	ver        string
+	app      *core.App
+	S        Settings
+	enc      *Encoder // configured lossy row, nil when unavailable
+	lossless *Encoder // configured lossless row
+	run      Runner
+	ver      string
 
 	Cache *Cache
 
@@ -169,39 +157,16 @@ type Service struct {
 	beforeRun func(*Job)
 }
 
-// Reconciliation removes temporary files, so two replicas must never open
-// the same cache. Keep the lock until all workers have exited.
-func lockCache(dir string) (*os.File, error) {
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return nil, err
-	}
-	f, err := os.OpenFile(filepath.Join(dir, ".cache.lock"), os.O_CREATE|os.O_RDWR|unix.O_NOFOLLOW, 0600)
-	if err != nil {
-		return nil, err
-	}
-	if err := unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
-		f.Close()
-		return nil, fmt.Errorf("transcode cache requires exclusive access: %w", err)
-	}
-	return f, nil
-}
-
 // New opens the cache, checks the tools and starts the workers. run nil
 // selects FFmpeg from the settings. A failing tool check leaves the service
 // in original-only mode (EncErr says why) rather than stopping the API.
 func New(app *core.App, s Settings, run Runner) (*Service, error) {
-	svc := &Service{app: app, replicated: app.C.Storage.ActiveActive, S: s, jobs: map[string]*Job{}, queued: map[Priority]map[string][]*Job{}, rr: map[Priority][]string{},
+	svc := &Service{app: app, S: s, jobs: map[string]*Job{}, queued: map[Priority]map[string][]*Job{}, rr: map[Priority][]string{},
 		runBy: map[string]int{}, failures: map[string]failure{}, probes: map[string]SourceInfo{}, inflight: map[string]chan struct{}{},
 		live: make(chan struct{}, s.LiveStreams), now: time.Now}
 	svc.cond = sync.NewCond(&svc.mu)
 	svc.ctx, svc.stop = context.WithCancel(context.Background())
 	var e error
-	if svc.replicated {
-		if svc.cacheLock, e = lockCache(s.CacheDir); e != nil {
-			svc.stop()
-			return nil, e
-		}
-	}
 	if svc.Cache, e = OpenCache(s.CacheDir, s.CacheMaxBytes); e != nil {
 		svc.Close()
 		return nil, e
@@ -245,7 +210,7 @@ func New(app *core.App, s Settings, run Runner) (*Service, error) {
 // stored files ("original", and "flac" for FLAC sources) are offered, nothing
 // is probed or cached.
 func NewDisabled(app *core.App) *Service {
-	svc := &Service{app: app, replicated: app.C.Storage.ActiveActive, jobs: map[string]*Job{}, queued: map[Priority]map[string][]*Job{}, rr: map[Priority][]string{}, runBy: map[string]int{},
+	svc := &Service{app: app, jobs: map[string]*Job{}, queued: map[Priority]map[string][]*Job{}, rr: map[Priority][]string{}, runBy: map[string]int{},
 		failures: map[string]failure{}, probes: map[string]SourceInfo{}, inflight: map[string]chan struct{}{}, live: make(chan struct{}), now: time.Now,
 		Cache: &Cache{policies: Defaults(), entries: map[string]*Entry{}, now: time.Now}, EncErr: "transcode not configured"}
 	svc.cond = sync.NewCond(&svc.mu)
@@ -267,14 +232,7 @@ func (s *Service) Close() {
 	s.mu.Unlock()
 	s.stop()
 	s.wg.Wait()
-	if s.cacheLock != nil {
-		s.cacheLock.Close()
-	}
 }
-
-// Replicated reports whether the durable catalog is shared with other
-// servers which have their own cache and scheduler.
-func (s *Service) Replicated() bool { return s.replicated }
 
 // Enabled reports whether transcoded (non-passthrough) profiles can be made.
 func (s *Service) Enabled() bool { return s != nil && s.run != nil }
@@ -547,13 +505,8 @@ func (s *Service) Ensure(ctx context.Context, ref core.MediaRef, account string,
 	return key, release, nil
 }
 
-// The single-instance recovery journal is keyed only by content. A replica
-// must neither overwrite nor retire another replica's work. In active/active
-// the durable queue is download_files. Stream fills are local and disposable.
+// The recovery journal is keyed only by content.
 func (s *Service) persist(ctx context.Context, j *Job, priority Priority) error {
-	if s.replicated {
-		return nil
-	}
 	return s.app.Write(ctx, func(tx *sql.Tx) error {
 		_, e := tx.ExecContext(ctx, "INSERT INTO transcode_jobs VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET priority=excluded.priority,kind=excluded.kind,media_id=excluded.media_id,account=excluded.account,profile=excluded.profile,source_digest=excluded.source_digest,created_ns=excluded.created_ns",
 			j.Key, j.Ref.Kind, j.Ref.ID, j.Account, j.Rep.Profile, j.Src.Digest, int(priority), j.Enqueued.UnixNano())
@@ -562,9 +515,6 @@ func (s *Service) persist(ctx context.Context, j *Job, priority Priority) error 
 }
 
 func (s *Service) unpersist(key string) {
-	if s.replicated {
-		return
-	}
 	s.journalMu.Lock()
 	defer s.journalMu.Unlock()
 	s.mu.Lock()
@@ -875,9 +825,6 @@ func verifyOutput(o OutputInfo, src SourceInfo, rep Representation) error {
 // (partial outputs were already discarded when the cache opened). Each job is
 // re-resolved for its account, so a removed grant or a changed source drops it.
 func (s *Service) Recover(ctx context.Context) {
-	if s.replicated {
-		return
-	}
 	rows, e := s.app.Read().QueryContext(ctx, "SELECT key,kind,media_id,account,profile,priority FROM transcode_jobs ORDER BY created_ns")
 	if e != nil {
 		return

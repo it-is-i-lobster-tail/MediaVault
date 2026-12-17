@@ -152,10 +152,6 @@ func (a *App) FeedHead(ctx context.Context, tx *sql.Tx, table, account string) (
 		return 0, 0, ErrInvalid
 	}
 	var head, pruned int64
-	if a.C.Storage.PostgreSQL() {
-		err := tx.QueryRowContext(ctx, "SELECT coalesce((SELECT max(seq) FROM "+table+" WHERE account_id='' OR account_id=?),0),pruned_through FROM "+feed, account).Scan(&head, &pruned)
-		return max(head, pruned), pruned, err
-	}
 	err := tx.QueryRowContext(ctx, "SELECT coalesce((SELECT max(seq) FROM "+table+"),0),pruned_through FROM "+feed).Scan(&head, &pruned)
 	if err != nil {
 		return 0, 0, err

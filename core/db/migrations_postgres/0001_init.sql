@@ -1,4 +1,4 @@
--- cuemarkd schema, phase 1, for Postgres. The same tables, columns and
+-- The MediaVault schema for Postgres. The same tables, columns and
 -- indexes as migrations/0001_init.sql, in Postgres's types:
 --   ids and other text are TEXT COLLATE "C", so text compares and sorts by
 --   byte, as SQLite's BINARY collation does (keyset cursors depend on it);
@@ -114,7 +114,8 @@ CREATE TABLE users (
     all_libraries BIGINT NOT NULL DEFAULT 0,
     disabled      BIGINT NOT NULL DEFAULT 0,
     created_at    BIGINT NOT NULL,
-    updated_at    BIGINT NOT NULL
+    updated_at    BIGINT NOT NULL,
+    may_download  BIGINT NOT NULL DEFAULT 1  -- may create download grants
 );
 CREATE UNIQUE INDEX users_email ON users(email) WHERE email IS NOT NULL;
 
@@ -149,7 +150,9 @@ CREATE TABLE sessions (
     refresh_expires_at BIGINT NOT NULL,
     prev_refresh_hash  BYTEA UNIQUE,
     created_at         BIGINT NOT NULL,
-    rotated_at         BIGINT NOT NULL
+    rotated_at         BIGINT NOT NULL,
+    sign_in_method     TEXT COLLATE "C" NOT NULL DEFAULT 'oidc' -- a session started by pairing may not approve another pairing
+        CHECK (sign_in_method IN ('oidc', 'email', 'passkey', 'pairing'))
 );
 CREATE INDEX sessions_user ON sessions(user_id);
 
@@ -357,6 +360,7 @@ CREATE TABLE user_data (
     position_ms    BIGINT NOT NULL DEFAULT 0,
     last_played_at BIGINT,
     updated_at     BIGINT NOT NULL,
+    progress_at    BIGINT, -- effective time of the last applied played-state change; an older offline change is not applied
     PRIMARY KEY (user_id, item_id)
 );
 CREATE INDEX user_data_resume ON user_data(user_id, last_played_at DESC) WHERE position_ms > 0;
@@ -377,7 +381,9 @@ CREATE TABLE scans (
     items_added   BIGINT NOT NULL DEFAULT 0,
     items_removed BIGINT NOT NULL DEFAULT 0,
     error         TEXT COLLATE "C",
-    created_at    BIGINT NOT NULL
+    created_at    BIGINT NOT NULL,
+    triggered_by  TEXT COLLATE "C" NOT NULL DEFAULT 'manual' -- what started it: an admin, the file watcher or the scan schedule
+        CHECK (triggered_by IN ('manual', 'watch', 'schedule'))
 );
 CREATE INDEX scans_library ON scans(library_id, created_at DESC);
 
@@ -418,3 +424,145 @@ CREATE TABLE search_refs (
     ref_id TEXT COLLATE "C" PRIMARY KEY,
     doc_id BIGINT NOT NULL UNIQUE
 );
+
+-- Play sessions and the keyframe cache.
+
+CREATE TABLE play_sessions (
+    id                  TEXT COLLATE "C" PRIMARY KEY,
+    user_id             TEXT COLLATE "C" NOT NULL REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,
+    session_id          TEXT COLLATE "C" NOT NULL REFERENCES sessions(id) ON DELETE CASCADE DEFERRABLE,
+    device_id           TEXT COLLATE "C" NOT NULL REFERENCES devices(id) ON DELETE CASCADE DEFERRABLE,
+    item_id             TEXT COLLATE "C" NOT NULL,
+    media_file_id       TEXT COLLATE "C" NOT NULL,
+    mode                TEXT COLLATE "C" NOT NULL CHECK (mode IN ('direct', 'hls')),
+    audio_stream        BIGINT,
+    capabilities        TEXT COLLATE "C" NOT NULL,
+    plan                TEXT COLLATE "C" NOT NULL,
+    position_ms         BIGINT NOT NULL DEFAULT 0,
+    state               TEXT COLLATE "C" NOT NULL CHECK (state IN ('playing', 'paused', 'stopped', 'ended')),
+    played_counted      BIGINT NOT NULL DEFAULT 0,
+    progress_written_at BIGINT,
+    created_at          BIGINT NOT NULL,
+    last_seen_at        BIGINT NOT NULL,
+    last_api_at         BIGINT NOT NULL,
+    master_served       BIGINT NOT NULL DEFAULT 0,
+    ended_at            BIGINT
+);
+CREATE UNIQUE INDEX play_sessions_device_active ON play_sessions(device_id) WHERE ended_at IS NULL;
+CREATE INDEX play_sessions_session ON play_sessions(session_id);
+CREATE INDEX play_sessions_user_live ON play_sessions(user_id, created_at, id) WHERE ended_at IS NULL;
+CREATE INDEX play_sessions_user ON play_sessions(user_id);
+CREATE INDEX play_sessions_item ON play_sessions(item_id);
+CREATE INDEX play_sessions_media_file ON play_sessions(media_file_id);
+CREATE INDEX play_sessions_idle ON play_sessions(last_seen_at) WHERE ended_at IS NULL;
+CREATE INDEX play_sessions_ended ON play_sessions(ended_at) WHERE ended_at IS NOT NULL;
+
+CREATE TABLE media_keyframes (
+    media_file_id TEXT COLLATE "C" NOT NULL REFERENCES media_files(id) ON DELETE CASCADE DEFERRABLE,
+    stream        BIGINT NOT NULL,
+    size          BIGINT NOT NULL,
+    mtime         BIGINT NOT NULL,
+    times         BYTEA NOT NULL,
+    duration_ms   BIGINT NOT NULL,
+    created_at    BIGINT NOT NULL,
+    gop_bytes     BYTEA, -- bytes of each keyframe interval (unsigned varints); the variant's BANDWIDTH is measured from it
+    PRIMARY KEY (media_file_id, stream)
+);
+
+-- Sign-in without OIDC.
+
+
+
+CREATE TABLE email_codes (
+    request_hash BYTEA PRIMARY KEY,
+    email        TEXT COLLATE "C" NOT NULL,
+    code_hmac    BYTEA NOT NULL,
+    attempts     BIGINT NOT NULL DEFAULT 0,
+    dead         BIGINT NOT NULL DEFAULT 0 CHECK (dead IN (0, 1)),
+    created_at   BIGINT NOT NULL,
+    expires_at   BIGINT NOT NULL
+);
+CREATE INDEX email_codes_email ON email_codes(email, created_at);
+CREATE INDEX email_codes_created ON email_codes(created_at);
+CREATE INDEX email_codes_expires ON email_codes(expires_at);
+
+CREATE TABLE passkeys (
+    id                 TEXT COLLATE "C" PRIMARY KEY,
+    user_id            TEXT COLLATE "C" NOT NULL REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,
+    credential_id      BYTEA NOT NULL UNIQUE,
+    public_key         BYTEA NOT NULL,
+    name               TEXT COLLATE "C" NOT NULL,
+    aaguid             BYTEA NOT NULL,
+    sign_count         BIGINT NOT NULL DEFAULT 0,
+    transports         TEXT COLLATE "C" NOT NULL DEFAULT '',
+    attestation_format TEXT COLLATE "C" NOT NULL DEFAULT '',
+    user_verified      BIGINT NOT NULL DEFAULT 0,
+    backup_eligible    BIGINT NOT NULL DEFAULT 0,
+    backup_state       BIGINT NOT NULL DEFAULT 0,
+    created_at         BIGINT NOT NULL,
+    last_used_at       BIGINT
+);
+CREATE INDEX passkeys_user ON passkeys(user_id);
+
+CREATE TABLE passkey_ceremonies (
+    id         TEXT COLLATE "C" PRIMARY KEY,
+    kind       TEXT COLLATE "C" NOT NULL CHECK (kind IN ('register', 'login')),
+    user_id    TEXT COLLATE "C" REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,
+    state      BYTEA NOT NULL,
+    requester  TEXT COLLATE "C" NOT NULL DEFAULT '',
+    created_at BIGINT NOT NULL,
+    expires_at BIGINT NOT NULL
+);
+CREATE INDEX passkey_ceremonies_expires ON passkey_ceremonies(expires_at);
+CREATE INDEX passkey_ceremonies_requester ON passkey_ceremonies(requester, expires_at);
+
+CREATE TABLE pairings (
+    id               TEXT COLLATE "C" PRIMARY KEY,
+    device_code_hash BYTEA NOT NULL UNIQUE,
+    user_code_hmac   BYTEA NOT NULL UNIQUE,
+    device_name      TEXT COLLATE "C" NOT NULL,
+    device_platform  TEXT COLLATE "C" NOT NULL,
+    app_version      TEXT COLLATE "C" NOT NULL DEFAULT '',
+    requested_ip     TEXT COLLATE "C" NOT NULL DEFAULT '',
+    requester        TEXT COLLATE "C" NOT NULL DEFAULT '',
+    state            TEXT COLLATE "C" NOT NULL CHECK (state IN ('pending', 'approved', 'denied')),
+    user_id          TEXT COLLATE "C" REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,
+    created_at       BIGINT NOT NULL,
+    expires_at       BIGINT NOT NULL,
+    last_poll_at     BIGINT NOT NULL DEFAULT 0
+);
+CREATE INDEX pairings_expires ON pairings(expires_at);
+CREATE INDEX pairings_requester ON pairings(requester, expires_at);
+
+-- Download grants; see
+-- migrations/0001_init.sql for what each column means.
+
+CREATE TABLE downloads (
+    id              TEXT COLLATE "C" PRIMARY KEY,
+    user_id         TEXT COLLATE "C" NOT NULL REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,
+    device_id       TEXT COLLATE "C" NOT NULL REFERENCES devices(id) ON DELETE CASCADE DEFERRABLE,
+    auth_session_id TEXT COLLATE "C" REFERENCES sessions(id) ON DELETE SET NULL DEFERRABLE,
+    item_id         TEXT COLLATE "C" NOT NULL,
+    media_file_id   TEXT COLLATE "C" NOT NULL,
+    file_size       BIGINT NOT NULL,
+    file_mtime      BIGINT NOT NULL,
+    level           TEXT COLLATE "C" NOT NULL CHECK (level IN ('highest', 'high', 'medium', 'low')),
+    audio_mode      TEXT COLLATE "C" NOT NULL CHECK (audio_mode IN ('lossless', 'surround', 'stereo')),
+    dynamic_range   TEXT COLLATE "C" NOT NULL CHECK (dynamic_range IN ('source', 'sdr')),
+    capabilities    TEXT COLLATE "C" NOT NULL,
+    plan            TEXT COLLATE "C" NOT NULL,
+    state           TEXT COLLATE "C" NOT NULL CHECK (state IN ('preparing', 'ready', 'failed', 'expired', 'revoked')),
+    failure_code    TEXT COLLATE "C" CHECK (failure_code IN ('source_unsupported', 'encode_failed')),
+    revoked_reason  TEXT COLLATE "C" CHECK (revoked_reason IN ('signed_out', 'access_removed', 'file_changed', 'file_removed', 'downloads_disabled')),
+    total_segments  BIGINT,
+    estimated_bytes BIGINT NOT NULL,
+    master_served   BIGINT NOT NULL DEFAULT 0,
+    created_at      BIGINT NOT NULL,
+    expires_at      BIGINT NOT NULL,
+    ended_at        BIGINT
+);
+CREATE INDEX downloads_device ON downloads(device_id, created_at, id);
+CREATE INDEX downloads_state ON downloads(state, expires_at);
+CREATE INDEX downloads_auth_session ON downloads(auth_session_id);
+CREATE INDEX downloads_user ON downloads(user_id);
+CREATE INDEX downloads_ended ON downloads(ended_at) WHERE ended_at IS NOT NULL;

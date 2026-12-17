@@ -1,66 +1,34 @@
 package core
 
 import (
-	"encoding/json"
 	"errors"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
-
-	"github.com/it-is-i-lobster-tail/mediavault/audio/pgstore"
 )
 
-// AdminAddress is omitted for a shared listener. Reject empty or null
-// settings rather than silently reverting to public operator access.
-type AdminAddress string
-
-func (a *AdminAddress) UnmarshalJSON(raw []byte) error {
-	var value string
-	if err := json.Unmarshal(raw, &value); err != nil {
-		return err
-	}
-	addr, err := netip.ParseAddrPort(value)
-	if err != nil || addr.Port() == 0 || (!addr.Addr().IsLoopback() && !addr.Addr().IsPrivate()) {
-		return errors.New("admin_listen requires a loopback or private IP and port")
-	}
-	*a = AdminAddress(addr.String())
-	return nil
-}
-
-// Config is the whole API configuration file. Module sections that need
-// cross-cutting validation (overlap with service storage) are validated here.
+// Config is the configuration file of music, audiobooks and podcasts.
+// Module sections that need cross-cutting validation (overlap with service
+// storage) are validated here.
 type Config struct {
-	Storage       pgstore.Config    `json:"storage,omitzero"`
-	Podcasts      *PodcastConfig    `json:"podcasts"`
-	Transcode     *TranscodeConfig  `json:"transcode,omitempty"`
-	Listen        string            `json:"listen"`
-	AdminListen   AdminAddress      `json:"admin_listen,omitempty"`
-	ServerName    string            `json:"server_name"`
-	StateDir      string            `json:"state_dir"`
-	BackupDir     string            `json:"backup_dir"`
-	ExchangeDir   string            `json:"exchange_dir"`
-	TLSDir        string            `json:"tls_dir"`
-	ScratchDir    string            `json:"scratch_dir"`
-	BootstrapFile string            `json:"bootstrap_file"`
-	Libraries     map[string]string `json:"libraries"`
-	LibraryKinds  map[string]string `json:"library_kinds,omitempty"`
+	Podcasts  *PodcastConfig   `json:"podcasts"`
+	Transcode *TranscodeConfig `json:"transcode,omitempty"`
+	// StateDir holds the lock that keeps a second server off the same
+	// libraries; ExchangeDir is where the indexer publishes manifests;
+	// ScratchDir takes short-lived temporary files.
+	StateDir     string            `json:"state_dir"`
+	ExchangeDir  string            `json:"exchange_dir"`
+	ScratchDir   string            `json:"scratch_dir"`
+	Libraries    map[string]string `json:"libraries"`
+	LibraryKinds map[string]string `json:"library_kinds,omitempty"`
 	// LibraryRoots adds roots of another media kind to a library, which stays
 	// one authorization boundary: {"main": {"music": "/srv/media/main-music"}}.
 	// Only a music root can be added, to a library whose primary root is not music.
 	LibraryRoots map[string]map[string]string `json:"library_roots,omitempty"`
 	// FFmpeg is the absolute path of the local ffmpeg used for artwork
 	// (default /usr/bin/ffmpeg); a missing binary only disables artwork.
-	FFmpeg                string            `json:"ffmpeg,omitempty"`
-	BackupIntervalSeconds int               `json:"backup_interval_seconds"`
-	Enrollment            *EnrollmentConfig `json:"enrollment,omitempty"`
-	// MaxConnections and MaxNewConnectionsPerSecond bound the main
-	// listener's accept loop (defaults 128 and 32). Scripted clients that
-	// open a connection per request should reuse connections or raise the
-	// rate; the cap exists to blunt handshake floods.
-	MaxConnections             int `json:"max_connections,omitempty"`
-	MaxNewConnectionsPerSecond int `json:"max_new_connections_per_second,omitempty"`
+	FFmpeg string `json:"ffmpeg,omitempty"`
 }
 
 type PodcastSource struct {
@@ -98,28 +66,10 @@ func LoadConfig(path string) (Config, error) {
 	if e = Decode(b, &c, 128<<10); e != nil {
 		return c, e
 	}
-	if e = c.Storage.Validate(); e != nil {
-		return c, e
+	if len(c.Libraries) == 0 || len(c.Libraries) > 32 {
+		return c, errors.New("invalid library map")
 	}
-	if c.Listen == "" {
-		c.Listen = ":8443"
-	}
-	if c.BackupIntervalSeconds == 0 {
-		c.BackupIntervalSeconds = 3600
-	}
-	if c.MaxConnections == 0 {
-		c.MaxConnections = 128
-	}
-	if c.MaxNewConnectionsPerSecond == 0 {
-		c.MaxNewConnectionsPerSecond = 32
-	}
-	if c.MaxConnections < 1 || c.MaxConnections > 4096 || c.MaxNewConnectionsPerSecond < 1 || c.MaxNewConnectionsPerSecond > 1024 {
-		return c, errors.New("invalid connection limits")
-	}
-	if c.BackupIntervalSeconds < 60 || c.BackupIntervalSeconds > 86400 || c.ServerName == "" || len(c.Libraries) == 0 || len(c.Libraries) > 32 {
-		return c, errors.New("invalid server, library or backup schedule")
-	}
-	dirs := []string{c.StateDir, c.BackupDir, c.TLSDir, c.ScratchDir}
+	dirs := []string{c.StateDir, c.ScratchDir}
 	if c.ExchangeDir != "" || !c.PodcastOnly() {
 		dirs = append(dirs, c.ExchangeDir)
 	}
@@ -137,7 +87,7 @@ func LoadConfig(path string) (Config, error) {
 			return c, errors.New("invalid library map")
 		}
 		roots[root] = true
-		for _, d := range []string{c.StateDir, c.BackupDir, c.ExchangeDir, c.TLSDir, c.ScratchDir} {
+		for _, d := range []string{c.StateDir, c.ExchangeDir, c.ScratchDir} {
 			if d == root || strings.HasPrefix(d, root+"/") || strings.HasPrefix(root, d+"/") {
 				return c, errors.New("library overlaps service storage")
 			}
@@ -162,7 +112,7 @@ func LoadConfig(path string) (Config, error) {
 				}
 			}
 			roots[root] = true
-			for _, d := range []string{c.StateDir, c.BackupDir, c.ExchangeDir, c.TLSDir, c.ScratchDir} {
+			for _, d := range []string{c.StateDir, c.ExchangeDir, c.ScratchDir} {
 				if d == root || strings.HasPrefix(d, root+"/") || strings.HasPrefix(root, d+"/") {
 					return c, errors.New("library overlaps service storage")
 				}
@@ -172,20 +122,11 @@ func LoadConfig(path string) (Config, error) {
 	if c.FFmpeg != "" && (!filepath.IsAbs(c.FFmpeg) || filepath.Clean(c.FFmpeg) != c.FFmpeg) {
 		return c, errors.New("ffmpeg path must be absolute")
 	}
-	if c.StateDir == c.BackupDir || strings.HasPrefix(c.BackupDir, c.StateDir+"/") || strings.HasPrefix(c.StateDir, c.BackupDir+"/") {
-		return c, errors.New("backup cannot be inside state")
-	}
 	if e = c.ValidatePodcasts(); e != nil {
 		return c, e
 	}
 	if e = c.ValidateTranscode(); e != nil {
 		return c, e
-	}
-	if e = c.validateEnrollment(); e != nil {
-		return c, e
-	}
-	if addr := string(c.AdminListen); addr != "" && (addr == c.Listen || (c.Enrollment != nil && (addr == c.Enrollment.Listen || addr == c.Enrollment.APIAddress || addr == c.Enrollment.EnrollAddress))) {
-		return c, errors.New("admin_listen must be separate from public and enrollment addresses")
 	}
 	return c, nil
 }
@@ -233,7 +174,7 @@ func (c Config) ValidateTranscode() error {
 	if t.Lossless != "" && t.Lossless != "flac-mp4" && t.Lossless != "flac" {
 		return errors.New("invalid transcode lossless row")
 	}
-	other := []string{c.StateDir, c.BackupDir, c.ExchangeDir, c.TLSDir, c.ScratchDir}
+	other := []string{c.StateDir, c.ExchangeDir, c.ScratchDir}
 	for _, d := range c.Libraries {
 		other = append(other, d)
 	}
@@ -336,7 +277,7 @@ func (c Config) ValidatePodcasts() error {
 		}
 		paths = append(paths, p.Requests)
 	}
-	other := []string{c.StateDir, c.BackupDir, c.ExchangeDir, c.TLSDir, c.ScratchDir}
+	other := []string{c.StateDir, c.ExchangeDir, c.ScratchDir}
 	for _, d := range c.Libraries {
 		other = append(other, d)
 	}

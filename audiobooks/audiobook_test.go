@@ -4,11 +4,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
-	"encoding/pem"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -21,32 +18,28 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
 	"github.com/it-is-i-lobster-tail/mediavault/audio/core/coretest"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
-	"github.com/it-is-i-lobster-tail/mediavault/shared/transport"
 )
 
 type testingApp struct {
 	a       *core.App
 	c       core.Config
-	cert    *x509.Certificate
+	x       *coretest.Fixture
 	payload []byte
 	path    string
 }
 
 func modules() []core.Module { return []core.Module{New()} }
 func Open(c core.Config) (*core.App, error) {
-	a, e := core.Open(c, modules()...)
+	a, e := core.Open(c, coretest.DB(c), modules()...)
 	if e == nil {
 		a.Log = coretest.Quiet()
 	}
 	return a, e
 }
-func ApproveRemoval(c core.Config, lib, digest string) error {
-	return core.ApproveRemoval(c, lib, digest, modules()...)
-}
 func fixture(t *testing.T) testingApp {
 	t.Helper()
 	x := coretest.New(t, modules)
-	f := testingApp{a: x.App, c: x.Config, cert: x.Cert, payload: []byte("0123456789"), path: "one.mp3"}
+	f := testingApp{a: x.App, c: x.Config, x: x, payload: []byte("0123456789"), path: "one.mp3"}
 	if e := os.WriteFile(filepath.Join(f.c.Libraries["demo"], f.path), f.payload, 0600); e != nil {
 		t.Fatal(e)
 	}
@@ -74,14 +67,7 @@ func (f testingApp) publish(t *testing.T, m catalog.Manifest) string {
 	return hex.EncodeToString(s[:])
 }
 func (f testingApp) req(h http.Handler, method, path, body string, headers map[string]string) *httptest.ResponseRecorder {
-	r := httptest.NewRequest(method, path, strings.NewReader(body))
-	r.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{f.cert}, VerifiedChains: [][]*x509.Certificate{{f.cert}}}
-	for k, v := range headers {
-		r.Header.Set(k, v)
-	}
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, r)
-	return w
+	return coretest.Serve(h, coretest.Request(f.x.Admin, method, path, body, headers))
 }
 func TestCatalogAndRanges(t *testing.T) {
 	f := fixture(t)
@@ -94,12 +80,12 @@ func TestCatalogAndRanges(t *testing.T) {
 	if e := f.a.Read().QueryRow("SELECT id,book_id FROM tracks").Scan(&track, &book); e != nil {
 		t.Fatal(e)
 	}
-	h := f.a.Handler()
+	h := f.a.Handler(f.x.Check)
 	path := "/v1/tracks/" + track + "/audio"
 	if w := f.req(h, "HEAD", path, "", nil); w.Code != 404 {
-		t.Fatalf("operator without grant read media: %d", w.Code)
+		t.Fatalf("admin without grant read media: %d", w.Code)
 	}
-	if w := f.req(h, "PUT", "/v1/admin/accounts/operator/grants", `{"libraries":["demo"]}`, nil); w.Code != 200 {
+	if w := f.req(h, "PUT", "/v1/admin/accounts/admin/grants", `{"libraries":["demo"]}`, nil); w.Code != 200 {
 		t.Fatalf("grant: %d %s", w.Code, w.Body)
 	}
 	if w := f.req(h, "GET", "/v1/books?q=ete", "", nil); w.Code != 200 || !strings.Contains(w.Body.String(), book) {
@@ -184,7 +170,7 @@ func TestImporterRetainsCatalog(t *testing.T) {
 	expect := func(g int64) {
 		t.Helper()
 		var n int64
-		if e := f.a.Read().QueryRow("SELECT generation FROM scans").Scan(&n); e != nil || n != g {
+		if e := f.a.Read().QueryRow("SELECT generation FROM audio_scans").Scan(&n); e != nil || n != g {
 			t.Fatalf("scan generation=%d", n)
 		}
 	}
@@ -214,23 +200,15 @@ func TestImporterRetainsCatalog(t *testing.T) {
 		t.Fatal("accepted all-removal")
 	}
 	expect(1)
-	if e := ApproveRemoval(f.c, "demo", digest); e == nil {
-		t.Fatal("allowed approval while API owns state")
-	}
-	f.a.Close()
-	if e := ApproveRemoval(f.c, "demo", digest); e != nil {
+	if e := f.a.ApproveRemoval(ctx, "demo", digest); e != nil {
 		t.Fatal(e)
 	}
-	a, e := Open(f.c)
-	if e != nil {
-		t.Fatal(e)
-	}
-	defer a.Close()
-	if e = a.Import(ctx, "demo"); e != nil {
+	a := f.a
+	if e := a.Import(ctx, "demo"); e != nil {
 		t.Fatal(e)
 	}
 	var avail bool
-	if e = a.Read().QueryRow("SELECT available FROM books").Scan(&avail); e != nil || avail {
+	if e := a.Read().QueryRow("SELECT available FROM books").Scan(&avail); e != nil || avail {
 		t.Fatalf("approved removal did not mark book unavailable")
 	}
 }
@@ -256,39 +234,23 @@ func (w *stalledWriter) Write([]byte) (int, error) {
 	<-w.interrupted
 	return 0, os.ErrDeadlineExceeded
 }
-func TestRevokeInterruptsActiveStream(t *testing.T) {
+func TestSignOutInterruptsActiveStream(t *testing.T) {
 	f := fixture(t)
 	f.publish(t, f.manifest(t, 1))
 	if e := f.a.Import(context.Background(), "demo"); e != nil {
 		t.Fatal(e)
 	}
-	h := f.a.Handler()
-	q, e := transport.Fixture("urn:neptone:device:listener", false)
-	if e != nil {
-		t.Fatal(e)
-	}
-	p, _ := pem.Decode(q.Cert)
-	leaf, e := x509.ParseCertificate(p.Bytes)
-	if e != nil {
-		t.Fatal(e)
-	}
-	d := sha256.Sum256(leaf.RawSubjectPublicKeyInfo)
-	b, _ := json.Marshal(core.Enrollment{URI: leaf.URIs[0].String(), Fingerprint: hex.EncodeToString(d[:]), AccountID: "listener", Role: "listener"})
-	w := f.req(h, "POST", "/v1/admin/devices", string(b), nil)
-	if w.Code != 201 {
-		t.Fatalf("enroll %d: %s", w.Code, w.Body)
-	}
-	var result map[string]string
-	_ = json.Unmarshal(w.Body.Bytes(), &result)
+	h := f.a.Handler(f.x.Check)
+	listener := f.x.SignIn(t, "listener", "listener")
+	var w *httptest.ResponseRecorder
 	if w = f.req(h, "PUT", "/v1/admin/accounts/listener/grants", `{"libraries":["demo"]}`, nil); w.Code != 200 {
 		t.Fatal(w.Code)
 	}
 	var track string
-	if e = f.a.Read().QueryRow("SELECT id FROM tracks").Scan(&track); e != nil {
+	if e := f.a.Read().QueryRow("SELECT id FROM tracks").Scan(&track); e != nil {
 		t.Fatal(e)
 	}
-	r := httptest.NewRequest("GET", "/v1/tracks/"+track+"/audio", nil)
-	r.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{leaf}, VerifiedChains: [][]*x509.Certificate{{leaf}}}
+	r := coretest.Request(listener, "GET", "/v1/tracks/"+track+"/audio", "", nil)
 	stalled := &stalledWriter{httptest.NewRecorder(), make(chan struct{}), make(chan struct{})}
 	done := make(chan struct{})
 	go func() { defer close(done); h.ServeHTTP(stalled, r) }()
@@ -297,9 +259,7 @@ func TestRevokeInterruptsActiveStream(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("stream never began")
 	}
-	if got := f.req(h, "DELETE", "/v1/admin/devices/"+result["device_id"], "", nil); got.Code != 200 {
-		t.Fatal(got.Code)
-	}
+	f.x.SignOut(t, listener)
 	select {
 	case <-done:
 	case <-time.After(time.Second):
@@ -307,7 +267,7 @@ func TestRevokeInterruptsActiveStream(t *testing.T) {
 	}
 	recorder := httptest.NewRecorder()
 	h.ServeHTTP(recorder, r)
-	if recorder.Code != 403 {
-		t.Fatal("revoked device was allowed")
+	if recorder.Code != 401 {
+		t.Fatal("signed-out device was allowed")
 	}
 }

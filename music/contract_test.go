@@ -90,7 +90,7 @@ func TestResponsesMatchContract(t *testing.T) {
 		op := item.GetOperation(c.method)
 		who := l.alice
 		if strings.HasPrefix(c.template, "/admin") {
-			who = l.f.Cert
+			who = l.f.Admin
 		}
 		w := l.do(who, c.method, c.path, c.body, nil)
 		res := op.Responses.Status(w.Code)

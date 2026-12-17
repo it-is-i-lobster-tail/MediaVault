@@ -42,7 +42,7 @@ func (f *fx) serveAbortable(method, path string, h map[string]string) (w *httpte
 func (f *fx) downloadCount() int {
 	f.t.Helper()
 	var n int
-	if e := f.app.Read().QueryRow("SELECT count(*) FROM downloads WHERE device=?", f.device).Scan(&n); e != nil {
+	if e := f.app.Read().QueryRow("SELECT count(*) FROM audio_downloads WHERE device=?", f.device).Scan(&n); e != nil {
 		f.t.Fatal(e)
 	}
 	return n
@@ -76,7 +76,7 @@ func TestCreateIsAtomic(t *testing.T) {
 	// Reaching the device limit part-way through creates nothing.
 	if e := f.app.Write(t.Context(), func(tx *sql.Tx) error {
 		for i := f.downloadCount(); i < maxDownloads-1; i++ {
-			if _, e := tx.Exec("INSERT INTO downloads(id,account,device,kind,item_id,profile,state,revision,created_ns,updated_ns) VALUES(?,?,?,?,?,?,?,?,?,?)",
+			if _, e := tx.Exec("INSERT INTO audio_downloads(id,account,device,kind,item_id,profile,state,revision,created_ns,updated_ns) VALUES(?,?,?,?,?,?,?,?,?,?)",
 				core.NewID(), "listener", f.device, "book", core.NewID(), "32", "ready", core.NewID(), 1, 1); e != nil {
 				return e
 			}

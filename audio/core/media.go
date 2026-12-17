@@ -260,20 +260,10 @@ func (a *App) UnlockStreams() { a.streams.Unlock() }
 func (a *App) AdmitStream(w http.ResponseWriter, r *http.Request, p Principal, check func(ctx context.Context) (release func(), err error)) (context.Context, func(), error) {
 	ctx, cancel := context.WithDeadline(r.Context(), p.Expiry)
 	a.streams.Lock()
-	if e := Alive(ctx, a.rd, p); e != nil {
+	if e := Alive(ctx, a.db, p); e != nil {
 		a.streams.Unlock()
 		cancel()
 		return nil, nil, e
-	}
-	var authority string
-	if a.C.Storage.ActiveActive {
-		var err error
-		authority, err = a.streamAuthority(ctx, p)
-		if err != nil {
-			a.streams.Unlock()
-			cancel()
-			return nil, nil, err
-		}
 	}
 	release, e := check(ctx)
 	if e != nil {
@@ -297,17 +287,10 @@ func (a *App) AdmitStream(w http.ResponseWriter, r *http.Request, p Principal, c
 	ctl := http.NewResponseController(w)
 	stop := func() { cancel(); _ = ctl.SetWriteDeadline(time.Now()) }
 	a.active[p.DeviceID][sid] = stop
-	var watcher <-chan struct{}
-	if a.C.Storage.ActiveActive {
-		watcher = a.watchAuthority(ctx, p, authority, stop)
-	}
 	a.streamCount++
 	a.streams.Unlock()
 	done := func() {
 		cancel()
-		if watcher != nil {
-			<-watcher
-		}
 		a.streams.Lock()
 		defer a.streams.Unlock()
 		delete(a.active[p.DeviceID], sid)

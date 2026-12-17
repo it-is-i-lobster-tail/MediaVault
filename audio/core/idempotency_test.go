@@ -14,9 +14,8 @@ type emptyModule struct {
 	calls *int
 }
 
-func (m *emptyModule) Name() string                 { return "idemtest" }
-func (m *emptyModule) Migrations() []core.Migration { return nil }
-func (m *emptyModule) Open(a *core.App) error       { m.app = a; return nil }
+func (m *emptyModule) Name() string           { return "idemtest" }
+func (m *emptyModule) Open(a *core.App) error { m.app = a; return nil }
 func (m *emptyModule) Register(r *core.Router) {
 	r.Handle("DELETE", "/idemtest/{id}", core.Listener, m.app.Idempotent(func(w http.ResponseWriter, r *http.Request, p core.Principal) error {
 		*m.calls++
@@ -30,7 +29,7 @@ func (m *emptyModule) Register(r *core.Router) {
 func TestIdempotentEmptyBodyReplays(t *testing.T) {
 	calls := 0
 	f := coretest.New(t, func() []core.Module { return []core.Module{&emptyModule{calls: &calls}} })
-	h := f.App.Handler()
+	h := f.Handler()
 	leaf, _ := f.Enroll(t, h, "phone", "alice")
 	key := map[string]string{"Idempotency-Key": "0190f3c4-8a2b-7c3d-9e4f-123456789abc"}
 	for i, replay := range []string{"", "true"} {

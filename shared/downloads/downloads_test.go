@@ -209,7 +209,7 @@ func TestUncachedOriginalOnlyFlag(t *testing.T) {
 func TestNoTranscodeConfigOffersOriginalOnly(t *testing.T) {
 	var mod *Module
 	x := coretest.New(t, func() []core.Module { mod = New(); return []core.Module{mod} })
-	h := x.App.Handler()
+	h := x.Handler()
 	if w := x.Req(h, "GET", "/v1/admin/transcodes", "", nil); w.Code != 200 || !strings.Contains(w.Body.String(), `"available":false`) {
 		t.Fatalf("admin view %d %s", w.Code, w.Body)
 	}
@@ -366,7 +366,7 @@ func TestRevocationEndsLiveStreamAndClearsHoldings(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() { _, e := io.Copy(io.Discard, resp.Body); done <- e }()
-	f.mustStatus(f.op("DELETE", "/v1/admin/devices/"+f.device, "", nil), 200)
+	f.x.SignOut(t, f.leaf)
 	select {
 	case e := <-done:
 		if e == nil {
@@ -376,14 +376,14 @@ func TestRevocationEndsLiveStreamAndClearsHoldings(t *testing.T) {
 		t.Fatal("revocation did not end the live stream")
 	}
 	var n int
-	_ = f.app.Read().QueryRow("SELECT count(*) FROM downloads WHERE id=?", dl.ID).Scan(&n)
+	_ = f.app.Read().QueryRow("SELECT count(*) FROM audio_downloads WHERE id=?", dl.ID).Scan(&n)
 	if n != 0 {
 		t.Fatal("revoked device still holds downloads")
 	}
 	if w := f.op("GET", "/v1/admin/downloads", "", nil); strings.Contains(w.Body.String(), dl.ID) {
 		t.Fatal("admin view lists revoked holdings")
 	}
-	f.problem(f.as("GET", "/v1/me/downloads/"+dl.ID, "", nil), 403, "device_denied")
+	f.problem(f.as("GET", "/v1/me/downloads/"+dl.ID, "", nil), 401, "unauthenticated")
 }
 
 func TestDownloadLifecycle(t *testing.T) {
@@ -518,7 +518,7 @@ func TestDownloadLifecycle(t *testing.T) {
 		tr.Jobs[0].OutputBytes == nil || *tr.Jobs[0].OutputBytes != 50_000 || tr.Jobs[0].FinishedAt == nil || tr.Cache.Entries != 1 || tr.Cache.Limit == 0 {
 		t.Fatalf("admin transcodes %+v", tr)
 	}
-	f.problem(f.as("GET", "/v1/admin/transcodes", "", nil), 403, "operator_required")
+	f.problem(f.as("GET", "/v1/admin/transcodes", "", nil), 403, "forbidden")
 	list := decode[struct {
 		Downloads []Download `json:"downloads"`
 		Next      string     `json:"next_cursor"`
@@ -674,7 +674,7 @@ func TestDownloadStaleWhenSourceChanges(t *testing.T) {
 	}
 	f.problem(f.as("GET", "/v1/me/downloads/"+v.ID+"/files/"+v.Files[0].FileID, "", nil), 409, "media_revision_changed")
 	var state string
-	_ = f.app.Read().QueryRow("SELECT state FROM downloads WHERE id=?", v.ID).Scan(&state)
+	_ = f.app.Read().QueryRow("SELECT state FROM audio_downloads WHERE id=?", v.ID).Scan(&state)
 	if state != "stale" {
 		t.Fatal("stale not persisted")
 	}

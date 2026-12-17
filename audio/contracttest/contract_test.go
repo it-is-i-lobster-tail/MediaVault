@@ -3,11 +3,8 @@ package contracttest
 import (
 	"bytes"
 	"context"
-	"crypto/mldsa"
-	"crypto/x509"
 	"database/sql"
 	"encoding/json"
-	"encoding/pem"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -22,8 +19,7 @@ import (
 	"github.com/getkin/kin-openapi/routers"
 
 	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
-	"github.com/it-is-i-lobster-tail/mediavault/audio/enroll"
-	"github.com/it-is-i-lobster-tail/mediavault/shared/transport/tlstest"
+	"github.com/it-is-i-lobster-tail/mediavault/audio/core/coretest"
 )
 
 const specPath = "../api/neptone.yaml"
@@ -43,11 +39,6 @@ type operation struct {
 }
 
 func (o *operation) id() string { return o.op.OperationID }
-
-// enrollment reports an operation served by the enrollment listener (it
-// overrides the document's servers) rather than the main handler.
-func (o *operation) enrollment() bool { return len(o.item.Servers) > 0 }
-func (o *operation) status() string   { s, _ := o.op.Extensions["x-neptone-status"].(string); return s }
 
 type contract struct {
 	doc      *openapi3.T
@@ -147,13 +138,12 @@ func (c *contract) match(method, path string) (*operation, map[string]string) {
 // deliberately violates the contract (to reach an error path), so it is not
 // validated against the request schema.
 type call struct {
-	cert    *x509.Certificate
+	cert    *coretest.Caller // the signed-in caller; nil sends no token
 	method  string
 	target  string
 	body    string
 	headers map[string]string
 	invalid bool
-	remote  string // source address, for the enrollment listener's limits
 }
 
 type suite struct {
@@ -183,9 +173,6 @@ func (s *suite) do(cl call, want int) *httptest.ResponseRecorder {
 	if o == nil {
 		t.Fatalf("%s: no operation in the contract", label)
 	}
-	if o.status() != "implemented" {
-		t.Errorf("%s: operation %s is %q but the server answered it", label, o.id(), o.status())
-	}
 	route := &routers.Route{Spec: s.c.doc, Path: o.path, PathItem: o.item, Method: o.method, Operation: o.op}
 	in := &openapi3filter.RequestValidationInput{Request: newReq(), PathParams: params, Route: route,
 		Options: &openapi3filter.Options{AuthenticationFunc: openapi3filter.NoopAuthenticationFunc, MultiError: true}}
@@ -194,15 +181,7 @@ func (s *suite) do(cl call, want int) *httptest.ResponseRecorder {
 			t.Errorf("%s: test request violates the contract: %v", label, e)
 		}
 	}
-	var w *httptest.ResponseRecorder
-	if o.enrollment() {
-		if cl.cert != nil {
-			t.Fatalf("%s: the enrollment listener takes no client certificate", label)
-		}
-		w = s.f.serveEnroll(cl.remote, req)
-	} else {
-		w = s.f.serve(cl.cert, req)
-	}
+	w := s.f.serve(cl.cert, req)
 	label = fmt.Sprintf("%s %s -> %d", o.id(), label, w.Code)
 	if want != 0 && w.Code != want {
 		t.Errorf("%s: want status %d; body %s", label, want, truncate(w.Body.String()))
@@ -223,9 +202,6 @@ func (s *suite) checkResponse(label string, o *operation, in *openapi3filter.Req
 	cache := "private, no-cache"
 	if o.id() == "getArtwork" && w.Code < 400 {
 		cache = "private, max-age=31536000, immutable"
-	}
-	if o.enrollment() {
-		cache = "no-store" // responses carry credentials
 	}
 	if h.Get("X-Neptone-Representation-State") == "streaming" {
 		cache = "no-store" // a live transcode is never a complete representation
@@ -320,7 +296,6 @@ func TestContractDocument(t *testing.T) {
 		t.Errorf("info.version %q differs from core.Version %q (GET /v1/admin/system)", c.doc.Info.Version, core.Version)
 	}
 	ids := map[string]bool{}
-	implemented, planned := 0, 0
 	for _, o := range c.ops {
 		label := o.method + " " + o.path
 		if o.id() == "" || ids[o.id()] {
@@ -329,14 +304,6 @@ func TestContractDocument(t *testing.T) {
 		ids[o.id()] = true
 		if len(o.op.Tags) != 1 {
 			t.Errorf("%s: want exactly one tag, got %v", label, o.op.Tags)
-		}
-		switch o.status() {
-		case "implemented":
-			implemented++
-		case "planned":
-			planned++
-		default:
-			t.Errorf("%s: x-neptone-status %q", label, o.status())
 		}
 		for code, ref := range o.op.Responses.Map() {
 			if !strings.HasPrefix(code, "4") && !strings.HasPrefix(code, "5") {
@@ -356,13 +323,12 @@ func TestContractDocument(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("operations: %d implemented, %d planned", implemented, planned)
 }
 
-// TestRouteCoverage fails when a registered route has no implemented
-// operation, or an implemented operation has no registered route. It also
-// proves each implemented operation is live in the handler: without a client
-// certificate a registered route answers 401, an unknown one 404.
+// TestRouteCoverage fails when a registered route has no operation, or an
+// operation has no registered route. It also proves each operation is live
+// in the handler: without an access token a registered route answers 401,
+// an unknown one 404.
 func TestRouteCoverage(t *testing.T) {
 	c := loadContract(t)
 	f := startServer(t)
@@ -386,46 +352,16 @@ func TestRouteCoverage(t *testing.T) {
 	}
 	ops := map[string]*operation{}
 	for _, o := range c.ops {
-		if o.enrollment() {
-			// The enrollment listener serves exactly its implemented
-			// operations; every other method or path there is 404.
-			if o.status() != "implemented" {
-				continue
-			}
-			path := "/v1" + o.path
-			if w := f.serveEnroll("", httptest.NewRequest(o.method, path, strings.NewReader("{"))); w.Code != 400 {
-				t.Errorf("enrollment operation %s: malformed body answered %d, want 400 (route not live?)", o.id(), w.Code)
-			}
-			for _, m := range []string{"GET", "PUT", "DELETE", "PATCH"} {
-				if w := f.serveEnroll("", httptest.NewRequest(m, path, nil)); w.Code != 404 {
-					t.Errorf("enrollment listener: %s %s answered %d, want 404", m, path, w.Code)
-				}
-			}
-			if w := f.serveEnroll("", httptest.NewRequest("GET", "/v1/libraries", nil)); w.Code != 404 {
-				t.Errorf("enrollment listener serves a main-listener route: %d", w.Code)
-			}
-			continue
-		}
 		ops[norm(o.method, "/v1"+o.path)] = o
 	}
 	for r := range routes {
-		o := ops[r]
-		if o == nil {
-			if !strings.HasPrefix(r, "HEAD ") {
-				t.Errorf("registered route %s has no operation in the contract", r)
-			}
-			continue
-		}
-		if o.status() != "implemented" {
-			t.Errorf("registered route %s: operation %s is %q", r, o.id(), o.status())
+		if ops[r] == nil && !strings.HasPrefix(r, "HEAD ") {
+			t.Errorf("registered route %s has no operation in the contract", r)
 		}
 	}
 	for k, o := range ops {
-		if o.status() != "implemented" {
-			continue
-		}
 		if !routes[k] {
-			t.Errorf("implemented operation %s (%s) has no registered route", o.id(), k)
+			t.Errorf("operation %s (%s) has no registered route", o.id(), k)
 		}
 		path := "/v1" + o.path
 		for _, seg := range o.segs {
@@ -435,7 +371,7 @@ func TestRouteCoverage(t *testing.T) {
 		}
 		w := f.serve(nil, httptest.NewRequest(o.method, path, nil))
 		if w.Code != 401 {
-			t.Errorf("implemented operation %s: %s %s without a certificate answered %d, want 401 (route not live?)", o.id(), o.method, path, w.Code)
+			t.Errorf("implemented operation %s: %s %s without a token answered %d, want 401 (route not live?)", o.id(), o.method, path, w.Code)
 		}
 	}
 }
@@ -463,44 +399,42 @@ func TestContract(t *testing.T) {
 		podEpisode{key: "ep-b", title: "Episode B"})
 
 	// --- authentication and authorization paths of the wrapper
-	stranger, _ := newDeviceCert(t, "stranger")
+	stranger := &coretest.Caller{Token: "no-such-token"}
 	s.do(call{method: "GET", target: "/v1/libraries"}, 401)
-	s.do(call{cert: stranger, method: "GET", target: "/v1/libraries"}, 403)
+	s.do(call{cert: stranger, method: "GET", target: "/v1/libraries"}, 401)
 	s.do(call{cert: op, method: "GET", target: "/v1/libraries?pad=" + strings.Repeat("x", 3000), invalid: true}, 400)
 	unknown := f.serve(op, httptest.NewRequest("GET", "/v1/no-such-route", nil))
 	if p := decode[map[string]string](t, unknown); unknown.Code != 404 || p["code"] != "not_found" {
 		t.Errorf("unknown route: %d %v", unknown.Code, p)
 	}
 
-	// --- admin: devices and grants
-	listener, lfp := newDeviceCert(t, "listener")
-	reg := fmt.Sprintf(`{"uri":%q,"fingerprint":%q,"account_id":"listener","role":"listener"}`, listener.URIs[0], lfp)
-	s.do(call{cert: op, method: "POST", target: "/v1/admin/devices", body: reg}, 201)
-	s.do(call{cert: op, method: "POST", target: "/v1/admin/devices", body: reg}, 409)
-	other, ofp := newDeviceCert(t, "mismatch")
-	s.do(call{cert: op, method: "POST", target: "/v1/admin/devices", body: fmt.Sprintf(`{"uri":%q,"fingerprint":%q,"account_id":"listener","role":"operator"}`, other.URIs[0], ofp)}, 409)
-	s.do(call{cert: op, method: "POST", target: "/v1/admin/devices", body: `{"uri":"urn:neptone:device:x"}`, invalid: true}, 400)
-	s.do(call{cert: listener, method: "POST", target: "/v1/admin/devices", body: reg}, 403)
-	for _, acct := range []string{"listener", "operator"} {
+	// --- admin: grants
+	listener := f.x.SignIn(t, "listener", "listener")
+	for _, acct := range []string{"listener", "admin"} {
 		s.do(call{cert: op, method: "PUT", target: "/v1/admin/accounts/" + acct + "/grants", body: `{"libraries":["demo"]}`}, 200)
 	}
+	s.do(call{cert: listener, method: "PUT", target: "/v1/admin/accounts/listener/grants", body: `{"libraries":["demo"]}`}, 403)
 	s.do(call{cert: op, method: "PUT", target: "/v1/admin/accounts/listener/grants", body: `{"libraries":["nope"]}`}, 400)
 	s.do(call{cert: op, method: "PUT", target: "/v1/admin/accounts/ghost/grants", body: `{"libraries":[]}`}, 404)
 	s.do(call{cert: op, method: "GET", target: "/v1/libraries"}, 200)
 
-	spare, sfp := newDeviceCert(t, "spare")
-	w := s.do(call{cert: op, method: "POST", target: "/v1/admin/devices", body: fmt.Sprintf(`{"uri":%q,"fingerprint":%q,"account_id":"listener","role":"listener"}`, spare.URIs[0], sfp)}, 201)
-	spareID := decode[map[string]string](t, w)["device_id"]
-	s.do(call{cert: op, method: "DELETE", target: "/v1/admin/devices/" + spareID}, 200)
-	s.do(call{cert: op, method: "DELETE", target: "/v1/admin/devices/" + spareID}, 404)
-	s.do(call{cert: spare, method: "GET", target: "/v1/libraries"}, 403)
+	// A signed-out device's token stops working.
+	spare := f.x.SignIn(t, "spare", "listener")
+	s.do(call{cert: spare, method: "GET", target: "/v1/libraries"}, 200)
+	f.x.SignOut(t, spare)
+	s.do(call{cert: spare, method: "GET", target: "/v1/libraries"}, 401)
+
+	// --- the caller's grants and the server's capabilities
+	s.do(call{cert: listener, method: "GET", target: "/v1/me"}, 200)
+	s.do(call{cert: op, method: "GET", target: "/v1/me"}, 200)
+	s.do(call{method: "GET", target: "/v1/me"}, 401)
 
 	// --- admin diagnostics
-	for _, p := range []string{"/v1/admin/scans", "/v1/admin/status", "/v1/admin/podcast-sources", "/v1/admin/podcast-runs", "/v1/admin/metrics", "/v1/admin/security", "/v1/admin/system"} {
+	for _, p := range []string{"/v1/admin/scans", "/v1/admin/status", "/v1/admin/podcast-sources", "/v1/admin/podcast-runs", "/v1/admin/metrics", "/v1/admin/system"} {
 		s.do(call{cert: op, method: "GET", target: p}, 200)
 		s.do(call{cert: listener, method: "GET", target: p}, 403)
 	}
-	for _, p := range []string{"/v1/admin/security?x=1", "/v1/admin/system?limit=1"} {
+	for _, p := range []string{"/v1/admin/system?limit=1"} {
 		s.do(call{cert: op, method: "GET", target: p, invalid: true}, 400)
 	}
 
@@ -547,7 +481,7 @@ func TestContract(t *testing.T) {
 	s.do(call{cert: listener, method: "PUT", target: progress, body: pos}, 428)
 	s.do(call{cert: listener, method: "PUT", target: progress, body: `{"nope":1}`, invalid: true}, 428) // preconditions before the body
 	s.do(call{cert: listener, method: "PUT", target: progress, body: pos, headers: hdr("If-Match", `"`+hex0+`"`, "If-None-Match", "*")}, 400)
-	w = s.do(call{cert: listener, method: "PUT", target: progress, body: pos, headers: hdr("If-None-Match", "*")}, 200)
+	w := s.do(call{cert: listener, method: "PUT", target: progress, body: pos, headers: hdr("If-None-Match", "*")}, 200)
 	rev := w.Header().Get("ETag")
 	s.do(call{cert: listener, method: "PUT", target: progress, body: pos, headers: hdr("If-None-Match", "*")}, 412)
 	s.do(call{cert: listener, method: "PUT", target: progress, body: pos, headers: hdr("If-Match", `"`+hex0+`"`)}, 412)
@@ -786,20 +720,14 @@ func TestContract(t *testing.T) {
 	s.do(call{cert: listener, method: "GET", target: "/v1/sync?limit=500&cursor=" + page.Next}, 200)
 	s.do(call{cert: op, method: "PUT", target: "/v1/admin/accounts/listener/grants", body: `{"libraries":["demo"]}`}, 200)
 
-	// --- accounts, enrollment and renewal
-	enrollmentScenarios(s, listener)
-
 	// --- audit log
 	auditScenarios(s, listener)
 
 	// --- representations, transcoded audio, downloads (second server)
 	transcodeScenarios(t, c)
 
-	// --- coverage: every implemented operation saw a success and an error
+	// --- coverage: every operation saw a success and an error
 	for _, o := range c.ops {
-		if o.status() != "implemented" {
-			continue
-		}
 		seen := c.observed[o.id()]
 		ok, bad := false, false
 		var got []int
@@ -816,155 +744,8 @@ func TestContract(t *testing.T) {
 	}
 }
 
-// enrollmentScenarios drives the account, enrollment, redemption (on the
-// enrollment listener) and renewal operations.
-func enrollmentScenarios(s *suite, listener *x509.Certificate) {
-	t, f, op := s.t, s.f, s.f.operator
-	hex0 := strings.Repeat("0", 32)
-	js := func(v any) string { b, _ := json.Marshal(v); return string(b) }
-	csr := func(k *mldsa.PrivateKey, challenge string) string {
-		der, e := enroll.BuildCSR(k, challenge)
-		if e != nil {
-			t.Fatal(e)
-		}
-		return enroll.EncodeCSR(der)
-	}
-	key := func() *mldsa.PrivateKey {
-		k, e := mldsa.GenerateKey(mldsa.MLDSA65())
-		if e != nil {
-			t.Fatal(e)
-		}
-		return k
-	}
-	redeem := func(code string, k *mldsa.PrivateKey, challenge string) string {
-		return js(map[string]string{"code": code, "csr_pem": csr(k, challenge)})
-	}
-
-	s.do(call{cert: listener, method: "GET", target: "/v1/me"}, 200)
-	s.do(call{cert: op, method: "GET", target: "/v1/me"}, 200)
-	stranger, _ := newDeviceCert(t, "me-stranger")
-	s.do(call{cert: stranger, method: "GET", target: "/v1/me"}, 403)
-	s.do(call{method: "GET", target: "/v1/me"}, 401)
-
-	// Accounts.
-	s.do(call{cert: op, method: "GET", target: "/v1/admin/accounts"}, 200)
-	s.do(call{cert: listener, method: "GET", target: "/v1/admin/accounts"}, 403)
-	s.do(call{cert: op, method: "POST", target: "/v1/admin/accounts", body: `{"id":"contract","display_name":"Contract"}`}, 201)
-	s.do(call{cert: op, method: "POST", target: "/v1/admin/accounts", body: `{"id":"contract","display_name":"Contract"}`}, 409)
-	s.do(call{cert: op, method: "POST", target: "/v1/admin/accounts", body: `{"display_name":"Generated id"}`}, 201)
-	s.do(call{cert: op, method: "POST", target: "/v1/admin/accounts", body: `{"display_name":""}`, invalid: true}, 400)
-	s.do(call{cert: listener, method: "POST", target: "/v1/admin/accounts", body: `{"display_name":"No"}`}, 403)
-	s.do(call{cert: op, method: "GET", target: "/v1/admin/accounts/contract"}, 200)
-	s.do(call{cert: op, method: "GET", target: "/v1/admin/accounts/ghost"}, 404)
-	s.do(call{cert: op, method: "PATCH", target: "/v1/admin/accounts/contract", body: `{"display_name":"Contract account"}`}, 200)
-	s.do(call{cert: op, method: "PATCH", target: "/v1/admin/accounts/ghost", body: `{"disabled":true}`}, 404)
-	s.do(call{cert: op, method: "PATCH", target: "/v1/admin/accounts/operator", body: `{"disabled":true}`}, 409) // self_lockout
-	opDevs := decode[struct {
-		Devices []struct {
-			ID     string `json:"id"`
-			URI    string `json:"uri"`
-			Active bool   `json:"active"`
-		} `json:"devices"`
-	}](t, s.do(call{cert: op, method: "GET", target: "/v1/admin/devices?account_id=operator"}, 200))
-	for _, d := range opDevs.Devices {
-		if d.Active && d.URI == op.URIs[0].String() {
-			s.do(call{cert: op, method: "DELETE", target: "/v1/admin/devices/" + d.ID}, 409) // self_lockout
-		}
-	}
-	s.do(call{cert: op, method: "PATCH", target: "/v1/admin/accounts/contract", body: `{}`, invalid: true}, 400)
-	s.do(call{cert: op, method: "GET", target: "/v1/admin/devices?account_id=listener"}, 200)
-	s.do(call{cert: op, method: "GET", target: "/v1/admin/devices"}, 200)
-	s.do(call{cert: listener, method: "GET", target: "/v1/admin/devices"}, 403)
-	for _, bad := range []string{"?account_id=%zz", "?account_id=a&account_id=b", "?other=1"} {
-		s.do(call{cert: op, method: "GET", target: "/v1/admin/devices" + bad, invalid: true}, 400)
-		s.do(call{cert: op, method: "GET", target: "/v1/admin/enrollments" + bad, invalid: true}, 400)
-	}
-
-	// Enrollments.
-	s.do(call{cert: op, method: "GET", target: "/v1/admin/enrollments"}, 200)
-	s.do(call{cert: listener, method: "GET", target: "/v1/admin/enrollments"}, 403)
-	create := func(account, label string, want int) map[string]any {
-		t.Helper()
-		w := s.do(call{cert: op, method: "POST", target: "/v1/admin/enrollments", body: js(map[string]string{"account_id": account, "device_label": label})}, want)
-		return decode[map[string]any](t, w)
-	}
-	created := create("contract", "contract-phone", 201)
-	code := created["code"].(string)
-	if q, e := enroll.ParseQR(created["qr_payload"].(string)); e != nil || q.Code != code || q.EnrollAddress != "neptone.internal:8444" || q.APIAddress != "neptone.internal:8443" || q.ServerCASHA256 != f.lab.ServerRootSHA256() {
-		t.Errorf("qr_payload %v %+v", e, q)
-	}
-	create("contract", "contract-phone", 409)
-	create("operator", "contract-op", 409)
-	create("ghost", "contract-ghost", 404)
-	s.do(call{cert: op, method: "POST", target: "/v1/admin/enrollments", body: `{"account_id":"contract","device_label":"Bad Label"}`, invalid: true}, 400)
-	spare := create("contract", "contract-spare", 201)["enrollment_id"].(string)
-	s.do(call{cert: op, method: "DELETE", target: "/v1/admin/enrollments/" + spare}, 200)
-	s.do(call{cert: op, method: "DELETE", target: "/v1/admin/enrollments/" + spare}, 409)
-	s.do(call{cert: op, method: "DELETE", target: "/v1/admin/enrollments/" + hex0}, 404)
-	s.do(call{cert: listener, method: "DELETE", target: "/v1/admin/enrollments/" + hex0}, 403)
-	s.do(call{cert: op, method: "GET", target: "/v1/admin/enrollments?account_id=contract"}, 200)
-
-	// Redemption on the enrollment listener.
-	k := key()
-	first := s.do(call{method: "POST", target: "/v1/enrollments/redeem", body: redeem(code, k, code)}, 201)
-	again := s.do(call{method: "POST", target: "/v1/enrollments/redeem", body: redeem(code, k, code)}, 200)
-	if first.Body.String() != again.Body.String() {
-		t.Errorf("redeem replay differs")
-	}
-	s.do(call{method: "POST", target: "/v1/enrollments/redeem", body: redeem(code, key(), code)}, 403)
-	s.do(call{method: "POST", target: "/v1/enrollments/redeem", body: redeem(code, k, "")}, 400)
-	s.do(call{method: "POST", target: "/v1/enrollments/redeem", body: `{"code":1}`, invalid: true}, 400)
-	s.do(call{method: "POST", target: "/v1/enrollments/redeem?x=1", body: redeem(code, k, code), invalid: true}, 404)
-	var last int
-	for range 12 {
-		last = s.do(call{method: "POST", target: "/v1/enrollments/redeem", body: "{", invalid: true, remote: "198.51.100.7:4000"}, 0).Code
-	}
-	if last != 429 {
-		t.Errorf("redeem rate limit: last status %d", last)
-	}
-	redeemed := decode[struct {
-		Chain string `json:"certificate_chain_pem"`
-	}](t, first)
-	block, _ := pem.Decode([]byte(redeemed.Chain))
-	leaf, e := x509.ParseCertificate(block.Bytes)
-	if e != nil {
-		t.Fatal(e)
-	}
-	s.do(call{cert: leaf, method: "GET", target: "/v1/me"}, 200)
-
-	// Renewal.
-	renew := func(cert *x509.Certificate, body string, want int) {
-		t.Helper()
-		s.do(call{cert: cert, method: "POST", target: "/v1/me/certificate", body: body}, want)
-	}
-	renew(leaf, js(map[string]string{"csr_pem": csr(k, "")}), 409)
-	renew(leaf, js(map[string]string{"csr_pem": csr(key(), "challenge")}), 400)
-	renew(op, js(map[string]string{"csr_pem": csr(key(), "")}), 403)
-	renew(nil, js(map[string]string{"csr_pem": csr(key(), "")}), 401)
-	renewed := key()
-	renew(leaf, js(map[string]string{"csr_pem": csr(renewed, "")}), 201)
-	renew(leaf, js(map[string]string{"csr_pem": csr(renewed, "")}), 200)
-	renew(leaf, js(map[string]string{"csr_pem": csr(key(), "")}), 409)
-
-	// Without an issuing intermediate nothing is issued.
-	pending := create("contract", "contract-later", 201)["code"].(string)
-	f.app.Enroll.SetBundle(tlstest.NewLab(t, tlstest.Options{NoIssuer: true}).Bundle(t))
-	create("contract", "contract-none", 503)
-	s.do(call{method: "POST", target: "/v1/enrollments/redeem", body: redeem(pending, key(), pending)}, 503)
-	renew(leaf, js(map[string]string{"csr_pem": csr(key(), "")}), 503)
-	f.app.Enroll.SetBundle(f.lab.Bundle(t))
-
-	// A disabled account's devices are refused with account_disabled.
-	s.do(call{cert: op, method: "PATCH", target: "/v1/admin/accounts/contract", body: `{"disabled":true}`}, 200)
-	if w := s.do(call{cert: leaf, method: "GET", target: "/v1/me"}, 403); !strings.Contains(w.Body.String(), `"account_disabled"`) {
-		t.Errorf("disabled account: %s", w.Body)
-	}
-	s.do(call{cert: op, method: "PATCH", target: "/v1/admin/accounts/contract", body: `{"disabled":false}`}, 200)
-	s.do(call{cert: leaf, method: "GET", target: "/v1/me"}, 200)
-}
-
 // auditScenarios pages and searches the audit log the earlier scenarios wrote.
-func auditScenarios(s *suite, listener *x509.Certificate) {
+func auditScenarios(s *suite, listener *coretest.Caller) {
 	t, op := s.t, s.f.operator
 	type page struct {
 		Entries []struct {
@@ -1016,8 +797,8 @@ func auditScenarios(s *suite, listener *x509.Certificate) {
 			t.Errorf("q=REPLACE-gr matched %+v", e)
 		}
 	}
-	if pg := decode[page](t, s.do(call{cert: op, method: "GET", target: "/v1/admin/audit?q=contract"}, 200)); len(pg.Entries) == 0 {
-		t.Errorf("q=contract (target) found nothing")
+	if pg := decode[page](t, s.do(call{cert: op, method: "GET", target: "/v1/admin/audit?q=listener"}, 200)); len(pg.Entries) == 0 {
+		t.Errorf("q=listener (target) found nothing")
 	}
 	if pg := decode[page](t, s.do(call{cert: op, method: "GET", target: "/v1/admin/audit?q=no-such-thing-at-all"}, 200)); len(pg.Entries) != 0 || pg.Next != "" {
 		t.Errorf("unmatched q returned %+v", pg)

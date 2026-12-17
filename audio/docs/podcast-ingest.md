@@ -34,7 +34,7 @@ operator-authored snapshot if missing; do not use a disk path as a GUID.
 The indexer only opens files named in this mapping. A feed cannot authorize a
 network request. Unmapped entries retain metadata. The inspector verifies
 MP3, native FLAC, or AAC in an MP4/M4A container. For FLAC conversions see
-[admin console policies](transcoding.md#admin-console-policies). The inspector
+[admin console policies](transcoding.md#admin-policies). The inspector
 rejects MP4 video, playlists and raw AAC. Embedded cover art is not extracted or used.
 
 Invoke:

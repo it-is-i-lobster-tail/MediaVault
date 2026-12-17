@@ -188,7 +188,7 @@ func (m *Module) load(ctx context.Context, p core.Principal, id, device string, 
 	if !idPattern.MatchString(id) {
 		return Download{}, sql.ErrNoRows
 	}
-	q := "SELECT account,device FROM downloads WHERE id=? AND account=?"
+	q := "SELECT account,device FROM audio_downloads WHERE id=? AND account=?"
 	args := []any{id, p.AccountID}
 	if device != "" {
 		q += " AND device=?"
@@ -208,7 +208,7 @@ func (m *Module) load(ctx context.Context, p core.Principal, id, device string, 
 func (m *Module) read(ctx context.Context, id string, withFiles bool) (Download, error) {
 	var d Download
 	var created, updated int64
-	e := m.app.Read().QueryRowContext(ctx, "SELECT id,account,device,kind,item_id,profile,state,revision,created_ns,updated_ns FROM downloads WHERE id=?", id).
+	e := m.app.Read().QueryRowContext(ctx, "SELECT id,account,device,kind,item_id,profile,state,revision,created_ns,updated_ns FROM audio_downloads WHERE id=?", id).
 		Scan(&d.ID, &d.account, &d.DeviceID, &d.Kind, &d.ItemID, &d.Profile, &d.State, &d.Revision, &created, &updated)
 	if e != nil {
 		return Download{}, e
@@ -282,10 +282,10 @@ func (m *Module) reconcile(ctx context.Context, p core.Principal, id string) err
 		return e
 	}
 	var account string
-	if e := m.app.Read().QueryRowContext(ctx, "SELECT account FROM downloads WHERE id=?", id).Scan(&account); e != nil {
+	if e := m.app.Read().QueryRowContext(ctx, "SELECT account FROM audio_downloads WHERE id=?", id).Scan(&account); e != nil {
 		return e
 	}
-	owner := core.Principal{AccountID: account, DeviceID: p.DeviceID, Role: p.Role}
+	owner := core.Principal{AccountID: account, DeviceID: p.DeviceID, Admin: p.Admin}
 	for _, f := range fs {
 		if e := m.reconcileFile(ctx, owner, f); e != nil {
 			return e
@@ -328,11 +328,6 @@ func (m *Module) reconcileFile(ctx context.Context, p core.Principal, f File) er
 		return nil // passthrough: ready since creation
 	}
 	if f.State == "ready" {
-		// A miss in this replica's cache says nothing about the published
-		// download. Only the file endpoint needs the actual bytes.
-		if m.svc.Replicated() {
-			return nil
-		}
 		if _, ok := m.svc.Cache.Peek(f.key); ok || f.ConfirmedAt != nil {
 			return nil
 		}
@@ -349,10 +344,6 @@ func (m *Module) reconcileFile(ctx context.Context, p core.Principal, f File) er
 		}
 		m.ensureFile(ctx, p, f.FileID, ref, f.MediaVersion, f.Profile, f.key)
 	case "failed":
-		if m.svc.Replicated() {
-			m.ensureFile(ctx, p, f.FileID, ref, f.MediaVersion, f.Profile, f.key)
-			return nil
-		}
 		m.fail(ctx, f.FileID, msg)
 		m.forgetHold(f.FileID)
 	case "running":
@@ -493,7 +484,7 @@ func (m *Module) createAll(ctx context.Context, p core.Principal, items []itemRe
 			}
 			// Re-check inside the writer: a concurrent identical request wins.
 			var dup string
-			if e := tx.QueryRowContext(ctx, "SELECT id FROM downloads WHERE account=? AND device=? AND kind=? AND item_id=? AND profile=? AND state NOT IN ('failed','stale') LIMIT 1",
+			if e := tx.QueryRowContext(ctx, "SELECT id FROM audio_downloads WHERE account=? AND device=? AND kind=? AND item_id=? AND profile=? AND state NOT IN ('failed','stale') LIMIT 1",
 				p.AccountID, p.DeviceID, pd.it.Kind, pd.it.ID, pd.it.Profile).Scan(&dup); e == nil {
 				pd.id, pd.existing = dup, true
 				continue
@@ -503,7 +494,7 @@ func (m *Module) createAll(ctx context.Context, p core.Principal, items []itemRe
 			fresh++
 		}
 		var n int
-		if e := tx.QueryRowContext(ctx, "SELECT count(*) FROM downloads WHERE device=?", p.DeviceID).Scan(&n); e != nil {
+		if e := tx.QueryRowContext(ctx, "SELECT count(*) FROM audio_downloads WHERE device=?", p.DeviceID).Scan(&n); e != nil {
 			return e
 		}
 		if fresh > 0 && n+fresh > maxDownloads {
@@ -540,7 +531,7 @@ func (m *Module) createAll(ctx context.Context, p core.Principal, items []itemRe
 // a new one without writing anything.
 func (m *Module) plan(ctx context.Context, p core.Principal, it itemRequest) (*plannedDownload, error) {
 	pd := &plannedDownload{it: it}
-	e := m.app.Read().QueryRowContext(ctx, "SELECT id FROM downloads WHERE account=? AND device=? AND kind=? AND item_id=? AND profile=? AND state NOT IN ('failed','stale') ORDER BY created_ns DESC LIMIT 1",
+	e := m.app.Read().QueryRowContext(ctx, "SELECT id FROM audio_downloads WHERE account=? AND device=? AND kind=? AND item_id=? AND profile=? AND state NOT IN ('failed','stale') ORDER BY created_ns DESC LIMIT 1",
 		p.AccountID, p.DeviceID, it.Kind, it.ID, it.Profile).Scan(&pd.id)
 	if e == nil {
 		pd.existing = true
@@ -577,7 +568,7 @@ func (m *Module) plan(ctx context.Context, p core.Principal, it itemRequest) (*p
 
 func (m *Module) insert(ctx context.Context, tx *sql.Tx, p core.Principal, pd *plannedDownload, now int64) error {
 	it := pd.it
-	if _, e := tx.ExecContext(ctx, "INSERT INTO downloads(id,account,device,kind,item_id,profile,state,revision,created_ns,updated_ns) VALUES(?,?,?,?,?,?,?,?,?,?)",
+	if _, e := tx.ExecContext(ctx, "INSERT INTO audio_downloads(id,account,device,kind,item_id,profile,state,revision,created_ns,updated_ns) VALUES(?,?,?,?,?,?,?,?,?,?)",
 		pd.id, p.AccountID, p.DeviceID, it.Kind, it.ID, it.Profile, "queued", core.NewID(), now, now); e != nil {
 		return e
 	}
@@ -608,14 +599,12 @@ func (m *Module) start(ctx context.Context, p core.Principal, pd *plannedDownloa
 			m.setFile(ctx, pd.fileIDs[i], "ready", "", &ent, pendingFile)
 			continue
 		}
-		_, release, e := m.svc.Ensure(ctx, f.ref, p.AccountID, f.m, f.src, f.rep, audiotranscode.PriorityDownload, !m.svc.Replicated())
+		_, release, e := m.svc.Ensure(ctx, f.ref, p.AccountID, f.m, f.src, f.rep, audiotranscode.PriorityDownload, true)
 		if e != nil {
 			m.fail(ctx, pd.fileIDs[i], errCode(e))
 			continue
 		}
-		if !m.svc.Replicated() {
-			m.hold(pd.fileIDs[i], release)
-		}
+		m.hold(pd.fileIDs[i], release)
 	}
 }
 
@@ -650,13 +639,6 @@ func (m *Module) get(w http.ResponseWriter, r *http.Request, p core.Principal) e
 	if inm != "" && inm == d.ETag() && wait > 0 {
 		deadline := time.NewTimer(time.Duration(wait) * time.Second)
 		defer deadline.Stop()
-		// Local notifications cannot wake a poll when a peer commits.
-		var poll <-chan time.Time
-		if m.svc.Replicated() {
-			ticker := time.NewTicker(time.Second)
-			defer ticker.Stop()
-			poll = ticker.C
-		}
 		// Subscribe before reloading so a local commit cannot be missed.
 		ch := m.waitChan()
 		if d, e = m.load(ctx, p, id, p.DeviceID, true); e != nil {
@@ -666,15 +648,6 @@ func (m *Module) get(w http.ResponseWriter, r *http.Request, p core.Principal) e
 			expired := false
 			select {
 			case <-ch:
-			case <-poll:
-				// Avoid resolving every file of a large book every second.
-				var revision string
-				if e = m.app.Read().QueryRowContext(ctx, "SELECT revision FROM downloads WHERE id=? AND account=? AND device=?", id, p.AccountID, p.DeviceID).Scan(&revision); e != nil {
-					return e
-				}
-				if revision == d.Revision {
-					continue
-				}
 			case <-deadline.C:
 				expired = true
 			case <-ctx.Done():
@@ -750,7 +723,7 @@ func (m *Module) list(w http.ResponseWriter, r *http.Request, p core.Principal) 
 	if e != nil {
 		return e
 	}
-	sql := "SELECT d.id,d.created_ns FROM downloads d WHERE d.account=?"
+	sql := "SELECT d.id,d.created_ns FROM audio_downloads d WHERE d.account=?"
 	args := []any{p.AccountID}
 	switch q.Get("device") {
 	case "", "self":
@@ -861,13 +834,6 @@ func (m *Module) file(w http.ResponseWriter, r *http.Request, p core.Principal) 
 	}
 	e = m.svc.ServeDownload(w, r, p, ref, f.MediaVersion, f.key, *f.SHA256, *f.Bytes)
 	if audiotranscode.EntryGone(e) {
-		if m.svc.Replicated() {
-			w.Header().Set("Retry-After", "5")
-			if err := m.ensureFile(ctx, p, f.FileID, ref, f.MediaVersion, f.Profile, f.key); err != nil {
-				return err
-			}
-			return errNotReady
-		}
 		m.unpin(f.FileID)
 		m.setFile(ctx, f.FileID, "queued", "", nil, "state='ready' AND confirmed_ns=0")
 		m.reconcileFile(ctx, p, File{FileID: f.FileID, mediaKind: f.mediaKind, ItemID: f.ItemID, MediaVersion: f.MediaVersion, Profile: f.Profile, key: f.key,
@@ -958,7 +924,7 @@ func (m *Module) remove(w http.ResponseWriter, r *http.Request, p core.Principal
 			if e := core.Alive(ctx, tx, p); e != nil {
 				return e
 			}
-			rows, e := tx.QueryContext(ctx, "SELECT f.id FROM download_files f JOIN downloads d ON d.id=f.download_id WHERE d.id=? AND d.account=? AND d.device=?", id, p.AccountID, p.DeviceID)
+			rows, e := tx.QueryContext(ctx, "SELECT f.id FROM download_files f JOIN audio_downloads d ON d.id=f.download_id WHERE d.id=? AND d.account=? AND d.device=?", id, p.AccountID, p.DeviceID)
 			if e != nil {
 				return e
 			}
@@ -971,10 +937,10 @@ func (m *Module) remove(w http.ResponseWriter, r *http.Request, p core.Principal
 				files = append(files, f)
 			}
 			rows.Close()
-			if _, e := tx.ExecContext(ctx, "DELETE FROM download_files WHERE download_id IN (SELECT id FROM downloads WHERE id=? AND account=? AND device=?)", id, p.AccountID, p.DeviceID); e != nil {
+			if _, e := tx.ExecContext(ctx, "DELETE FROM download_files WHERE download_id IN (SELECT id FROM audio_downloads WHERE id=? AND account=? AND device=?)", id, p.AccountID, p.DeviceID); e != nil {
 				return e
 			}
-			res, e := tx.ExecContext(ctx, "DELETE FROM downloads WHERE id=? AND account=? AND device=?", id, p.AccountID, p.DeviceID)
+			res, e := tx.ExecContext(ctx, "DELETE FROM audio_downloads WHERE id=? AND account=? AND device=?", id, p.AccountID, p.DeviceID)
 			if e != nil {
 				return e
 			}
@@ -1052,7 +1018,7 @@ func (m *Module) adminDownloads(w http.ResponseWriter, r *http.Request, p core.P
 	if e != nil {
 		return e
 	}
-	where := "SELECT d.id,d.created_ns FROM downloads d WHERE 1=1"
+	where := "SELECT d.id,d.created_ns FROM audio_downloads d WHERE 1=1"
 	var args []any
 	for _, f := range []struct{ param, col string }{{"account", "d.account"}, {"device", "d.device"}, {"state", "d.state"}} {
 		if s := q.Get(f.param); s != "" {
@@ -1091,7 +1057,7 @@ func (m *Module) Transcoding() (core.Transcoding, bool) { return m.svc.Capabilit
 func (m *Module) DeviceHoldings(ctx context.Context, devices []string) (map[string]core.DeviceHoldings, error) {
 	out := map[string]core.DeviceHoldings{}
 	rows, e := m.app.Read().QueryContext(ctx, `SELECT d.device,count(DISTINCT d.id),count(f.confirmed_ns) FILTER (WHERE f.confirmed_ns!=0),
- coalesce(sum(f.bytes) FILTER (WHERE f.confirmed_ns!=0),0) FROM downloads d LEFT JOIN download_files f ON f.download_id=d.id GROUP BY d.device`)
+ coalesce(sum(f.bytes) FILTER (WHERE f.confirmed_ns!=0),0) FROM audio_downloads d LEFT JOIN download_files f ON f.download_id=d.id GROUP BY d.device`)
 	if e != nil {
 		return nil, e
 	}

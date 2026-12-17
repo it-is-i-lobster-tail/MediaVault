@@ -197,8 +197,8 @@ Catalog responses carry a strong `ETag` and answer `If-None-Match` with 304.
 | `GET /sync?cursor=&kinds=&limit=` | `SyncPage {changes, next_cursor, has_more, full_snapshot}` |
 | `GET /me/home` | `{recently_added, recently_played, continue_listening}`; music continue-listening is the queue's current track at its position, else the latest unfinished play |
 | `GET /artwork/{hash}?size=1200|600|300|96` | JPEG, always whole (`Range` ignored) |
-| operator `GET /admin/libraries/{id}/unmatched?limit=&cursor=` | `{tracks: [UnmatchedTrack], next_cursor}`, by path, 50 per page (≤100) |
-| operator `POST /admin/libraries/{id}/links` | `{track_id, audio_version, audit_id}` |
+| admin `GET /admin/libraries/{id}/unmatched?limit=&cursor=` | `{tracks: [UnmatchedTrack], next_cursor}`, by path, 50 per page (≤100) |
+| admin `POST /admin/libraries/{id}/links` | `{track_id, audio_version, audit_id}` |
 
 Mixed-kind lists use the contract's wrapper `{kind, <member>: object}`:
 `{"kind":"music_track","track":{…}}`, `{"kind":"album","album":{…}}`,
@@ -232,7 +232,7 @@ and a module cursor whose synced libraries equal it does not repeat them.
 The music feed also carries the caller's own playlists and music
 favourites. A `playlist` upsert carries the `PlaylistSummary` (no entries);
 creating, renaming, any entry change (add, remove, move, reorder, replace)
-and an operator link re-pointing an entry re-send it, and deleting it is a
+and an admin link re-pointing an entry re-send it, and deleting it is a
 `delete` with reason `deleted`. A `favourite` change has id
 `<kind>:<item id>` (for example `music_track:<id>`); an upsert carries the
 `Favourite` in the `favourite` member, unfavouriting is a `delete` with
@@ -277,12 +277,6 @@ random `shuffle` key), `music_files` (every audio version by library and path),
 (FTS5 over artists, albums and tracks), `music_changes` and `music_feed`
 (change log and prune point), `music_playlists`, `music_playlist_entries`,
 `music_favourites`, `music_ratings`, `music_queues`, `music_plays`.
-Migration 2 rebuilds `music_search` with an indexed `kind`, adds
-`music_search_rows`, `music_genre_stats`, `music_artist_stats` and the sort
-indexes; migration 3 adds `music_scans.overflow`, `error_codes`,
-`unapproved_removed` and `peak_tracks`. Core migration 4 adds `idempotency`
-(migration 3 is enrollment).
-
 ## Deviations from the contract
 
 - Favourites, ratings, plays, unmatched and links are registered by music but

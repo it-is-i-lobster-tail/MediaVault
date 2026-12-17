@@ -2,8 +2,6 @@ package downloads
 
 import (
 	"crypto/sha256"
-	"crypto/tls"
-	"crypto/x509"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -18,11 +16,11 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
 	"github.com/it-is-i-lobster-tail/mediavault/audio/core/coretest"
-	"github.com/it-is-i-lobster-tail/mediavault/audiobooks"
+	audiobook "github.com/it-is-i-lobster-tail/mediavault/audiobooks"
 	"github.com/it-is-i-lobster-tail/mediavault/media/audiotranscode"
 	"github.com/it-is-i-lobster-tail/mediavault/media/audiotranscode/transcodetest"
 	"github.com/it-is-i-lobster-tail/mediavault/music"
-	"github.com/it-is-i-lobster-tail/mediavault/podcasts"
+	podcast "github.com/it-is-i-lobster-tail/mediavault/podcasts"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
 )
 
@@ -35,7 +33,7 @@ type fx struct {
 	mod   *Module
 	cache string
 	// listener device on account "listener" with the demo grant
-	leaf   *x509.Certificate
+	leaf   *coretest.Caller
 	device string
 	// music root of the demo library and its manifest state
 	musicRoot   string
@@ -81,7 +79,7 @@ func newFx(t *testing.T, tune func(*core.TranscodeConfig), run audiotranscode.Ru
 
 func (f *fx) open() {
 	f.app = f.x.Open(f.t)
-	f.h = f.app.Handler()
+	f.h = f.x.Handler()
 }
 
 // restart closes and reopens the app with the same configuration.
@@ -100,14 +98,14 @@ func (f *fx) restart(run audiotranscode.Runner) {
 
 func (f *fx) svc() *audiotranscode.Service { return f.mod.Service() }
 
-func (f *fx) req(leaf *x509.Certificate, method, path, body string, h map[string]string) *httptest.ResponseRecorder {
+func (f *fx) req(leaf *coretest.Caller, method, path, body string, h map[string]string) *httptest.ResponseRecorder {
 	return coretest.Serve(f.h, coretest.Request(leaf, method, path, body, h))
 }
 func (f *fx) as(method, path, body string, h map[string]string) *httptest.ResponseRecorder {
 	return f.req(f.leaf, method, path, body, h)
 }
 func (f *fx) op(method, path, body string, h map[string]string) *httptest.ResponseRecorder {
-	return f.req(f.x.Cert, method, path, body, h)
+	return f.req(f.x.Admin, method, path, body, h)
 }
 
 func (f *fx) mustStatus(w *httptest.ResponseRecorder, code int) *httptest.ResponseRecorder {
@@ -234,11 +232,11 @@ func (f *fx) cached(src audiotranscode.SourceInfo, track, profile string) (audio
 	return f.svc().Cache.Peek(f.svc().Key(info, rep))
 }
 
-// server serves the handler over a real HTTP connection, presenting leaf as
-// the verified mTLS client (for streaming tests).
-func (f *fx) server(leaf *x509.Certificate) *httptest.Server {
+// server serves the handler over a real HTTP connection, every request as
+// caller (for streaming tests).
+func (f *fx) server(caller *coretest.Caller) *httptest.Server {
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{leaf}, VerifiedChains: [][]*x509.Certificate{{leaf}}}
+		r.Header.Set("Authorization", "Bearer "+caller.Token)
 		f.h.ServeHTTP(w, r)
 	}))
 	f.t.Cleanup(s.Close)

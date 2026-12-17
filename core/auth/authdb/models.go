@@ -8,18 +8,6 @@ import (
 	"database/sql"
 )
 
-type Artwork struct {
-	ID        string
-	ItemID    sql.NullString
-	PersonID  sql.NullString
-	Kind      string
-	Source    string
-	Etag      string
-	Width     int64
-	Height    int64
-	UpdatedAt int64
-}
-
 type Device struct {
 	ID         string
 	UserID     string
@@ -31,31 +19,6 @@ type Device struct {
 	LastIp     string
 }
 
-type Download struct {
-	ID             string
-	UserID         string
-	DeviceID       string
-	AuthSessionID  sql.NullString
-	ItemID         string
-	MediaFileID    string
-	FileSize       int64
-	FileMtime      int64
-	Level          string
-	AudioMode      string
-	DynamicRange   string
-	Capabilities   string
-	Plan           string
-	State          string
-	FailureCode    sql.NullString
-	RevokedReason  sql.NullString
-	TotalSegments  sql.NullInt64
-	EstimatedBytes int64
-	MasterServed   int64
-	CreatedAt      int64
-	ExpiresAt      int64
-	EndedAt        sql.NullInt64
-}
-
 type EmailCode struct {
 	RequestHash []byte
 	Email       string
@@ -64,106 +27,6 @@ type EmailCode struct {
 	Dead        int64
 	CreatedAt   int64
 	ExpiresAt   int64
-}
-
-type Genre struct {
-	ID      string
-	Name    string
-	NameKey string
-}
-
-type Item struct {
-	ID              string
-	LibraryID       string
-	Kind            string
-	ParentID        sql.NullString
-	SeriesID        sql.NullString
-	ScanKey         string
-	Title           string
-	SortTitle       string
-	OriginalTitle   sql.NullString
-	Overview        sql.NullString
-	Tagline         sql.NullString
-	Year            sql.NullInt64
-	Premiered       sql.NullString
-	Ended           sql.NullString
-	RuntimeMs       sql.NullInt64
-	OfficialRating  sql.NullString
-	CommunityRating sql.NullFloat64
-	SeasonNumber    sql.NullInt64
-	IndexNumber     sql.NullInt64
-	IndexNumberEnd  sql.NullInt64
-	ExtraKind       sql.NullString
-	ExternalIds     string
-	ChildCount      int64
-	AddedAt         int64
-	UpdatedAt       int64
-}
-
-type ItemGenre struct {
-	ItemID  string
-	GenreID string
-}
-
-type ItemPerson struct {
-	ItemID    string
-	PersonID  string
-	Role      string
-	Character string
-	Position  int64
-}
-
-type ItemStudio struct {
-	ItemID   string
-	StudioID string
-}
-
-type Library struct {
-	ID        string
-	Name      string
-	Kind      string
-	CreatedAt int64
-	UpdatedAt int64
-}
-
-type LibraryFolder struct {
-	ID        string
-	LibraryID string
-	Root      string
-	Path      string
-}
-
-type MediaFile struct {
-	ID             string
-	LibraryID      string
-	FolderID       string
-	ItemID         sql.NullString
-	RelPath        string
-	FileKey        string
-	Size           int64
-	Mtime          int64
-	VersionName    string
-	PartIndex      int64
-	Container      sql.NullString
-	DurationMs     sql.NullInt64
-	BitRate        sql.NullInt64
-	Probe          sql.NullString
-	ProbeError     sql.NullString
-	ProbeErrorCode sql.NullString
-	ProbedAt       sql.NullInt64
-	MissingSince   sql.NullInt64
-	AddedAt        int64
-}
-
-type MediaKeyframe struct {
-	MediaFileID string
-	Stream      int64
-	Size        int64
-	Mtime       int64
-	Times       []byte
-	DurationMs  int64
-	CreatedAt   int64
-	GopBytes    []byte
 }
 
 type OidcFlow struct {
@@ -180,13 +43,6 @@ type OidcFlow struct {
 	LoginCodeHash   []byte
 	UserID          sql.NullString
 	ExpiresAt       int64
-}
-
-type OidcLink struct {
-	Issuer    string
-	Subject   string
-	UserID    string
-	CreatedAt int64
 }
 
 type Pairing struct {
@@ -232,115 +88,6 @@ type PasskeyCeremony struct {
 	ExpiresAt int64
 }
 
-type Person struct {
-	ID       string
-	Name     string
-	NameKey  string
-	SortName string
-}
-
-type PlaySession struct {
-	ID                string
-	UserID            string
-	SessionID         string
-	DeviceID          string
-	ItemID            string
-	MediaFileID       string
-	Mode              string
-	AudioStream       sql.NullInt64
-	Capabilities      string
-	Plan              string
-	PositionMs        int64
-	State             string
-	PlayedCounted     int64
-	ProgressWrittenAt sql.NullInt64
-	CreatedAt         int64
-	LastSeenAt        int64
-	LastApiAt         int64
-	MasterServed      int64
-	EndedAt           sql.NullInt64
-}
-
-type Scan struct {
-	ID           string
-	LibraryID    string
-	State        string
-	StartedAt    sql.NullInt64
-	FinishedAt   sql.NullInt64
-	FilesSeen    int64
-	FilesAdded   int64
-	FilesChanged int64
-	FilesRemoved int64
-	ItemsAdded   int64
-	ItemsRemoved int64
-	Error        sql.NullString
-	CreatedAt    int64
-	TriggeredBy  string
-}
-
-type ScanEntry struct {
-	ID       int64
-	ScanID   string
-	Severity string
-	Code     string
-	RelPath  string
-	Message  string
-}
-
-type SearchIndex struct {
-	Title         string
-	OriginalTitle string
-	Overview      string
-	People        string
-	RefID         string
-	RefKind       string
-	LibraryID     string
-}
-
-type SearchRef struct {
-	RefID string
-	DocID int64
-}
-
-type Session struct {
-	ID               string
-	DeviceID         string
-	UserID           string
-	AccessHash       []byte
-	AccessExpiresAt  int64
-	RefreshHash      []byte
-	RefreshExpiresAt int64
-	PrevRefreshHash  []byte
-	CreatedAt        int64
-	RotatedAt        int64
-	SignInMethod     string
-}
-
-type SetupCode struct {
-	ID        int64
-	CodeHash  []byte
-	ExpiresAt int64
-	Attempts  int64
-}
-
-type Studio struct {
-	ID      string
-	Name    string
-	NameKey string
-}
-
-type Subtitle struct {
-	ID          string
-	MediaFileID string
-	RelPath     string
-	Format      string
-	Language    sql.NullString
-	Title       sql.NullString
-	Forced      int64
-	Sdh         int64
-	IsDefault   int64
-}
-
 type User struct {
 	ID           string
 	DisplayName  string
@@ -351,22 +98,4 @@ type User struct {
 	CreatedAt    int64
 	UpdatedAt    int64
 	MayDownload  int64
-}
-
-type UserDatum struct {
-	UserID       string
-	ItemID       string
-	Played       int64
-	PlayCount    int64
-	Favourite    int64
-	FavouritedAt sql.NullInt64
-	PositionMs   int64
-	LastPlayedAt sql.NullInt64
-	UpdatedAt    int64
-	ProgressAt   sql.NullInt64
-}
-
-type UserLibraryAccess struct {
-	UserID    string
-	LibraryID string
 }

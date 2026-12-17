@@ -11,19 +11,16 @@ import (
 // media module; shared endpoints are composed by core from the optional
 // provider interfaces below.
 type Module interface {
-	// Name is the stable identifier recorded in schema_migrations.
+	// Name is the module's stable identifier.
 	Name() string
-	// Migrations are ordered and contiguous from version 1. They create and
-	// alter module-owned tables only; they may reference core tables.
-	Migrations() []Migration
-	// Open runs once after all migrations and before Register. Keep app for
+	// Open runs once before Register. Keep app for
 	// database access, configuration, streaming and metrics.
 	Open(app *App) error
 	// Register adds the module's routes.
 	Register(r *Router)
 }
 
-// Conditional modules always migrate, but are left out of routing and the
+// Conditional modules are left out of routing and the
 // shared providers while Enabled reports false (for example podcasts without
 // a podcasts configuration section).
 type Conditional interface{ Enabled() bool }
@@ -118,16 +115,6 @@ type Ingester interface {
 // HealthChecker adds module mounts to readiness.
 type HealthChecker interface {
 	Healthy(ctx context.Context) bool
-}
-
-// BackupContributor adds module files and manifest members to snapshots.
-// BackupLock is held for the whole snapshot (after core's own lock) so module
-// writers cannot change referenced files between the database copy and the file
-// copy. BackupFiles reads the standalone snapshot db, writes below stage and
-// returns members merged into manifest.json.
-type BackupContributor interface {
-	BackupLock() (unlock func())
-	BackupFiles(ctx context.Context, app *App, snapshot *sql.DB, stage string) (map[string]any, error)
 }
 
 // ContinueProvider contributes one member to GET /v1/me/continue.

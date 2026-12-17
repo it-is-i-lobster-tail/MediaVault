@@ -56,7 +56,7 @@ func (m *Module) importManifest(ctx context.Context, lib string, status *string)
 	manifestDigest := hex.EncodeToString(sum[:])
 	var previous int64
 	var lastDigest string
-	e = a.Read().QueryRowContext(ctx, "SELECT generation,digest FROM scans WHERE library_id=?", lib).Scan(&previous, &lastDigest)
+	e = a.Read().QueryRowContext(ctx, "SELECT generation,digest FROM audio_scans WHERE library_id=?", lib).Scan(&previous, &lastDigest)
 	if e != nil && !errors.Is(e, sql.ErrNoRows) {
 		return e
 	}
@@ -248,7 +248,7 @@ func (m *Module) importManifest(ctx context.Context, lib string, status *string)
 		if _, e = tx.ExecContext(ctx, "UPDATE books SET available=CASE WHEN EXISTS(SELECT 1 FROM tracks t WHERE t.book_id=books.id AND t.available=1) THEN 1 ELSE 0 END WHERE library_id=?", lib); e != nil {
 			return e
 		}
-		if _, e = tx.ExecContext(ctx, `INSERT INTO scans(library_id,generation,digest,accepted_ns,files,errors,media_kind) VALUES(?,?,?,?,?,?,'audiobook') ON CONFLICT(library_id) DO UPDATE SET generation=excluded.generation,digest=excluded.digest,accepted_ns=excluded.accepted_ns,files=excluded.files,errors=excluded.errors,media_kind=excluded.media_kind`, lib, mf.Generation, manifestDigest, time.Now().UnixNano(), len(keep), len(mf.Errors)); e != nil {
+		if _, e = tx.ExecContext(ctx, `INSERT INTO audio_scans(library_id,generation,digest,accepted_ns,files,errors,media_kind) VALUES(?,?,?,?,?,?,'audiobook') ON CONFLICT(library_id) DO UPDATE SET generation=excluded.generation,digest=excluded.digest,accepted_ns=excluded.accepted_ns,files=excluded.files,errors=excluded.errors,media_kind=excluded.media_kind`, lib, mf.Generation, manifestDigest, time.Now().UnixNano(), len(keep), len(mf.Errors)); e != nil {
 			return e
 		}
 		codes := map[string]int{}

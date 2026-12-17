@@ -53,8 +53,7 @@ func transcodeScenarios(t *testing.T, c *contract) {
 		return m
 	}
 
-	listener, lfp := newDeviceCert(t, "transcode-listener")
-	s.do(call{cert: op, method: "POST", target: "/v1/admin/devices", body: fmt.Sprintf(`{"uri":%q,"fingerprint":%q,"account_id":"listener","role":"listener"}`, listener.URIs[0], lfp)}, 201)
+	listener := f.x.SignIn(t, "transcode-listener", "listener")
 	s.do(call{cert: op, method: "PUT", target: "/v1/admin/accounts/listener/grants", body: `{"libraries":["demo"]}`}, 200)
 
 	// Media: a fake MP3 book track, podcast episodes (one pending), and an
@@ -264,43 +263,6 @@ func transcodeScenarios(t *testing.T, c *contract) {
 
 	first := d.Files[0]
 	fileURL := first.URL
-	if real && f.cfg.Storage.ActiveActive {
-		// A request may land on a peer that has never seen this file.
-		// Use two real service instances, separate workers and cold caches.
-		cfg := f.cfg
-		cache := *cfg.Transcode
-		cache.CacheDir = t.TempDir()
-		cfg.Transcode = &cache
-		cfg.StateDir = t.TempDir()
-		cfg.ScratchDir = t.TempDir()
-		other, err := server.Open(cfg)
-		must(t, err)
-		defer other.Close()
-		peer := suite{t: t, c: c, f: &fixture{app: other, cfg: cfg, handler: other.Handler()}}
-		get := call{cert: listener, method: "GET", target: fileURL}
-		cold := peer.do(get, 409)
-		if cold.Header().Get("Retry-After") == "" || !strings.Contains(cold.Body.String(), "download_not_ready") {
-			t.Fatal("cold replica did not signal temporary cache miss")
-		}
-		until := time.Now().Add(30 * time.Second)
-		for {
-			time.Sleep(100 * time.Millisecond)
-			local := peer.do(get, 0)
-			if local.Code == 200 {
-				digest := sha256.Sum256(local.Body.Bytes())
-				if hex.EncodeToString(digest[:]) != *first.SHA256 {
-					t.Fatal("peer changed the published download")
-				}
-				break
-			}
-			if local.Code != 409 || time.Now().After(until) {
-				t.Fatalf("cold cache recovery failed: %d", local.Code)
-			}
-		}
-		peer.do(call{cert: listener, method: "GET", target: fileURL, headers: hdr("Range", "bytes=0-9")}, 206)
-		peer.do(call{cert: listener, method: "GET", target: url, headers: hdr("If-None-Match", `"`+d.Revision+`"`)}, 304)
-		t.Log("peer regenerated verified bytes from a cold cache without changing download revision")
-	}
 	full := s.do(call{cert: listener, method: "GET", target: fileURL}, 200)
 	sum := sha256.Sum256(full.Body.Bytes())
 	if hex.EncodeToString(sum[:]) != *first.SHA256 || full.Header().Get("ETag") != `"`+*first.SHA256+`"` {
@@ -320,19 +282,7 @@ func transcodeScenarios(t *testing.T, c *contract) {
 	s.do(call{cert: listener, method: "POST", target: url + "/confirm", body: `{"files":[]}`, invalid: true}, 400)
 	s.do(call{cert: listener, method: "POST", target: url + "/confirm", body: confirm(first.ID, *first.SHA256)}, 200)
 
-	// The operator sees holdings and the transcoder.
-	devices := decode[struct {
-		Devices []struct {
-			URI      string `json:"uri"`
-			Holdings *struct {
-				Downloads      int `json:"downloads"`
-				ConfirmedFiles int `json:"confirmed_files"`
-			} `json:"holdings"`
-		} `json:"devices"`
-	}](t, s.do(call{cert: op, method: "GET", target: "/v1/admin/devices?account_id=listener"}, 200)).Devices
-	if len(devices) != 1 || devices[0].Holdings == nil || devices[0].Holdings.Downloads != 1 || devices[0].Holdings.ConfirmedFiles != 1 {
-		t.Errorf("device holdings %+v", devices)
-	}
+	// The admin sees the transcoder.
 	const settingsPath = "/v1/admin/transcodes/settings"
 	view := decode[map[string]any](t, s.do(call{cert: op, method: "GET", target: settingsPath}, 200))
 	delete(view, "ceiling_bytes")

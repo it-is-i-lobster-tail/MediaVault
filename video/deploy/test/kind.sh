@@ -6,15 +6,16 @@
 #                                       write the "previous release" source
 #                                       into DIR and print the commit
 #
-# The previous release is PREV_REF if set, else the newest v* tag, else the
-# merge base of HEAD with origin/main. When its tree has the chart and the
+# The previous release is PREV_REF if set, else the newest v* tag, else HEAD
+# itself: until a release is tagged the schema is one file edited in place,
+# so no earlier commit's database can be upgraded. When its tree has the chart and the
 # image build (deploy/chart/cuemarkd, deploy/docker), it is installed as it
 # was: its own chart and its own images, and step 4 upgrades both. When it
 # does not (main before phase 5), it is built with this branch's
 # deploy/docker and Makefile and installed with this branch's chart, so
 # step 4 upgrades the images only; the script says so. When the previous
-# release is HEAD itself (a push to main, no tag), the upgrade is vacuous
-# and the script says that too.
+# release is HEAD itself (no tag yet), the upgrade is vacuous and the script
+# says that too.
 #
 # helm, kubectl and kind run only inside the cuemarkd-k8s-tools image
 # (deploy/test/k8s-tools), which drives the host's Docker through its socket
@@ -44,8 +45,8 @@
 #   KIND_PREBUILT=1    use SERVER_IMAGE, WORKER_IMAGE, PREV_SERVER_IMAGE and
 #                      PREV_WORKER_IMAGE as they are (CI builds them with a
 #                      cache); else they are built here
-#   PREV_REF           the previous release's commit (default: merge base
-#                      of HEAD and origin/main)
+#   PREV_REF           the previous release's commit (default: the newest
+#                      v* tag, else HEAD)
 #   KEEP_CLUSTER=1     leave the cluster running at the end
 #   KIND_TOOLS_IMAGE   the tooling image, if already built
 set -euo pipefail
@@ -68,8 +69,8 @@ resolve_prev() {
 		PREV_COMMIT=$(git_ rev-parse "$tag^{commit}")
 		PREV_WHAT="release tag $tag"
 	else
-		PREV_COMMIT=$(git_ merge-base HEAD origin/main)
-		PREV_WHAT="merge base with origin/main"
+		PREV_COMMIT=$(git_ rev-parse HEAD)
+		PREV_WHAT="HEAD (no release tag yet)"
 	fi
 	# A commit from before the video service came to MediaVault has nothing
 	# to install: the upgrade starts from HEAD instead (and says so).
@@ -94,7 +95,7 @@ prev_notes() {
 		echo "NOTE: the previous release has no chart or image build of its own: it is built with this branch's deploy/docker and Makefile and installed with THIS BRANCH'S CHART, so the upgrade step upgrades the images only, not the chart" >&2
 	fi
 	if [ "$PREV_COMMIT" = "$(git_ rev-parse HEAD)" ]; then
-		echo "NOTE: the previous release is HEAD itself (for example a push to main without a release tag): previous and current are the same commit, so the upgrade step is VACUOUS (it proves only that helm upgrade of an unchanged release succeeds)" >&2
+		echo "NOTE: the previous release is HEAD itself (no release is tagged yet): previous and current are the same commit, so the upgrade step is VACUOUS (it proves only that helm upgrade of an unchanged release succeeds)" >&2
 	fi
 }
 

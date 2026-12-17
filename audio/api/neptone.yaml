@@ -3,39 +3,25 @@ info:
   title: Neptone
   version: 0.3.0
   description: |
-    Private media API for Neptone: audiobooks, podcasts and music behind one
-    device enrollment. Conventions (ids, cursors, revisions, idempotency,
-    errors, time formats, the transcoding profile ladder, range/streaming
-    semantics) are in `docs/api-conventions.md`; read it before using this file.
+    MediaVault's API for audiobooks, podcasts and music, served under `/v1`
+    by the one MediaVault server. Conventions (ids, cursors, revisions,
+    idempotency, errors, time formats, the transcoding profile ladder,
+    range/streaming semantics) are in `docs/api-conventions.md`; read it
+    before using this file.
 
-    **Authentication.** Every operation on the main listener requires a TLS 1.3
-    client certificate (ML-DSA-65, one URI SAN: `urn:neptone:device:<label>`
-    under the listener root, or `urn:neptone:operator:<label>` /
-    `urn:neptone:console:<label>` under the operator root) bound to an active
-    device. OpenAPI 3.0 has no `mutualTLS` security scheme, so this is declared
-    with the `x-neptone-security` extension instead (`device-certificate`, or
-    `none` for the separate enrollment listener).
-
-    **Expired certificates fail the handshake.** A client certificate past its
-    notAfter is refused during the TLS handshake with the `certificate_expired`
-    alert (Go reports it as `remote error: tls: expired certificate`); no HTTP
-    response is sent. Clients must track their own certificate's `not_after`,
-    renew after `renew_after` (`GET /me`), and treat that alert as "re-enroll".
-    `403 device_expired` is returned only when a certificate expires while a
-    connection that was authenticated earlier is still open.
+    **Authentication.** Every operation takes the access token of a
+    MediaVault sign-in (`Authorization: Bearer <token>`). Signing in,
+    refreshing a token, accounts and devices are the account directory's API
+    (`/core/v1`, `core/api/core.yaml`). A missing or unknown token is
+    `401 unauthenticated`, one past its lifetime `401 token_expired`
+    (refresh it and retry); `/admin` operations answer `403 forbidden` to an
+    account that is not an admin. `503 auth_unavailable` on any operation
+    means the account directory could not be asked: retry.
 
     **Non-JSON errors.** Before a request reaches the API, the HTTP server
     itself may answer with plain text (`text/plain`, no `Problem` body):
     `400 Bad Request` for malformed HTTP, `431 Request Header Fields Too
-    Large` and `501 Not Implemented` (unsupported transfer coding). Request
-    headers are limited to about 8 KiB in total on the enrollment listener
-    (4 KiB configured plus the HTTP server's fixed slack).
-
-    **Status.** Every operation carries `x-neptone-status`: `implemented`
-    (served by the current backend and checked by `internal/contracttest`) or
-    `planned` (designed contract-first; not served yet, so a request gets
-    `404 not_found`). Parameters and responses can carry their own
-    `x-neptone-status: planned` when an implemented operation gains them later.
+    Large` and `501 Not Implemented` (unsupported transfer coding).
 
     **Common response headers.** Every response carries `X-Request-ID` (also
     in `Problem.request_id`), `X-Content-Type-Options: nosniff` and, unless
@@ -44,21 +30,19 @@ info:
     **Error codes.** Each error response lists the exact `Problem.code` values
     it can carry in `x-neptone-error-codes`. `ProblemCode` enumerates all of
     them; `Problem.code` is an open string so new codes never break decoding.
-  x-neptone-security: device-certificate
 servers:
-  - url: https://{host}:{port}/v1
-    description: Main listener (mutual TLS)
+  - url: https://{host}/v1
     variables:
-      host: {default: neptone.internal}
-      port: {default: '8443'}
+      host: {default: mediavault.internal}
+security:
+  - accessToken: []
 tags:
-  - {name: account, description: 'Account, device, grants and cross-media listener state'}
+  - {name: account, description: 'Grants, server capabilities and cross-media listener state'}
   - {name: audiobooks, description: 'Audiobook catalog, audio and progress'}
   - {name: podcasts, description: 'Podcast shows, episodes, audio and listener state (present only when podcasts are configured)'}
   - {name: music, description: 'Music catalog, audio and per-account music state'}
   - {name: downloads, description: Offline downloads with server-side transcoding}
-  - {name: enrollment, description: Device enrollment and certificate renewal}
-  - {name: admin, description: Operator-only administration}
+  - {name: admin, description: Admin-only administration}
 paths:
   # ------------------------------------------------------------------ account
   /libraries:
@@ -66,7 +50,6 @@ paths:
       operationId: listLibraries
       tags: [account]
       summary: List libraries granted to the caller's account
-      x-neptone-status: implemented
       responses:
         '200':
           description: Granted libraries in id order
@@ -74,30 +57,25 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/LibraryList'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
   /me:
     get:
       operationId: getMe
       tags: [account]
-      summary: Describe the calling account, device, grants, certificate, and limits
+      summary: Describe the caller's grants and the server's limits and capabilities
       description: |
-        Served to listener and operator principals. `certificate` describes the
-        certificate presented on this connection; `renew_after` is half-way
-        through its lifetime. `features` lists the enabled modules (`audiobook`,
-        `podcast`, `music`, `downloads`, `enrollment`) plus `certificate_renewal`
-        when an issuing intermediate is loaded and the caller is a listener,
-        `transcoding` when the server can transcode, and `live_transcoding`
-        when uncached profiles and `?t=` stream while encoding. `transcoding`
-        reports the configured codecs and the profile ladder of each media
-        kind (null when only originals are served); each item's
-        `.../representations` stays authoritative for what it offers.
-      x-neptone-status: implemented
+        `features` lists the enabled modules (`audiobook`, `podcast`, `music`,
+        `downloads`) plus `transcoding` when the server can transcode and
+        `live_transcoding` when uncached profiles and `?t=` stream while
+        encoding. `transcoding` reports the configured codecs and the profile
+        ladder of each media kind (null when only originals are served); each
+        item's `.../representations` stays authoritative for what it offers.
+        The account itself (name, sign-in methods, devices) is `GET /core/v1/me`.
       responses:
         '200':
-          description: Account, device and server capabilities
+          description: Grants and server capabilities
           headers:
             Neptone-Durable-Creates:
               description: Value 1 advertises durable playlist and bookmark creation.
@@ -106,8 +84,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Me'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
   /me/continue:
@@ -119,7 +96,6 @@ paths:
         Up to 100 unfinished authorized books, most recently updated first.
         `episodes` is present only when podcasts are configured. `GET /me/home`
         (planned) supersedes this for clients that also use music.
-      x-neptone-status: implemented
       responses:
         '200':
           description: Unfinished items
@@ -127,8 +103,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/ContinueListening'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
   /me/home:
@@ -136,7 +111,6 @@ paths:
       operationId: getHome
       tags: [account]
       summary: Home screen sections across all three media kinds
-      x-neptone-status: implemented
       parameters:
         - {name: limit, in: query, description: Maximum items per section, schema: {type: integer, minimum: 1, maximum: 50, default: 20}}
       responses:
@@ -146,8 +120,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Home'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
   /me/bookmarks:
@@ -156,7 +129,6 @@ paths:
       tags: [account]
       summary: List private bookmarks
       description: Up to 500 bookmarks of each kind; `episode_bookmarks` is present only when podcasts are configured.
-      x-neptone-status: implemented
       responses:
         '200':
           description: Bookmarks of each kind in creation order (ties by id)
@@ -164,8 +136,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/BookmarkList'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
     post:
@@ -176,7 +147,6 @@ paths:
         The body is either an audiobook bookmark or an episode bookmark (the
         latter only when podcasts are configured). An account holds at most 500
         bookmarks of each kind.
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/IdempotencyKey'}
       requestBody:
@@ -191,8 +161,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/CreatedBookmark'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenWrite'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
           description: Media changed, edition unavailable or bookmark limit reached
@@ -212,7 +181,6 @@ paths:
         Requires a stable Idempotency-Key. A retry returns the same resource
         even after the ordinary replay window expires. If the resource was
         deleted, the key remains reserved and the server returns 410.
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/DurableCreationKey'}
       requestBody:
@@ -227,8 +195,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/CreatedBookmark'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenWrite'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
           description: Media changed, edition unavailable or bookmark limit reached
@@ -252,14 +219,12 @@ paths:
       operationId: deleteBookmark
       tags: [account]
       summary: Delete an audiobook or episode bookmark
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/IdempotencyKey'}
       responses:
         '204': {description: Deleted}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenWrite'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/IdempotencyInProgress'}
         '422': {$ref: '#/components/responses/IdempotencyKeyReused'}
@@ -270,7 +235,6 @@ paths:
       operationId: listFavourites
       tags: [account]
       summary: List favourites, newest first
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/IfNoneMatch'}
         - {name: kind, in: query, schema: {$ref: '#/components/schemas/FavouriteKind'}}
@@ -287,8 +251,7 @@ paths:
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
   /me/favourites/{kind}/{id}:
@@ -299,14 +262,12 @@ paths:
       operationId: addFavourite
       tags: [account]
       summary: Mark an item as a favourite (idempotent)
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/IdempotencyKey'}
       responses:
         '204': {description: The item is a favourite}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenWrite'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
           description: Favourite limit reached
@@ -321,14 +282,12 @@ paths:
       operationId: removeFavourite
       tags: [account]
       summary: Remove a favourite (idempotent; absent or unknown is success)
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/IdempotencyKey'}
       responses:
         '204': {description: The item is not a favourite}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenWrite'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '409': {$ref: '#/components/responses/IdempotencyInProgress'}
         '422': {$ref: '#/components/responses/IdempotencyKeyReused'}
         '429': {$ref: '#/components/responses/RateLimited'}
@@ -341,7 +300,6 @@ paths:
       operationId: getRating
       tags: [account]
       summary: Read the caller's rating of an item
-      x-neptone-status: implemented
       responses:
         '200':
           description: Rating (`rating` is null when unrated)
@@ -349,8 +307,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Rating'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
@@ -358,7 +315,6 @@ paths:
       operationId: putRating
       tags: [account]
       summary: Set or clear (null) the caller's rating of an item
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/IdempotencyKey'}
       requestBody:
@@ -373,8 +329,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Rating'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenWrite'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/IdempotencyInProgress'}
         '422': {$ref: '#/components/responses/IdempotencyKeyReused'}
@@ -394,7 +349,6 @@ paths:
         age limit, because a device may stay offline indefinitely. A play
         that starts more than an hour in the future is rejected with
         `invalid_request`.
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/IdempotencyKey'}
       requestBody:
@@ -409,95 +363,16 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/PlayBatchResult'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenWrite'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '409': {$ref: '#/components/responses/IdempotencyInProgress'}
         '422': {$ref: '#/components/responses/IdempotencyKeyReused'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
-  /me/certificate:
-    post:
-      operationId: renewCertificate
-      tags: [enrollment]
-      summary: Renew the calling device's certificate with a fresh key
-      description: |
-        Listener principals only, authenticated by the current unexpired
-        certificate. `csr_pem` has the redeem CSR form (ML-DSA-65, empty subject,
-        no extensions) but with **no attributes**, signed by a **new** key that
-        is not any device's current or pending key. The issued leaf keeps the
-        device's URI; its lifetime is `leaf_validity_days`, capped at the
-        issuing intermediate's notAfter.
-
-        The new key becomes the device's **pending** binding. The current key
-        keeps working until the pending key is first used on the main listener,
-        which activates it and retires the current key. The pending key
-        authenticates only for `renewal_grace_hours` (default 24) after issue;
-        unused by then, it lapses, the current key carries on, and a fresh
-        renewal is allowed.
-
-        While a pending key is live, a renewal by the current key is accepted
-        only for that same pending key: it is an idempotent replay (`200`, the
-        same chain). Any other key gets `409 renewal_pending`, so a thief of
-        the current key cannot replace the legitimate pending key. The pending
-        key cannot call this before activation, because its first request
-        activates it. Concurrent renewals: exactly one is issued, and the rest
-        get `409 renewal_pending` (or `200` with the same chain for the same
-        key). A key equal to the current key, any bound or pending key, any
-        key a device was bound to before or held as a pending key (the key
-        history), the server leaf, a root or the issuing intermediate gets
-        `409 key_not_fresh`. Every request, replay, refusal and activation is
-        audited. An expired certificate cannot renew: the device must be
-        enrolled again.
-      x-neptone-status: implemented
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/CertificateRenewal'}
-      responses:
-        '200':
-          description: Replay of the live pending renewal for the same key (same chain)
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/CertificateRenewed'}
-        '201':
-          description: New certificate chain (pending binding)
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/CertificateRenewed'}
-        '400':
-          description: Malformed request, or a CSR that is not exactly the documented PKCS#10 form
-          x-neptone-error-codes: [invalid_request, invalid_csr]
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/Problem'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403':
-          description: Device denied, expired or disabled, or the caller is not a listener
-          x-neptone-error-codes: [device_denied, device_expired, account_disabled, listener_required]
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/Problem'}
-        '409':
-          description: A different renewal is pending, or the CSR key is not fresh (current, bound, pending, server, root or issuing key)
-          x-neptone-error-codes: [key_not_fresh, renewal_pending]
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/Problem'}
-        '429': {$ref: '#/components/responses/RateLimited'}
-        '500': {$ref: '#/components/responses/InternalError'}
-        '503':
-          description: No valid online issuing intermediate is loaded
-          x-neptone-error-codes: [issuer_unavailable]
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/Problem'}
   /search:
     get:
       operationId: search
       tags: [account]
       summary: Search granted libraries across all media kinds
-      x-neptone-status: implemented
       parameters:
         - {name: q, in: query, required: true, schema: {type: string, minLength: 1, maxLength: 200}}
         - name: kinds
@@ -515,8 +390,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/SearchResults'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
   /sync:
@@ -534,7 +408,6 @@ paths:
         than the server's change retention returns `410 cursor_expired`: drop
         local catalog state and start again without a cursor. Changes for one
         id may be coalesced; apply them in order.
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/Cursor'}
         - name: kinds
@@ -551,8 +424,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/SyncPage'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '410':
           description: Cursor too old or from another `kinds` set; resync without a cursor
           x-neptone-error-codes: [cursor_expired]
@@ -575,7 +447,6 @@ paths:
         `"<hash>-<size>"`. The server stores JPEG renditions at fixed sizes
         only (no original). Renditions are always sent whole: `Range` and
         `If-Range` are ignored (never `206` or `416`).
-      x-neptone-status: implemented
       parameters:
         - {name: size, in: query, description: Longest edge in pixels (default 1200). Never upscaled., schema: {type: integer, enum: [96, 300, 600, 1200], default: 1200}}
         - {$ref: '#/components/parameters/IfNoneMatch'}
@@ -592,8 +463,7 @@ paths:
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
@@ -604,7 +474,6 @@ paths:
       tags: [audiobooks]
       summary: List authorized books
       description: Ordered by id. `q` is a Unicode-folded prefix full-text search over title, author, narrator and series.
-      x-neptone-status: implemented
       parameters:
         - {name: q, in: query, schema: {type: string, maxLength: 200}}
         - {name: library, in: query, schema: {$ref: '#/components/schemas/LibraryId'}}
@@ -617,8 +486,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/BooksPage'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
   /books/{id}:
@@ -628,7 +496,6 @@ paths:
       operationId: getBook
       tags: [audiobooks]
       summary: Get a book with ordered tracks and chapters
-      x-neptone-status: implemented
       responses:
         '200':
           description: Book; tracks ordered available-first then by position
@@ -636,8 +503,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/BookDetail'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
@@ -649,7 +515,6 @@ paths:
       tags: [audiobooks]
       summary: List the original and transcoded representations of every track of a book
       description: Unavailable tracks are left out. `totals` sums, per profile, exact bytes of ready representations and estimates of the rest.
-      x-neptone-status: implemented
       responses:
         '200':
           description: Per-track representations and per-profile totals
@@ -657,8 +522,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/BookRepresentations'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
           description: The media is unavailable or changed on disk while it was analysed
@@ -684,7 +548,6 @@ paths:
         transcode at a time offset; see "Transcoded profiles" in the
         conventions document for the cached/streaming responses, headers and
         trailer.
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/Profile'}
         - {$ref: '#/components/parameters/StartTime'}
@@ -697,7 +560,7 @@ paths:
         '206': {$ref: '#/components/responses/AudioPartial'}
         '304': {$ref: '#/components/responses/AudioNotModified'}
         '400': {$ref: '#/components/responses/AudioInvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/ForbiddenStream'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
@@ -716,7 +579,6 @@ paths:
       operationId: headTrackAudio
       tags: [audiobooks]
       summary: Audiobook track headers without a body
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/Profile'}
         - {$ref: '#/components/parameters/StartTime'}
@@ -729,7 +591,7 @@ paths:
         '206': {$ref: '#/components/responses/AudioPartialHead'}
         '304': {$ref: '#/components/responses/AudioNotModified'}
         '400': {$ref: '#/components/responses/AudioInvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/ForbiddenStream'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
@@ -751,7 +613,6 @@ paths:
       operationId: getBookProgress
       tags: [audiobooks]
       summary: Read the saved position in a book
-      x-neptone-status: implemented
       responses:
         '200':
           description: Saved position; `ETag` is the quoted revision
@@ -761,8 +622,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/BookProgress'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
@@ -775,7 +635,6 @@ paths:
         position, or `If-Match: "<revision>"` to replace the current one. On
         `412` fetch the current position and let the listener choose; never
         auto-retry. `media_revision` must equal the track's current digest.
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/IfMatchRevision'}
         - {$ref: '#/components/parameters/IfNoneMatchCreate'}
@@ -794,8 +653,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/BookProgress'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenWrite'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
           description: The track is unavailable or its media revision changed
@@ -815,7 +673,6 @@ paths:
       tags: [podcasts]
       summary: List authorized podcast shows
       description: Ordered by id; `q` is a case-insensitive substring match on title or publisher.
-      x-neptone-status: implemented
       parameters:
         - {name: q, in: query, description: No control characters, schema: {type: string, maxLength: 200}}
         - {$ref: '#/components/parameters/LegacyCursor'}
@@ -827,8 +684,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/ShowsPage'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
   /shows/{id}:
@@ -839,7 +695,6 @@ paths:
       tags: [podcasts]
       summary: Get a show with follow state and catch-up episodes
       description: '`catch_up` (up to 10 available episodes published before the follow) is present only for a followed show with such episodes. List parameters (`q`, `cursor`, `limit`) are ignored.'
-      x-neptone-status: implemented
       responses:
         '200':
           description: Show
@@ -847,8 +702,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Show'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
@@ -860,7 +714,6 @@ paths:
       tags: [podcasts]
       summary: List a show's episodes, newest first
       description: The cursor is the id of the last episode of the previous page; a cursor that is not an episode of this show returns `400`.
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/LegacyCursor'}
         - {$ref: '#/components/parameters/Limit'}
@@ -871,8 +724,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/EpisodesPage'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
@@ -883,7 +735,6 @@ paths:
       operationId: getEpisode
       tags: [podcasts]
       summary: Get an episode
-      x-neptone-status: implemented
       responses:
         '200':
           description: Episode metadata, plain-text notes and private state
@@ -891,8 +742,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Episode'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
@@ -906,7 +756,6 @@ paths:
       description: |
         Ladder order, best first; `original` is always first and ready. A
         source the encoder cannot read offers `original` only.
-      x-neptone-status: implemented
       responses:
         '200':
           description: Representations
@@ -914,8 +763,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/EpisodeRepresentations'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
           description: The episode has no available audio, or it changed while it was analysed
@@ -941,7 +789,6 @@ paths:
         transcode at a time offset; see "Transcoded profiles" in the
         conventions document for the cached/streaming responses, headers and
         trailer.
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/EditionQuery'}
         - {$ref: '#/components/parameters/Profile'}
@@ -955,7 +802,7 @@ paths:
         '206': {$ref: '#/components/responses/EpisodeAudioPartial'}
         '304': {$ref: '#/components/responses/AudioNotModified'}
         '400': {$ref: '#/components/responses/AudioInvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/ForbiddenStream'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
@@ -974,7 +821,6 @@ paths:
       operationId: headEpisodeAudio
       tags: [podcasts]
       summary: Episode audio headers without a body
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/EditionQuery'}
         - {$ref: '#/components/parameters/Profile'}
@@ -988,7 +834,7 @@ paths:
         '206': {$ref: '#/components/responses/EpisodeAudioPartialHead'}
         '304': {$ref: '#/components/responses/AudioNotModified'}
         '400': {$ref: '#/components/responses/AudioInvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/ForbiddenStream'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
@@ -1010,14 +856,12 @@ paths:
       operationId: followShow
       tags: [podcasts]
       summary: Follow a show (idempotent; the inbox starts after the latest current episode)
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/IdempotencyKey'}
       responses:
         '204': {description: Follow exists}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenWrite'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/IdempotencyInProgress'}
         '422': {$ref: '#/components/responses/IdempotencyKeyReused'}
@@ -1027,14 +871,12 @@ paths:
       operationId: unfollowShow
       tags: [podcasts]
       summary: Unfollow a show (idempotent; progress, pins and bookmarks remain)
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/IdempotencyKey'}
       responses:
         '204': {description: Follow absent}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenWrite'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/IdempotencyInProgress'}
         '422': {$ref: '#/components/responses/IdempotencyKeyReused'}
@@ -1049,7 +891,6 @@ paths:
         `new` (default): unread episodes of followed shows published after the
         follow. `unfinished`: episodes with incomplete saved progress. `played`:
         completed episodes. Newest first; an unknown cursor returns `400`.
-      x-neptone-status: implemented
       parameters:
         - {name: state, in: query, schema: {type: string, enum: [new, unfinished, played], default: new}}
         - {$ref: '#/components/parameters/LegacyCursor'}
@@ -1061,8 +902,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/EpisodesPage'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
@@ -1074,7 +914,6 @@ paths:
       tags: [podcasts]
       summary: Update read, pin or completed flags
       description: Setting `completed` also sets the completed flag on saved progress (and bumps its revision). At most 100 pinned episodes.
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/IdempotencyKey'}
       requestBody:
@@ -1085,8 +924,7 @@ paths:
       responses:
         '204': {description: Updated}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenWrite'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
           description: Pin limit reached
@@ -1104,7 +942,6 @@ paths:
       operationId: getEpisodeProgress
       tags: [podcasts]
       summary: Read the saved position in an episode
-      x-neptone-status: implemented
       responses:
         '200':
           description: Saved position and edition
@@ -1114,8 +951,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/EpisodeProgress'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
@@ -1127,7 +963,6 @@ paths:
         Same precondition rules as book progress. Moving saved progress to a
         different edition requires `accept_edition_change: true`, otherwise
         `409 edition_confirmation_required`.
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/IfMatchRevision'}
         - {$ref: '#/components/parameters/IfNoneMatchCreate'}
@@ -1146,8 +981,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/EpisodeProgress'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenWrite'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
           description: The edition is not current/available, or an edition change needs confirmation
@@ -1165,7 +999,6 @@ paths:
       operationId: getEpisodeQueue
       tags: [podcasts]
       summary: Read the private episode queue
-      x-neptone-status: implemented
       responses:
         '200':
           description: Queue in listener order; `ETag` is present once the queue has been written
@@ -1175,15 +1008,13 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/EpisodeQueue'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
     put:
       operationId: replaceEpisodeQueue
       tags: [podcasts]
       summary: Replace the private episode queue (revision-checked)
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/IfMatchRevision'}
         - {$ref: '#/components/parameters/IfNoneMatchCreate'}
@@ -1202,8 +1033,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/EpisodeQueue'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenWrite'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/IdempotencyInProgress'}
         '412': {$ref: '#/components/responses/StaleRevision'}
@@ -1217,7 +1047,6 @@ paths:
       operationId: listArtists
       tags: [music]
       summary: List artists with at least one visible track
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/IfNoneMatch'}
         - {$ref: '#/components/parameters/LibraryFilter'}
@@ -1238,8 +1067,7 @@ paths:
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
   /artists/{id}:
@@ -1249,7 +1077,6 @@ paths:
       operationId: getArtist
       tags: [music]
       summary: Get an artist with their albums and appearances
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/IfNoneMatch'}
       responses:
@@ -1263,8 +1090,7 @@ paths:
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
@@ -1273,7 +1099,6 @@ paths:
       operationId: listAlbums
       tags: [music]
       summary: List albums
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/IfNoneMatch'}
         - {$ref: '#/components/parameters/LibraryFilter'}
@@ -1297,8 +1122,7 @@ paths:
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
   /albums/{id}:
@@ -1308,7 +1132,6 @@ paths:
       operationId: getAlbum
       tags: [music]
       summary: Get an album with tracks in disc/track order
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/IfNoneMatch'}
       responses:
@@ -1322,8 +1145,7 @@ paths:
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
@@ -1332,7 +1154,6 @@ paths:
       operationId: listGenres
       tags: [music]
       summary: List genres with visible music
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/IfNoneMatch'}
         - {$ref: '#/components/parameters/LibraryFilter'}
@@ -1349,8 +1170,7 @@ paths:
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
   /music/tracks:
@@ -1358,7 +1178,6 @@ paths:
       operationId: listMusicTracks
       tags: [music]
       summary: List music tracks
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/IfNoneMatch'}
         - name: ids
@@ -1388,8 +1207,7 @@ paths:
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
   /music/tracks/{id}:
@@ -1399,7 +1217,6 @@ paths:
       operationId: getMusicTrack
       tags: [music]
       summary: Get a music track
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/IfNoneMatch'}
       responses:
@@ -1413,8 +1230,7 @@ paths:
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
@@ -1428,7 +1244,6 @@ paths:
       description: |
         Ladder order, best first; `original` is always first and ready. A
         source the encoder cannot read offers `original` only.
-      x-neptone-status: implemented
       responses:
         '200':
           description: Representations
@@ -1436,8 +1251,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/TrackRepresentations'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
           description: The media is unavailable or changed on disk while it was analysed
@@ -1460,7 +1274,6 @@ paths:
         transcode at a time offset; see "Transcoded profiles" in the
         conventions document for the cached/streaming responses, headers and
         trailer.
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/Profile'}
         - {$ref: '#/components/parameters/StartTime'}
@@ -1474,7 +1287,7 @@ paths:
         '206': {$ref: '#/components/responses/MusicAudioPartial'}
         '304': {$ref: '#/components/responses/AudioNotModified'}
         '400': {$ref: '#/components/responses/AudioInvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/ForbiddenStream'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
@@ -1493,7 +1306,6 @@ paths:
       operationId: headMusicTrackAudio
       tags: [music]
       summary: Music track audio headers without a body
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/Profile'}
         - {$ref: '#/components/parameters/StartTime'}
@@ -1507,7 +1319,7 @@ paths:
         '206': {$ref: '#/components/responses/AudioPartialHead'}
         '304': {$ref: '#/components/responses/AudioNotModified'}
         '400': {$ref: '#/components/responses/AudioInvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/ForbiddenStream'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
@@ -1527,7 +1339,6 @@ paths:
       operationId: listPlaylists
       tags: [music]
       summary: List the caller's playlists
-      x-neptone-status: implemented
       parameters:
         - {name: sort, in: query, schema: {type: string, enum: [name, -name, updated, -updated], default: name}}
         - {$ref: '#/components/parameters/Cursor'}
@@ -1539,15 +1350,13 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/PlaylistsPage'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
     post:
       operationId: createPlaylist
       tags: [music]
       summary: Create a playlist
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/IdempotencyKey'}
       requestBody:
@@ -1565,8 +1374,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Playlist'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenWrite'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
           description: Playlist or item limit reached
@@ -1586,7 +1394,6 @@ paths:
         Requires a stable Idempotency-Key. A retry returns the same resource
         even after the ordinary replay window expires. If the resource was
         deleted, the key remains reserved and the server returns 410.
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/DurableCreationKey'}
       requestBody:
@@ -1604,8 +1411,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Playlist'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenWrite'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
           description: Playlist or item limit reached
@@ -1629,7 +1435,6 @@ paths:
       operationId: getPlaylist
       tags: [music]
       summary: Get a playlist with its entries
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/IfNoneMatch'}
       responses:
@@ -1645,8 +1450,7 @@ paths:
           headers:
             ETag: {$ref: '#/components/headers/RevisionETagRequired'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
@@ -1654,7 +1458,6 @@ paths:
       operationId: replacePlaylist
       tags: [music]
       summary: Replace a playlist's name and description, and optionally all entries
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/IfMatchRevisionRequired'}
         - {$ref: '#/components/parameters/IdempotencyKey'}
@@ -1666,8 +1469,7 @@ paths:
       responses:
         '200': {$ref: '#/components/responses/PlaylistChanged'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenWrite'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/PlaylistConflict'}
         '412': {$ref: '#/components/responses/StaleRevision'}
@@ -1680,15 +1482,13 @@ paths:
       tags: [music]
       summary: Delete a playlist
       description: '`If-Match` is required; a replay of an already-applied delete (same `Idempotency-Key`) returns `204` again.'
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/IfMatchRevisionRequired'}
         - {$ref: '#/components/parameters/IdempotencyKey'}
       responses:
         '204': {description: Deleted}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenWrite'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/IdempotencyInProgress'}
         '412': {$ref: '#/components/responses/StaleRevision'}
@@ -1703,7 +1503,6 @@ paths:
       operationId: addPlaylistItems
       tags: [music]
       summary: Insert tracks into a playlist
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/IfMatchRevisionRequired'}
         - {$ref: '#/components/parameters/IdempotencyKey'}
@@ -1715,8 +1514,7 @@ paths:
       responses:
         '200': {$ref: '#/components/responses/PlaylistChanged'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenWrite'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/PlaylistConflict'}
         '412': {$ref: '#/components/responses/StaleRevision'}
@@ -1731,7 +1529,6 @@ paths:
       operationId: removePlaylistItems
       tags: [music]
       summary: Remove entries from a playlist
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/IfMatchRevisionRequired'}
         - {$ref: '#/components/parameters/IdempotencyKey'}
@@ -1743,8 +1540,7 @@ paths:
       responses:
         '200': {$ref: '#/components/responses/PlaylistChanged'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenWrite'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/PlaylistConflict'}
         '412': {$ref: '#/components/responses/StaleRevision'}
@@ -1763,7 +1559,6 @@ paths:
         Reorders without sending the whole order: the entry moves to just
         before or just after the anchor entry. Exactly one of `before` and
         `after` is given, naming another entry of the same playlist.
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/IfMatchRevisionRequired'}
         - {$ref: '#/components/parameters/IdempotencyKey'}
@@ -1775,8 +1570,7 @@ paths:
       responses:
         '200': {$ref: '#/components/responses/PlaylistChanged'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenWrite'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/PlaylistConflict'}
         '412': {$ref: '#/components/responses/StaleRevision'}
@@ -1791,7 +1585,6 @@ paths:
       operationId: reorderPlaylistItems
       tags: [music]
       summary: Reorder a playlist by sending the complete new entry order
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/IfMatchRevisionRequired'}
         - {$ref: '#/components/parameters/IdempotencyKey'}
@@ -1803,8 +1596,7 @@ paths:
       responses:
         '200': {$ref: '#/components/responses/PlaylistChanged'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenWrite'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/PlaylistConflict'}
         '412': {$ref: '#/components/responses/StaleRevision'}
@@ -1817,7 +1609,6 @@ paths:
       operationId: getMusicQueue
       tags: [music]
       summary: Read the account's music play queue
-      x-neptone-status: implemented
       responses:
         '200':
           description: Queue; `ETag` is present once the queue has been written
@@ -1827,15 +1618,13 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/MusicQueue'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
     put:
       operationId: replaceMusicQueue
       tags: [music]
       summary: Replace the music play queue (revision-checked like the episode queue)
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/IfMatchRevision'}
         - {$ref: '#/components/parameters/IfNoneMatchCreate'}
@@ -1854,8 +1643,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/MusicQueue'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenWrite'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/IdempotencyInProgress'}
         '412': {$ref: '#/components/responses/StaleRevision'}
@@ -1869,7 +1657,6 @@ paths:
       operationId: listDownloads
       tags: [downloads]
       summary: List downloads for the calling device (or all of the account's devices)
-      x-neptone-status: implemented
       parameters:
         - {name: device, in: query, schema: {type: string, enum: [self, all], default: self}}
         - {name: state, in: query, schema: {$ref: '#/components/schemas/DownloadState'}}
@@ -1882,8 +1669,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/DownloadsPage'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
     post:
@@ -1911,7 +1697,6 @@ paths:
         the same download. Transcodes start at once; follow progress with
         `GET /me/downloads/{id}` (long poll). Idempotent replay as in the
         conventions document: 2xx and most 4xx responses are stored.
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/IdempotencyKey'}
       requestBody:
@@ -1926,8 +1711,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/DownloadsCreated'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenWrite'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
           description: Device download quota reached (500 per device, counting every new download of the request; nothing is created), an item's media is unavailable, or an idempotent replay is in flight
@@ -1960,7 +1744,6 @@ paths:
         item (deleted, or marked unavailable by a rescan) turns the affected
         files `stale` with `failure_code` `media_revision_changed`,
         `access_revoked` or `item_removed`.
-      x-neptone-status: implemented
       parameters:
         - {name: wait, in: query, description: Seconds to hold the request open for a change (needs `If-None-Match`), schema: {type: integer, minimum: 0, maximum: 30, default: 0}}
         - {$ref: '#/components/parameters/IfNoneMatch'}
@@ -1977,8 +1760,7 @@ paths:
           headers:
             ETag: {$ref: '#/components/headers/RevisionETagRequired'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
@@ -1987,14 +1769,12 @@ paths:
       tags: [downloads]
       summary: Delete a download and release its server-side holding
       description: The device should delete its local files. Deleting an absent download returns `404`; a replay with the same `Idempotency-Key` returns `204`.
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/IdempotencyKey'}
       responses:
         '204': {description: Deleted}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenWrite'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/IdempotencyInProgress'}
         '422': {$ref: '#/components/responses/IdempotencyKeyReused'}
@@ -2008,7 +1788,6 @@ paths:
       tags: [downloads]
       summary: Report which files the device now holds (verified by SHA-256)
       description: Every listed file must be ready and match its `sha256`. Confirming releases the server's cache pin on the file; unknown file ids are `404`.
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/IdempotencyKey'}
       requestBody:
@@ -2025,8 +1804,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Download'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenWrite'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
           description: A digest differs from the server's, or a file is not ready
@@ -2052,7 +1830,6 @@ paths:
         `X-Neptone-Media-Revision`. A ready file whose cache entry was evicted
         before the device confirmed it is rebuilt: the request answers
         `409 download_not_ready` and the download goes back to `transcoding`.
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/Range'}
         - {$ref: '#/components/parameters/IfRange'}
@@ -2063,7 +1840,7 @@ paths:
         '206': {$ref: '#/components/responses/FilePartial'}
         '304': {$ref: '#/components/responses/AudioNotModified'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/ForbiddenStream'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
@@ -2082,7 +1859,6 @@ paths:
       operationId: headDownloadFile
       tags: [downloads]
       summary: Download file headers without a body
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/Range'}
         - {$ref: '#/components/parameters/IfRange'}
@@ -2093,7 +1869,7 @@ paths:
         '206': {$ref: '#/components/responses/AudioPartialHead'}
         '304': {$ref: '#/components/responses/AudioNotModified'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/ForbiddenStream'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
@@ -2108,114 +1884,12 @@ paths:
         '416': {$ref: '#/components/responses/RangeNotSatisfiable'}
         '429': {$ref: '#/components/responses/StreamLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
-  # --------------------------------------------------------------- enrollment
-  /enrollments/redeem:
-    servers:
-      - url: https://{host}:{port}/v1
-        description: Enrollment listener (server-authenticated TLS only, no client certificate; serves only this operation, everything else is 404)
-        variables:
-          host: {default: neptone.internal}
-          port: {default: '8444'}
-    post:
-      operationId: redeemEnrollment
-      tags: [enrollment]
-      summary: Redeem a one-time enrollment code for a device certificate
-      description: |
-        Before sending anything the client verifies the enrollment listener's
-        chain against the server-root SHA-256 from the QR payload (see
-        `docs/enrollment.md`, "Client trust establishment"). The listener sends
-        its root as the last certificate.
-
-        `csr_pem` is one `CERTIFICATE REQUEST` PEM block: PKCS#10 version 0,
-        **empty subject**, an ML-DSA-65 key (2.16.840.1.101.3.4.3.18), signed
-        with ML-DSA-65 (empty context) by that key, and exactly one attribute:
-        PKCS#9 `challengePassword` (1.2.840.113549.1.9.7) with a single
-        UTF8String (or PrintableString) value equal to `code`. Anything else is
-        `400 invalid_csr`. The CSR chooses nothing: identity, account,
-        validity and extensions come from the enrollment record.
-
-        A CSR whose key equals the server leaf or chain, a configured root or
-        the issuing intermediate is `400 invalid_csr`, and the code is not
-        consumed.
-
-        Idempotent: the same code with the same key before `expires_at`
-        returns the identical response with `200`, but only while the device it
-        created is active and its account enabled. Every code, key or account
-        problem is the same `403 enrollment_refused`. Requests are limited per
-        source address (`per_ip_per_minute`), and a source that collects
-        `ip_failure_limit` refusals is blocked for 15 minutes; both are `429
-        rate_limited`. Sources are IPv4 addresses or IPv6 /64 prefixes; when the
-        limiter's table is full, new sources share one overflow budget. The
-        listener must be reached without an L7 proxy, since the limits key on
-        the TCP peer address. Connections are also limited per source (4
-        concurrent, 4 new per second) and in total (32 concurrent, 8 new per
-        second); a connection over budget is closed before the handshake.
-        Every refusal costs the server the same work whether or not the code's
-        selector exists. Any other method, path, query string or `OPTIONS *` is
-        `404 not_found`.
-      x-neptone-status: implemented
-      x-neptone-security: none
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/EnrollmentRedemption'}
-      responses:
-        '200':
-          description: Replay of an earlier successful redemption with the same key
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/EnrollmentRedeemed'}
-        '201':
-          description: Device created, bound to the account and issued a certificate
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/EnrollmentRedeemed'}
-        '400':
-          description: Malformed request, or a CSR that is not exactly the documented PKCS#10 form
-          x-neptone-error-codes: [invalid_request, invalid_csr]
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/Problem'}
-        '403':
-          description: Code unknown, malformed, expired, cancelled, locked or redeemed with another key; challenge differs from the code; account disabled or not a listener; key already bound
-          x-neptone-error-codes: [enrollment_refused]
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/Problem'}
-        '404': {$ref: '#/components/responses/NotFound'}
-        '429':
-          description: Source address over its request rate or blocked after repeated refusals
-          x-neptone-error-codes: [rate_limited]
-          headers:
-            Retry-After: {$ref: '#/components/headers/RetryAfter'}
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/Problem'}
-        '431':
-          description: Request headers too large (about 8 KiB in total); plain text from the HTTP server, not a Problem
-          content:
-            text/plain:
-              schema: {type: string}
-        '500': {$ref: '#/components/responses/InternalError'}
-        '501':
-          description: Unsupported transfer coding; plain text from the HTTP server, not a Problem
-          content:
-            text/plain:
-              schema: {type: string}
-        '503':
-          description: No valid online issuing intermediate is loaded
-          x-neptone-error-codes: [issuer_unavailable]
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/Problem'}
   # -------------------------------------------------------------------- admin
   /admin/status:
     get:
       operationId: getAdminStatus
       tags: [admin]
       summary: Aggregate service diagnostics
-      x-neptone-status: implemented
       responses:
         '200':
           description: Diagnostics
@@ -2223,8 +1897,8 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/AdminStatus'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenOperator'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/ForbiddenAdmin'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
   /admin/metrics:
@@ -2233,7 +1907,6 @@ paths:
       tags: [admin]
       summary: In-process request, stream and module counters (JSON snapshot)
       description: Per-route statistics are keyed by mux pattern (for example `GET /v1/books/{id}`), so cardinality is bounded by the route table; requests refused before routing are under `rejected`.
-      x-neptone-status: implemented
       responses:
         '200':
           description: Metrics snapshot
@@ -2241,34 +1914,8 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/AdminMetrics'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenOperator'}
-        '429': {$ref: '#/components/responses/RateLimited'}
-        '500': {$ref: '#/components/responses/InternalError'}
-  /admin/security:
-    get:
-      operationId: getAdminSecurity
-      tags: [admin]
-      summary: Certificate, device credential, enrollment and security-event overview
-      description: |
-        Read-only. Public certificate details only (subject, issuer,
-        algorithms, validity, SHA-256 of the DER): never keys, CSRs, codes,
-        fingerprints of pending keys or other secrets. `events` are the 50
-        newest security-relevant audit entries of the last 90 days:
-        revocations, enrollments, renewals and their refusals, locked
-        enrollments, disabled accounts, restores and refused self-lockout or
-        last-operator changes (`refused-self-lockout`, `refused-last-operator`).
-        Takes no query parameters.
-      x-neptone-status: implemented
-      responses:
-        '200':
-          description: Security overview
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/AdminSecurity'}
-        '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenOperator'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/ForbiddenAdmin'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
   /admin/system:
@@ -2280,7 +1927,6 @@ paths:
         Read-only. The configuration summary lists addresses, directories,
         limits and counts only; it never includes key material, codes or
         other secrets. Takes no query parameters.
-      x-neptone-status: implemented
       responses:
         '200':
           description: System overview
@@ -2288,8 +1934,8 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/AdminSystem'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenOperator'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/ForbiddenAdmin'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
   /admin/scans:
@@ -2297,7 +1943,6 @@ paths:
       operationId: listScans
       tags: [admin]
       summary: Latest accepted scan and current failure per configured library
-      x-neptone-status: implemented
       responses:
         '200':
           description: One entry per configured library, ordered by library id
@@ -2305,106 +1950,8 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/AdminScanList'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenOperator'}
-        '429': {$ref: '#/components/responses/RateLimited'}
-        '500': {$ref: '#/components/responses/InternalError'}
-  /admin/accounts:
-    get:
-      operationId: listAccounts
-      tags: [admin]
-      summary: List accounts (at most 1000, oldest first)
-      x-neptone-status: implemented
-      responses:
-        '200':
-          description: Accounts
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/AccountList'}
-        '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenOperator'}
-        '429': {$ref: '#/components/responses/RateLimited'}
-        '500': {$ref: '#/components/responses/InternalError'}
-    post:
-      operationId: createAccount
-      tags: [admin]
-      summary: Create a listener account
-      description: Accounts created here always have role `listener`; operators are created by `init`, `recover-operator` or `POST /admin/devices`. `id` defaults to a random 32-hex id.
-      x-neptone-status: implemented
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/AccountCreate'}
-      responses:
-        '201':
-          description: Created account
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/AccountReceipt'}
-        '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenOperatorWrite'}
-        '409':
-          description: Account id already exists
-          x-neptone-error-codes: [account_exists]
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/Problem'}
-        '429': {$ref: '#/components/responses/RateLimited'}
-        '500': {$ref: '#/components/responses/InternalError'}
-  /admin/accounts/{id}:
-    parameters:
-      - {$ref: '#/components/parameters/AccountIdPath'}
-    get:
-      operationId: getAccount
-      tags: [admin]
-      summary: Get an account with its devices
-      x-neptone-status: implemented
-      responses:
-        '200':
-          description: Account detail
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/AccountDetail'}
-        '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenOperator'}
-        '404': {$ref: '#/components/responses/NotFound'}
-        '429': {$ref: '#/components/responses/RateLimited'}
-        '500': {$ref: '#/components/responses/InternalError'}
-    patch:
-      operationId: updateAccount
-      tags: [admin]
-      summary: Disable/enable an account or change its display name
-      description: Disabling an account immediately refuses all its devices (`403 account_disabled`), ends their streams and cancels its pending enrollments; devices stay bound, so re-enabling restores access.
-      x-neptone-status: implemented
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/AccountPatch'}
-      responses:
-        '200':
-          description: Updated account
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/AccountReceipt'}
-        '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenOperatorWrite'}
-        '404': {$ref: '#/components/responses/NotFound'}
-        '409':
-          description: |
-            `self_lockout`: the caller would disable its own account.
-            `last_operator`: no other enabled operator account with an active,
-            non-console operator device would remain (the admin console does
-            not count: it cannot recover a locked-out server).
-          x-neptone-error-codes: [last_operator, self_lockout]
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/Problem'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/ForbiddenAdmin'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
   /admin/accounts/{id}/grants:
@@ -2415,7 +1962,6 @@ paths:
       tags: [admin]
       summary: Replace an account's library grants
       description: Interrupts the account's active streams. Every id must be a configured library, without duplicates.
-      x-neptone-status: implemented
       requestBody:
         required: true
         content:
@@ -2428,215 +1974,14 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/AuditReceipt'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenOperatorWrite'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/ForbiddenAdmin'}
         '404': {$ref: '#/components/responses/NotFound'}
-        '429': {$ref: '#/components/responses/RateLimited'}
-        '500': {$ref: '#/components/responses/InternalError'}
-  /admin/devices:
-    get:
-      operationId: listDevices
-      tags: [admin]
-      summary: List devices with certificate expiry, last contact and renewal state (at most 2000, oldest first)
-      x-neptone-status: implemented
-      parameters:
-        - {name: account_id, in: query, schema: {$ref: '#/components/schemas/AccountId'}}
-      responses:
-        '200':
-          description: Devices
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/AdminDeviceList'}
-        '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenOperator'}
-        '429': {$ref: '#/components/responses/RateLimited'}
-        '500': {$ref: '#/components/responses/InternalError'}
-    post:
-      operationId: registerDevice
-      tags: [admin]
-      summary: Bind a device URI and public-key fingerprint to an account (manual enrollment)
-      description: Creates the account with the given role if it does not exist. Role `listener` needs a `urn:neptone:device:` URI; role `operator` an operator, console or (legacy root only) device URI. Superseded for listeners by enrollment codes, kept for operators, the console and recovery.
-      x-neptone-status: implemented
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/DeviceRegistration'}
-      responses:
-        '201':
-          description: Device bound
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/DeviceRegistered'}
-        '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenOperatorWrite'}
-        '409':
-          description: Existing account has another role, or the URI/fingerprint is already bound
-          x-neptone-error-codes: [account_role_mismatch, device_already_registered]
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/Problem'}
-        '429': {$ref: '#/components/responses/RateLimited'}
-        '500': {$ref: '#/components/responses/InternalError'}
-  /admin/devices/{id}:
-    parameters:
-      - {$ref: '#/components/parameters/IdPath'}
-    delete:
-      operationId: revokeDevice
-      tags: [admin]
-      summary: Revoke an active device and interrupt its streams
-      x-neptone-status: implemented
-      responses:
-        '200':
-          description: Audit receipt
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/AuditReceipt'}
-        '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenOperatorWrite'}
-        '404': {$ref: '#/components/responses/NotFound'}
-        '409':
-          description: |
-            `self_lockout`: the caller would revoke the device it is
-            authenticating with. `last_operator`: the target is the last
-            active, non-console operator device of an enabled account.
-          x-neptone-error-codes: [last_operator, self_lockout]
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/Problem'}
-        '429': {$ref: '#/components/responses/RateLimited'}
-        '500': {$ref: '#/components/responses/InternalError'}
-  /admin/enrollments:
-    get:
-      operationId: listEnrollments
-      tags: [admin]
-      summary: List enrollments, newest first (at most 500); the code is never listed
-      x-neptone-status: implemented
-      parameters:
-        - {name: account_id, in: query, schema: {$ref: '#/components/schemas/AccountId'}}
-      responses:
-        '200':
-          description: Enrollments
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/EnrollmentList'}
-        '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenOperator'}
-        '429': {$ref: '#/components/responses/RateLimited'}
-        '500': {$ref: '#/components/responses/InternalError'}
-    post:
-      operationId: createEnrollment
-      tags: [admin]
-      summary: Create a one-time enrollment code and its QR payload
-      description: |
-        The account must be an enabled listener account. The device URI is
-        `urn:neptone:device:<device_label>`; the label must not belong to an
-        active device whose certificate may still be valid, nor to an open
-        enrollment. The code expires after `code_ttl_seconds` (default 600) and
-        is returned only in this response.
-      x-neptone-status: implemented
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/EnrollmentCreate'}
-      responses:
-        '201':
-          description: Enrollment with the plaintext code and QR payload (never returned again)
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/EnrollmentCreated'}
-        '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenOperatorWrite'}
-        '404': {$ref: '#/components/responses/NotFound'}
-        '409':
-          description: Not a listener account, account disabled, label in use, or no enrollment configuration
-          x-neptone-error-codes: [account_role_mismatch, account_disabled, device_label_in_use, enrollment_not_configured]
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/Problem'}
-        '429': {$ref: '#/components/responses/RateLimited'}
-        '500': {$ref: '#/components/responses/InternalError'}
-        '503':
-          description: No valid online issuing intermediate is loaded
-          x-neptone-error-codes: [issuer_unavailable]
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/Problem'}
-  /admin/enrollments/{id}:
-    parameters:
-      - {$ref: '#/components/parameters/IdPath'}
-    delete:
-      operationId: revokeEnrollment
-      tags: [admin]
-      summary: Cancel a pending or locked enrollment
-      x-neptone-status: implemented
-      responses:
-        '200':
-          description: Audit receipt
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/AuditReceipt'}
-        '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenOperatorWrite'}
-        '404': {$ref: '#/components/responses/NotFound'}
-        '409':
-          description: Already redeemed or cancelled (revoke the device instead)
-          x-neptone-error-codes: [enrollment_not_pending]
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/Problem'}
-        '429': {$ref: '#/components/responses/RateLimited'}
-        '500': {$ref: '#/components/responses/InternalError'}
-  /admin/libraries:
-    get:
-      operationId: listAdminLibraries
-      tags: [admin]
-      summary: Libraries with scan history, failures, pending removals and unmatched-track counts
-      x-neptone-status: planned
-      responses:
-        '200':
-          description: One entry per configured library, in id order
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/AdminLibraryList'}
-        '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenOperator'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
   /admin/libraries/{id}/scan:
     parameters:
       - {$ref: '#/components/parameters/LibraryIdPath'}
-    post:
-      operationId: triggerLibraryScan
-      tags: [admin]
-      summary: Queue an import of the library's latest published manifest
-      x-neptone-status: planned
-      responses:
-        '202':
-          description: Scan queued
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/AdminScanRun'}
-        '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenOperatorWrite'}
-        '404': {$ref: '#/components/responses/NotFound'}
-        '409':
-          description: A scan of this library is already queued or running
-          x-neptone-error-codes: [scan_in_progress]
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/Problem'}
-        '429': {$ref: '#/components/responses/RateLimited'}
-        '500': {$ref: '#/components/responses/InternalError'}
   /admin/libraries/{id}/unmatched:
     parameters:
       - {$ref: '#/components/parameters/LibraryIdPath'}
@@ -2644,7 +1989,6 @@ paths:
       operationId: listUnmatchedTracks
       tags: [admin]
       summary: New tracks that may replace vanished ones, with link candidates
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/Cursor'}
         - {$ref: '#/components/parameters/Limit'}
@@ -2655,8 +1999,8 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/UnmatchedTracksPage'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenOperator'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/ForbiddenAdmin'}
         '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
@@ -2671,7 +2015,6 @@ paths:
         The new file becomes a new `audio_version` of the old track id, so
         playlists, favourites, ratings, plays and progress follow it. Saved
         positions keep their old media revision and are not reconciled.
-      x-neptone-status: implemented
       requestBody:
         required: true
         content:
@@ -2684,8 +2027,8 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/TrackLinked'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenOperatorWrite'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/ForbiddenAdmin'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
           description: The target is still present or already linked, or kinds differ
@@ -2701,7 +2044,6 @@ paths:
       tags: [admin]
       summary: Transcode workers, queue, cache use and recent failures
       description: Jobs are running ones first, then queued (oldest first), then the last 500 finished (newest first). `next_cursor` is an opaque offset.
-      x-neptone-status: implemented
       parameters:
         - {name: state, in: query, schema: {$ref: '#/components/schemas/TranscodeJobState'}}
         - {$ref: '#/components/parameters/Cursor'}
@@ -2713,8 +2055,8 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/AdminTranscodes'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenOperator'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/ForbiddenAdmin'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
   /admin/transcodes/settings:
@@ -2722,7 +2064,6 @@ paths:
       operationId: getTranscodeSettings
       tags: [admin]
       summary: Read cache usage and media policies
-      x-neptone-status: implemented
       responses:
         '200':
           description: Read cache usage and media policies
@@ -2730,15 +2071,14 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/TranscodeSettingsView'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenOperator'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/ForbiddenAdmin'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
     put:
       operationId: updateTranscodeSettings
       tags: [admin]
       summary: Replace media policies using the current revision
-      x-neptone-status: implemented
       requestBody:
         required: true
         content:
@@ -2757,8 +2097,8 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Problem'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenOperator'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/ForbiddenAdmin'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
   /admin/transcodes/clear:
@@ -2766,7 +2106,6 @@ paths:
       operationId: clearTranscodeCache
       tags: [admin]
       summary: Remove unpinned idle encodes on this server
-      x-neptone-status: implemented
       requestBody:
         required: true
         content:
@@ -2779,8 +2118,8 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/TranscodeCacheCleared'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenOperator'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/ForbiddenAdmin'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
   /admin/downloads:
@@ -2788,7 +2127,6 @@ paths:
       operationId: listAdminDownloads
       tags: [admin]
       summary: Downloads across all accounts and devices
-      x-neptone-status: implemented
       parameters:
         - {name: account, in: query, schema: {$ref: '#/components/schemas/AccountId'}}
         - {name: device, in: query, schema: {$ref: '#/components/schemas/OpaqueId'}}
@@ -2802,8 +2140,8 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/AdminDownloadsPage'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenOperator'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/ForbiddenAdmin'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
   /admin/audit:
@@ -2813,13 +2151,12 @@ paths:
       summary: Search the audit log, newest first
       description: |
         Entries are ordered by time, then id, newest first. `q` matches a
-        case-insensitive substring of `actor`, `operation` or `target`, or
-        equals `console_session`. Case-insensitivity is Unicode simple
+        case-insensitive substring of `actor`, `operation` or `target`.
+        Case-insensitivity is Unicode simple
         lower-casing (not full case folding, no normalisation). Control
         characters are refused. Unknown, repeated or malformed parameters
         (including malformed percent-escapes) and a cursor not issued by this
         route are `400 invalid_request`.
-      x-neptone-status: implemented
       parameters:
         - {name: q, in: query, description: 'Substring match on actor, operation or target, or an exact console session tag', schema: {type: string, maxLength: 200}}
         - {$ref: '#/components/parameters/Cursor'}
@@ -2831,8 +2168,8 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/AuditPage'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenOperator'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/ForbiddenAdmin'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
   /admin/podcast-sources:
@@ -2840,7 +2177,6 @@ paths:
       operationId: listPodcastSourceStatus
       tags: [admin]
       summary: Redacted diagnostics for configured podcast sources
-      x-neptone-status: implemented
       responses:
         '200':
           description: One entry per configured source, in configuration order
@@ -2848,8 +2184,8 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/PodcastSourceStatusList'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenOperator'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/ForbiddenAdmin'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
   /admin/podcast-runs:
@@ -2857,7 +2193,6 @@ paths:
       operationId: listPodcastRuns
       tags: [admin]
       summary: Up to 100 most recent committed podcast import receipts
-      x-neptone-status: implemented
       responses:
         '200':
           description: Receipts, newest first
@@ -2865,80 +2200,13 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/PodcastRunList'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenOperator'}
-        '429': {$ref: '#/components/responses/RateLimited'}
-        '500': {$ref: '#/components/responses/InternalError'}
-  /admin/podcasts/sources:
-    get:
-      operationId: listPodcastSources
-      tags: [admin]
-      summary: List podcast subscriptions (configured and API-managed)
-      x-neptone-status: planned
-      responses:
-        '200':
-          description: Sources in id order
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/PodcastSourceList'}
-        '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenOperator'}
-        '429': {$ref: '#/components/responses/RateLimited'}
-        '500': {$ref: '#/components/responses/InternalError'}
-    post:
-      operationId: createPodcastSource
-      tags: [admin]
-      summary: Add a podcast subscription
-      x-neptone-status: planned
-      parameters:
-        - {$ref: '#/components/parameters/IdempotencyKey'}
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/PodcastSourceCreate'}
-      responses:
-        '201':
-          description: Created source
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/PodcastSource'}
-        '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenOperatorWrite'}
-        '404': {$ref: '#/components/responses/NotFound'}
-        '409':
-          description: Source id exists
-          x-neptone-error-codes: [source_exists, idempotency_in_progress]
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/Problem'}
-        '422': {$ref: '#/components/responses/IdempotencyKeyReused'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/ForbiddenAdmin'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
   /admin/podcasts/sources/{id}:
     parameters:
       - {name: id, in: path, required: true, schema: {$ref: '#/components/schemas/LibraryId'}}
-    delete:
-      operationId: deletePodcastSource
-      tags: [admin]
-      summary: Stop collecting a podcast source (already imported episodes remain)
-      x-neptone-status: planned
-      responses:
-        '204': {description: Deleted}
-        '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenOperatorWrite'}
-        '404': {$ref: '#/components/responses/NotFound'}
-        '409':
-          description: The source is defined in the configuration file
-          x-neptone-error-codes: [source_config_managed]
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/Problem'}
-        '429': {$ref: '#/components/responses/RateLimited'}
-        '500': {$ref: '#/components/responses/InternalError'}
   /admin/episodes/{id}/editions:
     parameters:
       - {$ref: '#/components/parameters/IdPath'}
@@ -2947,7 +2215,6 @@ paths:
       tags: [admin]
       summary: Audio editions of an episode and their availability
       description: An unknown episode id returns `404`.
-      x-neptone-status: implemented
       responses:
         '200':
           description: Up to 100 editions in id order
@@ -2955,8 +2222,8 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/EpisodeEditionList'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenOperator'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/ForbiddenAdmin'}
         '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
@@ -2967,7 +2234,6 @@ paths:
       operationId: approveEpisodeEdition
       tags: [admin]
       summary: Make an available edition current without changing saved positions
-      x-neptone-status: implemented
       parameters:
         - {$ref: '#/components/parameters/IdempotencyKey'}
       requestBody:
@@ -2982,14 +2248,19 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/AuditReceipt'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/DeviceRequired'}
-        '403': {$ref: '#/components/responses/ForbiddenOperatorWrite'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/ForbiddenAdmin'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/IdempotencyInProgress'}
         '422': {$ref: '#/components/responses/IdempotencyKeyReused'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
 components:
+  securitySchemes:
+    accessToken:
+      type: http
+      scheme: bearer
+      description: The access token of a MediaVault sign-in (`/core/v1`)
   parameters:
     IdPath:
       name: id
@@ -3202,39 +2473,21 @@ components:
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Problem'}
-    DeviceRequired:
-      description: No verified client certificate
-      x-neptone-error-codes: [device_required]
-      content:
-        application/json:
-          schema: {$ref: '#/components/schemas/Problem'}
-    Forbidden:
-      description: Certificate not bound to an active device, from the wrong root for its identity or role, or revoked (`device_denied`); expired while this connection was open (`device_expired`; an expired certificate otherwise fails the TLS handshake, re-enroll); or account disabled (`account_disabled`)
-      x-neptone-error-codes: [device_denied, device_expired, account_disabled]
-      content:
-        application/json:
-          schema: {$ref: '#/components/schemas/Problem'}
-    ForbiddenWrite:
-      description: Device denied, or device certificate expired before the write committed
-      x-neptone-error-codes: [device_denied, device_expired, account_disabled]
+    Unauthenticated:
+      description: No access token, or one that is unknown, signed out or of a disabled account (`unauthenticated`); or one past its lifetime (`token_expired`, refresh it and retry)
+      x-neptone-error-codes: [unauthenticated, token_expired]
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Problem'}
     ForbiddenStream:
-      description: Device denied or expired, or the stream ended because the certificate expired
-      x-neptone-error-codes: [device_denied, device_expired, stream_ended, account_disabled]
+      description: The stream ended because the device signed out or lost access while it ran
+      x-neptone-error-codes: [stream_ended]
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Problem'}
-    ForbiddenOperator:
-      description: Device denied or expired, or the account is not an operator
-      x-neptone-error-codes: [device_denied, device_expired, operator_required, account_disabled]
-      content:
-        application/json:
-          schema: {$ref: '#/components/schemas/Problem'}
-    ForbiddenOperatorWrite:
-      description: Device denied or expired, or the account is not an operator
-      x-neptone-error-codes: [device_denied, device_expired, operator_required, account_disabled]
+    ForbiddenAdmin:
+      description: The account is not an admin
+      x-neptone-error-codes: [forbidden]
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Problem'}
@@ -3517,6 +2770,53 @@ components:
         audio/wav: {schema: {type: string, format: binary}}
         audio/x-caf: {schema: {type: string, format: binary}}
   schemas:
+    ProblemCode:
+      type: string
+      description: Every error code defined by this contract (decode `Problem.code` into this with a fallback)
+      enum:
+        - invalid_request
+        - token_expired
+        - auth_unavailable
+        - not_found
+        - request_limit
+        - stream_limit
+        - transcode_limit
+        - internal_error
+        - single_range_only
+        - range_not_satisfiable
+        - stream_ended
+        - media_unavailable
+        - media_revision_changed
+        - precondition_required
+        - stale_revision
+        - bookmark_limit
+        - pin_limit
+        - episode_audio_unavailable
+        - edition_confirmation_required
+        - episode_edition_unavailable
+        - idempotency_key_reused
+        - idempotency_in_progress
+        - creation_deleted
+        - cursor_expired
+        - profile_unavailable
+        - representation_not_ready
+        - t_requires_transcode
+        - start_out_of_range
+        - encode_failed
+        - output_verification_failed
+        - download_too_large
+        - favourite_limit
+        - playlist_limit
+        - playlist_item_limit
+        - playlist_order_mismatch
+        - playlist_entry_missing
+        - download_limit
+        - download_not_ready
+        - digest_mismatch
+        - link_conflict
+        - settings_changed
+        - unauthenticated
+        - forbidden
     # ----------------------------------------------------------- primitives
     OpaqueId:
       type: string
@@ -3538,20 +2838,6 @@ components:
       description: Operator-chosen label
       pattern: '^[a-z0-9][a-z0-9-]{0,62}$'
       example: alex
-    DeviceUri:
-      type: string
-      pattern: '^urn:neptone:device:[a-z0-9][a-z0-9-]{0,62}$'
-      example: urn:neptone:device:alex-phone
-    ClientUri:
-      type: string
-      description: 'Client identity: `urn:neptone:device:` (listener root), `urn:neptone:operator:` or `urn:neptone:console:` (operator root)'
-      pattern: '^urn:neptone:(device|operator|console):[a-z0-9][a-z0-9-]{0,62}$'
-      example: urn:neptone:operator:alex
-    DeviceLabel:
-      type: string
-      description: Label part of `urn:neptone:device:<label>`
-      pattern: '^[a-z0-9][a-z0-9-]{0,62}$'
-      example: alex-phone
     Cursor:
       type: string
       description: Opaque pagination or sync cursor; never parse or construct one
@@ -3641,78 +2927,6 @@ components:
           type: string
           description: Same value as the `X-Request-ID` response header
           example: 6f1c2a9e0b3d4c5e8a7f9b1d2c3e4f50
-    ProblemCode:
-      type: string
-      description: Every error code defined by this contract (decode `Problem.code` into this with a fallback)
-      enum:
-        - invalid_request
-        - device_required
-        - token_required
-        - token_expired
-        - invalid_token
-        - auth_unavailable
-        - service_unavailable
-        - certificate_required
-        - device_denied
-        - device_expired
-        - operator_required
-        - account_disabled
-        - not_found
-        - request_limit
-        - stream_limit
-        - transcode_limit
-        - internal_error
-        - single_range_only
-        - range_not_satisfiable
-        - stream_ended
-        - media_unavailable
-        - media_revision_changed
-        - precondition_required
-        - stale_revision
-        - bookmark_limit
-        - pin_limit
-        - account_role_mismatch
-        - device_already_registered
-        - last_operator
-        - self_lockout
-        - episode_audio_unavailable
-        - edition_confirmation_required
-        - episode_edition_unavailable
-        - idempotency_key_reused
-        - idempotency_in_progress
-        - creation_deleted
-        - cursor_expired
-        - profile_unavailable
-        - representation_not_ready
-        - t_requires_transcode
-        - start_out_of_range
-        - encode_failed
-        - output_verification_failed
-        - download_too_large
-        - favourite_limit
-        - playlist_limit
-        - playlist_item_limit
-        - playlist_order_mismatch
-        - playlist_entry_missing
-        - download_limit
-        - download_not_ready
-        - digest_mismatch
-        - enrollment_not_pending
-        - enrollment_refused
-        - invalid_csr
-        - rate_limited
-        - issuer_unavailable
-        - enrollment_not_configured
-        - device_label_in_use
-        - listener_required
-        - key_not_fresh
-        - renewal_pending
-        - account_exists
-        - scan_in_progress
-        - link_conflict
-        - source_exists
-        - settings_changed
-        - source_config_managed
     # ----------------------------------------------------- shared / account
     Library:
       type: object
@@ -3732,19 +2946,16 @@ components:
         audit_id: {$ref: '#/components/schemas/OpaqueId'}
     Me:
       type: object
-      required: [account, device, role, grants, limits, features, transcoding]
+      required: [account_id, device_id, admin, grants, limits, features, transcoding]
       properties:
-        account: {$ref: '#/components/schemas/MeAccount'}
-        device: {$ref: '#/components/schemas/MeDevice'}
-        role: {type: string, enum: [listener, operator]}
+        account_id: {$ref: '#/components/schemas/AccountId'}
+        device_id: {$ref: '#/components/schemas/AccountId'}
+        admin: {type: boolean}
         grants: {type: array, items: {$ref: '#/components/schemas/MeGrant'}}
-        certificate:
-          allOf: [{$ref: '#/components/schemas/MeCertificate'}]
-          description: The device certificate. Absent for a device signed in with an access token behind the front door (docs/central-auth.md), which has none.
         limits: {$ref: '#/components/schemas/MeLimits'}
         features:
           type: array
-          description: 'Enabled modules (`audiobook`, `podcast`, `music`, `downloads`, `enrollment`) plus `certificate_renewal`, `transcoding` and `live_transcoding`; ignore unknown values'
+          description: 'Enabled modules (`audiobook`, `podcast`, `music`, `downloads`) plus `transcoding` and `live_transcoding`; ignore unknown values'
           items: {type: string}
         transcoding: {$ref: '#/components/schemas/MeTranscoding'}
     MeTranscoding:
@@ -3763,29 +2974,6 @@ components:
             audiobook: {type: array, items: {$ref: '#/components/schemas/Profile'}}
             podcast: {type: array, items: {$ref: '#/components/schemas/Profile'}}
             music: {type: array, items: {$ref: '#/components/schemas/Profile'}}
-    MeAccount:
-      type: object
-      required: [id, display_name, role]
-      properties:
-        id: {$ref: '#/components/schemas/AccountId'}
-        display_name: {type: string, maxLength: 100, description: Empty when never set}
-        role: {type: string, enum: [listener, operator]}
-    MeDevice:
-      type: object
-      required: [id, uri, source, created, last_seen]
-      properties:
-        id: {$ref: '#/components/schemas/OpaqueId'}
-        uri: {$ref: '#/components/schemas/ClientUri'}
-        source: {type: string, enum: [manual, enrollment]}
-        created: {type: integer, format: int64, description: 'Unix seconds; 0 for devices bound before this was recorded'}
-        last_seen: {type: integer, format: int64, nullable: true, description: Unix seconds of the last authenticated request (written at most every 5 minutes)}
-    MeCertificate:
-      type: object
-      required: [not_after, renew_after, renewal_available]
-      properties:
-        not_after: {type: integer, format: int64, description: Unix seconds}
-        renew_after: {type: integer, format: int64, description: 'Unix seconds, half-way through the presented certificate''s lifetime'}
-        renewal_available: {type: boolean, description: True when POST /me/certificate can issue for this caller}
     MeGrant:
       type: object
       required: [library_id, media_kinds]
@@ -4779,154 +3967,20 @@ components:
       properties:
         file_id: {$ref: '#/components/schemas/OpaqueId'}
         sha256: {$ref: '#/components/schemas/Sha256'}
-    # ------------------------------------------------------------ enrollment
-    EnrollmentCode:
-      type: string
-      description: 'One-time code: 34 lowercase RFC 4648 base32 characters; an 8-character public selector then a 26-character secret (130 bits from a CSPRNG)'
-      pattern: '^[a-z2-7]{34}$'
-      example: abcdefgh234567abcdefgh234567abcdef
-    EnrollmentRedemption:
-      type: object
-      additionalProperties: false
-      required: [code, csr_pem]
-      properties:
-        code: {$ref: '#/components/schemas/EnrollmentCode'}
-        csr_pem: {type: string, maxLength: 12288, description: 'PEM `CERTIFICATE REQUEST` (ML-DSA-65, empty subject, challengePassword = code)'}
-    EnrollmentRedeemed:
-      type: object
-      required: [device_id, account_id, device_uri, certificate_chain_pem, server_ca_pem, api_address, server_name, not_after]
-      properties:
-        device_id: {$ref: '#/components/schemas/OpaqueId'}
-        account_id: {$ref: '#/components/schemas/AccountId'}
-        device_uri: {$ref: '#/components/schemas/DeviceUri'}
-        certificate_chain_pem: {type: string, description: Leaf then the issuing intermediate (two PEM certificates); present both as the client certificate}
-        server_ca_pem: {type: string, description: The server root (one PEM certificate) whose SHA-256 is the QR `ca`; pin it for the main listener}
-        api_address: {type: string, description: '`host:port` of the main listener', example: 'neptone.example.net:8443'}
-        server_name: {type: string, description: DNS name to verify in the server certificate, example: neptone.example.net}
-        not_after: {type: integer, format: int64, description: 'Leaf notAfter, Unix seconds'}
-    CertificateRenewal:
-      type: object
-      additionalProperties: false
-      required: [csr_pem]
-      properties:
-        csr_pem: {type: string, maxLength: 12288, description: 'PEM `CERTIFICATE REQUEST` signed by a new ML-DSA-65 key; empty subject, no attributes'}
-    CertificateRenewed:
-      type: object
-      required: [device_id, device_uri, certificate_chain_pem, server_ca_pem, not_after, audit_id]
-      properties:
-        device_id: {$ref: '#/components/schemas/OpaqueId'}
-        device_uri: {$ref: '#/components/schemas/DeviceUri'}
-        certificate_chain_pem: {type: string, description: Leaf then the issuing intermediate}
-        server_ca_pem: {type: string}
-        not_after: {type: integer, format: int64, description: 'Leaf notAfter, Unix seconds'}
-        audit_id: {$ref: '#/components/schemas/OpaqueId'}
     # ----------------------------------------------------------------- admin
     AdminStatus:
       type: object
-      required: [schema, backup_age_seconds, certificate_expiry_unix, issuing_ca_expiry_unix, state_free_bytes, backup_free_bytes, denied_requests, progress_conflicts, stream_write_failures, active_streams]
+      required: [state_free_bytes, denied_requests, progress_conflicts, stream_write_failures, active_streams]
       properties:
-        schema: {type: integer, description: Database schema version, example: 2}
-        backup_age_seconds: {type: integer, format: int64, nullable: true, description: Null before the first backup}
-        certificate_expiry_unix: {type: integer, format: int64, description: Server certificate expiry (Unix seconds); 0 when unknown}
-        issuing_ca_expiry_unix: {type: integer, format: int64, minimum: 0, description: 'Online issuing intermediate notAfter (Unix seconds); 0 when none is loaded. Device leaves are capped at it'}
         state_free_bytes: {type: integer, format: int64, minimum: 0}
-        backup_free_bytes: {type: integer, format: int64, minimum: 0}
         denied_requests: {type: integer, format: int64, minimum: 0}
         progress_conflicts: {type: integer, format: int64, minimum: 0}
         stream_write_failures: {type: integer, format: int64, minimum: 0}
         active_streams: {type: integer, minimum: 0}
-    AdminSecurity:
-      type: object
-      additionalProperties: false
-      required: [generated_at, certificates, devices, soonest_expiries, pending_renewals, enrollment, events]
-      properties:
-        generated_at: {type: integer, format: int64, description: Unix seconds}
-        certificates: {type: array, items: {$ref: '#/components/schemas/CertificateSummary'}}
-        devices: {$ref: '#/components/schemas/DeviceCredentialCounts'}
-        soonest_expiries:
-          type: array
-          maxItems: 10
-          description: Active devices with a known certificate expiry, soonest first
-          items: {$ref: '#/components/schemas/DeviceExpiry'}
-        pending_renewals:
-          type: array
-          maxItems: 50
-          description: Renewed certificates issued but not yet used, newest first
-          items: {$ref: '#/components/schemas/PendingRenewal'}
-        enrollment: {$ref: '#/components/schemas/EnrollmentLimits'}
-        events: {type: array, maxItems: 50, items: {$ref: '#/components/schemas/AuditEntry'}}
-    CertificateSummary:
-      type: object
-      additionalProperties: false
-      required: [role, subject, issuer, names, key_algorithm, signature_algorithm, not_before, not_after, sha256]
-      properties:
-        role: {type: string, enum: [server, server_intermediate, server_root, listener_root, operator_root, legacy_root, issuing]}
-        subject: {type: string, description: 'RFC 2253 distinguished name; empty for a leaf identified only by its subject alternative names'}
-        issuer: {type: string}
-        names: {type: array, items: {type: string}, description: Subject alternative names (DNS names and URIs)}
-        key_algorithm: {type: string, example: ML-DSA-65}
-        signature_algorithm: {type: string, example: ML-DSA-65}
-        not_before: {type: integer, format: int64, description: Unix seconds}
-        not_after: {type: integer, format: int64, description: Unix seconds}
-        sha256: {type: string, pattern: '^[0-9a-f]{64}$', description: SHA-256 of the certificate DER}
-    DeviceCredentialCounts:
-      type: object
-      additionalProperties: false
-      required: [active, listener, operator, console, expired, expiring_30d, unknown_expiry, revoked]
-      properties:
-        active: {type: integer, minimum: 0}
-        listener: {type: integer, minimum: 0, description: Active listener devices}
-        operator: {type: integer, minimum: 0, description: Active operator devices other than admin consoles}
-        console: {type: integer, minimum: 0, description: Active admin-console identities}
-        expired: {type: integer, minimum: 0, description: Active devices whose last known certificate has expired}
-        expiring_30d: {type: integer, minimum: 0, description: Active devices whose certificate expires within 30 days}
-        unknown_expiry: {type: integer, minimum: 0, description: Active devices the server never saw a certificate for}
-        revoked: {type: integer, minimum: 0}
-    DeviceExpiry:
-      type: object
-      additionalProperties: false
-      required: [device_id, account_id, uri, role, not_after]
-      properties:
-        device_id: {$ref: '#/components/schemas/OpaqueId'}
-        account_id: {$ref: '#/components/schemas/AccountId'}
-        uri: {$ref: '#/components/schemas/ClientUri'}
-        role: {type: string, enum: [listener, operator]}
-        not_after: {type: integer, format: int64}
-    PendingRenewal:
-      type: object
-      additionalProperties: false
-      required: [device_id, account_id, uri, issued_at, not_after, current_not_after]
-      properties:
-        device_id: {$ref: '#/components/schemas/OpaqueId'}
-        account_id: {$ref: '#/components/schemas/AccountId'}
-        uri: {$ref: '#/components/schemas/ClientUri'}
-        issued_at: {type: integer, format: int64, description: Unix seconds; 0 when unknown}
-        not_after: {type: integer, format: int64, description: Renewed certificate expiry; 0 when unknown}
-        current_not_after: {type: integer, format: int64, nullable: true}
-    EnrollmentLimits:
-      type: object
-      additionalProperties: false
-      required: [enabled, issuing_loaded, code_ttl_seconds, leaf_validity_days, renewal_grace_hours, max_failures, per_ip_per_minute, ip_failure_limit, max_connections, max_new_connections_per_second, per_source_connections, per_source_new_connections_per_second, open_enrollments, locked_enrollments, unknown_code_attempts]
-      properties:
-        enabled: {type: boolean, description: The enrollment listener is configured}
-        issuing_loaded: {type: boolean, description: An online issuing intermediate is loaded}
-        code_ttl_seconds: {type: integer}
-        leaf_validity_days: {type: integer}
-        renewal_grace_hours: {type: integer}
-        max_failures: {type: integer, description: Wrong codes per enrollment before it locks}
-        per_ip_per_minute: {type: integer}
-        ip_failure_limit: {type: integer, description: Failures per source IP per 15 minutes before a block}
-        max_connections: {type: integer}
-        max_new_connections_per_second: {type: integer}
-        per_source_connections: {type: integer}
-        per_source_new_connections_per_second: {type: integer}
-        open_enrollments: {type: integer, minimum: 0}
-        locked_enrollments: {type: integer, minimum: 0}
-        unknown_code_attempts: {type: integer, minimum: 0, description: Redeem attempts with an unknown code since the database was created}
     AdminSystem:
       type: object
       additionalProperties: false
-      required: [generated_at, server, database, transcode, libraries, backup, config]
+      required: [generated_at, server, transcode, libraries, config]
       properties:
         generated_at: {type: integer, format: int64}
         server:
@@ -4942,27 +3996,6 @@ components:
             platform: {type: string, example: linux/amd64}
             started_at: {$ref: '#/components/schemas/Timestamp'}
             uptime_seconds: {type: integer, format: int64, minimum: 0}
-        database:
-          type: object
-          additionalProperties: false
-          required: [schema, size_bytes, free_bytes, wal_bytes, state_free_bytes, migrations]
-          properties:
-            schema: {type: integer}
-            size_bytes: {type: integer, format: int64, minimum: 0}
-            free_bytes: {type: integer, format: int64, minimum: 0, description: Unused pages inside the database file}
-            wal_bytes: {type: integer, format: int64, minimum: 0}
-            state_free_bytes: {type: integer, format: int64, minimum: 0, description: Free space on the state volume}
-            migrations:
-              type: array
-              items:
-                type: object
-                additionalProperties: false
-                required: [module, version, name, applied_at]
-                properties:
-                  module: {type: string}
-                  version: {type: integer}
-                  name: {type: string}
-                  applied_at: {$ref: '#/components/schemas/Timestamp'}
         transcode:
           type: object
           nullable: true
@@ -5001,38 +4034,14 @@ components:
                   properties:
                     kind: {type: string, enum: [books, music_tracks, music_albums, podcast_shows, podcast_episodes]}
                     count: {type: integer, format: int64, minimum: 0}
-        backup:
-          type: object
-          additionalProperties: false
-          required: [last_backup_at, age_seconds, interval_seconds, free_bytes]
-          properties:
-            last_backup_at: {type: string, format: date-time, nullable: true, description: Null before the first backup since start-up discovery}
-            age_seconds: {type: integer, format: int64, nullable: true}
-            interval_seconds: {type: integer}
-            free_bytes: {type: integer, format: int64, minimum: 0}
         config:
           type: object
           additionalProperties: false
-          required: [listen, server_name, state_dir, backup_dir, exchange_dir, scratch_dir, tls_dir, max_connections, max_new_connections_per_second, enrollment, podcasts]
+          required: [state_dir, exchange_dir, scratch_dir, podcasts]
           properties:
-            listen: {type: string}
-            server_name: {type: string}
             state_dir: {type: string}
-            backup_dir: {type: string}
             exchange_dir: {type: string}
             scratch_dir: {type: string}
-            tls_dir: {type: string, description: Directory only; certificate and key contents are never returned}
-            max_connections: {type: integer}
-            max_new_connections_per_second: {type: integer}
-            enrollment:
-              type: object
-              nullable: true
-              additionalProperties: false
-              required: [listen, enroll_address, api_address]
-              properties:
-                listen: {type: string}
-                enroll_address: {type: string}
-                api_address: {type: string}
             podcasts:
               type: object
               nullable: true
@@ -5052,7 +4061,7 @@ components:
           additionalProperties: {$ref: '#/components/schemas/RouteMetrics'}
         counters:
           type: object
-          description: 'Core counters (`denied_requests`, `progress_conflicts`, `stream_write_failures`, `handshake_refusals`, `connection_refusals`, `handler_panics`) plus module counters named `<module>_<event>`. `enrollment_issuer_remaining_seconds` and `enrollment_issuer_short_lifetime` (1 when the issuing intermediate has less life left than `leaf_validity_days`) are gauges. `tls_bundle_reload_rejected` and `tls_bundle_reload_rejected_<reason>` count distinct rejected TLS-directory reloads (`unreadable`, `server_roots`, `client_roots`, `root_overlap`, `server_certificate`, `issuer_incomplete`, `issuer_invalid`, `other`)'
+          description: 'Core counters (`denied_requests`, `progress_conflicts`, `stream_write_failures`, `handler_panics`) plus module counters named `<module>_<event>`'
           additionalProperties: {type: integer, format: int64, minimum: 0}
     RouteMetrics:
       type: object
@@ -5119,212 +4128,12 @@ components:
           type: string
           description: Failure of the most recent attempt after the last accepted one; empty when none
           enum: ['', manifest_rejected, media_mount_or_content_mismatch, manifest_requires_removal_approval, catalog_database_write_failed]
-    DeviceRegistration:
-      type: object
-      additionalProperties: false
-      required: [uri, fingerprint, account_id, role]
-      properties:
-        uri: {$ref: '#/components/schemas/ClientUri'}
-        fingerprint: {$ref: '#/components/schemas/Sha256'}
-        account_id: {$ref: '#/components/schemas/AccountId'}
-        role: {type: string, enum: [operator, listener]}
-    DeviceRegistered:
-      type: object
-      required: [device_id, account_id, audit_id]
-      properties:
-        device_id: {$ref: '#/components/schemas/OpaqueId'}
-        account_id: {$ref: '#/components/schemas/AccountId'}
-        audit_id: {$ref: '#/components/schemas/OpaqueId'}
     GrantsReplace:
       type: object
       additionalProperties: false
       required: [libraries]
       properties:
         libraries: {type: array, maxItems: 32, uniqueItems: true, items: {$ref: '#/components/schemas/LibraryId'}}
-    Account:
-      type: object
-      required: [id, display_name, role, disabled, created, active_devices, libraries]
-      properties:
-        id: {$ref: '#/components/schemas/AccountId'}
-        display_name: {type: string, maxLength: 100, description: Empty when never set}
-        role: {type: string, enum: [listener, operator]}
-        disabled: {type: boolean}
-        created: {type: integer, format: int64, description: 'Unix seconds; 0 for accounts created before this was recorded'}
-        active_devices: {type: integer, minimum: 0}
-        libraries: {type: array, items: {$ref: '#/components/schemas/LibraryId'}, description: Granted libraries in id order}
-    AccountList:
-      type: object
-      required: [accounts]
-      properties:
-        accounts: {type: array, items: {$ref: '#/components/schemas/Account'}}
-    AccountReceipt:
-      type: object
-      required: [account, audit_id]
-      properties:
-        account: {$ref: '#/components/schemas/Account'}
-        audit_id: {$ref: '#/components/schemas/OpaqueId'}
-    AccountDetail:
-      type: object
-      required: [account, devices]
-      properties:
-        account: {$ref: '#/components/schemas/Account'}
-        devices: {type: array, items: {$ref: '#/components/schemas/AdminDevice'}}
-    AccountCreate:
-      type: object
-      additionalProperties: false
-      required: [display_name]
-      properties:
-        id: {$ref: '#/components/schemas/AccountId'}
-        display_name: {type: string, minLength: 1, maxLength: 100, description: No control characters and no leading or trailing space}
-    AccountPatch:
-      type: object
-      additionalProperties: false
-      minProperties: 1
-      properties:
-        disabled: {type: boolean}
-        display_name: {type: string, minLength: 1, maxLength: 100}
-    AdminDevice:
-      type: object
-      required: [id, uri, account_id, role, active, source, not_after, last_seen, created, renewal_pending, holdings]
-      properties:
-        id: {$ref: '#/components/schemas/OpaqueId'}
-        uri: {$ref: '#/components/schemas/ClientUri'}
-        account_id: {$ref: '#/components/schemas/AccountId'}
-        role: {type: string, enum: [listener, operator]}
-        active: {type: boolean}
-        source: {type: string, enum: [manual, enrollment]}
-        not_after: {type: integer, format: int64, nullable: true, description: Unix seconds of the last certificate seen or issued; null when the server never saw one}
-        last_seen: {type: integer, format: int64, nullable: true, description: Unix seconds of the last authenticated request}
-        created: {type: integer, format: int64, description: 'Unix seconds; 0 when unknown'}
-        renewal_pending: {type: boolean, description: A renewed key is issued but not yet used}
-        holdings: {$ref: '#/components/schemas/DeviceHoldings'}
-    DeviceHoldings:
-      type: object
-      nullable: true
-      description: The device's offline downloads (null when downloads are not served)
-      required: [downloads, confirmed_files, confirmed_bytes]
-      properties:
-        downloads: {type: integer, minimum: 0, description: Download records of the device in any state}
-        confirmed_files: {type: integer, minimum: 0, description: Files the device confirmed storing}
-        confirmed_bytes: {type: integer, format: int64, minimum: 0}
-    AdminDeviceList:
-      type: object
-      required: [devices]
-      properties:
-        devices: {type: array, items: {$ref: '#/components/schemas/AdminDevice'}}
-    EnrollmentState:
-      type: string
-      description: '`expired` is computed for a pending enrollment past `expires_at`; `locked` after `max_failures` wrong secrets'
-      enum: [pending, expired, redeemed, locked, cancelled]
-    Enrollment:
-      type: object
-      required: [id, account_id, device_uri, state, created, expires_at, failures, device_id, redeemed_at, certificate_not_after, created_by]
-      properties:
-        id: {$ref: '#/components/schemas/OpaqueId'}
-        account_id: {$ref: '#/components/schemas/AccountId'}
-        device_uri: {$ref: '#/components/schemas/DeviceUri'}
-        state: {$ref: '#/components/schemas/EnrollmentState'}
-        created: {type: integer, format: int64, description: Unix seconds}
-        expires_at: {type: integer, format: int64, description: Unix seconds}
-        failures: {type: integer, minimum: 0}
-        device_id: {type: string, nullable: true, pattern: '^[0-9a-f]{32}$'}
-        redeemed_at: {type: integer, format: int64, nullable: true, description: Unix seconds}
-        certificate_not_after: {type: integer, format: int64, nullable: true, description: Unix seconds}
-        created_by: {$ref: '#/components/schemas/AccountId'}
-    EnrollmentList:
-      type: object
-      required: [enrollments]
-      properties:
-        enrollments: {type: array, items: {$ref: '#/components/schemas/Enrollment'}}
-    EnrollmentCreate:
-      type: object
-      additionalProperties: false
-      required: [account_id, device_label]
-      properties:
-        account_id: {$ref: '#/components/schemas/AccountId'}
-        device_label: {$ref: '#/components/schemas/DeviceLabel'}
-    EnrollmentCreated:
-      type: object
-      required: [enrollment_id, account_id, device_uri, code, expires_at, qr_payload, qr, audit_id]
-      properties:
-        enrollment_id: {$ref: '#/components/schemas/OpaqueId'}
-        account_id: {$ref: '#/components/schemas/AccountId'}
-        device_uri: {$ref: '#/components/schemas/DeviceUri'}
-        code: {$ref: '#/components/schemas/EnrollmentCode'}
-        expires_at: {type: integer, format: int64, description: Unix seconds}
-        qr_payload:
-          type: string
-          maxLength: 1024
-          description: |
-            Exact text to encode in the QR code:
-            `neptone://enroll?v=1&n=<server_name>&e=<enroll host:port>&a=<api host:port>&ca=<server_ca_sha256>&c=<code>&x=<expires_at>`.
-            Keys in exactly this order, each once, no others; values use only
-            `[A-Za-z0-9.-_:~]` and anything else is percent-encoded. `ca` is
-            base64url without padding of SHA-256 over the server root DER.
-            Clients accept only `v=1` and must reject keys out of order and
-            non-canonical values (for example `%6E` for `n`, `%3A` for `:` or
-            lower-case hex).
-          example: 'neptone://enroll?v=1&n=neptone.example.net&e=neptone.example.net:8444&a=neptone.example.net:8443&ca=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU&c=abcdefgh234567abcdefgh234567abcdef&x=1765580400'
-        qr: {$ref: '#/components/schemas/EnrollmentQr'}
-        audit_id: {$ref: '#/components/schemas/OpaqueId'}
-    EnrollmentQr:
-      type: object
-      description: The QR payload's fields
-      required: [server_name, enroll_address, api_address, server_ca_sha256, code, expires_at]
-      properties:
-        server_name: {type: string, description: 'QR `n`: DNS name in both listeners'' server certificates'}
-        enroll_address: {type: string, description: 'QR `e`: `host:port` of the enrollment listener'}
-        api_address: {type: string, description: 'QR `a`: `host:port` of the main listener'}
-        server_ca_sha256: {type: string, pattern: '^[A-Za-z0-9_-]{43}$', description: 'QR `ca`: base64url (no padding) SHA-256 of the server root certificate DER'}
-        code: {$ref: '#/components/schemas/EnrollmentCode'}
-        expires_at: {type: integer, format: int64, description: 'QR `x`: Unix seconds'}
-    AdminLibraryList:
-      type: object
-      required: [libraries]
-      properties:
-        libraries: {type: array, items: {$ref: '#/components/schemas/AdminLibrary'}}
-    AdminLibrary:
-      type: object
-      required: [id, media, scan_history, failures, unmatched_track_count]
-      properties:
-        id: {$ref: '#/components/schemas/LibraryId'}
-        media: {type: array, uniqueItems: true, items: {$ref: '#/components/schemas/MediaKind'}}
-        last_accepted: {$ref: '#/components/schemas/AdminScanRun'}
-        scan_history: {type: array, maxItems: 20, description: Most recent first, items: {$ref: '#/components/schemas/AdminScanRun'}}
-        failures: {type: array, maxItems: 500, description: Per-file errors from the latest manifest, items: {$ref: '#/components/schemas/ScanFileError'}}
-        pending_removal: {$ref: '#/components/schemas/PendingRemoval'}
-        unmatched_track_count: {type: integer, minimum: 0}
-    AdminScanRun:
-      type: object
-      required: [id, library_id, trigger, state, queued_at, started_at, finished_at, generation, files, file_errors, failure_code]
-      properties:
-        id: {$ref: '#/components/schemas/OpaqueId'}
-        library_id: {$ref: '#/components/schemas/LibraryId'}
-        trigger: {type: string, enum: [schedule, operator]}
-        state: {type: string, enum: [queued, running, accepted, unchanged, rejected]}
-        queued_at: {$ref: '#/components/schemas/Timestamp'}
-        started_at: {type: string, format: date-time, nullable: true}
-        finished_at: {type: string, format: date-time, nullable: true}
-        generation: {type: integer, format: int64, nullable: true}
-        files: {type: integer, minimum: 0}
-        file_errors: {type: integer, minimum: 0}
-        failure_code: {type: string, nullable: true}
-    ScanFileError:
-      type: object
-      required: [path, code]
-      properties:
-        path: {type: string, description: Path relative to the library root}
-        code: {type: string, example: unsupported_codec}
-    PendingRemoval:
-      type: object
-      description: A manifest that removes items and waits for offline operator approval (`neptone-api approve-removal`)
-      required: [manifest_digest, generation, removed_tracks, removed_items, detected_at]
-      properties:
-        manifest_digest: {$ref: '#/components/schemas/Sha256'}
-        generation: {type: integer, format: int64}
-        removed_tracks: {type: integer, minimum: 0}
-        removed_items: {type: integer, minimum: 0, description: Books and albums that would lose all tracks}
-        detected_at: {$ref: '#/components/schemas/Timestamp'}
     UnmatchedTracksPage:
       type: object
       required: [tracks, next_cursor]
@@ -5519,20 +4328,13 @@ components:
         next_cursor: {$ref: '#/components/schemas/NextCursor'}
     AuditEntry:
       type: object
-      required: [id, actor, operation, target, created_at, console_session]
+      required: [id, actor, operation, target, created_at]
       properties:
         id: {$ref: '#/components/schemas/OpaqueId'}
-        actor: {type: string, description: 'Account id, `account:operator-slug` for named console operators, or `offline` for CLI recovery actions'}
+        actor: {type: string, description: The account id of the admin who did it}
         operation: {type: string, example: replace-grants}
         target: {type: string}
         created_at: {$ref: '#/components/schemas/Timestamp'}
-        console_session:
-          type: string
-          pattern: '^([0-9a-f]{16})?$'
-          description: |
-            Admin-console browser-session tag of the request that wrote the
-            entry (`X-Neptone-Console-Session`, accepted only from a
-            `urn:neptone:console:` identity); empty for every other caller.
     AuditPage:
       type: object
       required: [entries, next_cursor]
@@ -5590,48 +4392,3 @@ components:
       required: [edition_id]
       properties:
         edition_id: {$ref: '#/components/schemas/OpaqueId'}
-    PodcastSourceMode:
-      type: string
-      description: |
-        `bundle`: operator-supplied offline bundles only (no network).
-        `strict`: collected over the qualified strict-mTLS publisher path.
-        `public`: collected from an ordinary public HTTPS feed and its
-        enclosure hosts (upstream hosts are outside the post-quantum transport
-        scope; HTTPS on 443 unless `allow_ports` lists others).
-      enum: [public, strict, bundle]
-    PodcastSourceList:
-      type: object
-      required: [sources]
-      properties:
-        sources: {type: array, items: {$ref: '#/components/schemas/PodcastSource'}}
-    PodcastSource:
-      type: object
-      description: A collector source (same fields as the collector registry) plus server bookkeeping
-      required: [id, library_id, title, mode, feed, feed_origin, media_origins, allow_ports, managed_by, created_at, last_success_at, generation, show_id]
-      properties:
-        id: {type: string, pattern: '^[a-z0-9][a-z0-9-]{0,62}$'}
-        library_id: {$ref: '#/components/schemas/LibraryId'}
-        title: {type: string}
-        mode: {$ref: '#/components/schemas/PodcastSourceMode'}
-        feed: {type: string, nullable: true, description: 'Feed URL (`public` and `strict`)'}
-        feed_origin: {type: string, nullable: true, description: '`strict` only: qualified origin id serving the feed'}
-        media_origins: {type: array, description: '`strict` only: qualified origin ids allowed for enclosures', items: {type: string}}
-        allow_ports: {type: array, description: '`public` only: non-443 HTTPS ports the feed and enclosures may use', items: {type: integer, minimum: 1, maximum: 65535}}
-        managed_by: {type: string, enum: [config, api]}
-        created_at: {type: string, format: date-time, nullable: true}
-        last_success_at: {type: string, format: date-time, nullable: true}
-        generation: {type: integer, format: int64, minimum: 0}
-        show_id: {type: string, nullable: true, pattern: '^[0-9a-f]{32}$'}
-    PodcastSourceCreate:
-      type: object
-      additionalProperties: false
-      required: [id, library_id, title, mode]
-      properties:
-        id: {type: string, pattern: '^[a-z0-9][a-z0-9-]{0,62}$'}
-        library_id: {$ref: '#/components/schemas/LibraryId'}
-        title: {type: string, minLength: 1, maxLength: 200}
-        mode: {$ref: '#/components/schemas/PodcastSourceMode'}
-        feed: {type: string, maxLength: 2048, pattern: '^https://', description: Required for `public` and `strict`}
-        feed_origin: {type: string, maxLength: 96, description: Required for `strict`}
-        media_origins: {type: array, maxItems: 32, uniqueItems: true, description: '`strict` only', items: {type: string, maxLength: 96}}
-        allow_ports: {type: array, maxItems: 8, uniqueItems: true, description: '`public` only', items: {type: integer, minimum: 1, maximum: 65535}}

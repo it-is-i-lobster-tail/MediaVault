@@ -22,7 +22,6 @@ import (
 	"os/signal"
 	"runtime/debug"
 	"strings"
-	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -80,26 +79,27 @@ func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audio.
 	if err != nil {
 		return err
 	}
-	// audioDone stays nil, never ready, without an audio side.
-	var audioDone chan error
-	var listener atomic.Pointer[http.Handler]
+	// Music, audiobooks and podcasts use the same database and the same
+	// accounts; without their configuration file they are off.
+	var as *audio.App
+	var audioH http.Handler
+	audioBg := make(chan struct{})
 	if acfg != nil {
-		audioDone = make(chan error, 1)
-		check := tokenCheck(vs.Auth())
-		go func() {
-			err := audio.Serve(ctx, *acfg, audio.ServeOptions{Ready: func(a *audio.App) {
-				h := a.TokenHandler(check)
-				listener.Store(&h)
-			}})
-			listener.Store(nil)
-			audioDone <- err
-		}()
+		if as, err = audio.Open(*acfg, vs.DB()); err != nil {
+			stop()
+			vs.Close(context.Background())
+			return fmt.Errorf("NEPTONE_CONFIG: %w", err)
+		}
+		vs.Auth().BeforeSessionsEnd(as.SessionsEnding)
+		audioH = as.Handler(tokenCheck(vs.Auth()))
+		go func() { defer close(audioBg); as.Run(ctx) }()
 	} else {
+		close(audioBg)
 		log.Info("NEPTONE_CONFIG is not set: music, audiobooks and podcasts are off")
 	}
 
 	hs := &http.Server{
-		Handler:           routes(vs.Handler(), &listener, vcfg.TrustedProxies),
+		Handler:           routes(vs.Handler(), audioH, vcfg.TrustedProxies),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
 		// No WriteTimeout: direct play, HLS and audio streams run for
@@ -119,18 +119,8 @@ func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audio.
 	case <-ctx.Done():
 	case err := <-serveErr:
 		result = fmt.Errorf("serve: %w", err)
-	case err := <-audioDone:
-		// The audio side stopped on its own (its database was fenced,
-		// or a listener failed): the process stops with it, so an
-		// orchestrator restarts the whole server.
-		result = errors.New("audio: stopped")
-		if err != nil {
-			result = fmt.Errorf("audio: %w", err)
-		}
-		audioDone = nil
 	}
 	log.Info("mediavault shutting down")
-	listener.Store(nil)
 	stop()
 	shutCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -138,12 +128,13 @@ func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audio.
 	if err := hs.Shutdown(shutCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Warn("http shutdown", "err", err)
 	}
-	vs.Close(shutCtx)
-	if audioDone != nil {
-		if err := <-audioDone; err != nil && result == nil {
-			result = fmt.Errorf("audio: %w", err)
-		}
+	// The audio side goes first: it uses the database the video server
+	// closes.
+	<-audioBg
+	if as != nil {
+		as.Close()
 	}
+	vs.Close(shutCtx)
 	return result
 }
 
@@ -151,18 +142,14 @@ func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audio.
 // that serves the core and video APIs (core/httpapi). The
 // audio API is told the client's address as the video API works it out:
 // X-Forwarded-For only from CUEMARKD_TRUSTED_PROXIES.
-func routes(videoH http.Handler, listener *atomic.Pointer[http.Handler], trusted []netip.Prefix) http.Handler {
+func routes(videoH, audioH http.Handler, trusted []netip.Prefix) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.URL.Path, "/v1/") {
 			videoH.ServeHTTP(w, r)
 			return
 		}
-		h := listener.Load()
-		if h == nil {
-			// Not configured, still opening (a standby waiting for the
-			// database), or shutting down.
-			w.Header().Set("Retry-After", "5")
-			audiocore.WriteError(w, audiocore.Problem{Status: http.StatusServiceUnavailable, Code: "service_unavailable"})
+		if audioH == nil {
+			audiocore.WriteError(w, audiocore.ErrNotFound)
 			return
 		}
 		r2 := r.Clone(r.Context())
@@ -170,7 +157,7 @@ func routes(videoH http.Handler, listener *atomic.Pointer[http.Handler], trusted
 			r2.RemoteAddr = netip.AddrPortFrom(a, 0).String()
 		}
 		r2.Header.Del("X-Forwarded-For")
-		(*h).ServeHTTP(w, r2)
+		audioH.ServeHTTP(w, r2)
 	})
 }
 
@@ -194,6 +181,6 @@ func tokenCheck(dir *auth.Service) audiocore.TokenCheck {
 		case err != nil:
 			return audiocore.TokenOwner{}, err
 		}
-		return audiocore.TokenOwner{UserID: p.UserID, DeviceID: p.DeviceID}, nil
+		return audiocore.TokenOwner{UserID: p.UserID, DeviceID: p.DeviceID, Admin: p.IsAdmin}, nil
 	}
 }

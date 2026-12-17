@@ -8,3 +8,4 @@ sql:
         package: librarydb
         out: librarydb
         emit_empty_slices: true
+        omit_unused_structs: true

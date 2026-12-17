@@ -135,7 +135,7 @@ func TestImportScale(t *testing.T) {
 	var h http.Handler
 	for i := range 2000 {
 		if i%500 == 0 {
-			h = l.f.App.Handler() // a fresh per-device rate limiter (600/min)
+			h = l.f.Handler() // a fresh per-device rate limiter (600/min)
 		}
 		id := tracks.Tracks[i%len(tracks.Tracks)].ID
 		w := coretest.Serve(h, coretest.Request(l.alice, http.MethodPut, "/v1/me/favourites/music_track/"+id, "", nil))

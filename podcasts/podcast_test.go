@@ -14,7 +14,7 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
 	"github.com/it-is-i-lobster-tail/mediavault/audio/core/coretest"
-	"github.com/it-is-i-lobster-tail/mediavault/podcasts/feed"
+	podfeed "github.com/it-is-i-lobster-tail/mediavault/podcasts/feed"
 )
 
 type testApp struct {
@@ -24,7 +24,7 @@ type testApp struct {
 
 func Open(c core.Config) (testApp, error) {
 	m := New()
-	a, e := core.Open(c, m)
+	a, e := core.Open(c, coretest.DB(c), m)
 	if e != nil {
 		return testApp{}, e
 	}
@@ -170,7 +170,7 @@ func TestPodcastRetentionProtectsMissingFeedAndPin(t *testing.T) {
 	l := "demo"
 	size := c.Podcasts.MaxBytes * 90 / 100
 	e = a.Write(ctx, func(tx *sql.Tx) error {
-		if _, e := tx.Exec("INSERT INTO podcast_shows(id,source,library,title,publisher,generation,refreshed) VALUES('show','source','demo','Title','',2,1); INSERT INTO grants VALUES('operator','demo')"); e != nil {
+		if _, e := tx.Exec("INSERT INTO podcast_shows(id,source,library,title,publisher,generation,refreshed) VALUES('show','source','demo','Title','',2,1); INSERT INTO grants VALUES('admin','demo')"); e != nil {
 			return e
 		}
 		for i := 1; i <= 6; i++ {
@@ -190,7 +190,7 @@ func TestPodcastRetentionProtectsMissingFeedAndPin(t *testing.T) {
 			if _, e := tx.Exec("INSERT INTO podcast_blobs VALUES('demo',?,?,?,1)", digest, size/6, i); e != nil {
 				return e
 			}
-			if _, e := tx.Exec("INSERT INTO podcast_states VALUES('operator',?,0,?,1,?)", ep, i == 2, older); e != nil {
+			if _, e := tx.Exec("INSERT INTO podcast_states VALUES('admin',?,0,?,1,?)", ep, i == 2, older); e != nil {
 				return e
 			}
 		}

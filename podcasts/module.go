@@ -16,23 +16,6 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
 )
 
-const podcastSchema = `
-CREATE TABLE podcast_shows(id TEXT PRIMARY KEY, source TEXT NOT NULL UNIQUE, library TEXT NOT NULL REFERENCES libraries, title TEXT NOT NULL, publisher TEXT NOT NULL, generation INTEGER NOT NULL DEFAULT 0, refreshed INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE podcast_episodes(seq INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT NOT NULL UNIQUE,show_id TEXT NOT NULL REFERENCES podcast_shows, source_key TEXT NOT NULL, title TEXT NOT NULL, notes TEXT NOT NULL,published TEXT NOT NULL,seen_generation INTEGER NOT NULL,status TEXT NOT NULL,current_edition TEXT, UNIQUE(show_id,source_key));
-CREATE INDEX podcast_episodes_show ON podcast_episodes(show_id,seq);
-CREATE TABLE podcast_blobs(library TEXT REFERENCES libraries,digest TEXT,size INTEGER NOT NULL,mtime INTEGER NOT NULL,present INTEGER NOT NULL,PRIMARY KEY(library,digest));
-CREATE TABLE podcast_editions(id TEXT PRIMARY KEY,episode TEXT NOT NULL REFERENCES podcast_episodes(id),digest TEXT NOT NULL,codec TEXT NOT NULL,duration INTEGER NOT NULL,UNIQUE(episode,digest));
-CREATE INDEX podcast_editions_blob ON podcast_editions(digest);
-CREATE TABLE podcast_receipts(source TEXT NOT NULL,batch TEXT NOT NULL,generation INTEGER NOT NULL,report_digest TEXT NOT NULL,committed INTEGER NOT NULL,PRIMARY KEY(source,batch));
-CREATE TABLE podcast_reservation_uses(source TEXT NOT NULL,reservation TEXT NOT NULL,PRIMARY KEY(source,reservation));
-CREATE TABLE podcast_follows(account TEXT REFERENCES accounts,show_id TEXT REFERENCES podcast_shows,after_seq INTEGER NOT NULL,PRIMARY KEY(account,show_id));
-CREATE TABLE podcast_states(account TEXT REFERENCES accounts,episode TEXT REFERENCES podcast_episodes(id),read INTEGER NOT NULL DEFAULT 0,pin INTEGER NOT NULL DEFAULT 0,played INTEGER NOT NULL DEFAULT 0,played_at INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(account,episode));
-CREATE TABLE podcast_progress(account TEXT REFERENCES accounts,episode TEXT REFERENCES podcast_episodes(id),edition TEXT NOT NULL REFERENCES podcast_editions,position INTEGER NOT NULL,completed INTEGER NOT NULL,revision TEXT NOT NULL,updated INTEGER NOT NULL,PRIMARY KEY(account,episode));
-CREATE TABLE podcast_queue(account TEXT REFERENCES accounts,episode TEXT REFERENCES podcast_episodes(id),ordinal INTEGER NOT NULL,PRIMARY KEY(account,episode),UNIQUE(account,ordinal));
-CREATE TABLE podcast_queue_revisions(account TEXT PRIMARY KEY REFERENCES accounts,revision TEXT NOT NULL);
-CREATE TABLE podcast_bookmarks(id TEXT PRIMARY KEY,account TEXT NOT NULL REFERENCES accounts,episode TEXT NOT NULL REFERENCES podcast_episodes(id),edition TEXT NOT NULL REFERENCES podcast_editions,position INTEGER NOT NULL,label TEXT NOT NULL);
-`
-
 type (
 	principal     = core.Principal
 	problem       = core.Problem
@@ -46,7 +29,7 @@ var invalid, missing = core.ErrInvalid, core.ErrNotFound
 // configuration has a podcasts section; its tables always exist.
 type Module struct {
 	app *core.App
-	// podMu serializes report import against backup snapshots.
+	// podMu serializes report imports.
 	podMu sync.Mutex
 	// podStreams counts active streams per library/digest; guarded by app.LockStreams.
 	podStreams map[string]int
@@ -60,11 +43,6 @@ func New() *Module {
 }
 
 func (m *Module) Name() string { return "podcast" }
-func (m *Module) Migrations() []core.Migration {
-	return []core.Migration{{Version: 1, Name: "baseline", Legacy: 2, SQL: podcastSchema}, {Version: 2, Name: "bookmark creation order", SQL: `
-ALTER TABLE podcast_bookmarks ADD COLUMN created_seq INTEGER NOT NULL DEFAULT 0;
-UPDATE podcast_bookmarks SET created_seq=rowid;`}, {Version: 3, Name: "artwork, search and change feed", SQL: podcastV3}}
-}
 
 const podcastV3 = `
 ALTER TABLE podcast_shows ADD COLUMN artwork TEXT NOT NULL DEFAULT '';
@@ -115,11 +93,6 @@ func (m *Module) Open(app *core.App) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
-	unlock, err := app.LockPodcastStore(ctx)
-	if err != nil {
-		return err
-	}
-	defer unlock()
 	return m.reconcilePodcasts(ctx)
 }
 func (m *Module) Register(r *core.Router) {
@@ -147,18 +120,6 @@ func (m *Module) Ingest(ctx context.Context) error { return m.ImportPodcasts(ctx
 func (m *Module) Healthy(ctx context.Context) bool {
 	p := m.app.C.Podcasts
 	return p == nil || core.WritableDir(p.Store) && core.ReadableDir(p.Staging) && core.ReadableDir(p.Reports)
-}
-
-func (m *Module) BackupLock() func() {
-	m.podMu.Lock()
-	return m.podMu.Unlock
-}
-func (m *Module) BackupFiles(ctx context.Context, app *core.App, snapshot *sql.DB, stage string) (map[string]any, error) {
-	blobs, e := backupPodcastFiles(ctx, app.C.Podcasts, snapshot, stage)
-	if e != nil {
-		return nil, e
-	}
-	return map[string]any{"podcast_blobs": blobs, "podcast_config": app.C.Podcasts}, nil
 }
 
 // Continue is the "episodes" member of GET /v1/me/continue.
@@ -249,7 +210,6 @@ var _ interface {
 	core.Conditional
 	core.Ingester
 	core.HealthChecker
-	core.BackupContributor
 	core.ContinueProvider
 	core.BookmarkProvider
 	core.MediaResolver
