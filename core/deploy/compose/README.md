@@ -32,6 +32,25 @@ X25519MLKEM768 and AES-256-GCM and nothing else, so a client or
 certificate that cannot do that is refused (`docker compose logs
 frontdoor | grep tls_refused` says what a refused client offered).
 
+## Where things live
+
+| What | Setting | Belongs on |
+| --- | --- | --- |
+| Data: the database (with SQLite), artwork, subtitle caches, keys | `MEDIAVAULT_DATA_DIR` (default: the Docker volume `data`) | fast storage (NVMe) |
+| Worker scratch: transcoding segments, emptied at every start | `MEDIAVAULT_SCRATCH_DIR` (default: the Docker volume `scratch`) | fast storage |
+| Media, read-only | `MEDIAVAULT_MEDIA_DIR` | the large disks |
+| Backups | `MEDIAVAULT_BACKUP_DIR` (default `./backups`, beside this file) | the large disks |
+
+The Docker volumes live under Docker's data root, wherever that is on
+your machine; name folders to put data and scratch on the fast disks and
+backups on the large ones. The set-up container gives the folders you
+name to the service user (65532) and makes them private to it.
+
+The server's Go heap is capped by `MEDIAVAULT_SERVER_GOMEMLIMIT` (2GiB)
+and it has no container memory limit on purpose: artwork it serves stays
+in the page cache, which such a limit would cap too. The worker has a
+hard limit, `MEDIAVAULT_WORKER_MEMORY` (4g).
+
 ## Sign-in
 
 Nobody can sign in until one method is configured. Put the settings in

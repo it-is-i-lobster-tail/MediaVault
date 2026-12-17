@@ -11,7 +11,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 export MEDIAVAULT_IMAGE=${1:-mediavault:dev}
 export MEDIAVAULT_FRONTDOOR_IMAGE=${2:-mediavault-frontdoor:dev}
 work=$(mktemp -d)
-mkdir -p "$work/media" "$work/tls" "$work/backups" "$work/secrets"
+mkdir -p "$work/media" "$work/tls" "$work/backups" "$work/secrets" "$work/fast"
 chmod 0755 "$work" "$work/media"
 export MEDIAVAULT_PUBLIC_URL=https://mediavault.test:8443
 export MEDIAVAULT_MEDIA_DIR=$work/media MEDIAVAULT_TLS_DIR=$work/tls
@@ -78,6 +78,13 @@ round() {
 }
 
 round sqlite "$here/compose.yaml"
+
+# Data on a folder named in the environment instead of the Docker volume.
+export MEDIAVAULT_DATA_DIR=$work/fast
+round sqlite-data-folder "$here/compose.yaml"
+# The folder is private to the service user now, so look as root.
+docker run --rm --user 0 --network none -v "$work/fast:/d:ro" --entrypoint test "$MEDIAVAULT_FRONTDOOR_IMAGE" -s /d/cuemarkd.db && pass "sqlite-data-folder: the database is in the named folder" || bad "sqlite-data-folder: no database in the named folder"
+unset MEDIAVAULT_DATA_DIR
 
 # An outside database: a throwaway PostgreSQL published on this machine's
 # own address, which the server reaches the way it would any database on

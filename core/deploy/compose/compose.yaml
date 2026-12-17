@@ -41,8 +41,8 @@ services:
     volumes:
       - ./setup.sh:/setup.sh:ro
       - ${MEDIAVAULT_TLS_DIR:-./tls}:/tls
-      - data:/vol/data
-      - scratch:/vol/scratch
+      - ${MEDIAVAULT_DATA_DIR:-data}:/vol/data
+      - ${MEDIAVAULT_SCRATCH_DIR:-scratch}:/vol/scratch
       - ${MEDIAVAULT_BACKUP_DIR:-./backups}:/vol/backups
 
   # The only published port. TLS 1.3 with X25519MLKEM768 and AES-256-GCM,
@@ -86,9 +86,13 @@ services:
       CUEMARKD_MEDIA_ROOTS: media=/media
       # The front door is the only peer whose X-Forwarded-For counts.
       CUEMARKD_TRUSTED_PROXIES: ${MEDIAVAULT_EDGE_FRONTDOOR:-172.30.99.2}
+      # The Go heap's ceiling. Not a container limit: files the server
+      # reads (artwork) stay in the page cache, which a container limit
+      # would cap along with the heap.
+      GOMEMLIMIT: ${MEDIAVAULT_SERVER_GOMEMLIMIT:-2GiB}
     tmpfs: ["/tmp:mode=0700,uid=65532,gid=65532"]
     volumes:
-      - data:/data
+      - ${MEDIAVAULT_DATA_DIR:-data}:/data
       - ${MEDIAVAULT_SECRETS_DIR:-./secrets}:/run/mediavault/secrets:ro
       - type: bind
         source: ${MEDIAVAULT_MEDIA_DIR:?set MEDIAVAULT_MEDIA_DIR in .env}
@@ -113,7 +117,7 @@ services:
       CUEMARKD_DATA_DIR: /data
     tmpfs: ["/tmp:mode=0700,uid=65532,gid=65532"]
     volumes:
-      - data:/data
+      - ${MEDIAVAULT_DATA_DIR:-data}:/data
       - ${MEDIAVAULT_BACKUP_DIR:-./backups}:/backups
     networks: [inside]
 
@@ -123,6 +127,9 @@ services:
     <<: *hardening
     image: ${MEDIAVAULT_MEDIA_IMAGE:-cuemarkd-media:dev}
     user: "65532:65532"
+    # ffmpeg is the part that can grow: a hard cap, more for several
+    # transcodes at once.
+    mem_limit: ${MEDIAVAULT_WORKER_MEMORY:-4g}
     depends_on:
       setup: {condition: service_completed_successfully}
     environment:
@@ -131,7 +138,7 @@ services:
       CUEMARKD_MEDIA_SCRATCH: /scratch
     tmpfs: ["/tmp:mode=0700,uid=65532,gid=65532"]
     volumes:
-      - scratch:/scratch
+      - ${MEDIAVAULT_SCRATCH_DIR:-scratch}:/scratch
       - type: bind
         source: ${MEDIAVAULT_MEDIA_DIR:?set MEDIAVAULT_MEDIA_DIR in .env}
         target: /media
