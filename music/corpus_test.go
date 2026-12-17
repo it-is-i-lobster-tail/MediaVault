@@ -60,7 +60,7 @@ func TestCorpus(t *testing.T) {
 	if e := f.App.Import(context.Background(), id); e != nil {
 		t.Fatal(e)
 	}
-	h := f.App.Handler()
+	h := f.Handler()
 	listener, _ := f.Enroll(t, h, "corpus-phone", "listener")
 	if w := f.Req(h, "PUT", "/v1/admin/accounts/listener/grants", `{"libraries":["`+id+`"]}`, nil); w.Code != 200 {
 		t.Fatalf("grant %d", w.Code)

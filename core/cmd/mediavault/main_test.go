@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"log/slog"
 	"net"
@@ -14,10 +13,8 @@ import (
 	"testing"
 	"time"
 
-	audiocore "github.com/it-is-i-lobster-tail/mediavault/audio/core"
 	audio "github.com/it-is-i-lobster-tail/mediavault/audio/server"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
-	"github.com/it-is-i-lobster-tail/mediavault/shared/transport/tlstest"
 	video "github.com/it-is-i-lobster-tail/mediavault/video/server"
 )
 
@@ -69,27 +66,14 @@ func signIn(t *testing.T, cfg video.Config) auth.TokenSet {
 
 func audioConfig(t *testing.T) *audio.Config {
 	t.Helper()
-	lab := tlstest.NewLab(t, tlstest.Options{})
 	d := t.TempDir()
-	for _, sub := range []string{"state", "backup", "exchange", "scratch", "media"} {
+	for _, sub := range []string{"state", "exchange", "scratch", "media"} {
 		if err := os.Mkdir(filepath.Join(d, sub), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	op := lab.Operator(t, "urn:neptone:operator:primary")
-	boot, _ := json.Marshal(audiocore.Enrollment{URI: op.URI, Fingerprint: op.Fingerprint, AccountID: "operator", Role: "operator"})
-	if err := os.WriteFile(filepath.Join(d, "bootstrap.json"), boot, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	c := audio.Config{Listen: "127.0.0.1:0", ServerName: lab.Name, StateDir: d + "/state", BackupDir: d + "/backup",
-		ExchangeDir: d + "/exchange", TLSDir: lab.Dir, ScratchDir: d + "/scratch",
-		Libraries: map[string]string{"demo": d + "/media"}, BackupIntervalSeconds: 3600}
-	init := c
-	init.BootstrapFile = filepath.Join(d, "bootstrap.json")
-	if err := audio.Initialize(init); err != nil {
-		t.Fatal(err)
-	}
-	return &c
+	return &audio.Config{StateDir: d + "/state", ExchangeDir: d + "/exchange", ScratchDir: d + "/scratch",
+		Libraries: map[string]string{"demo": d + "/media"}}
 }
 
 func TestOneServer(t *testing.T) {
@@ -143,33 +127,21 @@ func TestOneServer(t *testing.T) {
 		return res.StatusCode, string(b)
 	}
 
-	// The audio side opens in the background; wait for it.
-	deadline := time.Now().Add(20 * time.Second)
-	for {
-		st, body := get("/v1/libraries", ts.AccessToken)
-		if st == 200 {
-			break
-		}
-		if st != 503 || !strings.Contains(body, "service_unavailable") || time.Now().After(deadline) {
-			t.Fatalf("audio not ready: %d %s", st, body)
-		}
-		time.Sleep(100 * time.Millisecond)
+	if st, body := get("/v1/libraries", ts.AccessToken); st != 200 {
+		t.Fatalf("audio libraries: %d %s", st, body)
 	}
 
 	// One sign-in, both products.
 	if st, body := get("/core/v1/me", ts.AccessToken); st != 200 || !strings.Contains(body, ts.UserID) {
 		t.Fatalf("core /me: %d %s", st, body)
 	}
-	if st, body := get("/v1/me", ts.AccessToken); st != 200 || !strings.Contains(body, ts.DeviceID) || strings.Contains(body, "certificate\"") {
-		t.Fatalf("audio /me: %d %s", st, body)
-	}
 	for _, c := range []struct {
 		path, tok, code string
 		status          int
 	}{
-		{"/v1/libraries", "", "token_required", 401},
-		{"/v1/libraries", strings.Repeat("A", 43), "invalid_token", 401},
-		{"/v1/admin/status", ts.AccessToken, "operator_required", 403},
+		{"/v1/libraries", "", "unauthenticated", 401},
+		{"/v1/libraries", strings.Repeat("A", 43), "unauthenticated", 401},
+		{"/v1/admin/status", ts.AccessToken, "forbidden", 403},
 	} {
 		if st, body := get(c.path, c.tok); st != c.status || !strings.Contains(body, c.code) {
 			t.Errorf("%s: %d %s, want %d %s", c.path, st, body, c.status, c.code)
@@ -200,7 +172,7 @@ func TestVideoOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	res.Body.Close()
-	if res.StatusCode != 503 {
+	if res.StatusCode != 404 {
 		t.Errorf("/v1 without audio: %d", res.StatusCode)
 	}
 	cancel()

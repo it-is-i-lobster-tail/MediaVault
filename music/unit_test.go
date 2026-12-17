@@ -225,7 +225,7 @@ func FuzzPlaylistOps(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, ops []byte) {
 		// The request limiter belongs to a handler: a fresh one per input.
-		l.t, l.h = t, l.f.App.Handler()
+		l.t, l.h = t, l.f.Handler()
 		w := l.do(l.alice, "POST", "/v1/me/playlists", `{"name":"fuzz"}`, nil)
 		if w.Code != 201 {
 			t.Fatalf("%d %s", w.Code, w.Body)

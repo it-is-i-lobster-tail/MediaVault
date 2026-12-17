@@ -57,7 +57,8 @@ func New(t testing.TB, mods func() []core.Module) *Fixture {
 	if e != nil {
 		t.Fatal(e)
 	}
-	t.Cleanup(func() { database.Close() })
+	databases.Store(c.StateDir, database)
+	t.Cleanup(func() { databases.Delete(c.StateDir); database.Close() })
 	f := &Fixture{Config: c, DB: database, Modules: mods, callers: map[string]*Caller{}}
 	f.Open(t)
 	if same, e := core.Open(c, database, mods()...); e == nil {
@@ -66,6 +67,15 @@ func New(t testing.TB, mods func() []core.Module) *Fixture {
 	}
 	f.Admin = f.SignIn(t, "admin-device", "admin")
 	return f
+}
+
+var databases sync.Map // state directory -> *sql.DB
+
+// DB is the database of the fixture that made c, for tests that open an
+// App from a configuration themselves.
+func DB(c core.Config) *sql.DB {
+	d, _ := databases.Load(c.StateDir)
+	return d.(*sql.DB)
 }
 
 // Open opens Config with fresh modules as the fixture's App and closes it

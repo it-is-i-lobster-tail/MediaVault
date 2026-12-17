@@ -3,7 +3,6 @@ package audiobook
 import (
 	"context"
 	"crypto/sha256"
-	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -39,14 +38,14 @@ type spoken struct {
 	t    *testing.T
 	x    *coretest.Fixture
 	h    http.Handler
-	a, b *x509.Certificate // two accounts
+	a, b *coretest.Caller // two accounts
 }
 
 // newSpoken imports a two-book library (one book of two tracks) and enrolls
 // two listener accounts, alice and bob, both granted the library.
 func newSpoken(t *testing.T) *spoken {
 	x := coretest.New(t, modules)
-	s := &spoken{t: t, x: x, h: x.App.Handler()}
+	s := &spoken{t: t, x: x, h: x.Handler()}
 	s.publish(1, map[string][]string{"Saga": {"Saga/01.mp3", "Saga/02.mp3"}, "Short": {"Short/01.mp3"}})
 	s.a, _ = x.Enroll(t, s.h, "alice", "alice")
 	s.b, _ = x.Enroll(t, s.h, "bob", "bob")
@@ -102,7 +101,7 @@ func (s *spoken) write(m catalog.Manifest) {
 	}
 }
 
-func (s *spoken) do(cert *x509.Certificate, method, path, body string, hdr map[string]string, want int) []byte {
+func (s *spoken) do(cert *coretest.Caller, method, path, body string, hdr map[string]string, want int) []byte {
 	s.t.Helper()
 	w := coretest.Serve(s.h, coretest.Request(cert, method, path, body, hdr))
 	if w.Code != want {
@@ -112,7 +111,7 @@ func (s *spoken) do(cert *x509.Certificate, method, path, body string, hdr map[s
 }
 
 // sync pages until has_more is false and returns every change and the cursor.
-func (s *spoken) sync(cert *x509.Certificate, cursor, query string, limit int) ([]syncChange, string) {
+func (s *spoken) sync(cert *coretest.Caller, cursor, query string, limit int) ([]syncChange, string) {
 	s.t.Helper()
 	var all []syncChange
 	for range 1000 {

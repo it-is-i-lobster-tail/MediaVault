@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"crypto/x509"
 	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
@@ -42,15 +41,15 @@ type lib struct {
 	// overflow and reports go into the next published manifest.
 	overflow int
 	reports  []catalog.FileError
-	alice    *x509.Certificate
-	bob      *x509.Certificate
+	alice    *coretest.Caller
+	bob      *coretest.Caller
 }
 
 func newLib(t testing.TB) *lib {
 	t.Helper()
 	f := coretest.New(t, modules)
 	f.App.C.LibraryKinds = map[string]string{"demo": core.KindMusic}
-	l := &lib{t: t, f: f, h: f.App.Handler(), root: f.Config.Libraries["demo"], files: map[string]catalog.MusicTrack{}}
+	l := &lib{t: t, f: f, h: f.Handler(), root: f.Config.Libraries["demo"], files: map[string]catalog.MusicTrack{}}
 	l.alice, _ = f.Enroll(t, l.h, "alice-phone", "alice")
 	l.bob, _ = f.Enroll(t, l.h, "bob-phone", "bob")
 	l.grant("alice", "demo")
@@ -145,11 +144,11 @@ func (l *lib) mustPublish() {
 	}
 }
 
-func (l *lib) do(who *x509.Certificate, method, path, body string, headers map[string]string) *httptest.ResponseRecorder {
+func (l *lib) do(who *coretest.Caller, method, path, body string, headers map[string]string) *httptest.ResponseRecorder {
 	return coretest.Serve(l.h, coretest.Request(who, method, path, body, headers))
 }
 
-func (l *lib) get(who *x509.Certificate, path string, want int, v any) *httptest.ResponseRecorder {
+func (l *lib) get(who *coretest.Caller, path string, want int, v any) *httptest.ResponseRecorder {
 	l.t.Helper()
 	w := l.do(who, "GET", path, "", nil)
 	if w.Code != want {
@@ -612,7 +611,7 @@ func TestUnmatchedAndLink(t *testing.T) {
 	var un struct {
 		Tracks []unmatched `json:"tracks"`
 	}
-	l.get(l.f.Cert, "/v1/admin/libraries/demo/unmatched", 200, &un)
+	l.get(l.f.Admin, "/v1/admin/libraries/demo/unmatched", 200, &un)
 	if len(un.Tracks) != 1 || un.Tracks[0].TrackID != fresh || len(un.Tracks[0].Candidates) == 0 || un.Tracks[0].Candidates[0].TrackID != hush || un.Tracks[0].Candidates[0].Score < .99 {
 		t.Fatalf("unmatched %+v", un)
 	}
@@ -1114,7 +1113,7 @@ func TestSyncFeed(t *testing.T) {
 	}
 	// Every page of a snapshot (no cursor) says full_snapshot; every page
 	// after it, including grant-change re-adds and removals, does not (D2).
-	drain := func(who *x509.Certificate, cursor string) ([]change, string) {
+	drain := func(who *coretest.Caller, cursor string) ([]change, string) {
 		var all []change
 		full := cursor == ""
 		for range 100 {
@@ -1197,7 +1196,7 @@ func TestSyncAccountState(t *testing.T) {
 		Item      map[string]any `json:"item"`
 		Favourite map[string]any `json:"favourite"`
 	}
-	drain := func(who *x509.Certificate, cursor, kinds string) (map[string]change, string) {
+	drain := func(who *coretest.Caller, cursor, kinds string) (map[string]change, string) {
 		all := map[string]change{}
 		for range 100 {
 			var p struct {
@@ -1356,7 +1355,7 @@ func TestSyncCursorAuthenticated(t *testing.T) {
 	l.get(l.alice, "/v1/sync?limit=2&cursor="+p.Next, 200, &p)
 	l.f.App.Close()
 	l.f.App = l.f.Open(t)
-	l.h = l.f.App.Handler()
+	l.h = l.f.Handler()
 	for range 100 {
 		l.get(l.alice, "/v1/sync?limit=50&cursor="+p.Next, 200, &p)
 		if !p.More {

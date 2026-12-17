@@ -3,7 +3,6 @@ package server
 import (
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -23,7 +22,7 @@ func podcastApp(t *testing.T) (*App, *coretest.Fixture) {
 			t.Fatal(e)
 		}
 	}
-	a, e := Open(f.Config)
+	a, e := Open(f.Config, f.DB)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -36,7 +35,7 @@ func podcastApp(t *testing.T) (*App, *coretest.Fixture) {
 // provider chosen on the selector members, matching the baseline union decode.
 func TestBookmarkBodyDispatch(t *testing.T) {
 	a, f := podcastApp(t)
-	h := a.Handler()
+	h := a.Handler(f.Check)
 	id := strings.Repeat("a", 32)
 	for _, tc := range []struct {
 		body string
@@ -62,21 +61,16 @@ func TestBookmarkBodyDispatch(t *testing.T) {
 func TestAdminScansOrderedByLibrary(t *testing.T) {
 	f := coretest.New(t, Modules)
 	f.App.Close()
-	db := openRaw(t, filepath.Join(f.Config.StateDir, "neptone.db"), "rw")
 	for _, lib := range []string{"zeta", "alpha", "mid", "beta", "omega"} {
 		f.Config.Libraries[lib] = t.TempDir()
-		if _, e := db.Exec("INSERT INTO libraries(id) VALUES(?)", lib); e != nil {
-			t.Fatal(e)
-		}
 	}
-	db.Close()
-	a, e := Open(f.Config)
+	a, e := Open(f.Config, f.DB)
 	if e != nil {
 		t.Fatal(e)
 	}
 	a.Log = coretest.Quiet()
 	defer a.Close()
-	h := a.Handler()
+	h := a.Handler(f.Check)
 	for range 5 {
 		w := f.Req(h, "GET", "/v1/admin/scans", "", nil)
 		var out struct {
