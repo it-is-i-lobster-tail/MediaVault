@@ -636,6 +636,21 @@ func adminSearchRebuild(c *cmdCtx, args []string) error {
 	if len(pos) == 1 {
 		name = pos[0]
 	}
+	// The build to wait for is one newer than what the index held before
+	// the request: a small index can finish its rebuild before the request's
+	// own answer is written, so that answer cannot be the reference.
+	var before int64
+	if *wait {
+		g, err := cl.AdminListSearchIndexesWithResponse(c.ctx)
+		if err := check(g, err); err != nil {
+			return err
+		}
+		for _, x := range g.JSON200.Indexes {
+			if x.Index == name && x.BuiltAt != nil {
+				before = *x.BuiltAt
+			}
+		}
+	}
 	r, err := cl.AdminRebuildSearchIndexWithResponse(c.ctx, name)
 	if !*wait {
 		return c.emit(r, err, func() {
@@ -644,10 +659,6 @@ func adminSearchRebuild(c *cmdCtx, args []string) error {
 	}
 	if err := check(r, err); err != nil {
 		return err
-	}
-	var before int64
-	if r.JSON202.BuiltAt != nil {
-		before = *r.JSON202.BuiltAt
 	}
 	for {
 		select {
