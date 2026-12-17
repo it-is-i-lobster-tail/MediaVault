@@ -674,27 +674,6 @@ CREATE INDEX podcast_changes_by_account ON podcast_changes(account_id,kind,item_
 CREATE INDEX podcast_changes_by_time ON podcast_changes(at_ns);
 CREATE TABLE podcast_changes_feed(id INTEGER PRIMARY KEY CHECK(id=1),pruned_through INTEGER NOT NULL);
 INSERT INTO podcast_changes_feed VALUES(1,0);
-CREATE VIRTUAL TABLE podcast_search USING fts5(id UNINDEXED,kind UNINDEXED,title,subtitle,tokenize='unicode61');
-CREATE TRIGGER podcast_search_show_insert AFTER INSERT ON podcast_shows BEGIN
- INSERT INTO podcast_search VALUES(new.id,'show',new.title,new.publisher);
-END;
-CREATE TRIGGER podcast_search_show_update AFTER UPDATE OF title,publisher ON podcast_shows BEGIN
- DELETE FROM podcast_search WHERE id=old.id;
- INSERT INTO podcast_search VALUES(new.id,'show',new.title,new.publisher);
-END;
-CREATE TRIGGER podcast_search_show_delete AFTER DELETE ON podcast_shows BEGIN
- DELETE FROM podcast_search WHERE id=old.id;
-END;
-CREATE TRIGGER podcast_search_episode_insert AFTER INSERT ON podcast_episodes BEGIN
- INSERT INTO podcast_search VALUES(new.id,'episode',new.title,'');
-END;
-CREATE TRIGGER podcast_search_episode_update AFTER UPDATE OF title ON podcast_episodes BEGIN
- DELETE FROM podcast_search WHERE id=old.id;
- INSERT INTO podcast_search VALUES(new.id,'episode',new.title,'');
-END;
-CREATE TRIGGER podcast_search_episode_delete AFTER DELETE ON podcast_episodes BEGIN
- DELETE FROM podcast_search WHERE id=old.id;
-END;
 
 -- Music.
 CREATE TABLE music_scans(library_id TEXT PRIMARY KEY REFERENCES audio_libraries(id),generation INTEGER NOT NULL,digest TEXT NOT NULL,accepted_ns INTEGER NOT NULL,files INTEGER NOT NULL,errors INTEGER NOT NULL, overflow INTEGER NOT NULL DEFAULT 0, error_codes TEXT NOT NULL DEFAULT '{}', unapproved_removed INTEGER NOT NULL DEFAULT 0, peak_tracks INTEGER NOT NULL DEFAULT 0);

@@ -297,11 +297,20 @@ deleted bookmark is `deleted`. The queue (account state outside any library)
 is re-sent after every library is paged in or out, filtered to granted
 episodes.
 
-`GET /v1/search?scope=podcasts` (kinds `show`, `episode`) matches granted
-shows (title, publisher) and episodes (title) by prefix with FTS5, the
-query always one literal phrase. Its scores are provisional, restating
-that order, until the module searches its in-memory index
-([search.md](../../shared/audiocore/docs/search.md)).
+`GET /v1/search?scope=podcasts` (kinds `show`, `episode`) searches the
+in-memory index `podcasts` ([search.md](../../shared/audiocore/docs/search.md)),
+built from the database at start-up and kept current by the change feed.
+Its fields are title (1.0), show title (0.4) and publisher (0.5): a show
+fills title and publisher, an episode title and its show's title. Episode
+notes are not indexed (size); they are a possible later field. A document's
+scope is its show's library, so the caller's grants filter the hits, and
+each hit is then loaded under the grants as the lists load it. Every
+episode is indexed whatever its status or edition, since the lists show
+every granted episode with its availability. Among equal scores shows come
+first, then episodes newest published first. The write that changes a
+show's title or publisher or an episode's title, status or date records
+the change in the same transaction (from the same diff that feeds the sync
+log); a show rename records all its episodes with one `INSERT ... SELECT`.
 `GET /v1/me/home` lists unfinished episodes in `continue_listening` with the
 `edition_id` to resume, finished ones in `recently_played` and the newest
 available episodes of followed shows that arrived after the follow in

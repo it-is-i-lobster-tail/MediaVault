@@ -33,6 +33,8 @@ type pods struct {
 	h    http.Handler
 	a, b *audiocoretest.Caller
 	root *os.Root
+	// show is the show title batches carry; "Fixture Show" when empty.
+	show string
 }
 
 func newPods(t *testing.T) *pods {
@@ -93,7 +95,11 @@ func (s *pods) batch(name string, gen int64, titles []string, art *podfeed.Artwo
 	s.t.Helper()
 	dir := filepath.Join(s.x.Config.Podcasts.Staging, name)
 	_ = os.Mkdir(dir, 0700)
-	b := podfeed.Batch{Version: 1, ID: name, Source: "source", Generation: gen, Title: "Fixture Show", Publisher: "Publisher", Artwork: art}
+	title := s.show
+	if title == "" {
+		title = "Fixture Show"
+	}
+	b := podfeed.Batch{Version: 1, ID: name, Source: "source", Generation: gen, Title: title, Publisher: "Publisher", Artwork: art}
 	for _, title := range titles {
 		data := "audio of " + title
 		file := strings.ReplaceAll(title, " ", "-") + ".mp3"
@@ -264,6 +270,9 @@ func TestPodcastSyncStateSearchHomeArtwork(t *testing.T) {
 		}
 	}
 	// Search: shows and episodes, literal syntax, grant-scoped.
+	if e := s.x.App.CatchUpSearch(t.Context()); e != nil {
+		t.Fatal(e)
+	}
 	res := string(s.do(s.a, "GET", "/v1/search?scope=podcasts&q=fresh&kinds=episode", "", nil, 200))
 	if !strings.Contains(res, `"kind":"episode"`) || !strings.Contains(res, fresh) {
 		t.Fatalf("episode search: %s", res)

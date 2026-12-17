@@ -87,7 +87,6 @@ func TestCopyCarriesAudioTablesThroughPostgres(t *testing.T) {
 	}
 	for _, c := range []struct{ q, tsq, want string }{
 		{`SELECT id FROM book_search WHERE terms @@ CAST(? AS tsquery)`, `'walden'`, "b1"},
-		{`SELECT id FROM podcast_search WHERE terms @@ CAST(? AS tsquery)`, `'evening' <-> 'rad':*`, "s1"},
 		{`SELECT id FROM music_search WHERE kind = 'track' AND terms @@ CAST(? AS tsquery)`, `'blue' <-> 'tr':*`, "t1"},
 	} {
 		var got string

@@ -680,26 +680,6 @@ CREATE INDEX podcast_changes_by_account ON podcast_changes(account_id,kind,item_
 CREATE INDEX podcast_changes_by_time ON podcast_changes(at_ns);
 CREATE TABLE podcast_changes_feed(id BIGINT PRIMARY KEY CHECK(id=1),pruned_through BIGINT NOT NULL);
 INSERT INTO podcast_changes_feed VALUES(1,0);
-CREATE TABLE podcast_search(id TEXT COLLATE "C" PRIMARY KEY,kind TEXT COLLATE "C" NOT NULL,terms tsvector NOT NULL);
-CREATE INDEX podcast_search_terms ON podcast_search USING gin (terms);
-CREATE FUNCTION podcast_search_show_sync() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN
- IF TG_OP <> 'INSERT' THEN DELETE FROM podcast_search WHERE id=old.id; END IF;
- IF TG_OP <> 'DELETE' THEN
-  INSERT INTO podcast_search VALUES(new.id,'show',mv_search_vector(new.title||' '||new.publisher));
- END IF;
- RETURN NULL;
-END $$;
-CREATE TRIGGER podcast_search_show_sync AFTER INSERT OR DELETE OR UPDATE OF title,publisher ON podcast_shows FOR EACH ROW EXECUTE FUNCTION podcast_search_show_sync();
-CREATE FUNCTION podcast_search_episode_sync() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN
- IF TG_OP <> 'INSERT' THEN DELETE FROM podcast_search WHERE id=old.id; END IF;
- IF TG_OP <> 'DELETE' THEN
-  INSERT INTO podcast_search VALUES(new.id,'episode',mv_search_vector(new.title));
- END IF;
- RETURN NULL;
-END $$;
-CREATE TRIGGER podcast_search_episode_sync AFTER INSERT OR DELETE OR UPDATE OF title ON podcast_episodes FOR EACH ROW EXECUTE FUNCTION podcast_search_episode_sync();
 
 -- Music.
 CREATE TABLE music_scans(library_id TEXT COLLATE "C" PRIMARY KEY REFERENCES audio_libraries(id) DEFERRABLE,generation BIGINT NOT NULL,digest TEXT COLLATE "C" NOT NULL,accepted_ns BIGINT NOT NULL,files BIGINT NOT NULL,errors BIGINT NOT NULL, overflow BIGINT NOT NULL DEFAULT 0, error_codes TEXT COLLATE "C" NOT NULL DEFAULT '{}', unapproved_removed BIGINT NOT NULL DEFAULT 0, peak_tracks BIGINT NOT NULL DEFAULT 0);
