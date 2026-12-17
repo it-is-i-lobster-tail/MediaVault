@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/shared/search"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/search/feed"
@@ -185,6 +186,96 @@ func (a *App) RebuildSearch(scope string) error {
 	}
 	f.feeder.Rebuild()
 	return nil
+}
+
+// searchIndexStatus is the contract's SearchIndexStatus.
+type searchIndexStatus struct {
+	Index           string  `json:"index"`
+	State           string  `json:"state"`
+	Ready           bool    `json:"ready"`
+	Documents       int     `json:"documents"`
+	Bytes           int64   `json:"bytes"`
+	AppliedSeq      int64   `json:"applied_seq"`
+	NewestSeq       int64   `json:"newest_seq"`
+	Lag             int64   `json:"lag"`
+	Gaps            int     `json:"gaps"`
+	BuiltAt         *string `json:"built_at"`
+	BuildDurationMS int64   `json:"build_duration_ms"`
+	LastError       *string `json:"last_error"`
+	LastErrorAt     *string `json:"last_error_at"`
+}
+
+func toSearchIndexStatus(s SearchStatus) searchIndexStatus {
+	at := func(t time.Time) *string {
+		if t.IsZero() {
+			return nil
+		}
+		v := t.UTC().Format(time.RFC3339)
+		return &v
+	}
+	out := searchIndexStatus{
+		Index: s.Scope, State: s.State, Ready: s.Ready, Documents: s.Documents, Bytes: s.Bytes,
+		AppliedSeq: s.AppliedSeq, NewestSeq: s.NewestSeq, Lag: s.Lag, Gaps: s.Gaps,
+		BuiltAt: at(s.BuiltAt), BuildDurationMS: s.BuildDuration.Milliseconds(),
+	}
+	if s.LastError != "" {
+		out.LastError, out.LastErrorAt = &s.LastError, at(s.LastErrorAt)
+	}
+	return out
+}
+
+// searchIndexes serves GET /v1/admin/system/search-indexes.
+func (a *App) searchIndexes(w http.ResponseWriter, r *http.Request, p Principal) error {
+	if _, e := StrictQuery(r.URL.RawQuery); e != nil {
+		return e
+	}
+	out := []searchIndexStatus{}
+	for _, s := range a.SearchStatus() {
+		out = append(out, toSearchIndexStatus(s))
+	}
+	JSON(w, 200, map[string]any{"indexes": out})
+	return nil
+}
+
+// rebuildSearchIndex serves POST /v1/admin/system/search-indexes/{index}/rebuild.
+func (a *App) rebuildSearchIndex(w http.ResponseWriter, r *http.Request, p Principal) error {
+	if _, e := StrictQuery(r.URL.RawQuery); e != nil {
+		return e
+	}
+	scope := r.PathValue("index")
+	if e := a.RebuildSearch(scope); e != nil {
+		return e
+	}
+	a.Log.Info("search_index_rebuild", "index", scope)
+	for _, s := range a.SearchStatus() {
+		if s.Scope == scope {
+			JSON(w, 202, toSearchIndexStatus(s))
+			return nil
+		}
+	}
+	return ErrNotFound
+}
+
+// searchGauges are the running indexes' figures for GET /v1/admin/metrics.
+func (a *App) searchGauges() map[string]int64 {
+	out := map[string]int64{}
+	b := func(v bool) int64 {
+		if v {
+			return 1
+		}
+		return 0
+	}
+	for _, s := range a.SearchStatus() {
+		k := "search_" + s.Scope + "_"
+		out[k+"ready"] = b(s.Ready)
+		out[k+"building"] = b(s.State == "building")
+		out[k+"documents"] = int64(s.Documents)
+		out[k+"bytes"] = s.Bytes
+		out[k+"lag"] = s.Lag
+		out[k+"gaps"] = int64(s.Gaps)
+		out[k+"build_ms"] = s.BuildDuration.Milliseconds()
+	}
+	return out
 }
 
 // CatchUpSearch waits until every running index has its first build and

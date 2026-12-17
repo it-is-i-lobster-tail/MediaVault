@@ -674,6 +674,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/search-indexes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The in-memory search index and how current it is.
+         * @description Lists the server's search index (`video`), or nothing while none
+         *     runs. Its documents are every searchable item and person; it is
+         *     built at start-up and then follows every committed change.
+         */
+        get: operations["adminListSearchIndexes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/search-indexes/{index}/rebuild": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The index's name, `video`. */
+                index: components["parameters"]["SearchIndexPath"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rebuild a search index in the background.
+         * @description Returns at once. The index is rebuilt from the database while
+         *     searches keep answering from its current content, which is replaced
+         *     when the new build is ready (`built_at` moves on). A rebuild asked
+         *     for while one runs is folded into it.
+         */
+        post: operations["adminRebuildSearchIndex"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/users": {
         parameters: {
             query?: never;
@@ -1561,6 +1609,75 @@ export interface components {
             /** @description Queued and running scans. */
             running_scans: components["schemas"]["Scan"][];
             downloads: components["schemas"]["DownloadStatus"];
+        };
+        SearchIndexList: {
+            indexes: components["schemas"]["SearchIndexStatus"][];
+        };
+        /**
+         * @description `building` while a build runs (the first one, or a rebuild: a
+         *     rebuilt index keeps answering from its current content), else
+         *     `ready`.
+         * @enum {string}
+         */
+        SearchIndexState: "building" | "ready";
+        /**
+         * @description One in-memory search index. The audio API's status object has the
+         *     same members, with its own time format.
+         */
+        SearchIndexStatus: {
+            /** @description The index's name. */
+            index: string;
+            state: components["schemas"]["SearchIndexState"];
+            /** @description The first build has finished, so searches are answered. */
+            ready: boolean;
+            /**
+             * Format: int64
+             * @description Documents the index holds.
+             */
+            documents: number;
+            /**
+             * Format: int64
+             * @description An estimate of the memory the index holds.
+             */
+            bytes: number;
+            /**
+             * Format: int64
+             * @description Every change up to this number is applied (save `gaps`).
+             */
+            applied_seq: number;
+            /**
+             * Format: int64
+             * @description The newest change number seen in the database.
+             */
+            newest_seq: number;
+            /**
+             * Format: int64
+             * @description `newest_seq - applied_seq`: changes not yet applied, counted over
+             *     every index of the database.
+             */
+            lag: number;
+            /**
+             * Format: int32
+             * @description Missing change numbers below `applied_seq` still waited for.
+             */
+            gaps: number;
+            /**
+             * Format: int64
+             * @description When the last build finished; absent before the first.
+             */
+            built_at?: number;
+            /**
+             * Format: int64
+             * @description How long the last build took; 0 before the first.
+             */
+            build_duration_ms: number;
+            /** @description The last error building or following the index; absent when the last attempt succeeded. */
+            last_error?: string;
+            /**
+             * Format: int64
+             * @description When `last_error` happened.
+             */
+            last_error_at?: number;
         };
         WorkerStatus: {
             reachable: boolean;
@@ -2827,6 +2944,8 @@ export interface components {
         ItemIdPath: string;
         UserIdPath: string;
         DeviceIdPath: string;
+        /** @description The index's name, `video`. */
+        SearchIndexPath: string;
         ScanIdPath: string;
         PlaySessionIdPath: string;
         PasskeyIdPath: string;
@@ -3856,6 +3975,57 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    adminListSearchIndexes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The running search indexes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchIndexList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    adminRebuildSearchIndex: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The index's name, `video`. */
+                index: components["parameters"]["SearchIndexPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Accepted. The body is the index's status when the request was
+             *     taken: `state` turns `building` once the build starts.
+             */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchIndexStatus"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     adminListUsers: {

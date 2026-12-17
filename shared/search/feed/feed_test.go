@@ -1,10 +1,14 @@
 package feed
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"io"
 	"iter"
+	"log/slog"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -256,6 +260,78 @@ func TestReadiness(t *testing.T) {
 		t.Error("not ready after the build")
 	}
 	wantIDs(t, ix, "alpha", "a")
+}
+
+// Each finished build logs one line with its figures.
+func TestBuildLog(t *testing.T) {
+	s := newStore(t)
+	s.put("a", "alpha")
+	ix := newIndex(t)
+	var mu sync.Mutex
+	var buf bytes.Buffer
+	log := slog.New(slog.NewJSONHandler(&lockedWriter{mu: &mu, w: &buf}, nil))
+	f := start(t, s, ix, Options{Logger: log})
+	catchUp(t, f)
+	mu.Lock()
+	defer mu.Unlock()
+	var line map[string]any
+	for l := range strings.Lines(buf.String()) {
+		var m map[string]any
+		if err := json.Unmarshal([]byte(l), &m); err == nil && m["msg"] == "search index built" {
+			line = m
+		}
+	}
+	if line == nil || line["index"] != testIndex || line["documents"] != 1.0 || line["bytes"] == nil || line["bytes"].(float64) <= 0 || line["duration"] == nil {
+		t.Errorf("build log line: %v (log %s)", line, buf.String())
+	}
+}
+
+type lockedWriter struct {
+	mu *sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
+}
+
+// A rebuild runs in the background: while it streams, the status says
+// building, searches answer from the old content, and the new content
+// replaces it when the build ends.
+func TestRebuildKeepsAnswering(t *testing.T) {
+	s := newStore(t)
+	s.put("a", "alpha")
+	ix := newIndex(t)
+	f := start(t, s, ix, Options{Poll: time.Hour})
+	catchUp(t, f)
+	first := f.Status()
+	// Written behind the index's back, so only a rebuild finds it.
+	s.exec(`INSERT INTO feedtest_docs(kind, id, title) VALUES ('doc', 'b', 'alpha')`)
+	entered, release := make(chan struct{}), make(chan struct{})
+	s.mu.Lock()
+	s.duringAll = func() {
+		close(entered)
+		<-release
+	}
+	s.mu.Unlock()
+	f.Rebuild()
+	<-entered
+	st := f.Status()
+	if st.State != "building" || !st.Ready || f.Check() != nil {
+		t.Errorf("status during the rebuild: %+v (check %v)", st, f.Check())
+	}
+	if !st.BuiltAt.Equal(first.BuiltAt) || st.Documents != 1 {
+		t.Errorf("the old build's figures changed during the rebuild: %+v", st)
+	}
+	wantIDs(t, ix, "alpha", "a")
+	close(release)
+	catchUp(t, f)
+	wantIDs(t, ix, "alpha", "a", "b")
+	if st := f.Status(); st.State != "ready" || st.Documents != 2 || !st.BuiltAt.After(first.BuiltAt) {
+		t.Errorf("status after the rebuild: %+v", st)
+	}
 }
 
 // Changes committed while All streams, to a document already streamed and

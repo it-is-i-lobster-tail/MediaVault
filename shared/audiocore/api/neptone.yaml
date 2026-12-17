@@ -1966,6 +1966,52 @@ paths:
         '403': {$ref: '#/components/responses/ForbiddenAdmin'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
+  /admin/system/search-indexes:
+    get:
+      operationId: listSearchIndexes
+      tags: [admin]
+      summary: The in-memory search index of each product and how current it is
+      description: |
+        One entry per product whose search index runs (`music`, `audiobooks`,
+        `podcasts`), in that order; a product that is not served is not
+        listed. The video API reports its own index the same way. Takes no
+        query parameters.
+      responses:
+        '200':
+          description: The running search indexes
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SearchIndexList'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/ForbiddenAdmin'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+  /admin/system/search-indexes/{index}/rebuild:
+    parameters:
+      - {$ref: '#/components/parameters/SearchIndexPath'}
+    post:
+      operationId: rebuildSearchIndex
+      tags: [admin]
+      summary: Rebuild a product's search index in the background
+      description: |
+        Returns at once. The index is rebuilt from the database while
+        searches keep answering from its current content, which is replaced
+        when the new build is ready (`built_at` moves on). A rebuild asked
+        for while one runs is folded into it. Takes no body and no query
+        parameters. An index that does not run is `404 not_found`.
+      responses:
+        '202':
+          description: Accepted; the index's status when the request was taken (`state` turns `building` once the build starts)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SearchIndexStatus'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/ForbiddenAdmin'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
   /admin/scans:
     get:
       operationId: listScans
@@ -2300,6 +2346,12 @@ components:
       in: path
       required: true
       schema: {$ref: '#/components/schemas/AccountId'}
+    SearchIndexPath:
+      name: index
+      in: path
+      required: true
+      description: The index's name, its product's search scope
+      schema: {type: string, pattern: '^[a-z0-9][a-z0-9-]{0,62}$'}
     LibraryIdPath:
       name: id
       in: path
@@ -4105,9 +4157,34 @@ components:
               properties:
                 sources: {type: integer, minimum: 0}
                 max_bytes: {type: integer, format: int64}
+    SearchIndexList:
+      type: object
+      additionalProperties: false
+      required: [indexes]
+      properties:
+        indexes: {type: array, items: {$ref: '#/components/schemas/SearchIndexStatus'}}
+    SearchIndexStatus:
+      type: object
+      additionalProperties: false
+      description: One in-memory search index. The video API's status object has the same members, with its own time format (unix milliseconds).
+      required: [index, state, ready, documents, bytes, applied_seq, newest_seq, lag, gaps, built_at, build_duration_ms, last_error, last_error_at]
+      properties:
+        index: {type: string, description: 'The index''s name: its search scope'}
+        state: {type: string, enum: [building, ready], description: '`building` while a build runs (the first one, or a rebuild, during which the current content keeps answering), else `ready`'}
+        ready: {type: boolean, description: 'The first build has finished, so searches are answered'}
+        documents: {type: integer, format: int64, minimum: 0}
+        bytes: {type: integer, format: int64, minimum: 0, description: An estimate of the memory the index holds}
+        applied_seq: {type: integer, format: int64, minimum: 0, description: 'Every change up to this number is applied (save `gaps`)'}
+        newest_seq: {type: integer, format: int64, minimum: 0, description: The newest change number seen in the database}
+        lag: {type: integer, format: int64, minimum: 0, description: '`newest_seq - applied_seq`: changes not yet applied, counted over every index of the database'}
+        gaps: {type: integer, minimum: 0, description: 'Missing change numbers below `applied_seq` still waited for'}
+        built_at: {type: string, format: date-time, nullable: true, description: When the last build finished; null before the first}
+        build_duration_ms: {type: integer, format: int64, minimum: 0, description: How long the last build took; 0 before the first}
+        last_error: {type: string, nullable: true, description: The last error building or following the index; null when the last attempt succeeded}
+        last_error_at: {type: string, format: date-time, nullable: true, description: 'When `last_error` happened; null with it'}
     AdminMetrics:
       type: object
-      required: [uptime_seconds, routes, counters]
+      required: [uptime_seconds, routes, counters, gauges]
       properties:
         uptime_seconds: {type: integer, format: int64, minimum: 0}
         routes:
@@ -4117,6 +4194,10 @@ components:
         counters:
           type: object
           description: 'Core counters (`denied_requests`, `progress_conflicts`, `stream_write_failures`, `handler_panics`) plus module counters named `<module>_<event>`'
+          additionalProperties: {type: integer, format: int64, minimum: 0}
+        gauges:
+          type: object
+          description: 'Current values, not totals. Per running search index `<scope>` (`music`, `audiobooks`, `podcasts`): `search_<scope>_ready` (1 once the first build has finished, else 0), `search_<scope>_building` (1 while a build runs), `search_<scope>_documents`, `search_<scope>_bytes` (estimated memory), `search_<scope>_lag` (changes not yet applied), `search_<scope>_gaps`, `search_<scope>_build_ms` (the last build''s duration)'
           additionalProperties: {type: integer, format: int64, minimum: 0}
     RouteMetrics:
       type: object

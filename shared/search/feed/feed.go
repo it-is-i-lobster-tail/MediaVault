@@ -361,7 +361,8 @@ func (f *Feeder) build(ctx context.Context) error {
 	f.st.BuiltAt, f.st.BuildDuration = now, now.Sub(start)
 	f.mu.Unlock()
 	f.readyOnce.Do(func() { close(f.readyCh) })
-	f.log.Info("search index built", "documents", f.ix.Stats().Documents, "seq", f.pos, "duration", now.Sub(start))
+	is := f.ix.Stats()
+	f.log.Info("search index built", "documents", is.Documents, "bytes", is.Bytes, "seq", f.pos, "duration", now.Sub(start))
 	return nil
 }
 

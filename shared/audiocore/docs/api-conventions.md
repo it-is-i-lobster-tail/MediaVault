@@ -24,6 +24,7 @@ Applies to every operation in [`api/neptone.yaml`](../api/neptone.yaml). Operati
 - Results are `CatalogItem` objects, best first, each with a `score` from 0 to 1 (higher is better). Scores of different products compare, so a client may merge lists of several searches by score.
 - While a product's index is being built (after a start or a rebuild) the answer is `503 preparing` with `Retry-After`; retry then.
 - How a module takes part is in [search.md](search.md).
+- Admins see each running index at `GET /admin/system/search-indexes` (ready or building, documents, bytes held, last build time and duration, applied and newest change, lag, last error; `/v1/admin/metrics` carries the same figures as `search_<scope>_*` gauges) and rebuild one with `POST /admin/system/search-indexes/{scope}/rebuild` (`202`, `404 not_found` for a scope that runs no index). A rebuild runs in the background: searches keep answering from the old content until the new build replaces it. The video API has the same status object at `/api/v1/admin/search-indexes`, with unix-millisecond times.
 
 ## Revisions, ETags and preconditions
 

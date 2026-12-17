@@ -1213,6 +1213,56 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/system/search-indexes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The in-memory search index of each product and how current it is
+         * @description One entry per product whose search index runs (`music`, `audiobooks`,
+         *     `podcasts`), in that order; a product that is not served is not
+         *     listed. The video API reports its own index the same way. Takes no
+         *     query parameters.
+         */
+        get: operations["listSearchIndexes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/system/search-indexes/{index}/rebuild": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The index's name, its product's search scope */
+                index: components["parameters"]["SearchIndexPath"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rebuild a product's search index in the background
+         * @description Returns at once. The index is rebuilt from the database while
+         *     searches keep answering from its current content, which is replaced
+         *     when the new build is ready (`built_at` moves on). A rebuild asked
+         *     for while one runs is folded into it. Takes no body and no query
+         *     parameters. An index that does not run is `404 not_found`.
+         */
+        post: operations["rebuildSearchIndex"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/scans": {
         parameters: {
             query?: never;
@@ -2695,6 +2745,62 @@ export interface components {
                 } | null;
             };
         };
+        SearchIndexList: {
+            indexes: components["schemas"]["SearchIndexStatus"][];
+        };
+        /** @description One in-memory search index. The video API's status object has the same members, with its own time format (unix milliseconds). */
+        SearchIndexStatus: {
+            /** @description The index's name: its search scope */
+            index: string;
+            /**
+             * @description `building` while a build runs (the first one, or a rebuild, during which the current content keeps answering), else `ready`
+             * @enum {string}
+             */
+            state: "building" | "ready";
+            /** @description The first build has finished, so searches are answered */
+            ready: boolean;
+            /** Format: int64 */
+            documents: number;
+            /**
+             * Format: int64
+             * @description An estimate of the memory the index holds
+             */
+            bytes: number;
+            /**
+             * Format: int64
+             * @description Every change up to this number is applied (save `gaps`)
+             */
+            applied_seq: number;
+            /**
+             * Format: int64
+             * @description The newest change number seen in the database
+             */
+            newest_seq: number;
+            /**
+             * Format: int64
+             * @description `newest_seq - applied_seq`: changes not yet applied, counted over every index of the database
+             */
+            lag: number;
+            /** @description Missing change numbers below `applied_seq` still waited for */
+            gaps: number;
+            /**
+             * Format: date-time
+             * @description When the last build finished; null before the first
+             */
+            built_at: string | null;
+            /**
+             * Format: int64
+             * @description How long the last build took; 0 before the first
+             */
+            build_duration_ms: number;
+            /** @description The last error building or following the index; null when the last attempt succeeded */
+            last_error: string | null;
+            /**
+             * Format: date-time
+             * @description When `last_error` happened; null with it
+             */
+            last_error_at: string | null;
+        };
         AdminMetrics: {
             /** Format: int64 */
             uptime_seconds: number;
@@ -2704,6 +2810,10 @@ export interface components {
             };
             /** @description Core counters (`denied_requests`, `progress_conflicts`, `stream_write_failures`, `handler_panics`) plus module counters named `<module>_<event>` */
             counters: {
+                [key: string]: number;
+            };
+            /** @description Current values, not totals. Per running search index `<scope>` (`music`, `audiobooks`, `podcasts`): `search_<scope>_ready` (1 once the first build has finished, else 0), `search_<scope>_building` (1 while a build runs), `search_<scope>_documents`, `search_<scope>_bytes` (estimated memory), `search_<scope>_lag` (changes not yet applied), `search_<scope>_gaps`, `search_<scope>_build_ms` (the last build's duration) */
+            gauges: {
                 [key: string]: number;
             };
         };
@@ -3455,6 +3565,8 @@ export interface components {
     parameters: {
         IdPath: components["schemas"]["OpaqueId"];
         AccountIdPath: components["schemas"]["AccountId"];
+        /** @description The index's name, its product's search scope */
+        SearchIndexPath: string;
         LibraryIdPath: components["schemas"]["LibraryId"];
         /** @description Id of the last item of the previous page (`next_cursor`). Omit for the first page. */
         LegacyCursor: components["schemas"]["OpaqueId"];
@@ -6358,6 +6470,60 @@ export interface operations {
             400: components["responses"]["InvalidRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["ForbiddenAdmin"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listSearchIndexes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The running search indexes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchIndexList"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["ForbiddenAdmin"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    rebuildSearchIndex: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The index's name, its product's search scope */
+                index: components["parameters"]["SearchIndexPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted; the index's status when the request was taken (`state` turns `building` once the build starts) */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchIndexStatus"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["ForbiddenAdmin"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };

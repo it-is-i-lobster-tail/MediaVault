@@ -659,6 +659,24 @@ func (e ScanTrigger) Valid() bool {
 	}
 }
 
+// Defines values for SearchIndexState.
+const (
+	SearchIndexStateBuilding SearchIndexState = "building"
+	SearchIndexStateReady    SearchIndexState = "ready"
+)
+
+// Valid indicates whether the value is a known member of the SearchIndexState enum.
+func (e SearchIndexState) Valid() bool {
+	switch e {
+	case SearchIndexStateBuilding:
+		return true
+	case SearchIndexStateReady:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SignInMethod.
 const (
 	Email   SignInMethod = "email"
@@ -2412,6 +2430,62 @@ type ScanState string
 // this field existed are `manual`.
 type ScanTrigger string
 
+// SearchIndexList defines model for SearchIndexList.
+type SearchIndexList struct {
+	Indexes []SearchIndexStatus `json:"indexes"`
+}
+
+// SearchIndexState `building` while a build runs (the first one, or a rebuild: a
+// rebuilt index keeps answering from its current content), else
+// `ready`.
+type SearchIndexState string
+
+// SearchIndexStatus One in-memory search index. The audio API's status object has the
+// same members, with its own time format.
+type SearchIndexStatus struct {
+	// AppliedSeq Every change up to this number is applied (save `gaps`).
+	AppliedSeq int64 `json:"applied_seq"`
+
+	// BuildDurationMs How long the last build took; 0 before the first.
+	BuildDurationMs int64 `json:"build_duration_ms"`
+
+	// BuiltAt When the last build finished; absent before the first.
+	BuiltAt *int64 `json:"built_at,omitempty"`
+
+	// Bytes An estimate of the memory the index holds.
+	Bytes int64 `json:"bytes"`
+
+	// Documents Documents the index holds.
+	Documents int64 `json:"documents"`
+
+	// Gaps Missing change numbers below `applied_seq` still waited for.
+	Gaps int32 `json:"gaps"`
+
+	// Index The index's name.
+	Index string `json:"index"`
+
+	// Lag `newest_seq - applied_seq`: changes not yet applied, counted over
+	// every index of the database.
+	Lag int64 `json:"lag"`
+
+	// LastError The last error building or following the index; absent when the last attempt succeeded.
+	LastError *string `json:"last_error,omitempty"`
+
+	// LastErrorAt When `last_error` happened.
+	LastErrorAt *int64 `json:"last_error_at,omitempty"`
+
+	// NewestSeq The newest change number seen in the database.
+	NewestSeq int64 `json:"newest_seq"`
+
+	// Ready The first build has finished, so searches are answered.
+	Ready bool `json:"ready"`
+
+	// State `building` while a build runs (the first one, or a rebuild: a
+	// rebuilt index keeps answering from its current content), else
+	// `ready`.
+	State SearchIndexState `json:"state"`
+}
+
 // SearchResults defines model for SearchResults.
 type SearchResults struct {
 	Items  []ItemSummary `json:"items"`
@@ -2733,6 +2807,9 @@ type PlaySessionIDPath = string
 
 // ScanIDPath defines model for ScanIdPath.
 type ScanIDPath = string
+
+// SearchIndexPath defines model for SearchIndexPath.
+type SearchIndexPath = string
 
 // UserIDPath defines model for UserIdPath.
 type UserIDPath = string
@@ -3174,6 +3251,25 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /admin/scans/{scan_id}/entries (the `AdminListScanEntries` operationId).
 	AdminListScanEntries(ctx context.Context, scanID ScanIDPath, params *AdminListScanEntriesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AdminListSearchIndexes The in-memory search index and how current it is.
+	//
+	// Lists the server's search index (`video`), or nothing while none
+	// runs. Its documents are every searchable item and person; it is
+	// built at start-up and then follows every committed change.
+	//
+	// Corresponds with GET /admin/search-indexes (the `AdminListSearchIndexes` operationId).
+	AdminListSearchIndexes(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AdminRebuildSearchIndex Rebuild a search index in the background.
+	//
+	// Returns at once. The index is rebuilt from the database while
+	// searches keep answering from its current content, which is replaced
+	// when the new build is ready (`built_at` moves on). A rebuild asked
+	// for while one runs is folded into it.
+	//
+	// Corresponds with POST /admin/search-indexes/{index}/rebuild (the `AdminRebuildSearchIndex` operationId).
+	AdminRebuildSearchIndex(ctx context.Context, index SearchIndexPath, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// AdminGetStatus Server health and counts.
 	//
@@ -3952,6 +4048,45 @@ func (c *Client) AdminCancelScan(ctx context.Context, scanID ScanIDPath, reqEdit
 // Corresponds with GET /admin/scans/{scan_id}/entries (the `AdminListScanEntries` operationId).
 func (c *Client) AdminListScanEntries(ctx context.Context, scanID ScanIDPath, params *AdminListScanEntriesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewAdminListScanEntriesRequest(c.Server, scanID, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AdminListSearchIndexes The in-memory search index and how current it is.
+//
+// Lists the server's search index (`video`), or nothing while none
+// runs. Its documents are every searchable item and person; it is
+// built at start-up and then follows every committed change.
+//
+// Corresponds with GET /admin/search-indexes (the `AdminListSearchIndexes` operationId).
+func (c *Client) AdminListSearchIndexes(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAdminListSearchIndexesRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AdminRebuildSearchIndex Rebuild a search index in the background.
+//
+// Returns at once. The index is rebuilt from the database while
+// searches keep answering from its current content, which is replaced
+// when the new build is ready (`built_at` moves on). A rebuild asked
+// for while one runs is folded into it.
+//
+// Corresponds with POST /admin/search-indexes/{index}/rebuild (the `AdminRebuildSearchIndex` operationId).
+func (c *Client) AdminRebuildSearchIndex(ctx context.Context, index SearchIndexPath, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAdminRebuildSearchIndexRequest(c.Server, index)
 	if err != nil {
 		return nil, err
 	}
@@ -5677,6 +5812,67 @@ func NewAdminListScanEntriesRequest(server string, scanID ScanIDPath, params *Ad
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewAdminListSearchIndexesRequest constructs an http.Request for the AdminListSearchIndexes method
+func NewAdminListSearchIndexesRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/admin/search-indexes"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewAdminRebuildSearchIndexRequest constructs an http.Request for the AdminRebuildSearchIndex method
+func NewAdminRebuildSearchIndexRequest(server string, index SearchIndexPath) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "index", index, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/admin/search-indexes/" + pathParam0 + "/rebuild"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -7937,6 +8133,29 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /admin/scans/{scan_id}/entries (the `AdminListScanEntries` operationId).
 	AdminListScanEntriesWithResponse(ctx context.Context, scanID ScanIDPath, params *AdminListScanEntriesParams, reqEditors ...RequestEditorFn) (*AdminListScanEntriesResponse, error)
 
+	// AdminListSearchIndexesWithResponse The in-memory search index and how current it is.
+	//
+	// Lists the server's search index (`video`), or nothing while none
+	// runs. Its documents are every searchable item and person; it is
+	// built at start-up and then follows every committed change.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /admin/search-indexes (the `AdminListSearchIndexes` operationId).
+	AdminListSearchIndexesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*AdminListSearchIndexesResponse, error)
+
+	// AdminRebuildSearchIndexWithResponse Rebuild a search index in the background.
+	//
+	// Returns at once. The index is rebuilt from the database while
+	// searches keep answering from its current content, which is replaced
+	// when the new build is ready (`built_at` moves on). A rebuild asked
+	// for while one runs is folded into it.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /admin/search-indexes/{index}/rebuild (the `AdminRebuildSearchIndex` operationId).
+	AdminRebuildSearchIndexWithResponse(ctx context.Context, index SearchIndexPath, reqEditors ...RequestEditorFn) (*AdminRebuildSearchIndexResponse, error)
+
 	// AdminGetStatusWithResponse Server health and counts.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -9366,6 +9585,123 @@ func (r AdminListScanEntriesResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r AdminListScanEntriesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type AdminListSearchIndexesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *SearchIndexList
+	// ApplicationProblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationProblemJSON401 *Unauthorized
+	// ApplicationProblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationProblemJSON403 *Forbidden
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r AdminListSearchIndexesResponse) GetJSON200() *SearchIndexList {
+	return r.JSON200
+}
+
+// GetApplicationProblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r AdminListSearchIndexesResponse) GetApplicationProblemJSON401() *Unauthorized {
+	return r.ApplicationProblemJSON401
+}
+
+// GetApplicationProblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r AdminListSearchIndexesResponse) GetApplicationProblemJSON403() *Forbidden {
+	return r.ApplicationProblemJSON403
+}
+
+// GetBody returns the raw response body bytes
+func (r AdminListSearchIndexesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r AdminListSearchIndexesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r AdminListSearchIndexesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r AdminListSearchIndexesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type AdminRebuildSearchIndexResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON202 the response for an HTTP 202 `application/json` response
+	JSON202 *SearchIndexStatus
+	// ApplicationProblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationProblemJSON401 *Unauthorized
+	// ApplicationProblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationProblemJSON403 *Forbidden
+	// ApplicationProblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationProblemJSON404 *NotFound
+}
+
+// GetJSON202 returns the response for an HTTP 202 `application/json` response
+func (r AdminRebuildSearchIndexResponse) GetJSON202() *SearchIndexStatus {
+	return r.JSON202
+}
+
+// GetApplicationProblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r AdminRebuildSearchIndexResponse) GetApplicationProblemJSON401() *Unauthorized {
+	return r.ApplicationProblemJSON401
+}
+
+// GetApplicationProblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r AdminRebuildSearchIndexResponse) GetApplicationProblemJSON403() *Forbidden {
+	return r.ApplicationProblemJSON403
+}
+
+// GetApplicationProblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r AdminRebuildSearchIndexResponse) GetApplicationProblemJSON404() *NotFound {
+	return r.ApplicationProblemJSON404
+}
+
+// GetBody returns the raw response body bytes
+func (r AdminRebuildSearchIndexResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r AdminRebuildSearchIndexResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r AdminRebuildSearchIndexResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r AdminRebuildSearchIndexResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -11970,6 +12306,41 @@ func (c *ClientWithResponses) AdminListScanEntriesWithResponse(ctx context.Conte
 	return ParseAdminListScanEntriesResponse(rsp)
 }
 
+// AdminListSearchIndexesWithResponse The in-memory search index and how current it is.
+//
+// Lists the server's search index (`video`), or nothing while none
+// runs. Its documents are every searchable item and person; it is
+// built at start-up and then follows every committed change.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /admin/search-indexes (the `AdminListSearchIndexes` operationId).
+func (c *ClientWithResponses) AdminListSearchIndexesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*AdminListSearchIndexesResponse, error) {
+	rsp, err := c.AdminListSearchIndexes(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAdminListSearchIndexesResponse(rsp)
+}
+
+// AdminRebuildSearchIndexWithResponse Rebuild a search index in the background.
+//
+// Returns at once. The index is rebuilt from the database while
+// searches keep answering from its current content, which is replaced
+// when the new build is ready (`built_at` moves on). A rebuild asked
+// for while one runs is folded into it.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /admin/search-indexes/{index}/rebuild (the `AdminRebuildSearchIndex` operationId).
+func (c *ClientWithResponses) AdminRebuildSearchIndexWithResponse(ctx context.Context, index SearchIndexPath, reqEditors ...RequestEditorFn) (*AdminRebuildSearchIndexResponse, error) {
+	rsp, err := c.AdminRebuildSearchIndex(ctx, index, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAdminRebuildSearchIndexResponse(rsp)
+}
+
 // AdminGetStatusWithResponse Server health and counts.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -13494,6 +13865,93 @@ func ParseAdminListScanEntriesResponse(rsp *http.Response) (*AdminListScanEntrie
 			return nil, err
 		}
 		response.ApplicationProblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseAdminListSearchIndexesResponse parses an HTTP response from a AdminListSearchIndexesWithResponse call
+func ParseAdminListSearchIndexesResponse(rsp *http.Response) (*AdminListSearchIndexesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &AdminListSearchIndexesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest SearchIndexList
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON403 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseAdminRebuildSearchIndexResponse parses an HTTP response from a AdminRebuildSearchIndexWithResponse call
+func ParseAdminRebuildSearchIndexResponse(rsp *http.Response) (*AdminRebuildSearchIndexResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &AdminRebuildSearchIndexResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
+		var dest SearchIndexStatus
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON202 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest Unauthorized
@@ -15397,6 +15855,12 @@ type ServerInterface interface {
 	// AdminListScanEntries The scan report, in the order it was written.
 	// (GET /admin/scans/{scan_id}/entries)
 	AdminListScanEntries(w http.ResponseWriter, r *http.Request, scanID ScanIDPath, params AdminListScanEntriesParams)
+	// AdminListSearchIndexes The in-memory search index and how current it is.
+	// (GET /admin/search-indexes)
+	AdminListSearchIndexes(w http.ResponseWriter, r *http.Request)
+	// AdminRebuildSearchIndex Rebuild a search index in the background.
+	// (POST /admin/search-indexes/{index}/rebuild)
+	AdminRebuildSearchIndex(w http.ResponseWriter, r *http.Request, index SearchIndexPath)
 	// AdminGetStatus Server health and counts.
 	// (GET /admin/status)
 	AdminGetStatus(w http.ResponseWriter, r *http.Request)
@@ -16080,6 +16544,58 @@ func (siw *ServerInterfaceWrapper) AdminListScanEntries(w http.ResponseWriter, r
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AdminListScanEntries(w, r, scanID, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminListSearchIndexes operation middleware
+func (siw *ServerInterfaceWrapper) AdminListSearchIndexes(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, AdminAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminListSearchIndexes(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminRebuildSearchIndex operation middleware
+func (siw *ServerInterfaceWrapper) AdminRebuildSearchIndex(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "index" -------------
+	var index SearchIndexPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "index", r.PathValue("index"), &index, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "index", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, AdminAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminRebuildSearchIndex(w, r, index)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -17949,6 +18465,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/downloads/{download_id}/renew", wrapper.RenewDownload)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/events", wrapper.StreamEvents)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/admin/status", wrapper.AdminGetStatus)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/admin/search-indexes", wrapper.AdminListSearchIndexes)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/admin/search-indexes/{index}/rebuild", wrapper.AdminRebuildSearchIndex)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/admin/users", wrapper.AdminListUsers)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/admin/users", wrapper.AdminCreateUser)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/admin/users/{user_id}", wrapper.AdminDeleteUser)
@@ -19013,6 +19531,129 @@ type AdminListScanEntries404ApplicationProblemPlusJSONResponse struct {
 }
 
 func (response AdminListScanEntries404ApplicationProblemPlusJSONResponse) VisitAdminListScanEntriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminListSearchIndexesRequestObject struct {
+}
+
+type AdminListSearchIndexesResponseObject interface {
+	VisitAdminListSearchIndexesResponse(w http.ResponseWriter) error
+}
+
+type AdminListSearchIndexes200JSONResponse SearchIndexList
+
+func (response AdminListSearchIndexes200JSONResponse) VisitAdminListSearchIndexesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminListSearchIndexes401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response AdminListSearchIndexes401ApplicationProblemPlusJSONResponse) VisitAdminListSearchIndexesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminListSearchIndexes403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response AdminListSearchIndexes403ApplicationProblemPlusJSONResponse) VisitAdminListSearchIndexesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRebuildSearchIndexRequestObject struct {
+	Index SearchIndexPath `json:"index"`
+}
+
+type AdminRebuildSearchIndexResponseObject interface {
+	VisitAdminRebuildSearchIndexResponse(w http.ResponseWriter) error
+}
+
+type AdminRebuildSearchIndex202JSONResponse SearchIndexStatus
+
+func (response AdminRebuildSearchIndex202JSONResponse) VisitAdminRebuildSearchIndexResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRebuildSearchIndex401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response AdminRebuildSearchIndex401ApplicationProblemPlusJSONResponse) VisitAdminRebuildSearchIndexResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRebuildSearchIndex403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response AdminRebuildSearchIndex403ApplicationProblemPlusJSONResponse) VisitAdminRebuildSearchIndexResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRebuildSearchIndex404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response AdminRebuildSearchIndex404ApplicationProblemPlusJSONResponse) VisitAdminRebuildSearchIndexResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
@@ -21740,6 +22381,12 @@ type StrictServerInterface interface {
 	// AdminListScanEntries The scan report, in the order it was written.
 	// (GET /admin/scans/{scan_id}/entries)
 	AdminListScanEntries(ctx context.Context, request AdminListScanEntriesRequestObject) (AdminListScanEntriesResponseObject, error)
+	// AdminListSearchIndexes The in-memory search index and how current it is.
+	// (GET /admin/search-indexes)
+	AdminListSearchIndexes(ctx context.Context, request AdminListSearchIndexesRequestObject) (AdminListSearchIndexesResponseObject, error)
+	// AdminRebuildSearchIndex Rebuild a search index in the background.
+	// (POST /admin/search-indexes/{index}/rebuild)
+	AdminRebuildSearchIndex(ctx context.Context, request AdminRebuildSearchIndexRequestObject) (AdminRebuildSearchIndexResponseObject, error)
 	// AdminGetStatus Server health and counts.
 	// (GET /admin/status)
 	AdminGetStatus(ctx context.Context, request AdminGetStatusRequestObject) (AdminGetStatusResponseObject, error)
@@ -22259,6 +22906,56 @@ func (sh *strictHandler) AdminListScanEntries(w http.ResponseWriter, r *http.Req
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(AdminListScanEntriesResponseObject); ok {
 		if err := validResponse.VisitAdminListScanEntriesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AdminListSearchIndexes operation middleware
+func (sh *strictHandler) AdminListSearchIndexes(w http.ResponseWriter, r *http.Request) {
+	var request AdminListSearchIndexesRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AdminListSearchIndexes(ctx, request.(AdminListSearchIndexesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminListSearchIndexes")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminListSearchIndexesResponseObject); ok {
+		if err := validResponse.VisitAdminListSearchIndexesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AdminRebuildSearchIndex operation middleware
+func (sh *strictHandler) AdminRebuildSearchIndex(w http.ResponseWriter, r *http.Request, index SearchIndexPath) {
+	var request AdminRebuildSearchIndexRequestObject
+
+	request.Index = index
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AdminRebuildSearchIndex(ctx, request.(AdminRebuildSearchIndexRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminRebuildSearchIndex")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminRebuildSearchIndexResponseObject); ok {
+		if err := validResponse.VisitAdminRebuildSearchIndexResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
