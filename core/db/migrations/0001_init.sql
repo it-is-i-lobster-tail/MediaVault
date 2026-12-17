@@ -623,17 +623,6 @@ CREATE TABLE creation_keys(account_id TEXT NOT NULL REFERENCES users(id) ON DELE
 -- Audiobooks.
 CREATE TABLE books(id TEXT PRIMARY KEY,library_id TEXT NOT NULL REFERENCES audio_libraries(id),title TEXT NOT NULL,author TEXT NOT NULL,narrator TEXT NOT NULL,series TEXT NOT NULL,available INTEGER NOT NULL DEFAULT 1, artwork TEXT NOT NULL DEFAULT '', added_ns INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX books_by_library ON books(library_id,id);
-CREATE VIRTUAL TABLE book_search USING fts5(id UNINDEXED,title,author,narrator,series,tokenize='unicode61');
-CREATE TRIGGER book_search_insert AFTER INSERT ON books BEGIN
- INSERT INTO book_search VALUES(new.id,new.title,new.author,new.narrator,new.series);
-END;
-CREATE TRIGGER book_search_update AFTER UPDATE OF title,author,narrator,series ON books BEGIN
- DELETE FROM book_search WHERE id=old.id;
- INSERT INTO book_search VALUES(new.id,new.title,new.author,new.narrator,new.series);
-END;
-CREATE TRIGGER book_search_delete AFTER DELETE ON books BEGIN
- DELETE FROM book_search WHERE id=old.id;
-END;
 CREATE TABLE tracks(id TEXT PRIMARY KEY,book_id TEXT NOT NULL REFERENCES books,path TEXT NOT NULL,digest TEXT NOT NULL,size INTEGER NOT NULL,mtime_ns INTEGER NOT NULL,duration_ms INTEGER NOT NULL,codec TEXT NOT NULL,ordinal INTEGER NOT NULL,chapters BLOB NOT NULL,available INTEGER NOT NULL DEFAULT 1);
 CREATE INDEX tracks_by_book ON tracks(book_id,ordinal);
 CREATE TABLE progress(account_id TEXT REFERENCES users(id) ON DELETE CASCADE,book_id TEXT REFERENCES books,track_id TEXT NOT NULL REFERENCES tracks,position_ms INTEGER NOT NULL,media_revision TEXT NOT NULL,completed INTEGER NOT NULL,revision TEXT NOT NULL,updated INTEGER NOT NULL,PRIMARY KEY(account_id,book_id));

@@ -99,6 +99,9 @@ func (s *spoken) write(m catalog.Manifest) {
 	if e := s.x.App.Import(context.Background(), "demo"); e != nil {
 		s.t.Fatalf("import: %v", e)
 	}
+	if e := s.x.App.CatchUpSearch(context.Background()); e != nil {
+		s.t.Fatal(e)
+	}
 }
 
 func (s *spoken) do(cert *audiocoretest.Caller, method, path, body string, hdr map[string]string, want int) []byte {
@@ -354,7 +357,7 @@ func TestSearchHomeAndIdempotentProgress(t *testing.T) {
 	if !strings.Contains(res, `"kind":"book"`) || !strings.Contains(res, saga) || !strings.Contains(res, `"artwork_hash":null`) {
 		t.Fatalf("book search: %s", res)
 	}
-	// Query syntax is literal: FTS operators and quotes match nothing, never error.
+	// Query syntax is literal: operators and quotes are plain text, never an error.
 	for _, q := range []string{`"`, `sa* OR x`, `title:saga`, `NEAR(a b)`, `-`, `)`} {
 		s.do(s.a, "GET", "/v1/search?scope=audiobooks&q="+url.QueryEscape(q), "", nil, 200)
 	}

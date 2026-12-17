@@ -87,15 +87,29 @@ log entries are kept 180 days and an older cursor is `410 cursor_expired`.
 
 ## Search and home
 
-`GET /v1/search?scope=audiobooks` (kind `book`) matches available, granted
-books by a prefix of the title, author, narrator or series (FTS5; the
-query is always one literal phrase, so FTS syntax in it matches nothing
-rather than erroring). Its scores are provisional, restating that order,
-until the module searches its in-memory index
-([search.md](../../shared/audiocore/docs/search.md)). `GET /v1/me/home`
-lists unfinished books in `continue_listening` (with `track_id` and
-`position_ms`), finished ones in `recently_played` and the newest books in
-`recently_added`.
+`GET /v1/search?scope=audiobooks` (kind `book`) searches the in-memory
+index `audiobooks` ([search.md](../../shared/audiocore/docs/search.md)):
+one document per available book, scoped by its library, with the fields
+title (weight 1.0), author (0.8), series (0.7) and narrator (0.5). The
+hits are searched under the caller's granted libraries, loaded from the
+database under the same grants (a hit the database no longer shows is
+dropped) and carry the index's scores. The import is the only writer of
+books (they are never deleted, only made unavailable); it records a search
+change for every book whose print changed, in its own transaction, and the
+host's feeder applies it, so an import shows in search without a restart
+and a start rebuilds the index from `books`.
+
+`GET /v1/books?q=` uses the same index for its ids: the best 1000 matches
+(`search.MaxLimit`, the most one query returns) among the granted
+libraries, or the `library` asked for, are paged by id like the unfiltered
+list, re-checked in the database (granted and available). The index
+cannot be paged, so more matches than that are not reachable through this
+filter; the contract says so. Until the index's first build a request
+with `q` is `503 preparing` (read from `App.SearchStatus`).
+
+`GET /v1/me/home` lists unfinished books in `continue_listening` (with
+`track_id` and `position_ms`), finished ones in `recently_played` and the
+newest books in `recently_added`.
 
 ## Schema (audiobook migrations 3 and 4)
 

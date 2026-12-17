@@ -629,17 +629,6 @@ CREATE TABLE creation_keys(account_id TEXT COLLATE "C" NOT NULL REFERENCES users
 -- Audiobooks.
 CREATE TABLE books(id TEXT COLLATE "C" PRIMARY KEY,library_id TEXT COLLATE "C" NOT NULL REFERENCES audio_libraries(id) DEFERRABLE,title TEXT COLLATE "C" NOT NULL,author TEXT COLLATE "C" NOT NULL,narrator TEXT COLLATE "C" NOT NULL,series TEXT COLLATE "C" NOT NULL,available BIGINT NOT NULL DEFAULT 1, artwork TEXT COLLATE "C" NOT NULL DEFAULT '', added_ns BIGINT NOT NULL DEFAULT 0);
 CREATE INDEX books_by_library ON books(library_id,id);
-CREATE TABLE book_search(id TEXT COLLATE "C" PRIMARY KEY,terms tsvector NOT NULL);
-CREATE INDEX book_search_terms ON book_search USING gin (terms);
-CREATE FUNCTION book_search_sync() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN
- IF TG_OP <> 'INSERT' THEN DELETE FROM book_search WHERE id=old.id; END IF;
- IF TG_OP <> 'DELETE' THEN
-  INSERT INTO book_search VALUES(new.id,mv_search_vector(new.title||' '||new.author||' '||new.narrator||' '||new.series));
- END IF;
- RETURN NULL;
-END $$;
-CREATE TRIGGER book_search_sync AFTER INSERT OR DELETE OR UPDATE OF title,author,narrator,series ON books FOR EACH ROW EXECUTE FUNCTION book_search_sync();
 CREATE TABLE tracks(id TEXT COLLATE "C" PRIMARY KEY,book_id TEXT COLLATE "C" NOT NULL REFERENCES books DEFERRABLE,path TEXT COLLATE "C" NOT NULL,digest TEXT COLLATE "C" NOT NULL,size BIGINT NOT NULL,mtime_ns BIGINT NOT NULL,duration_ms BIGINT NOT NULL,codec TEXT COLLATE "C" NOT NULL,ordinal BIGINT NOT NULL,chapters BYTEA NOT NULL,available BIGINT NOT NULL DEFAULT 1);
 CREATE INDEX tracks_by_book ON tracks(book_id,ordinal);
 CREATE TABLE progress(account_id TEXT COLLATE "C" REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,book_id TEXT COLLATE "C" REFERENCES books DEFERRABLE,track_id TEXT COLLATE "C" NOT NULL REFERENCES tracks DEFERRABLE,position_ms BIGINT NOT NULL,media_revision TEXT COLLATE "C" NOT NULL,completed BIGINT NOT NULL,revision TEXT COLLATE "C" NOT NULL,updated BIGINT NOT NULL,PRIMARY KEY(account_id,book_id));

@@ -336,7 +336,12 @@ export interface paths {
         };
         /**
          * List authorized books
-         * @description Ordered by id. `q` is a Unicode-folded prefix full-text search over title, author, narrator and series.
+         * @description Ordered by id. `q` filters by the audiobooks search (title, author,
+         *     series and narrator), matched as `GET /search` matches. With `q`
+         *     only available books are listed, and only the 1000 best matches
+         *     are paged: when more books match, a more precise `q` finds the
+         *     rest. While the audiobooks search index is being built a request
+         *     with `q` is `503 preparing` with `Retry-After`.
          */
         get: operations["listBooks"];
         put?: never;
@@ -4196,6 +4201,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
+            503: components["responses"]["SearchPreparing"];
         };
     };
     getBook: {

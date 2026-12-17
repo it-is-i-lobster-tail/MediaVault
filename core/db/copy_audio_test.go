@@ -39,8 +39,8 @@ func TestCopyCarriesAudioTables(t *testing.T) {
 	}
 	var book string
 	var row, pruned int64
-	if err := dst.QueryRowContext(ctx, `SELECT id FROM book_search WHERE book_search MATCH 'walden'`).Scan(&book); err != nil || book != "b1" {
-		t.Errorf("book search after the copy: %q, %v", book, err)
+	if err := dst.QueryRowContext(ctx, `SELECT id FROM books WHERE title = 'Walden'`).Scan(&book); err != nil || book != "b1" {
+		t.Errorf("book after the copy: %q, %v", book, err)
 	}
 	if err := dst.QueryRowContext(ctx, `SELECT rowid FROM music_search WHERE music_search MATCH 'blue'`).Scan(&row); err != nil || row != 7 {
 		t.Errorf("music search rowid after the copy: %d, %v", row, err)
@@ -86,7 +86,6 @@ func TestCopyCarriesAudioTablesThroughPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range []struct{ q, tsq, want string }{
-		{`SELECT id FROM book_search WHERE terms @@ CAST(? AS tsquery)`, `'walden'`, "b1"},
 		{`SELECT id FROM music_search WHERE kind = 'track' AND terms @@ CAST(? AS tsquery)`, `'blue' <-> 'tr':*`, "t1"},
 	} {
 		var got string
@@ -110,8 +109,8 @@ func TestCopyCarriesAudioTablesThroughPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	var id string
-	if err := back.QueryRowContext(ctx, `SELECT id FROM book_search WHERE book_search MATCH 'walden'`).Scan(&id); err != nil || id != "b1" {
-		t.Errorf("book search after the copy back: %q, %v", id, err)
+	if err := back.QueryRowContext(ctx, `SELECT id FROM books WHERE title = 'Walden'`).Scan(&id); err != nil || id != "b1" {
+		t.Errorf("book after the copy back: %q, %v", id, err)
 	}
 	if err := back.QueryRowContext(ctx, `SELECT r.id FROM music_search s JOIN music_search_rows r ON r.row = s.rowid WHERE music_search MATCH 'blue'`).Scan(&id); err != nil || id != "t1" {
 		t.Errorf("music search and its row map after the copy back: %q, %v", id, err)
