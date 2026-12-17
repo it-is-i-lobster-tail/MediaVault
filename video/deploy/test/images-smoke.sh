@@ -10,13 +10,13 @@
 # cuemarkd and cuemarkdctl's loopback callback meet on 127.0.0.1 and
 # nothing has a way out. Checks: the image's ffmpeg has the NVIDIA parts,
 # the worker passes its own start-up check, `cuemarkd user create` and
-# `cuemarkd healthcheck` work in the image, and the driver
+# `mediavault healthcheck` work in the image, and the driver
 # (deploy/test/images-smoke) signs in through cuemarkdctl, scans (probes,
 # keyframes, artwork), browses, and plays direct, HLS copy and software
 # transcodes of the fixture files (check playback).
 set -euo pipefail
 
-SERVER_IMAGE=${1:-cuemarkd:dev}
+SERVER_IMAGE=${1:-mediavault:dev}
 WORKER_IMAGE=${2:-cuemarkd-media:dev}
 cd "$(dirname "$0")/../.."
 
@@ -141,7 +141,7 @@ docker run -d --name "$P-server" --network "container:$P-driver" "${harden[@]}" 
 	--health-interval 2s --health-start-period 0s \
 	"$SERVER_IMAGE" >/dev/null
 
-step "server: healthcheck (cuemarkd healthcheck, the image's HEALTHCHECK)"
+step "server: healthcheck (mediavault healthcheck, the image's HEALTHCHECK)"
 for _ in $(seq 60); do
 	health=$(docker inspect -f '{{.State.Health.Status}}' "$P-server")
 	[ "$health" = healthy ] && break

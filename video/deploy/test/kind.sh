@@ -147,9 +147,9 @@ NODE=$CLUSTER-control-plane
 NS=cuemarkd
 REL=cm
 FULL=$REL-cuemarkd
-SERVER_IMAGE=${SERVER_IMAGE:-cuemarkd:kind}
+SERVER_IMAGE=${SERVER_IMAGE:-mediavault:kind}
 WORKER_IMAGE=${WORKER_IMAGE:-cuemarkd-media:kind}
-PREV_SERVER_IMAGE=${PREV_SERVER_IMAGE:-cuemarkd:kind-prev}
+PREV_SERVER_IMAGE=${PREV_SERVER_IMAGE:-mediavault:kind-prev}
 PREV_WORKER_IMAGE=${PREV_WORKER_IMAGE:-cuemarkd-media:kind-prev}
 DRIVER=cuemarkd-kind-driver:cur
 PREV_DRIVER=cuemarkd-kind-driver:prev
@@ -329,10 +329,10 @@ if [ "$PREV_MODE" = release ]; then
 	echo "charts: the previous release's (${PREV_COMMIT:0:12}) and the current one differ in $n files"
 fi
 if [ "${KIND_PREBUILT:-}" != 1 ]; then
-	docker build -q --load -f deploy/docker/cuemarkd.Dockerfile --build-arg VERSION="kind-$SHA" -t "$SERVER_IMAGE" .. >/dev/null
+	docker build -q --load -f ../core/deploy/docker/mediavault.Dockerfile --build-arg VERSION="kind-$SHA" -t "$SERVER_IMAGE" .. >/dev/null
 	docker build -q --load -f deploy/docker/cuemarkd-media.Dockerfile -t "$WORKER_IMAGE" .. >/dev/null
 	prepare_prev "$TMP/prev" >/dev/null 2>&1
-	docker build -q --load -f "$TMP/prev/video/deploy/docker/cuemarkd.Dockerfile" --build-arg VERSION="kind-prev-${PREV_SHA:0:12}" -t "$PREV_SERVER_IMAGE" "$TMP/prev" >/dev/null
+	docker build -q --load -f "$TMP/prev/core/deploy/docker/mediavault.Dockerfile" --build-arg VERSION="kind-prev-${PREV_SHA:0:12}" -t "$PREV_SERVER_IMAGE" "$TMP/prev" >/dev/null
 	docker build -q --load -f "$TMP/prev/video/deploy/docker/cuemarkd-media.Dockerfile" -t "$PREV_WORKER_IMAGE" "$TMP/prev" >/dev/null
 	rm -rf "$TMP/prev"
 fi

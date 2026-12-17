@@ -54,7 +54,7 @@ spec:
   envFrom:
     - configMapRef:
         name: {{ include "cuemarkd.fullname" . | quote }}
-  {{- with include "cuemarkd.gomemlimit" (dict "resources" $s.resources "path" "server") }}
+  {{- with include "cuemarkd.serverGomemlimit" . }}
   env:
     {{- . | nindent 4 }}
   {{- end }}
@@ -94,6 +94,41 @@ spec:
       mountPath: /tmp
     {{- include "cuemarkd.mediaMounts" . | replace "\n" "\n    " }}
     {{- include "cuemarkd.serverSecretMounts" . | replace "\n" "\n    " }}
+{{- with .Values.frontdoor }}
+{{- if .enabled }}
+- name: frontdoor
+  image: {{ include "cuemarkd.image" (dict "ctx" $ "image" .image "path" "frontdoor.image") | quote }}
+  imagePullPolicy: {{ .image.pullPolicy | quote }}
+  env:
+    - name: MV_FRONTDOOR_CERT
+      value: /tls/bundle.pem
+    # The server, over the pod's loopback.
+    - name: MV_SERVER_ADDR
+      value: {{ printf "127.0.0.1:%d" (int $s.port) | quote }}
+  ports:
+    - name: https
+      containerPort: 8443
+      protocol: TCP
+  startupProbe:
+    tcpSocket:
+      port: https
+    periodSeconds: 2
+    failureThreshold: 30
+  livenessProbe:
+    tcpSocket:
+      port: https
+    periodSeconds: 10
+    failureThreshold: 3
+  resources:
+    {{- toYaml .resources | nindent 4 }}
+  securityContext:
+    {{- include "cuemarkd.containerSecurityContext" $ | nindent 4 }}
+  volumeMounts:
+    - name: frontdoor-tls
+      mountPath: /tls
+      readOnly: true
+{{- end }}
+{{- end }}
 {{- end -}}
 {{- define "cuemarkd.serverVolumes" -}}
 - name: data
@@ -104,6 +139,15 @@ spec:
     sizeLimit: 256Mi
 {{- include "cuemarkd.mediaVolumes" . }}
 {{- include "cuemarkd.serverSecretVolumes" . }}
+{{- if .Values.frontdoor.enabled }}
+- name: frontdoor-tls
+  secret:
+    secretName: {{ .Values.frontdoor.tls.existingSecret | toString | quote }}
+    defaultMode: 0440
+    items:
+      - key: {{ .Values.frontdoor.tls.key | toString | quote }}
+        path: bundle.pem
+{{- end }}
 {{- if .Values.backup.enabled }}
 {{- /*
 Never mounted by a container: carrying the backup claim makes it bind at

@@ -52,7 +52,8 @@ data:
   CUEMARKD_DOWNLOADS_LOSSY_HDR: {{ include "cuemarkd.str" $d.lossyHDR | quote }}
   CUEMARKD_DOWNLOADS_MAX_PER_DEVICE: {{ include "cuemarkd.int" $d.maxPerDevice | quote }}
   CUEMARKD_DOWNLOADS_LIFETIME: {{ include "cuemarkd.str" $d.lifetime | quote }}
-  CUEMARKD_TRUSTED_PROXIES: {{ join "," ($s.trustedProxies | default list) | quote }}
+  {{- /* The front door shares the pod: it arrives from the loopback. */}}
+  CUEMARKD_TRUSTED_PROXIES: {{ join "," (concat ($s.trustedProxies | default list) (ternary (list "127.0.0.1") (list) .Values.frontdoor.enabled)) | quote }}
   CUEMARKD_LOG_LEVEL: {{ $s.logLevel | default "" | quote }}
   CUEMARKD_LOG_FORMAT: {{ $s.logFormat | default "" | quote }}
   {{- if $s.caBundle.configMap }}

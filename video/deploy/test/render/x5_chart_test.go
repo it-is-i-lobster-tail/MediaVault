@@ -303,7 +303,8 @@ func TestX5GOMEMLIMIT(t *testing.T) {
 	tb := newToolbox(t)
 	for _, q := range []string{"2Gi", "1G", "512Mi", "1500Mi", "1073741824", "1Ti", "3G", "100M", "64Ki", "8Gi", "1500m", "1.5Gi", "0", "9999999999T", "9223372036854775807", "-1", "1e9", "2 Gi", "Gi", "", "1E"} {
 		t.Run(q, func(t *testing.T) {
-			r := x5Run(t, tb, "cm", "worker.resources.limits.memory="+q, "server.resources.limits.memory="+q)
+			// An empty server.goMemLimit derives the server's from its limit too.
+			r := x5Run(t, tb, "cm", "worker.resources.limits.memory="+q, "server.resources.limits.memory="+q, "server.goMemLimit=")
 			exp, valid := x5Expect(q)
 			if valid && exp.Sign() > 0 {
 				exp.Mul(exp, big.NewInt(9)).Div(exp, big.NewInt(10))
@@ -1309,4 +1310,105 @@ func withProxy(settings []string) []string {
 		return settings
 	}
 	return append(slices.Clone(settings), `json:server.trustedProxies=["10.244.0.0/16"]`)
+}
+
+// The server's heap ceiling is its own value, not a share of the memory
+// limit (which also holds the page cache), and never above that limit.
+func TestServerGoMemLimit(t *testing.T) {
+	tb := newToolbox(t)
+	serverEnv := func(r x5Result) map[string]string {
+		return x5Env(get(r.find("Deployment", "cm-cuemarkd"), "spec", "template", "spec", "containers", "0"))
+	}
+	r := x5Run(t, tb, "cm")
+	if r.err != "" {
+		t.Fatal(r.err)
+	}
+	if got := serverEnv(r)["GOMEMLIMIT"]; got != "2147483648" {
+		t.Errorf("default GOMEMLIMIT %q, want 2Gi in bytes", got)
+	}
+	r = x5Run(t, tb, "cm", "server.goMemLimit=3Gi", "server.resources.limits.memory=16Gi")
+	if r.err != "" {
+		t.Fatal(r.err)
+	}
+	if got := serverEnv(r)["GOMEMLIMIT"]; got != "3221225472" {
+		t.Errorf("GOMEMLIMIT %q, want 3Gi in bytes whatever the limit", got)
+	}
+	r = x5Run(t, tb, "cm", "server.goMemLimit=3Gi", "json:server.resources.limits.memory=null")
+	if r.err != "" {
+		t.Fatal(r.err)
+	}
+	if got := serverEnv(r)["GOMEMLIMIT"]; got != "3221225472" {
+		t.Errorf("GOMEMLIMIT %q without a memory limit, want 3Gi in bytes", got)
+	}
+	for _, bad := range [][]string{
+		{"server.goMemLimit=4Gi", "server.resources.limits.memory=2Gi"},
+		{"server.goMemLimit=0"},
+		{"server.goMemLimit=lots"},
+	} {
+		if r := x5Run(t, tb, "cm", bad...); r.err == "" || !strings.Contains(r.err, "goMemLimit") {
+			t.Errorf("%v: want a refusal naming server.goMemLimit, got %.200q", bad, r.err)
+		}
+	}
+}
+
+// The front door is a second container of the server's pod with its own
+// Service; the server then trusts the pod's loopback and nothing more.
+func TestFrontDoor(t *testing.T) {
+	tb := newToolbox(t)
+	if r := x5Run(t, tb, "cm", "json:frontdoor.enabled=true"); r.err == "" || !strings.Contains(r.err, "frontdoor.tls.existingSecret") {
+		t.Errorf("front door without a certificate Secret: want a refusal naming it, got %.200q", r.err)
+	}
+	r := x5Run(t, tb, "cm", "json:frontdoor.enabled=true", "frontdoor.tls.existingSecret=fd-tls")
+	if r.err != "" {
+		t.Fatal(r.err)
+	}
+	spec := get(r.find("Deployment", "cm-cuemarkd"), "spec", "template", "spec")
+	fd := get(spec, "containers", "1")
+	if str(fd, "name") != "frontdoor" {
+		t.Fatalf("second container is %q, want frontdoor", str(fd, "name"))
+	}
+	env := x5Env(fd)
+	if env["MV_SERVER_ADDR"] != "127.0.0.1:8080" || env["MV_FRONTDOOR_CERT"] != "/tls/bundle.pem" {
+		t.Errorf("front door environment: %v", env)
+	}
+	svc := r.find("Service", "cm-cuemarkd-frontdoor")
+	if str(get(svc, "spec"), "type") != "LoadBalancer" || str(get(svc, "spec"), "externalTrafficPolicy") != "Local" {
+		t.Errorf("front door Service: %v", get(svc, "spec"))
+	}
+	if !strings.Contains(r.text, `CUEMARKD_TRUSTED_PROXIES: "127.0.0.1"`) {
+		t.Error("the server does not trust the front door's loopback address")
+	}
+	if !strings.Contains(r.text, "port: https") {
+		t.Error("no network policy rule for the front door's port")
+	}
+	// Off: no container, no Service, no trusted loopback.
+	r = x5Run(t, tb, "cm")
+	if r.err != "" {
+		t.Fatal(r.err)
+	}
+	if strings.Contains(r.text, "frontdoor") || strings.Contains(r.text, "127.0.0.1") {
+		t.Error("front door parts rendered with frontdoor.enabled false")
+	}
+}
+
+// The worker's scratch can be a claim (fast storage) instead of the
+// node's emptyDir.
+func TestWorkerScratchClaim(t *testing.T) {
+	tb := newToolbox(t)
+	r := x5Run(t, tb, "cm", "worker.scratch.existingClaim=fast-scratch")
+	if r.err != "" {
+		t.Fatal(r.err)
+	}
+	found := false
+	for _, v := range list(get(r.find("Deployment", "cm-cuemarkd-media"), "spec", "template", "spec"), "volumes") {
+		if str(v, "name") == "scratch" {
+			found = str(get(v, "persistentVolumeClaim"), "claimName") == "fast-scratch" && get(v, "emptyDir") == nil
+		}
+	}
+	if !found {
+		t.Error("the scratch volume is not the named claim")
+	}
+	if r := x5Run(t, tb, "cm", "worker.scratch.existingClaim=fast-scratch", "worker.scratch.medium=Memory"); r.err == "" || !strings.Contains(r.err, "worker.scratch.medium") {
+		t.Errorf("claim with a Memory medium: want a refusal, got %.200q", r.err)
+	}
 }

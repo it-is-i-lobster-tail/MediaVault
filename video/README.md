@@ -323,10 +323,10 @@ Two images, both on distroless (no shell), running as UID/GID 65532:
 
 | Image | Contents | Size (linux/arm64, local build) |
 | --- | --- | --- |
-| `cuemarkd` | `/cuemarkd` (entrypoint, default command `serve`) and `/cuemarkdctl`, static, on `distroless/static`. `HEALTHCHECK` runs `cuemarkd healthcheck`. | 37 MB |
+| `mediavault` (`core/deploy/docker`) | `/mediavault` (the one server; entrypoint, default command `serve`), `/cuemarkdctl` and the web app's build in `/web`, static, on `distroless/static`. `HEALTHCHECK` runs `mediavault healthcheck`. | not measured |
 | `cuemarkd-media` | `/cuemarkd-media`, `/usr/local/bin/ffmpeg` and `ffprobe`, on `distroless/cc` (glibc). | 104 MB |
 
-`make images` builds both for the local platform as `cuemarkd:dev` and
+`make images` builds both for the local platform as `mediavault:dev` and
 `cuemarkd-media:dev` (the first worker build compiles ffmpeg, about 10
 minutes; Docker's cache keeps it). The worker's ffmpeg is built from pinned,
 SHA-256-checked sources (FFmpeg 9.1, x264, x265 4.1 (8-bit and 10-bit in
@@ -407,7 +407,7 @@ and the chart's own checks fail the render with a message naming the value):
 
 | Value | Default | Meaning |
 | --- | --- | --- |
-| `server.image`, `worker.image` | `ghcr.io/it-is-i-lobster-tail/cuemarkd[-media]`, tag = appVersion | `repository`, `tag`, `digest` (`sha256:...`; used instead of the tag when set), `pullPolicy`. `imagePullSecrets` applies to both. |
+| `server.image`, `worker.image` | `ghcr.io/it-is-i-lobster-tail/mediavault` and `.../cuemarkd-media`, tag = appVersion | `repository`, `tag`, `digest` (`sha256:...`; used instead of the tag when set), `pullPolicy`. `imagePullSecrets` applies to both. |
 | `server.publicURL` | none | `CUEMARKD_PUBLIC_URL`; required with an issuer. Passkeys need it with https and a host name (an IP address renders, but the server then turns passkeys off). |
 | `server.oidc.*` | none | `issuer`, `clientID`, `clientSecret.existingSecret`/`key`, `scopes`, `redirects`, `adminGroup`, `groupsClaim`, `autoProvision`. |
 | `server.urlSigningKey.existingSecret` | none | URL-signing key from a Secret; empty = generated into the data directory (and backed up). |
@@ -419,7 +419,10 @@ and the chart's own checks fail the render with a message naming the value):
 | `server.downloads.*` | server defaults | Offline downloads: `enabled`, `levels` (a list of `highest`, `high`, `medium`, `low`), `lossyHDR`, `maxPerDevice` (1 to 10000), `lifetime` (`1h` to `8760h`): the `CUEMARKD_DOWNLOADS*` variables. `worker.config.maxDownloadJobs` is `CUEMARKD_MEDIA_DOWNLOAD_MAX_JOBS`; `worker.config.maxDownloadEncodes`, `downloadX265Preset`, `downloadCRFHigh`/`Medium`/`Low`, `downloadMaxRateHigh`/`Medium`/`Low` and `downloadCacheBytes` are the `CUEMARKD_MEDIA_DOWNLOAD_*` encode variables (the cache counts toward the worker's scratch `sizeLimit`). |
 | `server.trustedProxies` | `[]` | `CUEMARKD_TRUSTED_PROXIES`, e.g. the ingress controller's pod CIDR: addresses or CIDRs, at least /8 (IPv4) or /16 (IPv6), as the server requires. Required with `ingress.enabled`: behind an ingress without it every client looks like the controller, so per-IP limits become server-wide. |
 | `server.allowUntrustedProxy` | false | `true` accepts an Ingress without `server.trustedProxies`, with that consequence. |
-| `server.resources`, `worker.resources` | 128Mi/512Mi, 512Mi/4Gi and 4 CPUs | `GOMEMLIMIT` is set to 90% of the memory limit. The worker's job slots default to half its CPU limit. |
+| `server.goMemLimit`, `server.resources` | `2Gi`; 1Gi/8Gi | `GOMEMLIMIT` for the server is `goMemLimit`, its heap ceiling, not a share of the memory limit: the limit also holds the page cache of the files the server reads (artwork). It may not exceed `limits.memory`; empty derives it as 90% of the limit. |
+| `worker.resources` | 512Mi/4Gi and 4 CPUs | `GOMEMLIMIT` is set to 90% of the memory limit. The worker's job slots default to half its CPU limit. |
+| `worker.scratch.*` | 20Gi emptyDir | `sizeLimit`, `medium` (`Memory` counts against the memory limit), or `existingClaim` to put the scratch on a claim of yours (fast storage) instead of the node's disk. |
+| `frontdoor.*` | off | The strict TLS front door (`core/frontdoor`) as a second container of the server's pod, with its own Service (`service.type` LoadBalancer, `port` 443, `externalTrafficPolicy` Local): `enabled`, `image`, `tls.existingSecret`/`key` (the PEM bundle: ECDSA P-256 leaf, chain, key; required), `allowFrom` (who the network policy lets in; everyone), `resources`. The server then trusts the pod's loopback as its proxy. |
 | `worker.replicas` | 1 | Extra replicas are warm standbys (an HLS job lives in one worker process; the Service uses ClientIP affinity). With a GPU each replica holds its own GPUs, so more than one needs `worker.gpu.allowMultipleReplicas=true`. |
 | `worker.config.*` | worker defaults | The `CUEMARKD_MEDIA_*` settings, with the worker's own ranges; the HLS scratch caps default to 80% of `worker.scratch.sizeLimit` (20Gi emptyDir; with `medium: Memory` it may not exceed the memory limit). |
 | `worker.gpu.*` | disabled | See [GPU](#gpu). |

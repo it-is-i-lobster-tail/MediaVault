@@ -50,13 +50,24 @@ spec:
   {{- $from = append $from $peer }}
   {{- end }}
   {{- $from = concat $from ($np.extraIngressFrom | default list) }}
-  {{- if $from }}
+  {{- $fd := .Values.frontdoor }}
+  {{- if or $from $fd.enabled }}
   ingress:
+    {{- if $from }}
     - from:
         {{- toYaml $from | nindent 8 }}
       ports:
         - port: http
           protocol: TCP
+    {{- end }}
+    {{- if $fd.enabled }}
+    # The front door, the public way in.
+    - from:
+        {{- toYaml $fd.allowFrom | nindent 8 }}
+      ports:
+        - port: https
+          protocol: TCP
+    {{- end }}
   {{- else }}
   ingress: []
   {{- end }}

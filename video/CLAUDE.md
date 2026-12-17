@@ -246,7 +246,8 @@ internal/
                  pruning (os.Root on the output directory)
 tools/fixtures/  fixture library generator
 test/e2e/        end-to-end suite over the built binaries
-deploy/docker/   the two images (cuemarkd, cuemarkd-media with its ffmpeg)
+deploy/docker/   the worker image (cuemarkd-media with its ffmpeg); the server
+                 image is core/deploy/docker (mediavault)
 deploy/chart/cuemarkd/  the Helm chart
 deploy/test/     render goldens, the docker smoke, the kind cluster test
                  (kind.sh), the passkey test under https://cuemarkd.test
@@ -870,7 +871,8 @@ event), a ping every 20 s. The stream outlives access-token expiry while
 the auth session is valid.
 
 **Deployment.** Two images, both distroless nonroot 65532 with no shell:
-`cuemarkd` (static; `cuemarkd` and `cuemarkdctl`) and `cuemarkd-media`
+`mediavault` (static; the one server, `cuemarkdctl` and the web app's
+build; `core/deploy/docker`) and `cuemarkd-media`
 (the worker plus an ffmpeg built from pinned sources, checksummed or, for
 x264, checked by git commit and tree hash; x265 4.1 is built 8-bit and
 10-bit in one library, with `--disable-everything` and

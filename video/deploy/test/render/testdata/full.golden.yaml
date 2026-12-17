@@ -68,6 +68,15 @@ spec:
       ports:
         - port: http
           protocol: TCP
+    # The front door, the public way in.
+    - from:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+        - ipBlock:
+            cidr: ::/0
+      ports:
+        - port: https
+          protocol: TCP
   egress:
     - to:
         - podSelector:
@@ -249,7 +258,7 @@ data:
   CUEMARKD_DOWNLOADS_LOSSY_HDR: "false"
   CUEMARKD_DOWNLOADS_MAX_PER_DEVICE: "50"
   CUEMARKD_DOWNLOADS_LIFETIME: "336h"
-  CUEMARKD_TRUSTED_PROXIES: "10.244.0.0/16,192.168.10.5"
+  CUEMARKD_TRUSTED_PROXIES: "10.244.0.0/16,192.168.10.5,127.0.0.1"
   CUEMARKD_LOG_LEVEL: "debug"
   CUEMARKD_LOG_FORMAT: "text"
   # Go reads the system roots and every file in SSL_CERT_DIR.
@@ -504,6 +513,38 @@ spec:
 
 ---
 # Source: cuemarkd/templates/services.yaml
+# The front door: the way in from outside the cluster.
+apiVersion: v1
+kind: Service
+metadata:
+  name: "cm-cuemarkd-frontdoor"
+  namespace: "media"
+  labels:
+    app.kubernetes.io/name: "cuemarkd"
+    app.kubernetes.io/instance: "cm"
+    app.kubernetes.io/component: "server"
+    app.kubernetes.io/part-of: cuemarkd
+    app.kubernetes.io/version: "0.1.0"
+    app.kubernetes.io/managed-by: "Helm"
+    helm.sh/chart: "cuemarkd-0.1.0"
+    team: media
+  annotations:
+    example.com/door: front
+spec:
+  type: "NodePort"
+  externalTrafficPolicy: "Cluster"
+  selector:
+    app.kubernetes.io/name: "cuemarkd"
+    app.kubernetes.io/instance: "cm"
+    app.kubernetes.io/component: "server"
+  ports:
+    - name: https
+      port: 8443
+      targetPort: https
+      protocol: TCP
+
+---
+# Source: cuemarkd/templates/services.yaml
 # The worker, reachable from the server's pods only (NetworkPolicy). An HLS
 # job lives in one worker process, so the server sticks to one replica.
 apiVersion: v1
@@ -579,7 +620,7 @@ spec:
         team: media
         tier: app
       annotations:
-        checksum/config: 3485fd35147624306acb0c18712c5b3ed8e016fa0463c29a42b3e0a40bcbcbfc
+        checksum/config: 4cf4e1b041f845bfa0a742e5e8b93800984b72c3f1f73e1a0d52a8a39c49ce81
         cuemarkd/rollout-token: "2026-12-13"
         example.com/owner: media
     spec:
@@ -602,7 +643,7 @@ spec:
         kubernetes.io/os: linux
       containers:
         - name: cuemarkd
-          image: "ghcr.io/it-is-i-lobster-tail/cuemarkd@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+          image: "ghcr.io/it-is-i-lobster-tail/mediavault@sha256:1111111111111111111111111111111111111111111111111111111111111111"
           imagePullPolicy: "IfNotPresent"
           args: ["serve"]
           envFrom:
@@ -610,7 +651,7 @@ spec:
                 name: "cm-cuemarkd"
           env:
             - name: GOMEMLIMIT
-              value: "483183820"
+              value: "2147483648"
           ports:
             - name: http
               containerPort: 8080
@@ -638,10 +679,10 @@ spec:
             failureThreshold: 2
           resources:
             limits:
-              memory: 512Mi
+              memory: 8Gi
             requests:
               cpu: 100m
-              memory: 128Mi
+              memory: 1Gi
           securityContext:
             runAsNonRoot: true
             runAsUser: 65532
@@ -686,6 +727,51 @@ spec:
               readOnly: true
             - name: smtp-ca-bundle
               mountPath: /run/secrets/cuemarkd/smtp-ca
+              readOnly: true
+        - name: frontdoor
+          image: "ghcr.io/it-is-i-lobster-tail/mediavault-frontdoor@sha256:3333333333333333333333333333333333333333333333333333333333333333"
+          imagePullPolicy: "IfNotPresent"
+          env:
+            - name: MV_FRONTDOOR_CERT
+              value: /tls/bundle.pem
+            # The server, over the pod's loopback.
+            - name: MV_SERVER_ADDR
+              value: "127.0.0.1:8080"
+          ports:
+            - name: https
+              containerPort: 8443
+              protocol: TCP
+          startupProbe:
+            tcpSocket:
+              port: https
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            tcpSocket:
+              port: https
+            periodSeconds: 10
+            failureThreshold: 3
+          resources:
+            limits:
+              memory: 256Mi
+            requests:
+              cpu: 50m
+              memory: 64Mi
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            privileged: false
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: frontdoor-tls
+              mountPath: /tls
               readOnly: true
       volumes:
         - name: data
@@ -748,6 +834,13 @@ spec:
             items:
               - key: "relay.pem"
                 path: ca.crt
+        - name: frontdoor-tls
+          secret:
+            secretName: "cuemarkd-frontdoor-tls"
+            defaultMode: 0440
+            items:
+              - key: "tls-bundle"
+                path: bundle.pem
         - name: backup
           persistentVolumeClaim:
             claimName: "cm-cuemarkd-backup"
@@ -983,7 +1076,7 @@ spec:
                 topologyKey: kubernetes.io/hostname
           containers:
             - name: backup
-              image: "ghcr.io/it-is-i-lobster-tail/cuemarkd@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+              image: "ghcr.io/it-is-i-lobster-tail/mediavault@sha256:1111111111111111111111111111111111111111111111111111111111111111"
               imagePullPolicy: "IfNotPresent"
               # The server's ConfigMap gives the data directory, where the URL-signing
               # key lives and the database. The backup reads no secret but the Postgres

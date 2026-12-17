@@ -78,8 +78,14 @@ npm --prefix webApp/client ci && npm --prefix webApp/client test   # the web app
 Compose: the front door, the server image (`core/deploy/docker`, with the
 web app built in) and the media worker, on SQLite or a PostgreSQL 18
 you already run. See
-its `README.md`. The Helm chart for the one server is not written yet:
-`video/deploy` still holds the video server's chart, which it replaces.
+its `README.md`.
+
+`video/deploy/chart/cuemarkd` is the Helm chart, for one node: the same
+server image, the worker, a data claim with its own storage class, the
+media roots as separate claims, backups, network policies and, with
+`frontdoor.enabled`, the front door in the server's pod with its own
+Service. Its values are in `video/README.md`. It still carries the video
+server's name.
 
 ## Apple clients
 

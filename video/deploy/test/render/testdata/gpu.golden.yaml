@@ -404,7 +404,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: cuemarkd
-          image: "ghcr.io/it-is-i-lobster-tail/cuemarkd:0.1.0"
+          image: "ghcr.io/it-is-i-lobster-tail/mediavault:0.1.0"
           imagePullPolicy: "IfNotPresent"
           args: ["serve"]
           envFrom:
@@ -412,7 +412,7 @@ spec:
                 name: "cm-cuemarkd"
           env:
             - name: GOMEMLIMIT
-              value: "483183820"
+              value: "2147483648"
           ports:
             - name: http
               containerPort: 8080
@@ -440,10 +440,10 @@ spec:
             failureThreshold: 2
           resources:
             limits:
-              memory: 512Mi
+              memory: 8Gi
             requests:
               cpu: 100m
-              memory: 128Mi
+              memory: 1Gi
           securityContext:
             runAsNonRoot: true
             runAsUser: 65532

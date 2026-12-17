@@ -386,7 +386,8 @@ func checkPods(t *testing.T, r render) {
 					hasGoMem = true
 				}
 			}
-			if !hasGoMem {
+			// The front door is HAProxy, not a Go program.
+			if !hasGoMem && cn != "frontdoor" {
 				bad("container %s: no GOMEMLIMIT", cn)
 			}
 		}
@@ -621,7 +622,7 @@ func checkFull(t *testing.T, r render, senv, wenv map[string]string, sd, wd obj)
 	want := map[string]string{
 		"CUEMARKD_OIDC_CLIENT_SECRET_FILE":  "/run/secrets/cuemarkd/oidc/oidc-client-secret",
 		"CUEMARKD_URL_SIGNING_KEY_FILE":     "/run/secrets/cuemarkd/url-signing/url-signing-key",
-		"CUEMARKD_TRUSTED_PROXIES":          "10.244.0.0/16,192.168.10.5",
+		"CUEMARKD_TRUSTED_PROXIES":          "10.244.0.0/16,192.168.10.5,127.0.0.1",
 		"CUEMARKD_PUBLIC_URL":               "https://media.example.com",
 		"SSL_CERT_DIR":                      "/etc/cuemarkd/ca",
 		"CUEMARKD_AUTH_KEY_FILE":            "/run/secrets/cuemarkd/auth/auth-key",

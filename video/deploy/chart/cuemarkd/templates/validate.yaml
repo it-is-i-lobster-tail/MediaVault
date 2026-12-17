@@ -192,6 +192,17 @@ line that names the value to fix. This file renders nothing.
 {{- fail (printf "server.downloads.lifetime: %q: want 1h to 8760h" .) -}}
 {{- end -}}
 {{- end -}}
+{{- if and $v.worker.scratch.existingClaim $v.worker.scratch.medium -}}
+{{- fail "worker.scratch.medium: must be empty with worker.scratch.existingClaim (a claim is not a memory volume)" -}}
+{{- end -}}
+{{- if $v.frontdoor.enabled -}}
+{{- if not $v.frontdoor.tls.existingSecret -}}
+{{- fail "frontdoor.tls.existingSecret: required when frontdoor.enabled is true: the Secret holding the front door's certificate bundle (ECDSA P-256 leaf, chain, key)" -}}
+{{- end -}}
+{{- if not $v.frontdoor.allowFrom -}}
+{{- fail "frontdoor.allowFrom: empty would let nobody reach the front door; list the peers allowed in" -}}
+{{- end -}}
+{{- end -}}
 {{- if and $v.ingress.enabled (not $v.ingress.host) -}}
 {{- fail "ingress.host: required when ingress.enabled is true" -}}
 {{- end -}}

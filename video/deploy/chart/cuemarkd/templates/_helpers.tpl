@@ -136,6 +136,34 @@ continuously; the apiserver refuses ""), as is one that overflows int64. Call wi
 {{- end -}}
 {{- end -}}
 
+{{/*
+The server's GOMEMLIMIT: server.goMemLimit when set (its heap ceiling,
+which is not derived from the memory limit: the limit also has to hold the
+page cache of the files the server reads), never above limits.memory;
+otherwise 90% of the limit like every other container.
+*/}}
+{{- define "cuemarkd.serverGomemlimit" -}}
+{{- $s := .Values.server -}}
+{{- $g := include "cuemarkd.str" $s.goMemLimit -}}
+{{- if eq $g "" -}}
+{{- include "cuemarkd.gomemlimit" (dict "resources" $s.resources "path" "server") -}}
+{{- else -}}
+{{- $b := include "cuemarkd.bytes" (dict "v" $s.goMemLimit "path" "server.goMemLimit") | int64 -}}
+{{- if lt $b 1 -}}
+{{- fail (printf "server.goMemLimit: %q is no limit Go can use (GOMEMLIMIT=0 collects continuously); leave it empty to derive it from limits.memory" $g) -}}
+{{- end -}}
+{{- $lim := dig "limits" "memory" nil ($s.resources | default dict) -}}
+{{- if not (kindIs "invalid" $lim) -}}
+{{- $l := include "cuemarkd.bytes" (dict "v" $lim "path" "server.resources.limits.memory") | int64 -}}
+{{- if gt $b $l -}}
+{{- fail (printf "server.goMemLimit (%s) is above server.resources.limits.memory (%s): the heap ceiling must fit in the container's limit, which also holds the page cache" $g (toString $lim)) -}}
+{{- end -}}
+{{- end -}}
+- name: GOMEMLIMIT
+  value: {{ $b | toString | quote }}
+{{- end -}}
+{{- end -}}
+
 {{/* CUEMARKD_MEDIA_ROOTS, the same for the server and the worker. */}}
 {{- define "cuemarkd.mediaRoots" -}}
 {{- $parts := list -}}
