@@ -336,7 +336,24 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Search items and people. */
+        /**
+         * Search items and people.
+         * @description Matches movies, series, episodes, videos and channels by their
+         *     title, original title, the names credited on them and their
+         *     overview, and people by name. Text is split into words of letters
+         *     and digits, compared without case or Latin diacritics. Every word
+         *     must match (only the first 8 count, each up to 64 characters): the
+         *     last as the start of a word, the others whole, and a word of five
+         *     or more letters also with one typo (a letter added, missing,
+         *     changed or two swapped). A run of CJK characters is one word.
+         *     Results are ranked by where the words match (title over original
+         *     title over credited names over overview; a whole word over a
+         *     prefix over a typo; short fields a little higher), equally ranked
+         *     items newest first. Only items of libraries the caller can see are returned,
+         *     and a person only when credited on such an item (in `library_id`,
+         *     when given). Results reflect changes within moments of their
+         *     commit.
+         */
         get: operations["search"];
         put?: never;
         post?: never;
@@ -3334,6 +3351,20 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             429: components["responses"]["TooManyRequests"];
+            /**
+             * @description The server is still building its search index after start-up
+             *     (`preparing`); retry after `Retry-After` seconds.
+             */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before repeating the request. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     getArtwork: {
