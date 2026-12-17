@@ -91,7 +91,7 @@ func TestXNoSecretsInLogs(t *testing.T) {
 	do("GET", "/api/v1/playback/sessions/"+ps.ID, alice.AccessToken, nil)
 	do("GET", "/api/v1/playback/sessions/"+ps.ID, "bad-"+alice.AccessToken, nil)
 	do("PUT", "/api/v1/items/"+e.f.MatrixID+"/progress", alice.AccessToken, map[string]any{"position_ms": -1})
-	do("POST", "/api/v1/auth/refresh", "", map[string]any{"refresh_token": alice.RefreshToken})
+	do("POST", "/core/v1/auth/refresh", "", map[string]any{"refresh_token": alice.RefreshToken})
 	do("DELETE", "/api/v1/playback/sessions/"+ps.ID, alice.AccessToken, nil)
 	do("GET", base+"hls/v/0.m4s", "", nil)
 	// A worker outage while creating.

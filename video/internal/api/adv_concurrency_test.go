@@ -128,9 +128,9 @@ func TestConcurrentClients(t *testing.T) {
 					call("GET", "/api/v1/items?cursor=zzz", tok, nil)
 				case 12:
 					call("GET", "/api/v1/admin/users", tok, nil) // 403
-					call("GET", "/api/v1/me", "", nil)           // 401
+					call("GET", "/core/v1/me", "", nil)          // 401
 				case 13:
-					call("GET", "/api/v1/me/devices", tok, nil)
+					call("GET", "/core/v1/me/devices", tok, nil)
 					call("GET", "/api/v1/genres", tok, nil)
 				}
 			}
@@ -146,7 +146,7 @@ func TestConcurrentClients(t *testing.T) {
 	}
 
 	// The server is still healthy and state is readable.
-	if r := e.do("GET", "/api/v1/me", alice.AccessToken, nil); r.status != 200 {
+	if r := e.do("GET", "/core/v1/me", alice.AccessToken, nil); r.status != 200 {
 		t.Errorf("alice after the storm: %d", r.status)
 	}
 	var libs struct {

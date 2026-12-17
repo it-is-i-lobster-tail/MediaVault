@@ -418,7 +418,8 @@ func opRequest(k *checker, op operation) (*http.Request, error) {
 		}
 		return "00000000-0000-4000-8000-000000000000"
 	})
-	u := k.sess.base + "/api/v1" + path
+	op.path = path
+	u := op.url(k.sess.base)
 	if op.query != "" {
 		u += "?" + op.query
 	}
@@ -464,7 +465,11 @@ func checkAccess(k *checker, args []string) error {
 	if _, err := parse(k.flags("check access"), args, 0, 0); err != nil {
 		return err
 	}
-	me, err := k.cl.GetMeWithResponse(k.ctx)
+	ccl, err := k.coreClient()
+	if err != nil {
+		return err
+	}
+	me, err := ccl.GetMeWithResponse(k.ctx)
 	if err := check(me, err); err != nil {
 		k.fail("signed-in profile: %v", err)
 		return nil

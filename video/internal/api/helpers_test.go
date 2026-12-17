@@ -18,6 +18,7 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth/oidctest"
+	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api/apigen"
@@ -165,7 +166,7 @@ func newEnv(t *testing.T, o envOpts) *env {
 
 	cfg := auth.DefaultConfig()
 	cfg.Issuer, cfg.ClientID, cfg.ClientSecret = is.URL, is.ClientID, is.ClientSecret
-	cfg.CallbackURL = e.ts.URL + "/api/v1/auth/oidc/callback"
+	cfg.CallbackURL = e.ts.URL + "/core/v1/auth/oidc/callback"
 	cfg.Redirects = []string{config.DefaultRedirect}
 	cfg.HTTPClient = is.Client()
 	signInMethods(t, e, &cfg)
@@ -205,7 +206,7 @@ func newEnv(t *testing.T, o envOpts) *env {
 
 // tokens is a signed-in session.
 type tokens struct {
-	apigen.TokenSet
+	coregen.TokenSet
 }
 
 const clientRedirect = "http://127.0.0.1:53111/callback"
@@ -223,14 +224,14 @@ func (e *env) signIn(subject, name, deviceID string) tokens {
 	if deviceID != "" {
 		body["device_id"] = deviceID
 	}
-	var start apigen.OIDCStartResponse
-	e.mustJSON(e.do("POST", "/api/v1/auth/oidc/start", "", body), 200, &start)
+	var start coregen.OIDCStartResponse
+	e.mustJSON(e.do("POST", "/core/v1/auth/oidc/start", "", body), 200, &start)
 	e.is.SetIdentity(map[string]any{"sub": subject, "name": name})
 	cb, err := e.is.Authorize(start.AuthorizationURL)
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	if !strings.HasPrefix(cb.String(), e.ts.URL+"/api/v1/auth/oidc/callback") {
+	if !strings.HasPrefix(cb.String(), e.ts.URL+"/core/v1/auth/oidc/callback") {
 		e.t.Fatalf("issuer redirected to %s", cb)
 	}
 	resp, err := noRedirect.Get(cb.String())
@@ -248,8 +249,8 @@ func (e *env) signIn(subject, name, deviceID string) tokens {
 	if loc.Query().Get("state") != "client-state" || loc.Query().Get("code") == "" {
 		e.t.Fatalf("callback redirect %q lacks code or state", loc)
 	}
-	var ts apigen.TokenSet
-	e.mustJSON(e.do("POST", "/api/v1/auth/oidc/exchange", "", map[string]any{"code": loc.Query().Get("code"), "code_verifier": verifier}), 200, &ts)
+	var ts coregen.TokenSet
+	e.mustJSON(e.do("POST", "/core/v1/auth/oidc/exchange", "", map[string]any{"code": loc.Query().Get("code"), "code_verifier": verifier}), 200, &ts)
 	return tokens{ts}
 }
 

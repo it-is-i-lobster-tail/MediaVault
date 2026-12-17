@@ -15,8 +15,8 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth/oidctest"
+	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
 	"github.com/it-is-i-lobster-tail/mediavault/core/passkey/passkeytest"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api/apigen"
 )
 
 // TestSpecConformance runs the happy path of every operation and checks the
@@ -97,9 +97,10 @@ func TestSpecConformance(t *testing.T) {
 	// --- sign-in, through every auth operation.
 	step("getHealth", "GET", "/api/v1/healthz", "", nil, 200)
 	step("getServerInfo", "GET", "/api/v1/server", "", nil, 200)
+	step("core.getServerInfo", "GET", "/core/v1/server", "", nil, 200)
 	login := func(sub, name, dev string) (access, refresh string, user map[string]any) {
 		v, c := oidctest.PKCE()
-		r := step("startOidcSignIn", "POST", "/api/v1/auth/oidc/start", "", map[string]any{"redirect_uri": clientRedirect, "state": "st", "code_challenge": c, "device_id": dev, "device_name": "Conf", "device_platform": "cli"}, 200)
+		r := step("startOidcSignIn", "POST", "/core/v1/auth/oidc/start", "", map[string]any{"redirect_uri": clientRedirect, "state": "st", "code_challenge": c, "device_id": dev, "device_name": "Conf", "device_platform": "cli"}, 200)
 		start := get(r)
 		e.is.SetIdentity(map[string]any{"sub": sub, "name": name})
 		cb, err := e.is.Authorize(start["authorization_url"].(string))
@@ -112,7 +113,7 @@ func TestSpecConformance(t *testing.T) {
 			t.Fatalf("callback %d", cr.status)
 		}
 		loc, _ := url.Parse(cr.header.Get("Location"))
-		er := step("exchangeOidcCode", "POST", "/api/v1/auth/oidc/exchange", "", map[string]any{"code": loc.Query().Get("code"), "code_verifier": v}, 200)
+		er := step("exchangeOidcCode", "POST", "/core/v1/auth/oidc/exchange", "", map[string]any{"code": loc.Query().Get("code"), "code_verifier": v}, 200)
 		ts := get(er)
 		return ts["access_token"].(string), ts["refresh_token"].(string), ts["user"].(map[string]any)
 	}
@@ -122,7 +123,7 @@ func TestSpecConformance(t *testing.T) {
 		t.Fatalf("setup code: %v %v", ok, err)
 	}
 	firstTok, _, _ := login("sub-first", "First", "dev-first")
-	step("claimSetup", "POST", "/api/v1/setup/claim", firstTok, map[string]any{"code": code}, 200)
+	step("claimSetup", "POST", "/core/v1/setup/claim", firstTok, map[string]any{"code": code}, 200)
 	adminTok := firstTok
 	if err := e.auth.SetLibraryAccess(ctx, mustUserID(t, e, adminTok), true, nil); err != nil {
 		t.Fatal(err)
@@ -132,10 +133,10 @@ func TestSpecConformance(t *testing.T) {
 	if err := e.auth.SetLibraryAccess(ctx, aliceID, false, []string{e.f.Films.ID, e.f.TV.ID}); err != nil {
 		t.Fatal(err)
 	}
-	r := step("refreshTokens", "POST", "/api/v1/auth/refresh", "", map[string]any{"refresh_token": aliceRefresh}, 200)
+	r := step("refreshTokens", "POST", "/core/v1/auth/refresh", "", map[string]any{"refresh_token": aliceRefresh}, 200)
 	aliceTok := get(r)["access_token"].(string)
-	step("getMe", "GET", "/api/v1/me", aliceTok, nil, 200)
-	step("listMyDevices", "GET", "/api/v1/me/devices", aliceTok, nil, 200)
+	step("getMe", "GET", "/core/v1/me", aliceTok, nil, 200)
+	step("listMyDevices", "GET", "/core/v1/me/devices", aliceTok, nil, 200)
 	// A second device to delete, and one to sign out.
 	secondTok, _, _ := login("sub-alice", "Alice", "dev-a2")
 	var devs struct {
@@ -144,13 +145,13 @@ func TestSpecConformance(t *testing.T) {
 			Current bool   `json:"current"`
 		} `json:"items"`
 	}
-	json.Unmarshal(e.do("GET", "/api/v1/me/devices", aliceTok, nil).body, &devs)
+	json.Unmarshal(e.do("GET", "/core/v1/me/devices", aliceTok, nil).body, &devs)
 	if len(devs.Items) < 2 {
 		t.Fatalf("devices %+v", devs)
 	}
 	for _, d := range devs.Items {
 		if !d.Current {
-			step("deleteMyDevice", "DELETE", "/api/v1/me/devices/"+d.ID, aliceTok, nil, 204)
+			step("deleteMyDevice", "DELETE", "/core/v1/me/devices/"+d.ID, aliceTok, nil, 204)
 			break
 		}
 	}
@@ -160,35 +161,35 @@ func TestSpecConformance(t *testing.T) {
 	if _, err := e.auth.CreateUser(ctx, auth.CreateUserParams{DisplayName: "Eve", Email: "eve@example.com"}); err != nil {
 		t.Fatal(err)
 	}
-	reqID := get(step("startEmailSignIn", "POST", "/api/v1/auth/email/start", "", map[string]any{"email": "eve@example.com"}, 202))["request_id"].(string)
-	r = step("verifyEmailSignIn", "POST", "/api/v1/auth/email/verify", "", map[string]any{"request_id": reqID, "email": "eve@example.com", "code": e.mail.code("eve@example.com"), "device_name": "Conf", "device_platform": "ios", "app_version": "1.0"}, 200)
+	reqID := get(step("startEmailSignIn", "POST", "/core/v1/auth/email/start", "", map[string]any{"email": "eve@example.com"}, 202))["request_id"].(string)
+	r = step("verifyEmailSignIn", "POST", "/core/v1/auth/email/verify", "", map[string]any{"request_id": reqID, "email": "eve@example.com", "code": e.mail.code("eve@example.com"), "device_name": "Conf", "device_platform": "ios", "app_version": "1.0"}, 200)
 	eveTok := get(r)["access_token"].(string)
-	step("verifyEmailSignIn", "POST", "/api/v1/auth/email/verify", "", map[string]any{"request_id": reqID, "email": "eve@example.com", "code": "00000000", "device_name": "Conf", "device_platform": "ios"}, 401)
-	var regStart apigen.PasskeyRegistrationStartResponse
-	json.Unmarshal(step("startPasskeyRegistration", "POST", "/api/v1/auth/passkeys/register/start", eveTok, nil, 200).body, &regStart)
+	step("verifyEmailSignIn", "POST", "/core/v1/auth/email/verify", "", map[string]any{"request_id": reqID, "email": "eve@example.com", "code": "00000000", "device_name": "Conf", "device_platform": "ios"}, 401)
+	var regStart coregen.PasskeyRegistrationStartResponse
+	json.Unmarshal(step("startPasskeyRegistration", "POST", "/core/v1/auth/passkeys/register/start", eveTok, nil, 200).body, &regStart)
 	auth1, err := passkeytest.New(testOrigin)
 	if err != nil {
 		t.Fatal(err)
 	}
-	r = step("finishPasskeyRegistration", "POST", "/api/v1/auth/passkeys/register/finish", eveTok, registrationBody(t, auth1, regStart, "Conf key"), 201)
+	r = step("finishPasskeyRegistration", "POST", "/core/v1/auth/passkeys/register/finish", eveTok, registrationBody(t, auth1, regStart, "Conf key"), 201)
 	pkID := get(r)["id"].(string)
-	step("listMyPasskeys", "GET", "/api/v1/auth/passkeys", eveTok, nil, 200)
-	step("updateMyPasskey", "PATCH", "/api/v1/auth/passkeys/"+pkID, eveTok, map[string]any{"name": "Renamed"}, 200)
-	var signStart apigen.PasskeySignInStartResponse
-	json.Unmarshal(step("startPasskeySignIn", "POST", "/api/v1/auth/passkey/start", "", nil, 200).body, &signStart)
-	step("finishPasskeySignIn", "POST", "/api/v1/auth/passkey/finish", "", assertionBody(t, auth1, signStart, "Conf"), 200)
-	step("finishPasskeySignIn", "POST", "/api/v1/auth/passkey/finish", "", assertionBody(t, auth1, signStart, "Conf"), 401)
-	step("deleteMyPasskey", "DELETE", "/api/v1/auth/passkeys/"+pkID, eveTok, nil, 204)
-	var pair apigen.PairStartResponse
-	json.Unmarshal(step("startPairing", "POST", "/api/v1/auth/pair/start", "", map[string]any{"device_name": "TV", "device_platform": "tvos"}, 200).body, &pair)
-	step("pollPairing", "POST", "/api/v1/auth/pair/poll", "", map[string]any{"device_code": pair.DeviceCode}, 200)
-	step("lookupPairing", "POST", "/api/v1/auth/pair/lookup", eveTok, map[string]any{"user_code": pair.UserCode}, 200)
-	step("approvePairing", "POST", "/api/v1/auth/pair/approve", eveTok, map[string]any{"user_code": pair.UserCode}, 204)
+	step("listMyPasskeys", "GET", "/core/v1/auth/passkeys", eveTok, nil, 200)
+	step("updateMyPasskey", "PATCH", "/core/v1/auth/passkeys/"+pkID, eveTok, map[string]any{"name": "Renamed"}, 200)
+	var signStart coregen.PasskeySignInStartResponse
+	json.Unmarshal(step("startPasskeySignIn", "POST", "/core/v1/auth/passkey/start", "", nil, 200).body, &signStart)
+	step("finishPasskeySignIn", "POST", "/core/v1/auth/passkey/finish", "", assertionBody(t, auth1, signStart, "Conf"), 200)
+	step("finishPasskeySignIn", "POST", "/core/v1/auth/passkey/finish", "", assertionBody(t, auth1, signStart, "Conf"), 401)
+	step("deleteMyPasskey", "DELETE", "/core/v1/auth/passkeys/"+pkID, eveTok, nil, 204)
+	var pair coregen.PairStartResponse
+	json.Unmarshal(step("startPairing", "POST", "/core/v1/auth/pair/start", "", map[string]any{"device_name": "TV", "device_platform": "tvos"}, 200).body, &pair)
+	step("pollPairing", "POST", "/core/v1/auth/pair/poll", "", map[string]any{"device_code": pair.DeviceCode}, 200)
+	step("lookupPairing", "POST", "/core/v1/auth/pair/lookup", eveTok, map[string]any{"user_code": pair.UserCode}, 200)
+	step("approvePairing", "POST", "/core/v1/auth/pair/approve", eveTok, map[string]any{"user_code": pair.UserCode}, 204)
 	time.Sleep(60 * time.Millisecond)
-	step("pollPairing", "POST", "/api/v1/auth/pair/poll", "", map[string]any{"device_code": pair.DeviceCode}, 200)
-	json.Unmarshal(step("startPairing", "POST", "/api/v1/auth/pair/start", "", map[string]any{"device_name": "TV", "device_platform": "tvos"}, 200).body, &pair)
-	step("denyPairing", "POST", "/api/v1/auth/pair/deny", eveTok, map[string]any{"user_code": pair.UserCode}, 204)
-	step("lookupPairing", "POST", "/api/v1/auth/pair/lookup", eveTok, map[string]any{"user_code": pair.UserCode}, 404)
+	step("pollPairing", "POST", "/core/v1/auth/pair/poll", "", map[string]any{"device_code": pair.DeviceCode}, 200)
+	json.Unmarshal(step("startPairing", "POST", "/core/v1/auth/pair/start", "", map[string]any{"device_name": "TV", "device_platform": "tvos"}, 200).body, &pair)
+	step("denyPairing", "POST", "/core/v1/auth/pair/deny", eveTok, map[string]any{"user_code": pair.UserCode}, 204)
+	step("lookupPairing", "POST", "/core/v1/auth/pair/lookup", eveTok, map[string]any{"user_code": pair.UserCode}, 404)
 
 	// --- browsing, as a user with Films+TV, and as an admin who sees all.
 	ownerTok := adminTok
@@ -357,8 +358,8 @@ func TestSpecConformance(t *testing.T) {
 	}
 
 	outTok, _, _ := login("sub-alice", "Alice", "dev-a3")
-	step("signOut", "POST", "/api/v1/auth/sign-out", outTok, nil, 204)
-	step("getMe", "GET", "/api/v1/me", outTok, nil, 401)
+	step("signOut", "POST", "/core/v1/auth/sign-out", outTok, nil, 204)
+	step("getMe", "GET", "/core/v1/me", outTok, nil, 401)
 
 	var missing []string
 	for id := range ops {
@@ -379,6 +380,6 @@ func mustUserID(t *testing.T, e *env, tok string) string {
 	var u struct {
 		ID string `json:"id"`
 	}
-	e.mustJSON(e.do("GET", "/api/v1/me", tok, nil), 200, &u)
+	e.mustJSON(e.do("GET", "/core/v1/me", tok, nil), 200, &u)
 	return u.ID
 }

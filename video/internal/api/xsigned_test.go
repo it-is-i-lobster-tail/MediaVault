@@ -159,7 +159,7 @@ func TestXSignedNoOracle(t *testing.T) {
 		}},
 		{"auth session revoked (sign-out)", func(t *testing.T) string {
 			ps := fresh(t, s.alice)
-			e.mustJSON(e.do("POST", "/api/v1/auth/sign-out", s.alice.AccessToken, nil), 204, nil)
+			e.mustJSON(e.do("POST", "/core/v1/auth/sign-out", s.alice.AccessToken, nil), 204, nil)
 			return ps.URL
 		}},
 		{"device revoked by admin", func(t *testing.T) string {
@@ -335,7 +335,7 @@ func TestXSignedAuthorizationIgnored(t *testing.T) {
 	e := s.e
 	s.startBoth()
 	good := e.do("GET", s.direct.URL, "", nil)
-	e.mustJSON(e.do("POST", "/api/v1/auth/sign-out", s.bob.AccessToken, nil), 204, nil) // a now-dead bearer
+	e.mustJSON(e.do("POST", "/core/v1/auth/sign-out", s.bob.AccessToken, nil), 204, nil) // a now-dead bearer
 	for _, h := range []map[string]string{
 		{"Authorization": "Bearer " + s.bob.AccessToken},
 		{"Authorization": "Bearer " + s.alice.AccessToken},

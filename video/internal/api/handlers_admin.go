@@ -169,7 +169,7 @@ func (s *Server) AdminUpdateUser(ctx context.Context, req apigen.AdminUpdateUser
 			s.log.WarnContext(ctx, "api: revoke downloads of a user who may no longer download", "user_id", u.ID, "err", err)
 		}
 	}
-	s.forgetAdminCache()
+	s.core.ForgetAdminCache()
 	au, err := s.adminUser(ctx, u)
 	if err != nil {
 		return nil, err
@@ -182,7 +182,7 @@ func (s *Server) AdminDeleteUser(ctx context.Context, req apigen.AdminDeleteUser
 	if err := s.d.Auth.DeleteUser(ctx, req.UserID); err != nil {
 		return nil, err
 	}
-	s.forgetAdminCache()
+	s.core.ForgetAdminCache()
 	return apigen.AdminDeleteUser204Response{}, nil
 }
 

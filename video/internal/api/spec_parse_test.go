@@ -5,7 +5,7 @@ import "testing"
 func TestSpecReaderSanity(t *testing.T) {
 	s := loadSpec(t)
 	ops := s.operations()
-	if len(ops) != 76 {
+	if len(ops) != 77 { // getServerInfo is in both specs
 		t.Fatalf("read %d operations", len(ops))
 	}
 	for _, op := range ops {

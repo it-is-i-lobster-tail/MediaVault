@@ -76,7 +76,7 @@ func TestLoadServer(t *testing.T) {
 		{name: "unclean root", env: base(map[string]string{"CUEMARKD_MEDIA_ROOTS": "films=/media/../etc"}), wantVar: []string{"CUEMARKD_MEDIA_ROOTS"}},
 		{name: "duplicate root", env: base(map[string]string{"CUEMARKD_MEDIA_ROOTS": "a=/m,a=/n"}), wantVar: []string{"CUEMARKD_MEDIA_ROOTS"}},
 		{name: "oidc", env: oidc(nil), check: func(t *testing.T, c Server) {
-			if c.OIDC.ClientSecret != "s3cret-value" || c.CallbackURL() != "https://media.example/api/v1/auth/oidc/callback" {
+			if c.OIDC.ClientSecret != "s3cret-value" || c.CallbackURL() != "https://media.example/core/v1/auth/oidc/callback" {
 				t.Fatalf("%+v %s", c.OIDC, c.CallbackURL())
 			}
 		}},
@@ -87,7 +87,7 @@ func TestLoadServer(t *testing.T) {
 		{name: "issuer without public url", env: oidc(map[string]string{"CUEMARKD_PUBLIC_URL": ""}), wantVar: []string{"CUEMARKD_PUBLIC_URL"}},
 		{name: "plain http public url", env: oidc(map[string]string{"CUEMARKD_PUBLIC_URL": "http://media.example"}), wantVar: []string{"CUEMARKD_PUBLIC_URL"}},
 		{name: "loopback http public url", env: oidc(map[string]string{"CUEMARKD_PUBLIC_URL": "http://127.0.0.1:8080/"}), check: func(t *testing.T, c Server) {
-			if c.CallbackURL() != "http://127.0.0.1:8080/api/v1/auth/oidc/callback" {
+			if c.CallbackURL() != "http://127.0.0.1:8080/core/v1/auth/oidc/callback" {
 				t.Fatal(c.CallbackURL())
 			}
 		}},

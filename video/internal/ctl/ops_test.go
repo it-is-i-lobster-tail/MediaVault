@@ -10,9 +10,9 @@ import (
 // specOperations scans api/cuemarkd.yaml line by line (no YAML parser in the
 // standard library). It relies only on the spec's two-space indentation:
 // paths at 2, methods at 4, operation keys at 6.
-func specOperations(t *testing.T) map[string]operation {
+func specOperations(t *testing.T, file string) map[string]operation {
 	t.Helper()
-	f, err := os.Open("../../api/cuemarkd.yaml")
+	f, err := os.Open(file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,31 +69,40 @@ func specOperations(t *testing.T) map[string]operation {
 }
 
 func TestOperationsMatchSpec(t *testing.T) {
-	spec := specOperations(t)
-	if len(spec) < 40 {
-		t.Fatalf("scanned only %d operations; scanner out of date?", len(spec))
-	}
-	table := map[string]operation{}
-	for _, op := range operations {
-		if _, dup := table[op.id]; dup {
-			t.Errorf("%s listed twice", op.id)
+	for _, c := range []struct {
+		file  string
+		table []operation
+		min   int
+	}{
+		{"../../api/cuemarkd.yaml", videoOperations, 40},
+		{"../../../core/api/core.yaml", coreOperations, 20},
+	} {
+		spec := specOperations(t, c.file)
+		if len(spec) < c.min {
+			t.Fatalf("%s: scanned only %d operations; scanner out of date?", c.file, len(spec))
 		}
-		table[op.id] = op
-	}
-	for id, s := range spec {
-		op, ok := table[id]
-		if !ok {
-			t.Errorf("spec operation %s (%s %s, %s) missing from the table", id, s.method, s.path, s.class)
-			continue
+		table := map[string]operation{}
+		for _, op := range c.table {
+			if _, dup := table[op.id]; dup {
+				t.Errorf("%s listed twice", op.id)
+			}
+			table[op.id] = op
 		}
-		if op.method != s.method || op.path != s.path || op.class != s.class || op.body != s.body {
-			t.Errorf("%s: table has %s %s %s body=%v, spec has %s %s %s body=%v",
-				id, op.method, op.path, op.class, op.body, s.method, s.path, s.class, s.body)
+		for id, s := range spec {
+			op, ok := table[id]
+			if !ok {
+				t.Errorf("%s: spec operation %s (%s %s, %s) missing from the table", c.file, id, s.method, s.path, s.class)
+				continue
+			}
+			if op.method != s.method || op.path != s.path || op.class != s.class || op.body != s.body {
+				t.Errorf("%s: table has %s %s %s body=%v, spec has %s %s %s body=%v",
+					id, op.method, op.path, op.class, op.body, s.method, s.path, s.class, s.body)
+			}
 		}
-	}
-	for id := range table {
-		if _, ok := spec[id]; !ok {
-			t.Errorf("table operation %s is not in the spec", id)
+		for id := range table {
+			if _, ok := spec[id]; !ok {
+				t.Errorf("table operation %s is not in %s", id, c.file)
+			}
 		}
 	}
 }

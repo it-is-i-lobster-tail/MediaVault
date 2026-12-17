@@ -5,8 +5,9 @@ podcasts) Apple apps, plus the web app. See `README.md` for the layout.
 
 ## Rules
 
-- **The apps' contracts don't break.** `video/api/cuemarkd.yaml` and
-  `audio/api/neptone.yaml` are what the shipped apps call. A change to a
+- **The apps' contracts don't break.** `core/api/core.yaml` (sign-in and
+  accounts, `/core/v1`), `video/api/cuemarkd.yaml` and
+  `audio/api/neptone.yaml` are what the apps call. A change to a
   path, a field, a status code or the TLS profile those apps rely on needs
   the owner's say-so. `shared/transport` is copied verbatim into the
   Neptone app: keep it free of imports from the rest of this module.

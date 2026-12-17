@@ -122,7 +122,7 @@ const MinURLSigningKey = 32
 func (c Server) DBPath() string { return filepath.Join(c.DataDir, "cuemarkd.db") }
 
 // CallbackURL is cuemarkd's OIDC redirect URI as registered with the issuer.
-func (c Server) CallbackURL() string { return c.PublicURL + "/api/v1/auth/oidc/callback" }
+func (c Server) CallbackURL() string { return c.PublicURL + "/core/v1/auth/oidc/callback" }
 
 // RootMap returns the roots by name.
 func (c Server) RootMap() map[string]string { return rootMap(c.Roots) }
@@ -239,7 +239,7 @@ func LoadServer(getenv func(string) string) (Server, error) {
 			add(errf("CUEMARKD_OIDC_CLIENT_ID", "required when CUEMARKD_OIDC_ISSUER is set"))
 		}
 		if !publicURLSet {
-			add(errf("CUEMARKD_PUBLIC_URL", "required when CUEMARKD_OIDC_ISSUER is set (the OIDC callback is <public url>/api/v1/auth/oidc/callback)"))
+			add(errf("CUEMARKD_PUBLIC_URL", "required when CUEMARKD_OIDC_ISSUER is set (the OIDC callback is <public url>/core/v1/auth/oidc/callback)"))
 		}
 	}
 

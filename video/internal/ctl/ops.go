@@ -9,16 +9,27 @@ const (
 	classAdmin  = "admin"  // adminAuth, x-cuemarkd-admin
 )
 
-// operation is one row of the API's operation table. TestOperationsMatchSpec
-// keeps it in step with api/cuemarkd.yaml, so `check access` covers every route.
+// operation is one row of an API's operation table. TestOperationsMatchSpec
+// keeps the tables in step with api/cuemarkd.yaml and the core API's
+// core.yaml, so `check access` covers every route.
 type operation struct {
 	id, method, path, class string
 	body                    bool   // has a JSON request body
 	query                   string // query needed to get past parameter binding
+	// base is the API's path ("" is the video API's /api/v1).
+	base string
 }
 
-var operations = []operation{
-	{id: "getHealth", method: "GET", path: "/healthz", class: classPublic},
+func (o operation) url(server string) string {
+	b := o.base
+	if b == "" {
+		b = "/api/v1"
+	}
+	return server + b + o.path
+}
+
+// coreOperations are the core API's (sign-in, the account and its devices).
+var coreOperations = []operation{
 	{id: "getServerInfo", method: "GET", path: "/server", class: classPublic},
 	{id: "startOidcSignIn", method: "POST", path: "/auth/oidc/start", class: classPublic, body: true},
 	{id: "oidcCallback", method: "GET", path: "/auth/oidc/callback", class: classPublic},
@@ -43,6 +54,24 @@ var operations = []operation{
 	{id: "listMyDevices", method: "GET", path: "/me/devices", class: classUser},
 	{id: "deleteMyDevice", method: "DELETE", path: "/me/devices/{device_id}", class: classUser},
 	{id: "claimSetup", method: "POST", path: "/setup/claim", class: classUser, body: true},
+}
+
+// operations are every route `check access` walks.
+var operations = append(withBase(coreOperations, coreBase), videoOperations...)
+
+func withBase(ops []operation, base string) []operation {
+	out := make([]operation, len(ops))
+	for i, o := range ops {
+		o.base = base
+		out[i] = o
+	}
+	return out
+}
+
+// videoOperations are the video API's.
+var videoOperations = []operation{
+	{id: "getHealth", method: "GET", path: "/healthz", class: classPublic},
+	{id: "getServerInfo", method: "GET", path: "/server", class: classPublic},
 	{id: "getHome", method: "GET", path: "/home", class: classUser},
 	{id: "listLibraries", method: "GET", path: "/libraries", class: classUser},
 	{id: "getLibrary", method: "GET", path: "/libraries/{library_id}", class: classUser},

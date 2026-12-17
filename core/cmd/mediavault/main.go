@@ -1,9 +1,9 @@
 // Command mediavault is the MediaVault server: one process holding the
-// account directory and every product. Video answers under /api/v1 (and
-// /.well-known/apple-app-site-association), music, audiobooks and
-// podcasts under /v1, all on one listener behind the front door
-// (core/frontdoor). Access tokens from the account directory sign in to
-// both, checked in-process.
+// account directory and every product. Sign-in and the account answer
+// under /core/v1 (and /.well-known/apple-app-site-association), video
+// under /api/v1, music, audiobooks and podcasts under /v1, all on one
+// listener behind the front door (core/frontdoor). Access tokens from the
+// core API are accepted by every product, checked in-process.
 //
 // It is the composition root, so unlike the rest of core it imports the
 // products.
@@ -147,7 +147,8 @@ func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audio.
 	return result
 }
 
-// routes sends /v1/ to the audio API and everything else to video. The
+// routes sends /v1/ to the audio API and everything else to the HTTP host
+// that serves the core and video APIs (core/httpapi). The
 // audio API is told the client's address as the video API works it out:
 // X-Forwarded-For only from CUEMARKD_TRUSTED_PROXIES.
 func routes(videoH http.Handler, listener *atomic.Pointer[http.Handler], trusted []netip.Prefix) http.Handler {

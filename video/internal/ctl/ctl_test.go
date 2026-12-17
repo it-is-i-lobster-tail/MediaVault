@@ -55,7 +55,7 @@ func (f *fakeServer) base() string { return f.srv.URL + f.prefix }
 func newFake(t *testing.T) *fakeServer {
 	f := &fakeServer{t: t, cfg: t.TempDir(), accessTTL: 15 * time.Minute, nItem: 23}
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /api/v1/auth/oidc/start", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /core/v1/auth/oidc/start", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			RedirectURI    string `json:"redirect_uri"`
 			State          string `json:"state"`
@@ -78,7 +78,7 @@ func newFake(t *testing.T) *fakeServer {
 		f.mu.Unlock()
 		http.Redirect(w, r, u, http.StatusFound)
 	})
-	mux.HandleFunc("POST /api/v1/auth/oidc/exchange", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /core/v1/auth/oidc/exchange", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Code         string `json:"code"`
 			CodeVerifier string `json:"code_verifier"`
@@ -93,7 +93,7 @@ func newFake(t *testing.T) *fakeServer {
 		}
 		writeJSON(w, 200, f.issueLocked())
 	})
-	mux.HandleFunc("POST /api/v1/auth/refresh", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /core/v1/auth/refresh", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			RefreshToken string `json:"refresh_token"`
 		}
@@ -125,7 +125,7 @@ func newFake(t *testing.T) *fakeServer {
 			h(w, r)
 		}
 	}
-	mux.HandleFunc("GET /api/v1/me", authed(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /core/v1/me", authed(func(w http.ResponseWriter, r *http.Request) {
 		u := user()
 		f.mu.Lock()
 		u["is_admin"] = f.meAdmin

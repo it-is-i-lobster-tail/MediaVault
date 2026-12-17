@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
 	"net/http"
 	"strings"
 	"time"
@@ -85,12 +86,12 @@ func (s *Server) serveDownload(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !errors.Is(err, playback.ErrNotFound) {
-			s.log.ErrorContext(r.Context(), "api: resolve signed download url", "request_id", infoFrom(r.Context()).id, "err", err)
+			s.log.ErrorContext(r.Context(), "api: resolve signed download url", "request_id", httpapi.RequestID(r.Context()), "err", err)
 		}
 		signedNotFound(w)
 		return
 	}
-	infoFrom(r.Context()).userID = sess.UserID
+	httpapi.SetUserID(r.Context(), sess.UserID)
 	s.serveMedia(w, r, sess, strings.Split(r.PathValue("resource"), "/"), s.downloadHold(id, token))
 }
 

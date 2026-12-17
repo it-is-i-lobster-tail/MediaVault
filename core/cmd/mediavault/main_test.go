@@ -157,8 +157,8 @@ func TestOneServer(t *testing.T) {
 	}
 
 	// One sign-in, both products.
-	if st, body := get("/api/v1/me", ts.AccessToken); st != 200 || !strings.Contains(body, ts.UserID) {
-		t.Fatalf("video /me: %d %s", st, body)
+	if st, body := get("/core/v1/me", ts.AccessToken); st != 200 || !strings.Contains(body, ts.UserID) {
+		t.Fatalf("core /me: %d %s", st, body)
 	}
 	if st, body := get("/v1/me", ts.AccessToken); st != 200 || !strings.Contains(body, ts.DeviceID) || strings.Contains(body, "certificate\"") {
 		t.Fatalf("audio /me: %d %s", st, body)

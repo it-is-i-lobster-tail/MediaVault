@@ -2,7 +2,7 @@
 
 The Neptone app is moving from enrolled device certificates to the sign-in
 CueMark uses: Keycloak (OIDC), email codes, passkeys or TV pairing at
-`/api/v1/auth/…`, with a 15-minute access token and a rotating 30-day
+`/core/v1/auth/…` (the core API, `core/api/core.yaml`), with a 15-minute access token and a rotating 30-day
 refresh token kept in the Keychain. Both apps reach MediaVault through the
 one front door (`core/frontdoor`): TLS 1.3, X25519MLKEM768 and AES-256-GCM
 only.

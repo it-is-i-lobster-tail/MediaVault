@@ -20,6 +20,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api/apigen"
 )
 
@@ -452,5 +453,16 @@ func (c *cmdCtx) start(fs *flag.FlagSet, args []string, min, max int) ([]string,
 		return nil, nil, err
 	}
 	cl, err := c.client()
+	return pos, cl, err
+}
+
+// startCore is start with the core API's client (sign-in, the account and
+// its devices).
+func (c *cmdCtx) startCore(fs *flag.FlagSet, args []string, min, max int) ([]string, *coregen.ClientWithResponses, error) {
+	pos, err := parse(fs, args, min, max)
+	if err != nil {
+		return nil, nil, err
+	}
+	cl, err := c.coreClient()
 	return pos, cl, err
 }

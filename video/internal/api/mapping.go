@@ -51,13 +51,6 @@ func optInt(p *int32) *int {
 	return &v
 }
 
-func toUser(u auth.User) apigen.User {
-	return apigen.User{
-		ID: u.ID, DisplayName: u.DisplayName, Email: optStr(u.Email),
-		IsAdmin: u.IsAdmin, AllLibraries: u.AllLibraries, CreatedAt: u.CreatedAt, MayDownload: u.MayDownload,
-	}
-}
-
 func toAdminUser(u auth.User, libraryIDs []string, ids []auth.Identity) apigen.AdminUser {
 	if libraryIDs == nil {
 		libraryIDs = []string{}

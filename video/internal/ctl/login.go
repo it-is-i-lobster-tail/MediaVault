@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api/apigen"
 )
 
@@ -86,9 +87,9 @@ func cmdLogin(c *cmdCtx, args []string) error {
 	go srv.Serve(ln)
 	defer srv.Close()
 
-	req := apigen.OIDCStartRequest{
+	req := coregen.OIDCStartRequest{
 		RedirectURI: redirect, State: state, CodeChallenge: challenge,
-		DeviceName: dev.name, DevicePlatform: apigen.DevicePlatformCli, AppVersion: dev.version, DeviceID: dev.id,
+		DeviceName: dev.name, DevicePlatform: coregen.DevicePlatformCli, AppVersion: dev.version, DeviceID: dev.id,
 	}
 	start, err := cl.StartOIDCSignInWithResponse(c.ctx, req)
 	if err := check(start, err); err != nil {
@@ -142,7 +143,7 @@ wait:
 	if res.code == "" {
 		return authError{"sign-in callback had no code"}
 	}
-	ex, err := cl.ExchangeOIDCCodeWithResponse(c.ctx, apigen.OIDCExchangeRequest{Code: res.code, CodeVerifier: verifier})
+	ex, err := cl.ExchangeOIDCCodeWithResponse(c.ctx, coregen.OIDCExchangeRequest{Code: res.code, CodeVerifier: verifier})
 	if err := check(ex, err); err != nil {
 		return authError{fmt.Sprintf("redeem login code: %v", err)}
 	}
@@ -151,7 +152,7 @@ wait:
 
 // loginStart finds the server a sign-in goes to (--server, else the
 // profile's) and returns the profile store and an anonymous client for it.
-func (c *cmdCtx) loginStart() (*store, string, *apigen.ClientWithResponses, error) {
+func (c *cmdCtx) loginStart() (*store, string, *coregen.ClientWithResponses, error) {
 	st, err := c.store()
 	if err != nil {
 		return nil, "", nil, err
@@ -166,7 +167,7 @@ func (c *cmdCtx) loginStart() (*store, string, *apigen.ClientWithResponses, erro
 		}
 	}
 	c.g.server = base
-	cl, err := c.anonClient()
+	cl, err := c.anonCoreClient()
 	if err != nil {
 		return nil, "", nil, err
 	}
@@ -195,7 +196,7 @@ func deviceFor(st *store, base, name string) device {
 
 // signedIn stores the tokens of a completed sign-in in the profile and
 // says who is signed in. Every sign-in method ends here.
-func (c *cmdCtx) signedIn(st *store, base string, ts *apigen.TokenSet) error {
+func (c *cmdCtx) signedIn(st *store, base string, ts *coregen.TokenSet) error {
 	unlock, err := st.lock(context.WithoutCancel(c.ctx))
 	if err != nil {
 		return err
@@ -285,7 +286,7 @@ func cmdLogout(c *cmdCtx, args []string) error {
 		return err
 	}
 	if s.token() != "" {
-		cl, err := c.client()
+		cl, err := c.coreClient()
 		if err != nil {
 			return err
 		}
@@ -308,13 +309,13 @@ func cmdLogout(c *cmdCtx, args []string) error {
 	return nil
 }
 
-func printUser(c *cmdCtx, u *apigen.User) {
+func printUser(c *cmdCtx, u *coregen.User) {
 	c.kv("id", u.ID, "name", u.DisplayName, "email", str(u.Email),
 		"admin", fmt.Sprint(u.IsAdmin), "all libraries", fmt.Sprint(u.AllLibraries), "created", ms(u.CreatedAt))
 }
 
 func cmdWhoami(c *cmdCtx, args []string) error {
-	_, cl, err := c.start(c.flags("whoami"), args, 0, 0)
+	_, cl, err := c.startCore(c.flags("whoami"), args, 0, 0)
 	if err != nil {
 		return err
 	}
@@ -322,7 +323,21 @@ func cmdWhoami(c *cmdCtx, args []string) error {
 	return c.emit(r, err, func() { printUser(c, r.JSON200) })
 }
 
-func deviceRows(ds []apigen.Device) [][]string {
+// coreDevice is the video API's admin view of a device in the core API's
+// shape, so both lists print the same.
+func coreDevice(d apigen.Device) coregen.Device {
+	out := coregen.Device{
+		ID: d.ID, Name: d.Name, Platform: coregen.DevicePlatform(d.Platform), AppVersion: d.AppVersion,
+		CreatedAt: d.CreatedAt, LastSeenAt: d.LastSeenAt, LastIP: d.LastIP, Current: d.Current, SignedIn: d.SignedIn,
+	}
+	if d.SignInMethod != nil {
+		m := coregen.SignInMethod(*d.SignInMethod)
+		out.SignInMethod = &m
+	}
+	return out
+}
+
+func deviceRows(ds []coregen.Device) [][]string {
 	var rows [][]string
 	for _, d := range ds {
 		cur := ""
@@ -343,7 +358,7 @@ var deviceHeader = []string{"ID", "NAME", "PLATFORM", "VERSION", "LAST SEEN", "I
 func cmdDevices(c *cmdCtx, args []string) error {
 	fs := c.flags("devices")
 	pg := pageFlags(fs)
-	pos, cl, err := c.start(fs, args, 0, 2)
+	pos, cl, err := c.startCore(fs, args, 0, 2)
 	if err != nil {
 		return err
 	}
@@ -355,8 +370,8 @@ func cmdDevices(c *cmdCtx, args []string) error {
 		return c.emit(r, err, func() { fmt.Fprintln(c.env.Stdout, "Device removed.") })
 	}
 	return listAll(c, pg, func(cur *string) (any, error) {
-		return cl.ListMyDevicesWithResponse(c.ctx, &apigen.ListMyDevicesParams{Cursor: cur, Limit: pg.limitPtr()})
-	}, func(ds []apigen.Device) { c.table(deviceHeader, deviceRows(ds)) })
+		return cl.ListMyDevicesWithResponse(c.ctx, &coregen.ListMyDevicesParams{Cursor: cur, Limit: pg.limitPtr()})
+	}, func(ds []coregen.Device) { c.table(deviceHeader, deviceRows(ds)) })
 }
 
 func cmdServer(c *cmdCtx, args []string) error {
@@ -367,8 +382,18 @@ func cmdServer(c *cmdCtx, args []string) error {
 	if len(pos) == 1 && pos[0] != "info" {
 		return usagef("usage: server [info]")
 	}
-	cl, err := c.anonClient()
+	cl, err := c.anonCoreClient()
 	if err != nil {
+		return err
+	}
+	// The download settings are the video API's; the rest is the core
+	// API's, which is what the --json output carries.
+	vcl, err := c.anonClient()
+	if err != nil {
+		return err
+	}
+	v, err := vcl.GetServerInfoWithResponse(c.ctx)
+	if err := check(v, err); err != nil {
 		return err
 	}
 	r, err := cl.GetServerInfoWithResponse(c.ctx)
@@ -377,7 +402,7 @@ func cmdServer(c *cmdCtx, args []string) error {
 		c.kv("name", i.Name, "version", i.Version, "api version", i.APIVersion,
 			"oidc sign-in", fmt.Sprint(i.SignIn.OIDC), "email sign-in", fmt.Sprint(i.SignIn.Email),
 			"passkey sign-in", fmt.Sprint(i.SignIn.Passkey), "setup required", fmt.Sprint(i.SetupRequired),
-			"downloads", downloadSettingsText(i.Downloads))
+			"downloads", downloadSettingsText(v.JSON200.Downloads))
 	})
 }
 
@@ -386,11 +411,11 @@ func cmdSetup(c *cmdCtx, args []string) error {
 	if err != nil || pos[0] != "claim" {
 		return usagef("usage: setup claim CODE")
 	}
-	cl, err := c.client()
+	cl, err := c.coreClient()
 	if err != nil {
 		return err
 	}
-	r, err := cl.ClaimSetupWithResponse(c.ctx, apigen.SetupClaimRequest{Code: pos[1]})
+	r, err := cl.ClaimSetupWithResponse(c.ctx, coregen.SetupClaimRequest{Code: pos[1]})
 	return c.emit(r, err, func() {
 		fmt.Fprintf(c.env.Stdout, "%s is now an admin.\n", r.JSON200.DisplayName)
 	})

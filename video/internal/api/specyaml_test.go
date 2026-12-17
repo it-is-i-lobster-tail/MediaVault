@@ -146,15 +146,27 @@ func scalar(s string) any {
 	return s
 }
 
-// spec is the parsed api/cuemarkd.yaml.
+// spec is the parsed api/cuemarkd.yaml, or the core API's core.yaml.
 type spec struct {
 	root    map[string]any
 	schemas map[string]any
+	base    string
+	// core is the core API's spec, which the video server also serves;
+	// set on the video spec only.
+	core *spec
 }
 
+// loadSpec reads the video API's spec, with the core API's alongside.
 func loadSpec(t testing.TB) *spec {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("..", "..", "api", "cuemarkd.yaml"))
+	s := readSpec(t, filepath.Join("..", "..", "api", "cuemarkd.yaml"), "/api/v1")
+	s.core = readSpec(t, filepath.Join("..", "..", "..", "core", "api", "core.yaml"), "/core/v1")
+	return s
+}
+
+func readSpec(t testing.TB, file, base string) *spec {
+	t.Helper()
+	b, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +176,15 @@ func loadSpec(t testing.TB) *spec {
 	}
 	root := v.(map[string]any)
 	comps := root["components"].(map[string]any)
-	return &spec{root: root, schemas: comps["schemas"].(map[string]any)}
+	return &spec{root: root, schemas: comps["schemas"].(map[string]any), base: base}
+}
+
+// forOp is the spec an operation belongs to.
+func (s *spec) forOp(op specOp) *spec {
+	if s.core != nil && strings.HasPrefix(op.path, s.core.base+"/") {
+		return s.core
+	}
+	return s
 }
 
 func asMap(v any) map[string]any {
@@ -189,13 +209,21 @@ func (s *spec) resolve(n map[string]any) map[string]any {
 		if ref == "" {
 			return n
 		}
-		cur := any(s.root)
-		for _, part := range strings.Split(strings.TrimPrefix(ref, "#/"), "/") {
-			cur = asMap(cur)[part]
+		n = s.lookup(s.root, ref)
+		if n == nil && s.core != nil {
+			// A schema only the core API has (TokenSet, User, ...).
+			n = s.lookup(s.core.root, ref)
 		}
-		n = asMap(cur)
 	}
 	return nil
+}
+
+func (s *spec) lookup(root map[string]any, ref string) map[string]any {
+	cur := any(root)
+	for _, part := range strings.Split(strings.TrimPrefix(ref, "#/"), "/") {
+		cur = asMap(cur)[part]
+	}
+	return asMap(cur)
 }
 
 // operation is one spec operation.
@@ -204,16 +232,29 @@ type specOp struct {
 	node             map[string]any
 }
 
-// operations lists every operation of the spec.
+// operations lists every operation of the spec, and of the core spec with
+// it. An id both have (getServerInfo) is the video API's, and the core
+// API's is listed as "core." + id.
 func (s *spec) operations() []specOp {
 	var out []specOp
+	ids := map[string]bool{}
 	for path, pn := range asMap(s.root["paths"]) {
 		for method, on := range asMap(pn) {
 			switch method {
 			case "get", "put", "post", "patch", "delete":
 				n := asMap(on)
-				out = append(out, specOp{id: asStr(n["operationId"]), method: strings.ToUpper(method), path: "/api/v1" + path, node: n})
+				id := asStr(n["operationId"])
+				ids[id] = true
+				out = append(out, specOp{id: id, method: strings.ToUpper(method), path: s.base + path, node: n})
 			}
+		}
+	}
+	if s.core != nil {
+		for _, op := range s.core.operations() {
+			if ids[op.id] {
+				op.id = "core." + op.id
+			}
+			out = append(out, op)
 		}
 	}
 	return out
@@ -221,6 +262,7 @@ func (s *spec) operations() []specOp {
 
 // responseSchema returns the JSON schema of a success response, or nil.
 func (s *spec) responseSchema(op specOp, status string) map[string]any {
+	s = s.forOp(op)
 	r := s.resolve(asMap(asMap(op.node["responses"])[status]))
 	c := asMap(asMap(r["content"])["application/json"])
 	if c == nil {

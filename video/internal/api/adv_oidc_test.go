@@ -29,7 +29,7 @@ func TestOIDCRedirectURIAllowlist(t *testing.T) {
 	_, challenge := oidctest.PKCE()
 	ok := []string{"http://127.0.0.1:53111/callback", "http://127.0.0.1:1/callback", "http://127.0.0.1:65535/callback", "http://127.0.0.1/callback"}
 	for _, u := range ok {
-		r := pc.call(e, "allowed "+u, "POST", "/api/v1/auth/oidc/start", "", startBody(u, "s", challenge), nil)
+		r := pc.call(e, "allowed "+u, "POST", "/core/v1/auth/oidc/start", "", startBody(u, "s", challenge), nil)
 		if r.status != 200 {
 			t.Errorf("%s: %d %s, want 200", u, r.status, r.body)
 		}
@@ -47,7 +47,7 @@ func TestOIDCRedirectURIAllowlist(t *testing.T) {
 		"http://127.0.0.1:1234/callback?redirect=http://evil.com", "http://127.0.0.1%2e.evil.com/callback", "http://127.0.0.1%00.evil.com/callback", "http://127.0.0.1.:1234/callback",
 	}
 	for _, u := range bad {
-		r := pc.call(e, "redirect "+truncate(u, 50), "POST", "/api/v1/auth/oidc/start", "", startBody(u, "s", challenge), nil)
+		r := pc.call(e, "redirect "+truncate(u, 50), "POST", "/core/v1/auth/oidc/start", "", startBody(u, "s", challenge), nil)
 		if r.status == 200 {
 			t.Errorf("redirect_uri %q was accepted", truncate(u, 80))
 			continue
@@ -58,7 +58,7 @@ func TestOIDCRedirectURIAllowlist(t *testing.T) {
 	}
 	// Challenge and state shapes.
 	for _, c := range []string{"", "short", strings.Repeat("a", 43) + "=", strings.Repeat("a", 44), strings.Repeat("!", 43), strings.Repeat("a", 5000)} {
-		r := pc.call(e, "challenge "+truncate(c, 20), "POST", "/api/v1/auth/oidc/start", "", startBody(clientRedirect, "s", c), nil)
+		r := pc.call(e, "challenge "+truncate(c, 20), "POST", "/core/v1/auth/oidc/start", "", startBody(clientRedirect, "s", c), nil)
 		if r.status == 200 && c != "" && len(c) == 43 {
 			continue
 		}
@@ -78,7 +78,7 @@ func TestOIDCCallbackPage(t *testing.T) {
 		"", "?state=" + marker, "?code=" + marker + "&state=" + marker, "?error=" + marker + "&state=" + marker, "?error=access_denied", "?state=%3Cscript%3Ealert(1)%3C/script%3E&code=%22%3E%3Csvg%20onload=alert(1)%3E",
 		"?state=" + strings.Repeat("a", 5000), "?state=a&state=b&code=c&code=d", "?error_description=" + marker + "&error=x&state=" + marker, "?state=%00",
 	} {
-		r := e.do("GET", "/api/v1/auth/oidc/callback"+q, "", nil)
+		r := e.do("GET", "/core/v1/auth/oidc/callback"+q, "", nil)
 		if q == "?state=a&state=b&code=c&code=d" {
 			// Duplicate parameters are refused by the generated binder.
 			if r.status != 400 {
@@ -116,7 +116,7 @@ func TestOIDCCallbackPage(t *testing.T) {
 	// A used state cannot be replayed.
 	_, challenge := oidctest.PKCE()
 	var st startResp
-	e.mustJSON(e.do("POST", "/api/v1/auth/oidc/start", "", startBody(clientRedirect, "cs", challenge)), 200, &st)
+	e.mustJSON(e.do("POST", "/core/v1/auth/oidc/start", "", startBody(clientRedirect, "cs", challenge)), 200, &st)
 	e.is.SetIdentity(map[string]any{"sub": "replay", "name": "R"})
 	cb, err := e.is.Authorize(st.AuthorizationURL)
 	if err != nil {
@@ -143,7 +143,7 @@ func TestOIDCErrorRedirects(t *testing.T) {
 	allowed := map[string]bool{"access_denied": true, "server_error": true, "temporarily_unavailable": true, "login_failed": true, "invalid_request": true, "unauthorized_client": true, "interaction_required": true}
 	for _, code := range []string{"access_denied", "server_error", "temporarily_unavailable", "invalid_scope", "<script>alert(1)</script>", "evil\r\nSet-Cookie: x=1", "https://evil.example/", strings.Repeat("e", 3000), "consent_required"} {
 		var st startResp
-		e.mustJSON(e.do("POST", "/api/v1/auth/oidc/start", "", startBody(clientRedirect, "cs", challenge)), 200, &st)
+		e.mustJSON(e.do("POST", "/core/v1/auth/oidc/start", "", startBody(clientRedirect, "cs", challenge)), 200, &st)
 		e.is.Deny(code)
 		cb, err := e.is.Authorize(st.AuthorizationURL)
 		if err != nil {
@@ -184,7 +184,7 @@ func TestOIDCExchange(t *testing.T) {
 	begin := func() (code, verifier string) {
 		v, c := oidctest.PKCE()
 		var st startResp
-		e.mustJSON(e.do("POST", "/api/v1/auth/oidc/start", "", startBody(clientRedirect, "cs", c)), 200, &st)
+		e.mustJSON(e.do("POST", "/core/v1/auth/oidc/start", "", startBody(clientRedirect, "cs", c)), 200, &st)
 		e.is.SetIdentity(map[string]any{"sub": "ex", "name": "Ex"})
 		cb, err := e.is.Authorize(st.AuthorizationURL)
 		if err != nil {
@@ -195,20 +195,20 @@ func TestOIDCExchange(t *testing.T) {
 		return loc.Query().Get("code"), v
 	}
 	code, v := begin()
-	if r := pc.call(e, "first", "POST", "/api/v1/auth/oidc/exchange", "", map[string]any{"code": code, "code_verifier": v}, nil); r.status != 200 {
+	if r := pc.call(e, "first", "POST", "/core/v1/auth/oidc/exchange", "", map[string]any{"code": code, "code_verifier": v}, nil); r.status != 200 {
 		t.Fatalf("exchange: %d %s", r.status, r.body)
 	}
-	r := pc.call(e, "replay", "POST", "/api/v1/auth/oidc/exchange", "", map[string]any{"code": code, "code_verifier": v}, nil)
+	r := pc.call(e, "replay", "POST", "/core/v1/auth/oidc/exchange", "", map[string]any{"code": code, "code_verifier": v}, nil)
 	if r.status != 400 {
 		t.Errorf("replayed exchange: %d, want 400", r.status)
 	}
 	code, v = begin()
 	other, _ := oidctest.PKCE()
-	r = pc.call(e, "wrong verifier", "POST", "/api/v1/auth/oidc/exchange", "", map[string]any{"code": code, "code_verifier": other}, nil)
+	r = pc.call(e, "wrong verifier", "POST", "/core/v1/auth/oidc/exchange", "", map[string]any{"code": code, "code_verifier": other}, nil)
 	if r.status != 400 {
 		t.Errorf("wrong verifier: %d, want 400", r.status)
 	}
-	r = pc.call(e, "right verifier after a wrong one", "POST", "/api/v1/auth/oidc/exchange", "", map[string]any{"code": code, "code_verifier": v}, nil)
+	r = pc.call(e, "right verifier after a wrong one", "POST", "/core/v1/auth/oidc/exchange", "", map[string]any{"code": code, "code_verifier": v}, nil)
 	if r.status == 200 {
 		t.Errorf("a login code survived a wrong verifier: it can be guessed at by anyone who saw the code")
 	}
@@ -216,7 +216,7 @@ func TestOIDCExchange(t *testing.T) {
 		{"code": "", "code_verifier": ""}, {"code": "x", "code_verifier": "y"}, {"code": strings.Repeat("a", 100000), "code_verifier": v}, {"code": code},
 		{"code_verifier": v}, {"code": 1, "code_verifier": 2}, {"code": nil, "code_verifier": nil},
 	} {
-		r := pc.call(e, "junk exchange", "POST", "/api/v1/auth/oidc/exchange", "", body, nil)
+		r := pc.call(e, "junk exchange", "POST", "/core/v1/auth/oidc/exchange", "", body, nil)
 		if r.status != 400 {
 			t.Errorf("junk exchange %v: %d", truncate(string(r.body), 40), r.status)
 		}
@@ -239,12 +239,12 @@ func TestRateLimitRecovery(t *testing.T) {
 	_, c := oidctest.PKCE()
 	var last result
 	for i := 0; i < 3; i++ {
-		last = pc.call(e, "start", "POST", "/api/v1/auth/oidc/start", "", startBody(clientRedirect, "s", c), nil)
+		last = pc.call(e, "start", "POST", "/core/v1/auth/oidc/start", "", startBody(clientRedirect, "s", c), nil)
 		if last.status != 200 {
 			t.Fatalf("start %d inside the burst: %d", i, last.status)
 		}
 	}
-	last = pc.call(e, "start over limit", "POST", "/api/v1/auth/oidc/start", "", startBody(clientRedirect, "s", c), nil)
+	last = pc.call(e, "start over limit", "POST", "/core/v1/auth/oidc/start", "", startBody(clientRedirect, "s", c), nil)
 	if last.status != 429 {
 		t.Fatalf("start over the burst: %d, want 429", last.status)
 	}
@@ -268,18 +268,18 @@ func TestRateLimitRecovery(t *testing.T) {
 	}
 	// Waiting less than advertised is still limited; waiting it out recovers.
 	clk.advance(time.Duration(secs-1) * time.Second / 2)
-	if r := e.do("POST", "/api/v1/auth/oidc/start", "", startBody(clientRedirect, "s", c)); r.status != 429 {
+	if r := e.do("POST", "/core/v1/auth/oidc/start", "", startBody(clientRedirect, "s", c)); r.status != 429 {
 		t.Errorf("half the wait: %d, want 429", r.status)
 	}
 	clk.advance(time.Duration(secs) * time.Second)
-	if r := e.do("POST", "/api/v1/auth/oidc/start", "", startBody(clientRedirect, "s", c)); r.status != 200 {
+	if r := e.do("POST", "/core/v1/auth/oidc/start", "", startBody(clientRedirect, "s", c)); r.status != 200 {
 		t.Errorf("after Retry-After: %d, want 200", r.status)
 	}
 	// The limiter sits in front of validation: junk bodies use up the budget.
 	for i := 0; i < 2; i++ {
-		e.do("POST", "/api/v1/auth/oidc/exchange", "", map[string]any{"code": "x", "code_verifier": "y"})
+		e.do("POST", "/core/v1/auth/oidc/exchange", "", map[string]any{"code": "x", "code_verifier": "y"})
 	}
-	if r := e.do("POST", "/api/v1/auth/oidc/exchange", "", map[string]any{"code": "x", "code_verifier": "y"}); r.status != 429 {
+	if r := e.do("POST", "/core/v1/auth/oidc/exchange", "", map[string]any{"code": "x", "code_verifier": "y"}); r.status != 429 {
 		t.Errorf("exchange over the burst: %d, want 429", r.status)
 	}
 	// Other routes are unaffected.

@@ -213,7 +213,7 @@ func TestIDORSweep(t *testing.T) {
 	}
 	lists := []string{
 		"/api/v1/items?limit=200&kind=movie&kind=series&kind=season&kind=episode&kind=video&kind=channel&kind=extra", "/api/v1/home", "/api/v1/libraries", "/api/v1/people?limit=200", "/api/v1/genres?limit=200", "/api/v1/studios?limit=200",
-		"/api/v1/search?q=a&limit=200", "/api/v1/search?q=the&limit=200", "/api/v1/search?q=%25&limit=200", "/api/v1/search?q=_&limit=200", "/api/v1/me/devices",
+		"/api/v1/search?q=a&limit=200", "/api/v1/search?q=the&limit=200", "/api/v1/search?q=%25&limit=200", "/api/v1/search?q=_&limit=200", "/core/v1/me/devices",
 	}
 	for _, u := range users {
 		hid, _ := hidden(u)
@@ -250,18 +250,18 @@ func TestIDORSweep(t *testing.T) {
 			ID string `json:"id"`
 		} `json:"items"`
 	}
-	e.mustJSON(e.do("GET", "/api/v1/me/devices", carol.AccessToken, nil), 200, &devs)
+	e.mustJSON(e.do("GET", "/core/v1/me/devices", carol.AccessToken, nil), 200, &devs)
 	if len(devs.Items) == 0 {
 		t.Fatal("carol has no device")
 	}
 	dev := devs.Items[0].ID
 	for _, tok := range []string{alice.AccessToken, bob.AccessToken} {
-		r := pc.call(e, "delete other's device", "DELETE", "/api/v1/me/devices/"+dev, tok, nil, nil)
+		r := pc.call(e, "delete other's device", "DELETE", "/core/v1/me/devices/"+dev, tok, nil, nil)
 		if r.status != 404 {
 			t.Errorf("DELETE /me/devices/%s by another user: %d, want 404", dev, r.status)
 		}
 	}
-	if r := e.do("GET", "/api/v1/me", carol.AccessToken, nil); r.status != 200 {
+	if r := e.do("GET", "/core/v1/me", carol.AccessToken, nil); r.status != 200 {
 		t.Errorf("carol was signed out by another user's DELETE: %d", r.status)
 	}
 	// Admin-only resources by id, as non-admins: forbidden, never a 404 that tells ids apart.

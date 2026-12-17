@@ -229,7 +229,10 @@ internal/
   playback/playbacktest/  in-process fake media worker for playback and api
                  tests
   events/        in-memory event hub and the SSE stream writer
-  api/           handlers implementing apigen's strict interface, middleware
+  api/           handlers implementing apigen's strict interface, mounted
+                 with the core API (sign-in, /me, devices, setup:
+                 core/authapi) on the core HTTP host (core/httpapi:
+                 middleware, route classes, problems)
   api/apigen/    generated
   ctl/           cuemarkdctl commands (uses apigen's client)
   backup/        `cuemarkd backup`: VACUUM INTO (in a private work directory),

@@ -1253,17 +1253,25 @@ func checkProgress(k *checker, args []string) error {
 	if !ok {
 		return usagef("unknown device profile %q", *prof)
 	}
-	me, err := k.cl.GetMeWithResponse(k.ctx)
+	ccl, err := k.coreClient()
+	if err != nil {
+		return err
+	}
+	me, err := ccl.GetMeWithResponse(k.ctx)
 	if err := check(me, err); err != nil {
 		k.fail("this profile: %v", err)
 		return nil
 	}
 	peer := k.peer(*peerName)
+	pccl, err := peer.coreClient()
+	if err != nil {
+		return err
+	}
 	pcl, err := peer.client()
 	if err != nil {
 		return err
 	}
-	pme, err := pcl.GetMeWithResponse(k.ctx)
+	pme, err := pccl.GetMeWithResponse(k.ctx)
 	if err := check(pme, err); err != nil {
 		k.fail("peer profile %q: %v", *peerName, err)
 		return nil

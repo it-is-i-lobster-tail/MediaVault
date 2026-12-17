@@ -121,7 +121,7 @@ jobs:
           go-version: ${{ steps.go.outputs.version }}
           check-latest: true
       - name: go generate
-        run: go generate ./...
+        run: go generate ./... ../core/...
       - name: sqlc generate
         run: |
           for f in internal/*/sqlc.yaml ../core/*/sqlc.yaml; do

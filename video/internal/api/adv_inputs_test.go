@@ -14,6 +14,7 @@ var pathParamRE = regexp.MustCompile(`\{([a-z_]+)\}`)
 // opParams returns the query parameters of an operation (name -> schema).
 func (s *spec) opParams(op specOp) (query map[string]map[string]any) {
 	query = map[string]map[string]any{}
+	s = s.forOp(op)
 	for _, p := range asList(op.node["parameters"]) {
 		pm := s.resolve(asMap(p))
 		if asStr(pm["in"]) == "query" {
@@ -25,6 +26,7 @@ func (s *spec) opParams(op specOp) (query map[string]map[string]any) {
 
 // bodySchema returns the JSON request body schema or nil.
 func (s *spec) bodySchema(op specOp) map[string]any {
+	s = s.forOp(op)
 	rb := s.resolve(asMap(op.node["requestBody"]))
 	c := asMap(asMap(rb["content"])["application/json"])
 	if c == nil {
@@ -95,7 +97,7 @@ func TestInputFuzzPathAndQuery(t *testing.T) {
 	}
 
 	for _, op := range ops {
-		if op.id == "signOut" || op.path == "/api/v1/auth/sign-out" {
+		if op.id == "signOut" || op.path == "/core/v1/auth/sign-out" {
 			continue
 		}
 		method := op.method
@@ -169,7 +171,7 @@ func TestPagingBounds(t *testing.T) {
 	}
 	lists := []struct{ path, tok string }{
 		{"/api/v1/items", alice.AccessToken}, {"/api/v1/libraries", alice.AccessToken}, {"/api/v1/people", alice.AccessToken}, {"/api/v1/genres", alice.AccessToken},
-		{"/api/v1/studios", alice.AccessToken}, {"/api/v1/search?q=a", alice.AccessToken}, {"/api/v1/me/devices", alice.AccessToken},
+		{"/api/v1/studios", alice.AccessToken}, {"/api/v1/search?q=a", alice.AccessToken}, {"/core/v1/me/devices", alice.AccessToken},
 		{"/api/v1/admin/users", admin.AccessToken}, {"/api/v1/admin/libraries", admin.AccessToken}, {"/api/v1/admin/scans", admin.AccessToken},
 		{"/api/v1/items/" + e.f.SeriesID + "/children", alice.AccessToken}, {"/api/v1/items/" + e.f.SeriesID + "/episodes", alice.AccessToken},
 	}
@@ -238,7 +240,7 @@ func TestInputFuzzBodies(t *testing.T) {
 		}
 	}
 	for _, op := range ops {
-		if op.path == "/api/v1/auth/sign-out" {
+		if op.path == "/core/v1/auth/sign-out" {
 			continue
 		}
 		sch := sp.bodySchema(op)
@@ -300,7 +302,7 @@ func TestUnknownFieldsPolicy(t *testing.T) {
 	var u struct {
 		IsAdmin bool `json:"is_admin"`
 	}
-	e.mustJSON(e.do("GET", "/api/v1/me", bob.AccessToken, nil), 200, &u)
+	e.mustJSON(e.do("GET", "/core/v1/me", bob.AccessToken, nil), 200, &u)
 	// Unknown-field "id"/"subject" in sign-in style bodies must not rewrite identity.
 	r = e.do("PATCH", "/api/v1/admin/users/"+e.f.BobID, admin.AccessToken, map[string]any{"id": missingID, "oidc_subject": "x"})
 	var after struct {

@@ -230,17 +230,17 @@ func TestX6NoSecretsInAnyOutput(t *testing.T) {
 func TestX6ServerTextIsFilteredInOutput(t *testing.T) {
 	f := newFake(t)
 	evil := "Ann\x1b]0;pwned\x07\x1b[2J\u0085\x00\rX"
-	f.mux.HandleFunc("POST /api/v1/auth/pair/lookup", f.authed(func(w http.ResponseWriter, r *http.Request) {
+	f.mux.HandleFunc("POST /core/v1/auth/pair/lookup", f.authed(func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"device_name": evil, "device_platform": "tvos", "app_version": evil, "requested_at": 1, "expires_at": 2})
 	}))
-	f.mux.HandleFunc("GET /api/v1/auth/passkeys", f.authed(func(w http.ResponseWriter, r *http.Request) {
+	f.mux.HandleFunc("GET /core/v1/auth/passkeys", f.authed(func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"items": []any{map[string]any{"id": "44444444-4444-4444-8444-444444444444", "name": evil, "created_at": 1,
 			"user_verified": true, "backup_eligible": false, "backup_state": false, "transports": []string{evil}}}, "next_cursor": nil})
 	}))
-	f.mux.HandleFunc("POST /api/v1/auth/pair/start", func(w http.ResponseWriter, r *http.Request) {
+	f.mux.HandleFunc("POST /core/v1/auth/pair/start", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"device_code": "dc-secret", "user_code": "AB" + evil, "expires_in_ms": 600000, "interval_ms": 1000})
 	})
-	f.mux.HandleFunc("POST /api/v1/auth/pair/poll", func(w http.ResponseWriter, r *http.Request) {
+	f.mux.HandleFunc("POST /core/v1/auth/pair/poll", func(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "Bad\x1b[31m", "bad "+evil, "invalid_request")
 	})
 	if r := f.run("login"); r.code != 0 {

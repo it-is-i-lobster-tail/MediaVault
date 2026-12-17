@@ -12,6 +12,7 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth/oidctest"
+	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api/apigen"
 )
@@ -38,13 +39,13 @@ func TestSignInFlow(t *testing.T) {
 		t.Fatalf("expiries %d %d", tok.AccessExpiresAt, tok.RefreshExpiresAt)
 	}
 
-	var me apigen.User
-	e.mustJSON(e.do("GET", "/api/v1/me", tok.AccessToken, nil), 200, &me)
+	var me coregen.User
+	e.mustJSON(e.do("GET", "/core/v1/me", tok.AccessToken, nil), 200, &me)
 	if me.ID != tok.User.ID {
 		t.Fatalf("me %+v", me)
 	}
 	var devs apigen.DevicePage
-	e.mustJSON(e.do("GET", "/api/v1/me/devices", tok.AccessToken, nil), 200, &devs)
+	e.mustJSON(e.do("GET", "/core/v1/me/devices", tok.AccessToken, nil), 200, &devs)
 	if len(devs.Items) != 1 || !devs.Items[0].Current || devs.Items[0].ID != tok.Device.ID {
 		t.Fatalf("devices %+v", devs)
 	}
@@ -54,43 +55,43 @@ func TestSignInFlow(t *testing.T) {
 	if again.Device.ID != tok.Device.ID {
 		t.Fatalf("device id changed: %s -> %s", tok.Device.ID, again.Device.ID)
 	}
-	e.problem(e.do("GET", "/api/v1/me", tok.AccessToken, nil), 401, "unauthenticated")
+	e.problem(e.do("GET", "/core/v1/me", tok.AccessToken, nil), 401, "unauthenticated")
 	tok = again
 
-	var next apigen.TokenSet
-	e.mustJSON(e.do("POST", "/api/v1/auth/refresh", "", map[string]string{"refresh_token": tok.RefreshToken}), 200, &next)
+	var next coregen.TokenSet
+	e.mustJSON(e.do("POST", "/core/v1/auth/refresh", "", map[string]string{"refresh_token": tok.RefreshToken}), 200, &next)
 	if next.RefreshToken == tok.RefreshToken || next.AccessToken == tok.AccessToken {
 		t.Fatal("refresh did not rotate")
 	}
-	e.mustJSON(e.do("GET", "/api/v1/me", next.AccessToken, nil), 200, nil)
+	e.mustJSON(e.do("GET", "/core/v1/me", next.AccessToken, nil), 200, nil)
 
 	// Presenting the rotated refresh token again ends the session.
-	e.problem(e.do("POST", "/api/v1/auth/refresh", "", map[string]string{"refresh_token": tok.RefreshToken}), 401, "session_revoked")
-	e.problem(e.do("GET", "/api/v1/me", next.AccessToken, nil), 401, "unauthenticated")
+	e.problem(e.do("POST", "/core/v1/auth/refresh", "", map[string]string{"refresh_token": tok.RefreshToken}), 401, "session_revoked")
+	e.problem(e.do("GET", "/core/v1/me", next.AccessToken, nil), 401, "unauthenticated")
 
 	fresh := e.signIn("sub-dana", "Dana", "")
-	if r := e.do("POST", "/api/v1/auth/sign-out", fresh.AccessToken, nil); r.status != 204 {
+	if r := e.do("POST", "/core/v1/auth/sign-out", fresh.AccessToken, nil); r.status != 204 {
 		t.Fatalf("sign-out: %d %s", r.status, r.body)
 	}
-	e.problem(e.do("GET", "/api/v1/me", fresh.AccessToken, nil), 401, "unauthenticated")
-	e.problem(e.do("POST", "/api/v1/auth/refresh", "", map[string]string{"refresh_token": fresh.RefreshToken}), 401, "unauthenticated")
+	e.problem(e.do("GET", "/core/v1/me", fresh.AccessToken, nil), 401, "unauthenticated")
+	e.problem(e.do("POST", "/core/v1/auth/refresh", "", map[string]string{"refresh_token": fresh.RefreshToken}), 401, "unauthenticated")
 }
 
 func TestSignInErrors(t *testing.T) {
 	e := newEnv(t, envOpts{limits: noLimits()})
 	_, challenge := oidctest.PKCE()
 	start := func(redirect string) result {
-		return e.do("POST", "/api/v1/auth/oidc/start", "", map[string]any{
+		return e.do("POST", "/core/v1/auth/oidc/start", "", map[string]any{
 			"redirect_uri": redirect, "state": "s", "code_challenge": challenge,
 			"device_name": "d", "device_platform": "cli",
 		})
 	}
 	e.problem(start("https://evil.example/callback"), 400, "redirect_not_allowed")
 	e.problem(start("http://127.0.0.1:1234/callback#x"), 400, "redirect_not_allowed")
-	e.problem(e.do("POST", "/api/v1/auth/oidc/exchange", "", map[string]string{"code": "nope", "code_verifier": strings.Repeat("v", 43)}), 400, "invalid_login_code")
+	e.problem(e.do("POST", "/core/v1/auth/oidc/exchange", "", map[string]string{"code": "nope", "code_verifier": strings.Repeat("v", 43)}), 400, "invalid_login_code")
 
 	// A callback with an unknown state is a static page, not a redirect.
-	r := e.do("GET", "/api/v1/auth/oidc/callback?state=zq7Probe&code=x", "", nil)
+	r := e.do("GET", "/core/v1/auth/oidc/callback?state=zq7Probe&code=x", "", nil)
 	if r.status != 400 || !strings.HasPrefix(r.header.Get("Content-Type"), "text/html") || r.header.Get("Location") != "" {
 		t.Fatalf("callback: %d %v %s", r.status, r.header, r.body)
 	}
@@ -109,10 +110,10 @@ func TestSetupClaim(t *testing.T) {
 	var replaced []string
 	e.auth.OnSetupCode(func(c string, _ time.Time) { replaced = append(replaced, c) })
 	tok := e.signIn("sub-erin", "Erin", "")
-	e.problem(e.do("POST", "/api/v1/setup/claim", tok.AccessToken, map[string]string{"code": "wrong"}), 403, "invalid_setup_code")
-	e.problem(e.do("POST", "/api/v1/setup/claim", tok.AccessToken, map[string]string{"code": strings.Repeat("x", 100)}), 403, "invalid_setup_code")
-	var me apigen.User
-	e.mustJSON(e.do("POST", "/api/v1/setup/claim", tok.AccessToken, map[string]string{"code": code}), 200, &me)
+	e.problem(e.do("POST", "/core/v1/setup/claim", tok.AccessToken, map[string]string{"code": "wrong"}), 403, "invalid_setup_code")
+	e.problem(e.do("POST", "/core/v1/setup/claim", tok.AccessToken, map[string]string{"code": strings.Repeat("x", 100)}), 403, "invalid_setup_code")
+	var me coregen.User
+	e.mustJSON(e.do("POST", "/core/v1/setup/claim", tok.AccessToken, map[string]string{"code": code}), 200, &me)
 	if !me.IsAdmin {
 		t.Fatal("not admin after claim")
 	}
@@ -121,7 +122,7 @@ func TestSetupClaim(t *testing.T) {
 	if info.SetupRequired {
 		t.Fatal("setup still required after claim")
 	}
-	e.problem(e.do("POST", "/api/v1/setup/claim", tok.AccessToken, map[string]string{"code": code}), 409, "admin_exists")
+	e.problem(e.do("POST", "/core/v1/setup/claim", tok.AccessToken, map[string]string{"code": code}), 409, "admin_exists")
 	e.mustJSON(e.do("GET", "/api/v1/admin/status", tok.AccessToken, nil), 200, nil)
 	_ = replaced
 }
@@ -135,7 +136,7 @@ func TestSetupClaimUserRateLimit(t *testing.T) {
 	tok := e.signIn("sub-fay", "Fay", "")
 	var last result
 	for range 10 {
-		last = e.do("POST", "/api/v1/setup/claim", tok.AccessToken, map[string]string{"code": "wrong"})
+		last = e.do("POST", "/core/v1/setup/claim", tok.AccessToken, map[string]string{"code": "wrong"})
 		if last.status == http.StatusTooManyRequests {
 			break
 		}
@@ -152,7 +153,7 @@ func TestRateLimitPerIP(t *testing.T) {
 	_, challenge := oidctest.PKCE()
 	var last result
 	for range 3 {
-		last = e.do("POST", "/api/v1/auth/oidc/start", "", map[string]any{
+		last = e.do("POST", "/core/v1/auth/oidc/start", "", map[string]any{
 			"redirect_uri": clientRedirect, "state": "s", "code_challenge": challenge,
 			"device_name": "d", "device_platform": "cli",
 		})
@@ -197,10 +198,10 @@ func TestProblemShapesAndHeaders(t *testing.T) {
 	e.problem(e.do("GET", "/api/v1/items?sort=bogus", alice.AccessToken, nil), 400, "invalid_request")
 	e.problem(e.do("GET", "/api/v1/items?cursor=garbage", alice.AccessToken, nil), 400, "invalid_cursor")
 	e.problem(e.do("GET", "/api/v1/search?q=", alice.AccessToken, nil), 400, "invalid_request")
-	e.problem(e.do("POST", "/api/v1/auth/refresh", "", "{not json"), 400, "invalid_request")
+	e.problem(e.do("POST", "/core/v1/auth/refresh", "", "{not json"), 400, "invalid_request")
 
 	big := `{"refresh_token":"` + strings.Repeat("a", 2<<20) + `"}`
-	e.problem(e.do("POST", "/api/v1/auth/refresh", "", big), 413, "body_too_large")
+	e.problem(e.do("POST", "/core/v1/auth/refresh", "", big), 413, "body_too_large")
 }
 
 func TestBrowse(t *testing.T) {

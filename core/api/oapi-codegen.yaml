@@ -1,0 +1,30 @@
+# Run from core/authapi via `go generate ./core/authapi/...`.
+package: coregen
+output: coregen/coregen.gen.go
+generate:
+  models: true
+  std-http-server: true
+  strict-server: true
+  client: true
+  # embedded-spec is off: it imports kin-openapi at runtime. The spec is
+  # embedded dependency-free by package core/api (spec.go).
+compatibility:
+  # Puts BearerAuthScopes on the request context for
+  # operations that need them, so middleware can tell public and signed-in
+  # operations apart straight from the spec.
+  enable-auth-scopes-on-context: true
+  # Enum constants carry their type's name (DevicePlatformCli), as the
+  # video API's do, so code using both reads the same.
+  always-prefix-enum-values: true
+output-options:
+  name-normalizer: ToCamelCaseWithInitialisms
+  additional-initialisms: [OIDC, SDH]
+  type-mapping:
+    string:
+      formats:
+        # IDs are TEXT in SQLite; keep them plain strings in Go.
+        uuid:
+          type: string
+        # premiered/ended are stored as 'YYYY-MM-DD' text.
+        date:
+          type: string
