@@ -490,10 +490,6 @@ album download at `flac` takes lossy tracks as their `original`.
   described above, live seek accuracy, first bytes on a two-hour source
   (about 40 ms from 0 and 100 ms from 1.5 h), and an end-to-end HTTP
   download and live stream.
-- `scripts/transcode-pilot.sh` (part of `make pilots`): the real API,
-  indexer and production ffmpeg over mTLS with a header-capable client
-  (`media/audiotranscode/pilot`), including a music leg (ladder, no upscale,
-  live seek, album download with bit-exact FLAC-in-MP4).
 - Contract (`audio/contracttest`): every representations, transcoded
   audio, downloads and admin transcodes/downloads operation through its
   success and error statuses, validated against `api/neptone.yaml`.
