@@ -1,4 +1,4 @@
-# cueMarkD chart values. Every CUEMARKD_* variable of both binaries is set
+# MediaVault chart values. Every CUEMARKD_* variable of both binaries is set
 # by the chart, either from a value here or derived (listen addresses, data
 # directory, media roots, worker URL, secret file paths). An empty value
 # means "the binary's own default" (see the README's configuration tables).
@@ -21,7 +21,7 @@ commonLabels: {}
 # start. A ConfigMap change rolls the pods by itself (checksum/config);
 # a Secret's does not. Set any new value here (e.g.
 # --set rolloutToken=$(date +%s)) to restart the server and worker pods
-# after rotating a Secret. Rendered as the cuemarkd/rollout-token pod
+# after rotating a Secret. Rendered as the mediavault/rollout-token pod
 # annotation.
 rolloutToken: ""
 
@@ -116,7 +116,7 @@ server:
     # CUEMARKD_SMTP_ADDR: host:port of the relay (smtp.example.com:587).
     addr: ""
     # CUEMARKD_SMTP_FROM: the sender, an RFC 5322 address
-    # ('cueMarkD <media@example.com>'); required with addr.
+    # ('MediaVault <media@example.com>'); required with addr.
     from: ""
     # CUEMARKD_SMTP_USERNAME for SMTP AUTH; goes with password.
     username: ""
@@ -230,7 +230,7 @@ worker:
     digest: ""
     pullPolicy: IfNotPresent
 
-  # One cuemarkd talks to the worker Service with ClientIP session affinity
+  # One mediavault talks to the worker Service with ClientIP session affinity
   # (an HLS job lives in one worker process), so extra replicas are warm
   # standbys, not extra capacity. With gpu.enabled each replica requests
   # its own GPU(s): more than one needs gpu.allowMultipleReplicas.
@@ -402,7 +402,7 @@ worker:
 #
 # mountBase is an absolute path without . or .. segments; no media mount
 # may be, contain or sit under the chart's own mounts (/data, /scratch,
-# /tmp, /backup, /run/secrets/cuemarkd, /etc/cuemarkd) or a system
+# /tmp, /backup, /run/secrets/mediavault, /etc/mediavault) or a system
 # directory (/proc, /sys, /dev, /etc, /usr, /bin, /sbin, /lib, /lib64,
 # /run, /var/run).
 media:
@@ -433,7 +433,7 @@ persistence:
 # Where the server keeps its database (CUEMARKD_DATABASE).
 #   sqlite:   a file in the data PVC (the default).
 #   postgres: an external PostgreSQL 18 database. The connection URL
-#             (postgres://user:password@host:5432/cuemarkd?sslmode=verify-full)
+#             (postgres://user:password@host:5432/mediavault?sslmode=verify-full)
 #             comes from an existing Secret, mounted as
 #             CUEMARKD_POSTGRES_URL_FILE into the server and the backup job.
 #             The database must exist; the server creates its tables in the
@@ -458,9 +458,9 @@ database:
     pqc: prefer
 
 # ---------------------------------------------------------------- backup
-# A CronJob running `cuemarkd backup --out /backup --keep N`. With
+# A CronJob running `mediavault backup --out /backup --keep N`. With
 # database.type postgres it writes a SQLite file from one consistent
-# snapshot of the database (`cuemarkd restore --from FILE` loads one into an
+# snapshot of the database (`mediavault restore --from FILE` loads one into an
 # empty database of either kind). It mounts the data PVC and is pinned to the server pod's node (pod affinity), since the
 # data PVC is ReadWriteOnce (a ReadWriteOncePod data claim makes the backup
 # job impossible). The server pod also carries the backup claim as an
@@ -544,7 +544,7 @@ networkPolicy:
   # backup job: by CIDR, and/or by NetworkPolicyPeer entries for an
   # in-cluster database, e.g.
   #  - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: db}}
-  #    podSelector: {matchLabels: {cnpg.io/cluster: cuemarkd}}
+  #    podSelector: {matchLabels: {cnpg.io/cluster: mediavault}}
   # One of the two is required with postgres (extraEgress covers only the
   # server, not the backup job).
   postgres:

@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "cuemarkd chart values",
+  "title": "mediavault chart values",
   "type": "object",
   "additionalProperties": false,
   "definitions": {
@@ -316,7 +316,7 @@
         "string",
         "integer"
       ],
-      "description": "any new value restarts the server and worker pods (pod annotation cuemarkd/rollout-token)"
+      "description": "any new value restarts the server and worker pods (pod annotation mediavault/rollout-token)"
     },
     "server": {
       "type": "object",

@@ -379,7 +379,7 @@ runs it as a separate program.
 
 ### Helm chart
 
-`deploy/chart/cuemarkd` installs the server (one replica, `Recreate`: SQLite
+`../core/deploy/chart/mediavault` installs the server (one replica, `Recreate`: SQLite
 has one writer, and the data claim is ReadWriteOnce with either database), the worker (a Deployment and a ClusterIP Service only the
 server may reach), their ConfigMaps, the data claim, network policies and,
 optionally, an Ingress and the backup CronJob. Every pod passes the
@@ -390,7 +390,7 @@ derived; secrets come only from existing Secrets, mounted as files.
 
 ```sh
 kubectl create secret generic cuemarkd-oidc --from-file=client-secret=./client-secret
-helm install cm deploy/chart/cuemarkd -n media \
+helm install cm ../core/deploy/chart/mediavault -n media \
   --set server.publicURL=https://media.example.com \
   --set server.oidc.issuer=https://id.example.com \
   --set server.oidc.clientID=cuemarkd \
@@ -399,7 +399,7 @@ helm install cm deploy/chart/cuemarkd -n media \
   --set media.roots[0].name=films --set media.roots[0].existingClaim=films \
   --set ingress.enabled=true --set ingress.host=media.example.com \
   --set 'server.trustedProxies={10.244.0.0/16}'   # the ingress controller's pods
-kubectl -n media logs deploy/cm-cuemarkd | grep setup_code   # first admin
+kubectl -n media logs deploy/cm-mediavault | grep setup_code   # first admin
 ```
 
 The main values (`values.yaml` documents all of them; `values.schema.json`
@@ -468,7 +468,7 @@ password from a Secret, and let the server reach the relay:
 
 ```sh
 kubectl create secret generic cuemarkd-smtp --from-file=password=./smtp-password
-helm upgrade cm deploy/chart/cuemarkd -n media --reuse-values \
+helm upgrade cm ../core/deploy/chart/mediavault -n media --reuse-values \
   --set server.smtp.addr=smtp.example.com:587 \
   --set 'server.smtp.from=cueMarkD <media@example.com>' \
   --set server.smtp.username=media@example.com \
@@ -573,7 +573,7 @@ data claim makes the backup job impossible (it can never mount it beside
 the server). The server pod carries the backup claim as an unused
 read-only volume, so the claim binds at install (`helm install --wait`
 works on storage that binds on first consumer) on the server's node. Run
-one now with `kubectl create job --from=cronjob/<release>-cuemarkd-backup
+one now with `kubectl create job --from=cronjob/<release>-mediavault-backup
 backup-now`. A backup that stops succeeding is silent: alert on the
 CronJob's last successful time (`status.lastSuccessfulTime`,
 kube-state-metrics' `kube_cronjob_status_last_successful_time`).
@@ -583,7 +583,7 @@ is the auth key (`auth.key`, the HMAC key of email and pairing codes):
 those codes live at most 10 minutes, so a restored server simply generates
 a new key and only codes still in flight stop working.
 
-Restore: stop the server (`kubectl scale deploy/<release>-cuemarkd
+Restore: stop the server (`kubectl scale deploy/<release>-mediavault
 --replicas=0`) and run `cuemarkd restore --from FILE` with the server's
 configuration. It checks the backup, loads it into the configured database
 (SQLite or Postgres, whichever the backup came from), migrates it to the
@@ -905,6 +905,6 @@ test/e2e                  end-to-end suite over the real binaries
 clients/swift             Swift package generated from the spec (CI build check)
 internal/backup           cuemarkd backup
 deploy/docker             the two images
-deploy/chart/cuemarkd     the Helm chart
+../core/deploy/chart/mediavault     the Helm chart
 deploy/test               render goldens, image smoke, kind cluster test, passkey test, tooling images
 ```

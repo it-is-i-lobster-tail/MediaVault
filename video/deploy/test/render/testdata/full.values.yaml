@@ -4,7 +4,7 @@ frontdoor:
   image:
     digest: sha256:3333333333333333333333333333333333333333333333333333333333333333
   tls:
-    existingSecret: cuemarkd-frontdoor-tls
+    existingSecret: mediavault-frontdoor-tls
     key: tls-bundle
   service:
     type: NodePort
@@ -28,9 +28,9 @@ server:
     - 192.168.10.5
   oidc:
     issuer: https://id.example.com
-    clientID: cuemarkd
+    clientID: mediavault
     clientSecret:
-      existingSecret: cuemarkd-oidc
+      existingSecret: mediavault-oidc
       key: secret
     scopes: [groups, offline_access]
     redirects:
@@ -40,20 +40,20 @@ server:
     groupsClaim: roles
     autoProvision: "false"
   urlSigningKey:
-    existingSecret: cuemarkd-url-key
+    existingSecret: mediavault-url-key
     key: key
   authKey:
-    existingSecret: cuemarkd-auth-key
+    existingSecret: mediavault-auth-key
     key: key
   caBundle:
     configMap: corp-ca
     key: root.pem
   smtp:
     addr: smtp.example.com:465
-    from: cueMarkD <media@example.com>
+    from: MediaVault <media@example.com>
     username: media@example.com
     password:
-      existingSecret: cuemarkd-smtp
+      existingSecret: mediavault-smtp
       key: pass
     tls: tls
     caBundle:
@@ -189,7 +189,7 @@ ingress:
   className: nginx
   host: media.example.com
   # A prefix: the apple-app-site-association path is routed on its own.
-  path: /cuemarkd
+  path: /mediavault
   tlsSecret: media-tls
   annotations:
     nginx.ingress.kubernetes.io/proxy-body-size: "0"

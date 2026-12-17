@@ -1,5 +1,5 @@
 apiVersion: v2
-name: cuemarkd
+name: mediavault
 description: The MediaVault server, its isolated media worker and the optional strict TLS front door, hardened for the restricted Pod Security Standard.
 type: application
 version: 0.1.0

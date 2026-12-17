@@ -1,8 +1,8 @@
 {{- $w := .Values.worker -}}
 {{- $gpu := $w.gpu -}}
 {{- $nvidia := eq (toString ($gpu.vendor | default "nvidia")) "nvidia" -}}
-{{- $containers := include "cuemarkd.workerContainers" . -}}
-{{- $volumes := include "cuemarkd.workerVolumes" . -}}
+{{- $containers := include "mediavault.workerContainers" . -}}
+{{- $volumes := include "mediavault.workerVolumes" . -}}
 {{- $nodeSelector := $w.nodeSelector | default dict -}}
 {{- $tolerations := $w.tolerations | default list -}}
 {{- if $gpu.enabled -}}
@@ -13,10 +13,10 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "cuemarkd.workerName" . | quote }}
+  name: {{ include "mediavault.workerName" . | quote }}
   namespace: {{ .Release.Namespace | quote }}
   labels:
-    {{- include "cuemarkd.labels" (dict "ctx" $ "component" "media") | nindent 4 }}
+    {{- include "mediavault.labels" (dict "ctx" $ "component" "media") | nindent 4 }}
 spec:
   replicas: {{ int $w.replicas }}
   {{- if $gpu.enabled }}
@@ -30,25 +30,25 @@ spec:
   revisionHistoryLimit: 5
   selector:
     matchLabels:
-      {{- include "cuemarkd.selectorLabels" (dict "ctx" $ "component" "media") | nindent 6 }}
+      {{- include "mediavault.selectorLabels" (dict "ctx" $ "component" "media") | nindent 6 }}
   template:
     metadata:
       labels:
-        {{- include "cuemarkd.labels" (dict "ctx" $ "component" "media") | nindent 8 }}
+        {{- include "mediavault.labels" (dict "ctx" $ "component" "media") | nindent 8 }}
         {{- with $w.podLabels }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/worker-configmap.yaml") . | sha256sum }}
-        {{- with include "cuemarkd.rolloutAnnotation" . }}
+        {{- with include "mediavault.rolloutAnnotation" . }}
         {{- . | nindent 8 }}
         {{- end }}
         {{- with $w.podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
     spec:
-      {{- include "cuemarkd.podSpec" (dict "ctx" $ "p" (dict
-            "serviceAccountName" (include "cuemarkd.workerName" .)
+      {{- include "mediavault.podSpec" (dict "ctx" $ "p" (dict
+            "serviceAccountName" (include "mediavault.workerName" .)
             "containers" $containers
             "volumes" $volumes
             "nodeSelector" $nodeSelector
@@ -58,23 +58,23 @@ spec:
             "supplementalGroups" (ternary ($gpu.supplementalGroups | default list) list (and $gpu.enabled (not $nvidia)))
             "priorityClassName" $w.priorityClassName
             "terminationGracePeriodSeconds" $w.terminationGracePeriodSeconds)) | nindent 6 }}
-{{- define "cuemarkd.workerContainers" -}}
+{{- define "mediavault.workerContainers" -}}
 {{- $w := .Values.worker -}}
 {{- $gpu := $w.gpu -}}
 {{- $nvidia := eq (toString ($gpu.vendor | default "nvidia")) "nvidia" -}}
 {{- $res := deepCopy ($w.resources | default dict) -}}
 {{- if $gpu.enabled -}}
 {{- $lim := $res.limits | default dict -}}
-{{- $_ := set $lim (include "cuemarkd.gpuResource" $gpu) (int $gpu.count) -}}
+{{- $_ := set $lim (include "mediavault.gpuResource" $gpu) (int $gpu.count) -}}
 {{- $_ := set $res "limits" $lim -}}
 {{- end -}}
 - name: cuemarkd-media
-  image: {{ include "cuemarkd.image" (dict "ctx" $ "image" $w.image "path" "worker.image") | quote }}
+  image: {{ include "mediavault.image" (dict "ctx" $ "image" $w.image "path" "worker.image") | quote }}
   imagePullPolicy: {{ $w.image.pullPolicy | quote }}
   envFrom:
     - configMapRef:
-        name: {{ include "cuemarkd.workerName" . | quote }}
-  {{- $mem := include "cuemarkd.gomemlimit" (dict "resources" $w.resources "path" "worker") }}
+        name: {{ include "mediavault.workerName" . | quote }}
+  {{- $mem := include "mediavault.gomemlimit" (dict "resources" $w.resources "path" "worker") }}
   {{- if or $mem (and $gpu.enabled $nvidia) }}
   env:
     {{- with $mem }}
@@ -116,15 +116,15 @@ spec:
   resources:
     {{- toYaml $res | nindent 4 }}
   securityContext:
-    {{- include "cuemarkd.containerSecurityContext" . | nindent 4 }}
+    {{- include "mediavault.containerSecurityContext" . | nindent 4 }}
   volumeMounts:
     - name: scratch
       mountPath: /scratch
     - name: tmp
       mountPath: /tmp
-    {{- include "cuemarkd.mediaMounts" . | replace "\n" "\n    " }}
+    {{- include "mediavault.mediaMounts" . | replace "\n" "\n    " }}
 {{- end -}}
-{{- define "cuemarkd.workerVolumes" -}}
+{{- define "mediavault.workerVolumes" -}}
 - name: scratch
   {{- if .Values.worker.scratch.existingClaim }}
   persistentVolumeClaim:
@@ -139,12 +139,12 @@ spec:
 - name: tmp
   emptyDir:
     sizeLimit: 256Mi
-{{- include "cuemarkd.mediaVolumes" . }}
+{{- include "mediavault.mediaVolumes" . }}
 {{- end -}}
 
 {{- /* The device plugin resource of worker.gpu: resourceName, else the
 vendor's usual one. */ -}}
-{{- define "cuemarkd.gpuResource" -}}
+{{- define "mediavault.gpuResource" -}}
 {{- $r := toString (.resourceName | default "") -}}
 {{- if not $r -}}
 {{- $r = get (dict "nvidia" "nvidia.com/gpu" "intel" "gpu.intel.com/i915" "amd" "amd.com/gpu") (toString (.vendor | default "nvidia")) -}}

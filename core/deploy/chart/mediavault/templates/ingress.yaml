@@ -3,10 +3,10 @@
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: {{ include "cuemarkd.fullname" . | quote }}
+  name: {{ include "mediavault.fullname" . | quote }}
   namespace: {{ .Release.Namespace | quote }}
   labels:
-    {{- include "cuemarkd.labels" (dict "ctx" $ "component" "server") | nindent 4 }}
+    {{- include "mediavault.labels" (dict "ctx" $ "component" "server") | nindent 4 }}
   {{- with $i.annotations }}
   annotations:
     {{- toYaml . | nindent 4 }}
@@ -29,7 +29,7 @@ spec:
             pathType: {{ $i.pathType | quote }}
             backend:
               service:
-                name: {{ include "cuemarkd.fullname" . | quote }}
+                name: {{ include "mediavault.fullname" . | quote }}
                 port:
                   name: http
           {{- /*
@@ -41,7 +41,7 @@ spec:
             pathType: Exact
             backend:
               service:
-                name: {{ include "cuemarkd.fullname" . | quote }}
+                name: {{ include "mediavault.fullname" . | quote }}
                 port:
                   name: http
           {{- end }}

@@ -248,7 +248,7 @@ tools/fixtures/  fixture library generator
 test/e2e/        end-to-end suite over the built binaries
 deploy/docker/   the worker image (cuemarkd-media with its ffmpeg); the server
                  image is core/deploy/docker (mediavault)
-deploy/chart/cuemarkd/  the Helm chart
+../core/deploy/chart/mediavault/  the Helm chart
 deploy/test/     render goldens, the docker smoke, the kind cluster test
                  (kind.sh), the passkey test under https://cuemarkd.test
                  (passkey.sh) and their test-only images and drivers
@@ -882,7 +882,7 @@ GPL, and
 each release publishes the source tarballs and the Dockerfile; everything
 static but glibc so the node's NVIDIA libraries load). The worker's
 start-up check is the authority on what that build must hold.
-The chart (`deploy/chart/cuemarkd`, self-contained, the pod spec in one
+The chart (`core/deploy/chart/mediavault`, self-contained, the pod spec in one
 named template) passes the restricted Pod Security Standard as shipped:
 one server replica with `Recreate` (SQLite has one writer), no
 service-account tokens, read-only roots, media roots mounted read-only

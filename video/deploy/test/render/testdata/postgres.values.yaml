@@ -3,7 +3,7 @@ database:
   type: postgres
   postgres:
     url:
-      existingSecret: cuemarkd-postgres
+      existingSecret: mediavault-postgres
       key: url
     pqc: require
 media:
@@ -22,5 +22,5 @@ networkPolicy:
             kubernetes.io/metadata.name: db
         podSelector:
           matchLabels:
-            cnpg.io/cluster: cuemarkd
+            cnpg.io/cluster: mediavault
     ports: [5432]

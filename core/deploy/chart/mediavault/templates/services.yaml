@@ -1,10 +1,10 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ include "cuemarkd.fullname" . | quote }}
+  name: {{ include "mediavault.fullname" . | quote }}
   namespace: {{ .Release.Namespace | quote }}
   labels:
-    {{- include "cuemarkd.labels" (dict "ctx" $ "component" "server") | nindent 4 }}
+    {{- include "mediavault.labels" (dict "ctx" $ "component" "server") | nindent 4 }}
   {{- with .Values.server.service.annotations }}
   annotations:
     {{- toYaml . | nindent 4 }}
@@ -12,7 +12,7 @@ metadata:
 spec:
   type: {{ .Values.server.service.type | quote }}
   selector:
-    {{- include "cuemarkd.selectorLabels" (dict "ctx" $ "component" "server") | nindent 4 }}
+    {{- include "mediavault.selectorLabels" (dict "ctx" $ "component" "server") | nindent 4 }}
   ports:
     - name: http
       port: {{ int .Values.server.service.port }}
@@ -25,10 +25,10 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ printf "%s-frontdoor" (include "cuemarkd.fullname" $) | quote }}
+  name: {{ printf "%s-frontdoor" (include "mediavault.fullname" $) | quote }}
   namespace: {{ $.Release.Namespace | quote }}
   labels:
-    {{- include "cuemarkd.labels" (dict "ctx" $ "component" "server") | nindent 4 }}
+    {{- include "mediavault.labels" (dict "ctx" $ "component" "server") | nindent 4 }}
   {{- with .service.annotations }}
   annotations:
     {{- toYaml . | nindent 4 }}
@@ -39,7 +39,7 @@ spec:
   externalTrafficPolicy: {{ .service.externalTrafficPolicy | quote }}
   {{- end }}
   selector:
-    {{- include "cuemarkd.selectorLabels" (dict "ctx" $ "component" "server") | nindent 4 }}
+    {{- include "mediavault.selectorLabels" (dict "ctx" $ "component" "server") | nindent 4 }}
   ports:
     - name: https
       port: {{ int .service.port }}
@@ -53,10 +53,10 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ include "cuemarkd.workerName" . | quote }}
+  name: {{ include "mediavault.workerName" . | quote }}
   namespace: {{ .Release.Namespace | quote }}
   labels:
-    {{- include "cuemarkd.labels" (dict "ctx" $ "component" "media") | nindent 4 }}
+    {{- include "mediavault.labels" (dict "ctx" $ "component" "media") | nindent 4 }}
 spec:
   type: ClusterIP
   sessionAffinity: ClientIP
@@ -64,7 +64,7 @@ spec:
     clientIP:
       timeoutSeconds: 86400
   selector:
-    {{- include "cuemarkd.selectorLabels" (dict "ctx" $ "component" "media") | nindent 4 }}
+    {{- include "mediavault.selectorLabels" (dict "ctx" $ "component" "media") | nindent 4 }}
   ports:
     - name: worker
       port: {{ int .Values.worker.port }}

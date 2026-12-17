@@ -9,7 +9,7 @@
 # The previous release is PREV_REF if set, else the newest v* tag, else HEAD
 # itself: until a release is tagged the schema is one file edited in place,
 # so no earlier commit's database can be upgraded. When its tree has the chart and the
-# image build (deploy/chart/cuemarkd, deploy/docker), it is installed as it
+# image build (core/deploy/chart/mediavault, video/deploy/docker), it is installed as it
 # was: its own chart and its own images, and step 4 upgrades both. When it
 # does not (main before phase 5), it is built with this branch's
 # deploy/docker and Makefile and installed with this branch's chart, so
@@ -78,7 +78,7 @@ resolve_prev() {
 		PREV_WHAT="$PREV_WHAT (${PREV_COMMIT:0:12} has no video service; using HEAD)"
 		PREV_COMMIT=$(git_ rev-parse HEAD)
 	fi
-	if git_ cat-file -e "$PREV_COMMIT:video/deploy/chart/cuemarkd/Chart.yaml" 2>/dev/null &&
+	if git_ cat-file -e "$PREV_COMMIT:core/deploy/chart/mediavault/Chart.yaml" 2>/dev/null &&
 		git_ cat-file -e "$PREV_COMMIT:video/deploy/docker" 2>/dev/null; then
 		PREV_MODE=release
 	else
@@ -146,7 +146,7 @@ CLUSTER=cuemarkd-test
 NODE=$CLUSTER-control-plane
 NS=cuemarkd
 REL=cm
-FULL=$REL-cuemarkd
+FULL=$REL-mediavault
 SERVER_IMAGE=${SERVER_IMAGE:-mediavault:kind}
 WORKER_IMAGE=${WORKER_IMAGE:-cuemarkd-media:kind}
 PREV_SERVER_IMAGE=${PREV_SERVER_IMAGE:-mediavault:kind-prev}
@@ -318,14 +318,14 @@ resolve_prev
 PREV_SHA=$PREV_COMMIT
 echo "current $SHA"
 prev_notes 2>&1
-PREV_CHART=deploy/chart/cuemarkd
+PREV_CHART=../core/deploy/chart/mediavault
 if [ "$PREV_MODE" = release ]; then
 	mkdir -p "$TMP/prev-chart"
-	git_ -C "$ROOT" archive "$PREV_COMMIT" video/deploy/chart/cuemarkd | tar -x -C "$TMP/prev-chart"
-	PREV_CHART=$TMP/prev-chart/video/deploy/chart/cuemarkd
+	git_ -C "$ROOT" archive "$PREV_COMMIT" core/deploy/chart/mediavault | tar -x -C "$TMP/prev-chart"
+	PREV_CHART=$TMP/prev-chart/core/deploy/chart/mediavault
 	# Both charts may carry the same version until a release bumps it, so
 	# helm history cannot show the chart changed: say how much did.
-	n=$(diff -rq "$PREV_CHART" deploy/chart/cuemarkd | wc -l || true)
+	n=$(diff -rq "$PREV_CHART" ../core/deploy/chart/mediavault | wc -l || true)
 	echo "charts: the previous release's (${PREV_COMMIT:0:12}) and the current one differ in $n files"
 fi
 if [ "${KIND_PREBUILT:-}" != 1 ]; then
@@ -530,7 +530,7 @@ if ! out=$(helm template "$REL" "$PREV_CHART" -n "$NS" -f "$TMP/values-base.yaml
 	fail "the previous release's chart ($PREV_WHAT) refuses values-base.yaml: move the values it lacks from the values-base.yaml heredoc to the values-current.yaml heredoc in deploy/test/kind.sh: $out"
 fi
 # shellcheck disable=SC2046
-if ! out=$(helm template "$REL" deploy/chart/cuemarkd -n "$NS" -f "$TMP/values-base.yaml" -f "$TMP/values-current.yaml" $(images "$SERVER_IMAGE" "$WORKER_IMAGE") 2>&1 >/dev/null); then
+if ! out=$(helm template "$REL" ../core/deploy/chart/mediavault -n "$NS" -f "$TMP/values-base.yaml" -f "$TMP/values-current.yaml" $(images "$SERVER_IMAGE" "$WORKER_IMAGE") 2>&1 >/dev/null); then
 	fail "the current chart refuses values-base.yaml plus values-current.yaml (heredocs in deploy/test/kind.sh): $out"
 fi
 # shellcheck disable=SC2046
@@ -546,7 +546,7 @@ for _ in $(seq 30); do
 	[ -n "$code" ] && break
 	sleep 1
 done
-[ -n "$code" ] || fail "cuemarkd logged no setup code"
+[ -n "$code" ] || fail "the server logged no setup code"
 DRIVER_POD_LABELS='{"app.kubernetes.io/name":"cuemarkd-kind-driver"}'
 CA_VOL='[{"name":"ca","configMap":{"name":"issuer-ca"}}]'
 CA_MOUNT='[{"name":"ca","mountPath":"/ca","readOnly":true}]'
@@ -564,7 +564,7 @@ else
 fi
 prev_notes 2>&1
 # shellcheck disable=SC2046
-helm upgrade "$REL" deploy/chart/cuemarkd -n "$NS" -f "$TMP/values-base.yaml" -f "$TMP/values-current.yaml" $(images "$SERVER_IMAGE" "$WORKER_IMAGE") --timeout 5m
+helm upgrade "$REL" ../core/deploy/chart/mediavault -n "$NS" -f "$TMP/values-base.yaml" -f "$TMP/values-current.yaml" $(images "$SERVER_IMAGE" "$WORKER_IMAGE") --timeout 5m
 wait_rollout
 SERVER_POD_2=$(server_pod)
 [ "$SERVER_POD_1" != "$SERVER_POD_2" ] || fail "the server pod was not replaced"
@@ -615,7 +615,7 @@ SRV_POD=$(kubectl get pod -n "$NS" "$(server_pod)" -o jsonpath='{.status.podIP}'
 WRK_SVC=$(kubectl get svc -n "$NS" "$FULL-media" -o jsonpath='{.spec.clusterIP}')
 WRK_POD=$(kubectl get pod -n "$NS" "$(worker_pod)" -o jsonpath='{.status.podIP}')
 echo "api $API_IP:443 ($API_EP), server $SRV_SVC:8080 ($SRV_POD), worker $WRK_SVC:8081 ($WRK_POD)"
-sel() { echo "{\"app.kubernetes.io/name\":\"cuemarkd\",\"app.kubernetes.io/instance\":\"$REL\",\"app.kubernetes.io/component\":\"$1\"}"; }
+sel() { echo "{\"app.kubernetes.io/name\":\"mediavault\",\"app.kubernetes.io/instance\":\"$REL\",\"app.kubernetes.io/component\":\"$1\"}"; }
 
 echo "-- a pod with the worker's labels reaches nothing"
 pod as-worker "$(sel media)" "$DRIVER" -- probe \

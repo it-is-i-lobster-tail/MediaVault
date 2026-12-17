@@ -1,13 +1,13 @@
 {{- $s := .Values.server -}}
-{{- $containers := include "cuemarkd.serverContainers" . -}}
-{{- $volumes := include "cuemarkd.serverVolumes" . -}}
+{{- $containers := include "mediavault.serverContainers" . -}}
+{{- $volumes := include "mediavault.serverVolumes" . -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "cuemarkd.fullname" . | quote }}
+  name: {{ include "mediavault.fullname" . | quote }}
   namespace: {{ .Release.Namespace | quote }}
   labels:
-    {{- include "cuemarkd.labels" (dict "ctx" $ "component" "server") | nindent 4 }}
+    {{- include "mediavault.labels" (dict "ctx" $ "component" "server") | nindent 4 }}
 spec:
   # SQLite has one writer: exactly one replica, and the old pod is gone
   # before the new one opens the database. With Postgres too: the data
@@ -19,25 +19,25 @@ spec:
   revisionHistoryLimit: 5
   selector:
     matchLabels:
-      {{- include "cuemarkd.selectorLabels" (dict "ctx" $ "component" "server") | nindent 6 }}
+      {{- include "mediavault.selectorLabels" (dict "ctx" $ "component" "server") | nindent 6 }}
   template:
     metadata:
       labels:
-        {{- include "cuemarkd.labels" (dict "ctx" $ "component" "server") | nindent 8 }}
+        {{- include "mediavault.labels" (dict "ctx" $ "component" "server") | nindent 8 }}
         {{- with $s.podLabels }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/server-configmap.yaml") . | sha256sum }}
-        {{- with include "cuemarkd.rolloutAnnotation" . }}
+        {{- with include "mediavault.rolloutAnnotation" . }}
         {{- . | nindent 8 }}
         {{- end }}
         {{- with $s.podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
     spec:
-      {{- include "cuemarkd.podSpec" (dict "ctx" $ "p" (dict
-            "serviceAccountName" (include "cuemarkd.fullname" .)
+      {{- include "mediavault.podSpec" (dict "ctx" $ "p" (dict
+            "serviceAccountName" (include "mediavault.fullname" .)
             "containers" $containers
             "volumes" $volumes
             "nodeSelector" $s.nodeSelector
@@ -45,16 +45,16 @@ spec:
             "affinity" $s.affinity
             "priorityClassName" $s.priorityClassName
             "terminationGracePeriodSeconds" $s.terminationGracePeriodSeconds)) | nindent 6 }}
-{{- define "cuemarkd.serverContainers" -}}
+{{- define "mediavault.serverContainers" -}}
 {{- $s := .Values.server -}}
-- name: cuemarkd
-  image: {{ include "cuemarkd.image" (dict "ctx" $ "image" $s.image "path" "server.image") | quote }}
+- name: mediavault
+  image: {{ include "mediavault.image" (dict "ctx" $ "image" $s.image "path" "server.image") | quote }}
   imagePullPolicy: {{ $s.image.pullPolicy | quote }}
   args: ["serve"]
   envFrom:
     - configMapRef:
-        name: {{ include "cuemarkd.fullname" . | quote }}
-  {{- with include "cuemarkd.serverGomemlimit" . }}
+        name: {{ include "mediavault.fullname" . | quote }}
+  {{- with include "mediavault.serverGomemlimit" . }}
   env:
     {{- . | nindent 4 }}
   {{- end }}
@@ -86,18 +86,18 @@ spec:
   resources:
     {{- toYaml $s.resources | nindent 4 }}
   securityContext:
-    {{- include "cuemarkd.containerSecurityContext" . | nindent 4 }}
+    {{- include "mediavault.containerSecurityContext" . | nindent 4 }}
   volumeMounts:
     - name: data
-      mountPath: {{ include "cuemarkd.dataMount" . | quote }}
+      mountPath: {{ include "mediavault.dataMount" . | quote }}
     - name: tmp
       mountPath: /tmp
-    {{- include "cuemarkd.mediaMounts" . | replace "\n" "\n    " }}
-    {{- include "cuemarkd.serverSecretMounts" . | replace "\n" "\n    " }}
+    {{- include "mediavault.mediaMounts" . | replace "\n" "\n    " }}
+    {{- include "mediavault.serverSecretMounts" . | replace "\n" "\n    " }}
 {{- with .Values.frontdoor }}
 {{- if .enabled }}
 - name: frontdoor
-  image: {{ include "cuemarkd.image" (dict "ctx" $ "image" .image "path" "frontdoor.image") | quote }}
+  image: {{ include "mediavault.image" (dict "ctx" $ "image" .image "path" "frontdoor.image") | quote }}
   imagePullPolicy: {{ .image.pullPolicy | quote }}
   env:
     - name: MV_FRONTDOOR_CERT
@@ -122,7 +122,7 @@ spec:
   resources:
     {{- toYaml .resources | nindent 4 }}
   securityContext:
-    {{- include "cuemarkd.containerSecurityContext" $ | nindent 4 }}
+    {{- include "mediavault.containerSecurityContext" $ | nindent 4 }}
   volumeMounts:
     - name: frontdoor-tls
       mountPath: /tls
@@ -130,15 +130,15 @@ spec:
 {{- end }}
 {{- end }}
 {{- end -}}
-{{- define "cuemarkd.serverVolumes" -}}
+{{- define "mediavault.serverVolumes" -}}
 - name: data
   persistentVolumeClaim:
-    claimName: {{ include "cuemarkd.dataClaim" . | quote }}
+    claimName: {{ include "mediavault.dataClaim" . | quote }}
 - name: tmp
   emptyDir:
     sizeLimit: 256Mi
-{{- include "cuemarkd.mediaVolumes" . }}
-{{- include "cuemarkd.serverSecretVolumes" . }}
+{{- include "mediavault.mediaVolumes" . }}
+{{- include "mediavault.serverSecretVolumes" . }}
 {{- if .Values.frontdoor.enabled }}
 - name: frontdoor-tls
   secret:
@@ -156,7 +156,7 @@ on the server's node, where the backup job runs.
 */}}
 - name: backup
   persistentVolumeClaim:
-    claimName: {{ include "cuemarkd.backupClaim" . | quote }}
+    claimName: {{ include "mediavault.backupClaim" . | quote }}
     readOnly: true
 {{- end }}
 {{- end -}}

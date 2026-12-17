@@ -5,7 +5,7 @@ line that names the value to fix. This file renders nothing.
 {{- $v := .Values -}}
 
 {{- /* Labels and annotations the chart owns. */ -}}
-{{- $reserved := splitList " " (include "cuemarkd.reservedLabels" .) -}}
+{{- $reserved := splitList " " (include "mediavault.reservedLabels" .) -}}
 {{- range $path, $labels := dict "commonLabels" $v.commonLabels "server.podLabels" $v.server.podLabels "worker.podLabels" $v.worker.podLabels -}}
 {{- range $k, $_ := $labels -}}
 {{- if has $k $reserved -}}
@@ -15,7 +15,7 @@ line that names the value to fix. This file renders nothing.
 {{- end -}}
 {{- range $path, $ann := dict "server.podAnnotations" $v.server.podAnnotations "worker.podAnnotations" $v.worker.podAnnotations -}}
 {{- range $k, $_ := $ann -}}
-{{- if has $k (list "checksum/config" "cuemarkd/rollout-token") -}}
+{{- if has $k (list "checksum/config" "mediavault/rollout-token") -}}
 {{- fail (printf "%s: %s is set by the chart (use rolloutToken to restart pods)" $path $k) -}}
 {{- end -}}
 {{- end -}}
@@ -29,7 +29,7 @@ line that names the value to fix. This file renders nothing.
 {{- if regexMatch "(^|/)\\.\\.?(/|$)" $base -}}
 {{- fail (printf "media.mountBase: %q must not contain . or .. segments" $base) -}}
 {{- end -}}
-{{- $reservedPaths := splitList " " (include "cuemarkd.reservedPaths" .) -}}
+{{- $reservedPaths := splitList " " (include "mediavault.reservedPaths" .) -}}
 {{- $hostForbidden := list "/run" "/var/run" "/var/lib" "/proc" "/sys" "/dev" "/etc" -}}
 {{- $seen := dict -}}
 {{- $claims := dict -}}
@@ -72,14 +72,14 @@ line that names the value to fix. This file renders nothing.
 {{- if and $r.subPath (or (hasPrefix "/" (toString $r.subPath)) (regexMatch "(^|/)\\.\\.(/|$)" (toString $r.subPath))) -}}
 {{- fail (printf "%s.subPath: %q must be relative and must not contain .." $at (toString $r.subPath)) -}}
 {{- end -}}
-{{- $mp := include "cuemarkd.mediaPath" (dict "ctx" $ "root" $r) -}}
+{{- $mp := include "mediavault.mediaPath" (dict "ctx" $ "root" $r) -}}
 {{- range $p := $reservedPaths -}}
 {{- if or (eq $mp $p) (hasPrefix (printf "%s/" $p) $mp) (hasPrefix (printf "%s/" $mp) $p) -}}
 {{- fail (printf "%s: its mount %s would be, hide or sit under %s (media.mountBase and the root name decide the mount)" $at $mp $p) -}}
 {{- end -}}
 {{- end -}}
 {{- if not $r.existingClaim -}}
-{{- $c := include "cuemarkd.mediaClaim" (dict "ctx" $ "root" $r) -}}
+{{- $c := include "mediavault.mediaClaim" (dict "ctx" $ "root" $r) -}}
 {{- if hasKey $claims $c -}}
 {{- fail (printf "%s: roots %q and %q would both be claim %s; rename one" $at (get $claims $c) $r.name $c) -}}
 {{- end -}}
@@ -89,11 +89,11 @@ line that names the value to fix. This file renders nothing.
 
 {{- /* Addresses: the server's trusted-proxy rules, then plain CIDRs. */ -}}
 {{- range $i, $p := $v.server.trustedProxies -}}
-{{- include "cuemarkd.checkIP" (dict "v" $p "path" (printf "server.trustedProxies[%d]" $i) "min4" 8 "min6" 16 "bare" true) -}}
+{{- include "mediavault.checkIP" (dict "v" $p "path" (printf "server.trustedProxies[%d]" $i) "min4" 8 "min6" 16 "bare" true) -}}
 {{- end -}}
 {{- range $name, $list := dict "networkPolicy.oidc.cidrs" $v.networkPolicy.oidc.cidrs "networkPolicy.smtp.cidrs" $v.networkPolicy.smtp.cidrs "networkPolicy.postgres.cidrs" $v.networkPolicy.postgres.cidrs "networkPolicy.dns.ipBlocks" $v.networkPolicy.dns.ipBlocks -}}
 {{- range $i, $c := $list -}}
-{{- include "cuemarkd.checkIP" (dict "v" $c "path" (printf "%s[%d]" $name $i) "min4" 0 "min6" 0 "bare" false) -}}
+{{- include "mediavault.checkIP" (dict "v" $c "path" (printf "%s[%d]" $name $i) "min4" 0 "min6" 0 "bare" false) -}}
 {{- end -}}
 {{- end -}}
 
@@ -113,7 +113,7 @@ line that names the value to fix. This file renders nothing.
 {{- $m := $v.server.smtp -}}
 {{- if $m.addr -}}
 {{- if not $m.from -}}
-{{- fail "server.smtp.from: required when server.smtp.addr is set (the sender of the sign-in codes, e.g. 'cueMarkD <media@example.com>')" -}}
+{{- fail "server.smtp.from: required when server.smtp.addr is set (the sender of the sign-in codes, e.g. 'MediaVault <media@example.com>')" -}}
 {{- end -}}
 {{- if not (regexMatch "^[^@\\s<>]+@[^@\\s<>]+$|<[^@\\s<>]+@[^@\\s<>]+>$" (toString $m.from)) -}}
 {{- fail (printf "server.smtp.from: %q is not an email address (name@example.com or 'Name <name@example.com>')" (toString $m.from)) -}}
@@ -165,29 +165,29 @@ line that names the value to fix. This file renders nothing.
 {{- end -}}
 {{- /* Watching and scheduled scans: the server's ranges. */ -}}
 {{- $wt := $v.server.watch -}}
-{{- with include "cuemarkd.str" $wt.pollInterval -}}
-{{- if lt (include "cuemarkd.durationSeconds" (dict "v" . "path" "server.watch.pollInterval") | float64) 1.0 -}}
+{{- with include "mediavault.str" $wt.pollInterval -}}
+{{- if lt (include "mediavault.durationSeconds" (dict "v" . "path" "server.watch.pollInterval") | float64) 1.0 -}}
 {{- fail (printf "server.watch.pollInterval: %q is below the server's minimum of 1s" .) -}}
 {{- end -}}
 {{- end -}}
-{{- with include "cuemarkd.str" $wt.quiet -}}
-{{- if gt (include "cuemarkd.durationSeconds" (dict "v" . "path" "server.watch.quiet") | float64) 3600.0 -}}
+{{- with include "mediavault.str" $wt.quiet -}}
+{{- if gt (include "mediavault.durationSeconds" (dict "v" . "path" "server.watch.quiet") | float64) 3600.0 -}}
 {{- fail (printf "server.watch.quiet: %q is over the server's maximum of 1h" .) -}}
 {{- end -}}
 {{- end -}}
-{{- with include "cuemarkd.str" $v.server.scanInterval -}}
-{{- $sec := include "cuemarkd.durationSeconds" (dict "v" . "path" "server.scanInterval") | float64 -}}
+{{- with include "mediavault.str" $v.server.scanInterval -}}
+{{- $sec := include "mediavault.durationSeconds" (dict "v" . "path" "server.scanInterval") | float64 -}}
 {{- if and (gt $sec 0.0) (lt $sec 60.0) -}}
 {{- fail (printf "server.scanInterval: %q: want 0 (off) or at least 1m" .) -}}
 {{- end -}}
 {{- end -}}
-{{- with include "cuemarkd.str" $v.server.scanMissingGrace -}}
-{{- if gt (include "cuemarkd.durationSeconds" (dict "v" . "path" "server.scanMissingGrace") | float64) 2592000.0 -}}
+{{- with include "mediavault.str" $v.server.scanMissingGrace -}}
+{{- if gt (include "mediavault.durationSeconds" (dict "v" . "path" "server.scanMissingGrace") | float64) 2592000.0 -}}
 {{- fail (printf "server.scanMissingGrace: %q is over the server's maximum of 720h" .) -}}
 {{- end -}}
 {{- end -}}
-{{- with include "cuemarkd.str" (dig "downloads" "lifetime" "" $v.server) -}}
-{{- $sec := include "cuemarkd.durationSeconds" (dict "v" . "path" "server.downloads.lifetime") | float64 -}}
+{{- with include "mediavault.str" (dig "downloads" "lifetime" "" $v.server) -}}
+{{- $sec := include "mediavault.durationSeconds" (dict "v" . "path" "server.downloads.lifetime") | float64 -}}
 {{- if or (lt $sec 3600.0) (gt $sec 31536000.0) -}}
 {{- fail (printf "server.downloads.lifetime: %q: want 1h to 8760h" .) -}}
 {{- end -}}
@@ -231,8 +231,8 @@ line that names the value to fix. This file renders nothing.
 {{- if eq (toString $w.scratch.medium) "Memory" -}}
 {{- $lim := dig "limits" "memory" nil ($w.resources | default dict) -}}
 {{- if not (kindIs "invalid" $lim) -}}
-{{- $s := include "cuemarkd.bytes" (dict "v" $w.scratch.sizeLimit "path" "worker.scratch.sizeLimit") | int64 -}}
-{{- $m := include "cuemarkd.bytes" (dict "v" $lim "path" "worker.resources.limits.memory") | int64 -}}
+{{- $s := include "mediavault.bytes" (dict "v" $w.scratch.sizeLimit "path" "worker.scratch.sizeLimit") | int64 -}}
+{{- $m := include "mediavault.bytes" (dict "v" $lim "path" "worker.resources.limits.memory") | int64 -}}
 {{- if gt $s $m -}}
 {{- fail (printf "worker.scratch.sizeLimit: a Memory scratch of %s counts against the memory limit of %s; it may not exceed it (the kubelet would kill the worker first)" (toString $w.scratch.sizeLimit) (toString $lim)) -}}
 {{- end -}}

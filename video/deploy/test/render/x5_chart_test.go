@@ -318,7 +318,7 @@ func TestX5GOMEMLIMIT(t *testing.T) {
 				}
 				return
 			}
-			for _, name := range []string{"cm-cuemarkd", "cm-cuemarkd-media"} {
+			for _, name := range []string{"cm-mediavault", "cm-mediavault-media"} {
 				dep := r.find("Deployment", name)
 				c := get(dep, "spec", "template", "spec", "containers", "0")
 				got, has := x5Env(c)["GOMEMLIMIT"]
@@ -375,7 +375,7 @@ func TestX5ScratchCaps(t *testing.T) {
 			if r.err != "" {
 				t.Fatal(r.err)
 			}
-			d := x5Config(r.render, "cm-cuemarkd-media")
+			d := x5Config(r.render, "cm-mediavault-media")
 			if d["CUEMARKD_MEDIA_HLS_TOTAL_SCRATCH_BYTES"] != strconv.FormatInt(tc.wantTotal, 10) ||
 				d["CUEMARKD_MEDIA_HLS_SCRATCH_BYTES"] != strconv.FormatInt(tc.wantPerJob, 10) ||
 				(tc.wantConc != "" && d["CUEMARKD_MEDIA_MAX_CONCURRENT"] != tc.wantConc) {
@@ -524,7 +524,7 @@ func TestX5RestrictedPSSEveryCombination(t *testing.T) {
 				}
 			}
 			// The server stays single-writer.
-			srv := r.find("Deployment", "cm-cuemarkd")
+			srv := r.find("Deployment", "cm-mediavault")
 			if get(srv, "spec", "replicas") != float64(1) || str(srv, "spec", "strategy", "type") != "Recreate" {
 				t.Errorf("server: replicas %v strategy %v", get(srv, "spec", "replicas"), str(srv, "spec", "strategy", "type"))
 			}
@@ -562,8 +562,8 @@ func TestX5WorkerStaysIsolated(t *testing.T) {
 				return
 			}
 			pods := x5PodSpecs(r.render)
-			wl := x5Labels(pods["cm-cuemarkd-media"], "metadata", "labels")
-			sl := x5Labels(pods["cm-cuemarkd"], "metadata", "labels")
+			wl := x5Labels(pods["cm-mediavault-media"], "metadata", "labels")
+			sl := x5Labels(pods["cm-mediavault"], "metadata", "labels")
 			pols := x5Policies(r.render, wl)
 			if len(pols) < 2 {
 				t.Fatalf("%d policies select the worker", len(pols))
@@ -590,8 +590,8 @@ func TestX5WorkerStaysIsolated(t *testing.T) {
 				}
 			}
 			// The backup job has no network either.
-			if r.find("CronJob", "cm-cuemarkd-backup") != nil {
-				bl := x5Labels(mapOf(r.find("CronJob", "cm-cuemarkd-backup"), "spec", "jobTemplate", "spec", "template"), "metadata", "labels")
+			if r.find("CronJob", "cm-mediavault-backup") != nil {
+				bl := x5Labels(mapOf(r.find("CronJob", "cm-mediavault-backup"), "spec", "jobTemplate", "spec", "template"), "metadata", "labels")
 				for _, np := range x5Policies(r.render, bl) {
 					if len(list(np, "spec", "egress")) > 0 || len(list(np, "spec", "ingress")) > 0 {
 						t.Errorf("backup job is allowed traffic by %s", str(np, "metadata", "name"))
@@ -609,8 +609,8 @@ func TestX5SelectorsConsistent(t *testing.T) {
 		set  []string
 		full string
 	}{
-		{"cm", x5Scenarios["everything"], "cm-cuemarkd"},
-		{"media-server", []string{"json:backup.enabled=true"}, "media-server-cuemarkd"},
+		{"cm", x5Scenarios["everything"], "cm-mediavault"},
+		{"media-server", []string{"json:backup.enabled=true"}, "media-server-mediavault"},
 		{"x", []string{"nameOverride=foo", "json:backup.enabled=true"}, "x-foo"},
 		{"cm", []string{"fullnameOverride=custom", "json:backup.enabled=true", "json:ingress.enabled=true", "ingress.host=a.b"}, "custom"},
 		{"a-very-long-release-name-for-testing-truncation", []string{"json:backup.enabled=true", "json:ingress.enabled=true", "ingress.host=a.b"}, ""},
@@ -772,7 +772,7 @@ func TestX5GPU(t *testing.T) {
 	if r.err != "" {
 		t.Fatal(r.err)
 	}
-	w := r.find("Deployment", "cm-cuemarkd-media")
+	w := r.find("Deployment", "cm-mediavault-media")
 	if get(w, "spec", "replicas") != float64(3) {
 		t.Errorf("replicas %v", get(w, "spec", "replicas"))
 	}
@@ -791,7 +791,7 @@ func TestX5GPU(t *testing.T) {
 	if env["NVIDIA_DRIVER_CAPABILITIES"] != "compute,video,utility" || env["GOMEMLIMIT"] != "1932735283" {
 		t.Errorf("env %v", env)
 	}
-	cfg := x5Config(r.render, "cm-cuemarkd-media")
+	cfg := x5Config(r.render, "cm-mediavault-media")
 	if cfg["CUEMARKD_MEDIA_HWACCEL"] != "nvidia" || cfg["CUEMARKD_MEDIA_MAX_GPU_TRANSCODES"] != "4" || cfg["CUEMARKD_MEDIA_NVENC_PRESET"] != "p4" {
 		t.Errorf("config %v", cfg)
 	}
@@ -811,16 +811,16 @@ func TestX5GPU(t *testing.T) {
 	if r.err != "" {
 		t.Fatal(r.err)
 	}
-	pod = mapOf(r.find("Deployment", "cm-cuemarkd-media"), "spec", "template", "spec")
+	pod = mapOf(r.find("Deployment", "cm-mediavault-media"), "spec", "template", "spec")
 	c = get(pod, "containers", "0")
-	cfg = x5Config(r.render, "cm-cuemarkd-media")
+	cfg = x5Config(r.render, "cm-mediavault-media")
 	if pod["runtimeClassName"] != nil || get(c, "resources", "limits", "nvidia.com/gpu") != nil || x5Env(c)["NVIDIA_DRIVER_CAPABILITIES"] != "" ||
 		cfg["CUEMARKD_MEDIA_HWACCEL"] != "none" || cfg["CUEMARKD_MEDIA_MAX_GPU_TRANSCODES"] != "" || cfg["CUEMARKD_MEDIA_NVENC_PRESET"] != "" ||
 		len(x5Labels(pod, "nodeSelector")) != 0 || len(list(pod, "tolerations")) != 0 {
 		t.Errorf("GPU settings leaked with gpu.enabled=false: %v %v", cfg, pod)
 	}
 	// The server never asks for a GPU or the runtime.
-	srv := mapOf(r.find("Deployment", "cm-cuemarkd"), "spec", "template", "spec")
+	srv := mapOf(r.find("Deployment", "cm-mediavault"), "spec", "template", "spec")
 	if srv["runtimeClassName"] != nil {
 		t.Error("server runtime class")
 	}
@@ -847,7 +847,7 @@ func TestX5GPUVendors(t *testing.T) {
 			if r.err != "" {
 				t.Fatal(r.err)
 			}
-			pod := mapOf(r.find("Deployment", "cm-cuemarkd-media"), "spec", "template", "spec")
+			pod := mapOf(r.find("Deployment", "cm-mediavault-media"), "spec", "template", "spec")
 			ctr := get(pod, "containers", "0")
 			if get(ctr, "resources", "limits", c.resource) != float64(1) || get(ctr, "resources", "limits", "nvidia.com/gpu") != nil {
 				t.Errorf("limits %v", get(ctr, "resources", "limits"))
@@ -858,7 +858,7 @@ func TestX5GPUVendors(t *testing.T) {
 			if g := list(pod, "securityContext", "supplementalGroups"); len(g) != 1 || g[0] != float64(992) {
 				t.Errorf("supplemental groups %v", g)
 			}
-			cfg := x5Config(r.render, "cm-cuemarkd-media")
+			cfg := x5Config(r.render, "cm-mediavault-media")
 			if cfg["CUEMARKD_MEDIA_HWACCEL"] != "vaapi" || cfg["CUEMARKD_MEDIA_VAAPI_DEVICE"] != "/dev/dri/renderD129" ||
 				cfg["CUEMARKD_MEDIA_NVENC_PRESET"] != "" || cfg["CUEMARKD_MEDIA_MAX_GPU_TRANSCODES"] != "5" {
 				t.Errorf("config %v", cfg)
@@ -874,8 +874,8 @@ func TestX5GPUVendors(t *testing.T) {
 		if r.err != "" {
 			t.Fatal(r.err)
 		}
-		pod := mapOf(r.find("Deployment", "cm-cuemarkd-media"), "spec", "template", "spec")
-		cfg := x5Config(r.render, "cm-cuemarkd-media")
+		pod := mapOf(r.find("Deployment", "cm-mediavault-media"), "spec", "template", "spec")
+		cfg := x5Config(r.render, "cm-mediavault-media")
 		if get(pod, "securityContext", "supplementalGroups") != nil || cfg["CUEMARKD_MEDIA_VAAPI_DEVICE"] != "" {
 			t.Errorf("%v: VA-API values leaked: %v %v", set, cfg, pod["securityContext"])
 		}
@@ -894,7 +894,7 @@ func TestX5ManyRootsAndMounts(t *testing.T) {
 	if r.err != "" {
 		t.Fatal(r.err)
 	}
-	for _, cm := range []string{"cm-cuemarkd", "cm-cuemarkd-media"} {
+	for _, cm := range []string{"cm-mediavault", "cm-mediavault-media"} {
 		d := x5Config(r.render, cm)
 		got, _ := d["CUEMARKD_MEDIA_ROOTS"].(string)
 		if got != strings.Join(want, ",") {
@@ -902,7 +902,7 @@ func TestX5ManyRootsAndMounts(t *testing.T) {
 		}
 	}
 	pods := x5PodSpecs(r.render)
-	for _, n := range []string{"cm-cuemarkd", "cm-cuemarkd-media"} {
+	for _, n := range []string{"cm-mediavault", "cm-mediavault-media"} {
 		mounts := map[string]bool{}
 		for _, m := range list(pods[n], "spec", "containers", "0", "volumeMounts") {
 			if strings.HasPrefix(str(m, "mountPath"), "/mnt/m/") {
@@ -929,8 +929,8 @@ func TestX5ManyRootsAndMounts(t *testing.T) {
 func TestX5MediaMountsDoNotShadowTheChartsOwn(t *testing.T) {
 	tb := newToolbox(t)
 	for _, tc := range []struct{ base, root string }{
-		{"/data", "cuemarkd"}, {"/scratch", "cuemarkd-media"}, {"/tmp", "x"}, {"/data", "films"}, {"/run/secrets/cuemarkd", "oidc"},
-		{"/etc/cuemarkd", "ca"}, {"/data/cuemarkd", "films"},
+		{"/data", "mediavault"}, {"/scratch", "cuemarkd-media"}, {"/tmp", "x"}, {"/data", "films"}, {"/run/secrets/mediavault", "oidc"},
+		{"/etc/mediavault", "ca"}, {"/data/mediavault", "films"},
 	} {
 		t.Run(tc.base+"/"+tc.root, func(t *testing.T) {
 			r := x5Run(t, tb, "cm", "media.mountBase="+tc.base, fmt.Sprintf(`json:media.roots=[{"name":"%s","existingClaim":"c"}]`, tc.root),
@@ -968,7 +968,7 @@ func TestX5Digests(t *testing.T) {
 	if r.err != "" {
 		t.Fatal(r.err)
 	}
-	for _, n := range []string{"cm-cuemarkd", "cm-cuemarkd-media"} {
+	for _, n := range []string{"cm-mediavault", "cm-mediavault-media"} {
 		img := str(get(r.find("Deployment", n), "spec", "template", "spec", "containers", "0"), "image")
 		if !strings.HasSuffix(img, "@"+dig) || strings.Contains(img, "ignored") || strings.Count(img, ":") != 1 {
 			t.Errorf("%s image %q", n, img)
@@ -982,14 +982,14 @@ func TestX5Digests(t *testing.T) {
 	// A repository that already carries a tag or digest next to a digest.
 	r = x5Run(t, tb, "cm", "server.image.repository=repo@"+dig, "server.image.digest="+dig)
 	if r.err == "" {
-		img := str(get(r.find("Deployment", "cm-cuemarkd"), "spec", "template", "spec", "containers", "0"), "image")
+		img := str(get(r.find("Deployment", "cm-mediavault"), "spec", "template", "spec", "containers", "0"), "image")
 		if strings.Count(img, "@") > 1 {
 			t.Errorf("image %q has two digests", img)
 		}
 	}
 	// With neither, the chart's appVersion; the backup job uses the server's image.
 	r = x5Run(t, tb, "cm", "json:backup.enabled=true", "server.image.digest="+dig)
-	b := str(get(r.find("CronJob", "cm-cuemarkd-backup"), "spec", "jobTemplate", "spec", "template", "spec", "containers", "0"), "image")
+	b := str(get(r.find("CronJob", "cm-mediavault-backup"), "spec", "jobTemplate", "spec", "template", "spec", "containers", "0"), "image")
 	if !strings.HasSuffix(b, "@"+dig) {
 		t.Errorf("backup image %q", b)
 	}
@@ -1067,13 +1067,13 @@ func TestX5StringsStayStrings(t *testing.T) {
 		val  string
 	}{
 		{"data claim", []string{"persistence.data.existingClaim=true"}, func(r render) any {
-			return get(r.find("Deployment", "cm-cuemarkd"), "spec", "template", "spec", "volumes", "0", "persistentVolumeClaim", "claimName")
+			return get(r.find("Deployment", "cm-mediavault"), "spec", "template", "spec", "volumes", "0", "persistentVolumeClaim", "claimName")
 		}, "true"},
 		{"media claim", []string{`json:media.roots=[{"name":"films","existingClaim":"123"}]`}, func(r render) any {
-			return get(r.find("Deployment", "cm-cuemarkd"), "spec", "template", "spec", "volumes", "2", "persistentVolumeClaim", "claimName")
+			return get(r.find("Deployment", "cm-mediavault"), "spec", "template", "spec", "volumes", "2", "persistentVolumeClaim", "claimName")
 		}, "123"},
 		{"sub path", []string{`json:media.roots=[{"name":"films","existingClaim":"c","subPath":"no"}]`}, func(r render) any {
-			return get(r.find("Deployment", "cm-cuemarkd"), "spec", "template", "spec", "containers", "0", "volumeMounts", "2", "subPath")
+			return get(r.find("Deployment", "cm-mediavault"), "spec", "template", "spec", "containers", "0", "volumeMounts", "2", "subPath")
 		}, "no"},
 		{"nfs path", []string{`json:media.roots=[{"name":"films","nfs":{"server":"nas","path":"/a #b"}}]`}, func(r render) any {
 			return get(r.all("PersistentVolume")[0], "spec", "nfs", "path")
@@ -1119,7 +1119,7 @@ func TestX5BackupJob(t *testing.T) {
 	if len(r.all("PersistentVolumeClaim")) != 2 {
 		t.Errorf("claims: %d (data and backup)", len(r.all("PersistentVolumeClaim")))
 	}
-	cj := r.find("CronJob", "cm-cuemarkd-backup")
+	cj := r.find("CronJob", "cm-mediavault-backup")
 	c := get(cj, "spec", "jobTemplate", "spec", "template", "spec", "containers", "0")
 	args := anyStrings(list(c, "args"))
 	if !slices.Equal(args, []string{"backup", "--out", "/backup", "--keep", "7"}) {
@@ -1130,7 +1130,7 @@ func TestX5BackupJob(t *testing.T) {
 	if n := len(r.all("PersistentVolumeClaim")); n != 0 {
 		t.Errorf("%d claims created for existing ones", n)
 	}
-	pod := x5PodSpecs(r.render)["cm-cuemarkd-backup"]
+	pod := x5PodSpecs(r.render)["cm-mediavault-backup"]
 	claims := map[string]bool{}
 	for _, v := range list(pod, "spec", "volumes") {
 		claims[str(v, "persistentVolumeClaim", "claimName")] = true
@@ -1139,12 +1139,12 @@ func TestX5BackupJob(t *testing.T) {
 		t.Errorf("claims %v", claims)
 	}
 	// And the server uses the same data claim the backup does.
-	sp := x5PodSpecs(r.render)["cm-cuemarkd"]
+	sp := x5PodSpecs(r.render)["cm-mediavault"]
 	if str(get(sp, "spec", "volumes", "0"), "persistentVolumeClaim", "claimName") != "dd" {
 		t.Error("server and backup disagree on the data claim")
 	}
 	// The data directory the backup reads is the one the server writes.
-	d := x5Config(r.render, "cm-cuemarkd")
+	d := x5Config(r.render, "cm-mediavault")
 	var mount string
 	for _, m := range list(get(sp, "spec", "containers", "0"), "volumeMounts") {
 		if str(m, "name") == "data" {
@@ -1317,7 +1317,7 @@ func withProxy(settings []string) []string {
 func TestServerGoMemLimit(t *testing.T) {
 	tb := newToolbox(t)
 	serverEnv := func(r x5Result) map[string]string {
-		return x5Env(get(r.find("Deployment", "cm-cuemarkd"), "spec", "template", "spec", "containers", "0"))
+		return x5Env(get(r.find("Deployment", "cm-mediavault"), "spec", "template", "spec", "containers", "0"))
 	}
 	r := x5Run(t, tb, "cm")
 	if r.err != "" {
@@ -1362,7 +1362,7 @@ func TestFrontDoor(t *testing.T) {
 	if r.err != "" {
 		t.Fatal(r.err)
 	}
-	spec := get(r.find("Deployment", "cm-cuemarkd"), "spec", "template", "spec")
+	spec := get(r.find("Deployment", "cm-mediavault"), "spec", "template", "spec")
 	fd := get(spec, "containers", "1")
 	if str(fd, "name") != "frontdoor" {
 		t.Fatalf("second container is %q, want frontdoor", str(fd, "name"))
@@ -1371,7 +1371,7 @@ func TestFrontDoor(t *testing.T) {
 	if env["MV_SERVER_ADDR"] != "127.0.0.1:8080" || env["MV_FRONTDOOR_CERT"] != "/tls/bundle.pem" {
 		t.Errorf("front door environment: %v", env)
 	}
-	svc := r.find("Service", "cm-cuemarkd-frontdoor")
+	svc := r.find("Service", "cm-mediavault-frontdoor")
 	if str(get(svc, "spec"), "type") != "LoadBalancer" || str(get(svc, "spec"), "externalTrafficPolicy") != "Local" {
 		t.Errorf("front door Service: %v", get(svc, "spec"))
 	}
@@ -1400,7 +1400,7 @@ func TestWorkerScratchClaim(t *testing.T) {
 		t.Fatal(r.err)
 	}
 	found := false
-	for _, v := range list(get(r.find("Deployment", "cm-cuemarkd-media"), "spec", "template", "spec"), "volumes") {
+	for _, v := range list(get(r.find("Deployment", "cm-mediavault-media"), "spec", "template", "spec"), "volumes") {
 		if str(v, "name") == "scratch" {
 			found = str(get(v, "persistentVolumeClaim"), "claimName") == "fast-scratch" && get(v, "emptyDir") == nil
 		}

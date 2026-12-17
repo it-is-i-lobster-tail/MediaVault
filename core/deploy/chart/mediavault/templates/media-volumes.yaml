@@ -6,7 +6,7 @@ Standard forbids nfs and hostPath volumes in a pod spec). A PV name may be
 */ -}}
 {{- range $r := .Values.media.roots }}
 {{- if or $r.nfs $r.hostPath }}
-{{- $claim := include "cuemarkd.mediaClaim" (dict "ctx" $ "root" $r) }}
+{{- $claim := include "mediavault.mediaClaim" (dict "ctx" $ "root" $r) }}
 {{- $pv := printf "%s-%s" $.Release.Namespace $claim }}
 ---
 apiVersion: v1
@@ -14,7 +14,7 @@ kind: PersistentVolume
 metadata:
   name: {{ $pv | quote }}
   labels:
-    {{- include "cuemarkd.labels" (dict "ctx" $ "component" "media") | nindent 4 }}
+    {{- include "mediavault.labels" (dict "ctx" $ "component" "media") | nindent 4 }}
 spec:
   capacity:
     storage: 1Gi
@@ -48,7 +48,7 @@ metadata:
   name: {{ $claim | quote }}
   namespace: {{ $.Release.Namespace | quote }}
   labels:
-    {{- include "cuemarkd.labels" (dict "ctx" $ "component" "media") | nindent 4 }}
+    {{- include "mediavault.labels" (dict "ctx" $ "component" "media") | nindent 4 }}
 spec:
   accessModes:
     - ReadOnlyMany

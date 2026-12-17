@@ -1,5 +1,5 @@
 ---
-# Source: cuemarkd/templates/networkpolicy.yaml
+# Source: mediavault/templates/networkpolicy.yaml
 # Default deny: every pod of the release (server, worker, backup job) gets
 # no traffic in or out beyond what the policies below allow. With
 # networkPolicy.enabled=false the server is left out of it (and has no
@@ -7,46 +7,46 @@
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: "cm-cuemarkd-default-deny"
+  name: "cm-mediavault-default-deny"
   namespace: "media"
   labels:
-    app.kubernetes.io/name: "cuemarkd"
+    app.kubernetes.io/name: "mediavault"
     app.kubernetes.io/instance: "cm"
     app.kubernetes.io/component: "server"
-    app.kubernetes.io/part-of: cuemarkd
+    app.kubernetes.io/part-of: mediavault
     app.kubernetes.io/version: "0.1.0"
     app.kubernetes.io/managed-by: "Helm"
-    helm.sh/chart: "cuemarkd-0.1.0"
+    helm.sh/chart: "mediavault-0.1.0"
 spec:
   podSelector:
     matchLabels:
-      app.kubernetes.io/name: "cuemarkd"
+      app.kubernetes.io/name: "mediavault"
       app.kubernetes.io/instance: "cm"
   policyTypes:
     - Ingress
     - Egress
 
 ---
-# Source: cuemarkd/templates/networkpolicy.yaml
+# Source: mediavault/templates/networkpolicy.yaml
 # The server: in from the ingress controller (and any extra peers); out to
 # the worker, DNS, the OIDC issuer, the SMTP relay and the Postgres server.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: "cm-cuemarkd"
+  name: "cm-mediavault"
   namespace: "media"
   labels:
-    app.kubernetes.io/name: "cuemarkd"
+    app.kubernetes.io/name: "mediavault"
     app.kubernetes.io/instance: "cm"
     app.kubernetes.io/component: "server"
-    app.kubernetes.io/part-of: cuemarkd
+    app.kubernetes.io/part-of: mediavault
     app.kubernetes.io/version: "0.1.0"
     app.kubernetes.io/managed-by: "Helm"
-    helm.sh/chart: "cuemarkd-0.1.0"
+    helm.sh/chart: "mediavault-0.1.0"
 spec:
   podSelector:
     matchLabels:
-      app.kubernetes.io/name: "cuemarkd"
+      app.kubernetes.io/name: "mediavault"
       app.kubernetes.io/instance: "cm"
       app.kubernetes.io/component: "server"
   policyTypes:
@@ -67,7 +67,7 @@ spec:
     - to:
         - podSelector:
             matchLabels:
-              app.kubernetes.io/name: "cuemarkd"
+              app.kubernetes.io/name: "mediavault"
               app.kubernetes.io/instance: "cm"
               app.kubernetes.io/component: "media"
       ports:
@@ -87,26 +87,26 @@ spec:
           protocol: TCP
 
 ---
-# Source: cuemarkd/templates/networkpolicy.yaml
+# Source: mediavault/templates/networkpolicy.yaml
 # The worker: in from the server's pods on the worker port only; no egress
 # rule at all, so nothing out (not DNS, not the API server, not the server).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: "cm-cuemarkd-media"
+  name: "cm-mediavault-media"
   namespace: "media"
   labels:
-    app.kubernetes.io/name: "cuemarkd"
+    app.kubernetes.io/name: "mediavault"
     app.kubernetes.io/instance: "cm"
     app.kubernetes.io/component: "media"
-    app.kubernetes.io/part-of: cuemarkd
+    app.kubernetes.io/part-of: mediavault
     app.kubernetes.io/version: "0.1.0"
     app.kubernetes.io/managed-by: "Helm"
-    helm.sh/chart: "cuemarkd-0.1.0"
+    helm.sh/chart: "mediavault-0.1.0"
 spec:
   podSelector:
     matchLabels:
-      app.kubernetes.io/name: "cuemarkd"
+      app.kubernetes.io/name: "mediavault"
       app.kubernetes.io/instance: "cm"
       app.kubernetes.io/component: "media"
   policyTypes:
@@ -116,7 +116,7 @@ spec:
     - from:
         - podSelector:
             matchLabels:
-              app.kubernetes.io/name: "cuemarkd"
+              app.kubernetes.io/name: "mediavault"
               app.kubernetes.io/instance: "cm"
               app.kubernetes.io/component: "server"
       ports:
@@ -125,68 +125,68 @@ spec:
   egress: []
 
 ---
-# Source: cuemarkd/templates/serviceaccounts.yaml
+# Source: mediavault/templates/serviceaccounts.yaml
 # Own service accounts with no role bindings and no token mounted.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: "cm-cuemarkd"
+  name: "cm-mediavault"
   namespace: "media"
   labels:
-    app.kubernetes.io/name: "cuemarkd"
+    app.kubernetes.io/name: "mediavault"
     app.kubernetes.io/instance: "cm"
     app.kubernetes.io/component: "server"
-    app.kubernetes.io/part-of: cuemarkd
+    app.kubernetes.io/part-of: mediavault
     app.kubernetes.io/version: "0.1.0"
     app.kubernetes.io/managed-by: "Helm"
-    helm.sh/chart: "cuemarkd-0.1.0"
+    helm.sh/chart: "mediavault-0.1.0"
 automountServiceAccountToken: false
 
 ---
-# Source: cuemarkd/templates/serviceaccounts.yaml
+# Source: mediavault/templates/serviceaccounts.yaml
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: "cm-cuemarkd-media"
+  name: "cm-mediavault-media"
   namespace: "media"
   labels:
-    app.kubernetes.io/name: "cuemarkd"
+    app.kubernetes.io/name: "mediavault"
     app.kubernetes.io/instance: "cm"
     app.kubernetes.io/component: "media"
-    app.kubernetes.io/part-of: cuemarkd
+    app.kubernetes.io/part-of: mediavault
     app.kubernetes.io/version: "0.1.0"
     app.kubernetes.io/managed-by: "Helm"
-    helm.sh/chart: "cuemarkd-0.1.0"
+    helm.sh/chart: "mediavault-0.1.0"
 automountServiceAccountToken: false
 
 ---
-# Source: cuemarkd/templates/server-configmap.yaml
+# Source: mediavault/templates/server-configmap.yaml
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: "cm-cuemarkd"
+  name: "cm-mediavault"
   namespace: "media"
   labels:
-    app.kubernetes.io/name: "cuemarkd"
+    app.kubernetes.io/name: "mediavault"
     app.kubernetes.io/instance: "cm"
     app.kubernetes.io/component: "server"
-    app.kubernetes.io/part-of: cuemarkd
+    app.kubernetes.io/part-of: mediavault
     app.kubernetes.io/version: "0.1.0"
     app.kubernetes.io/managed-by: "Helm"
-    helm.sh/chart: "cuemarkd-0.1.0"
-# Every CUEMARKD_* variable of `cuemarkd serve`. No secret values: the
+    helm.sh/chart: "mediavault-0.1.0"
+# Every CUEMARKD_* variable of `mediavault serve`. No secret values: the
 # secrets are files (the *_FILE paths below) mounted from existing Secrets.
 # An empty value is the server's default.
 data:
   CUEMARKD_LISTEN: ":8080"
-  CUEMARKD_DATA_DIR: "/data/cuemarkd"
+  CUEMARKD_DATA_DIR: "/data/mediavault"
   CUEMARKD_DATABASE: "sqlite"
   CUEMARKD_POSTGRES_URL_FILE: ""
   CUEMARKD_POSTGRES_PQC: ""
   CUEMARKD_MEDIA_ROOTS: "films=/media/films"
   CUEMARKD_PUBLIC_URL: ""
   CUEMARKD_SERVER_NAME: ""
-  CUEMARKD_WORKER_URL: "http://cm-cuemarkd-media.media.svc:8081"
+  CUEMARKD_WORKER_URL: "http://cm-mediavault-media.media.svc:8081"
   CUEMARKD_OIDC_ISSUER: ""
   CUEMARKD_OIDC_CLIENT_ID: ""
   CUEMARKD_OIDC_CLIENT_SECRET_FILE: ""
@@ -220,20 +220,20 @@ data:
   CUEMARKD_LOG_FORMAT: ""
 
 ---
-# Source: cuemarkd/templates/worker-configmap.yaml
+# Source: mediavault/templates/worker-configmap.yaml
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: "cm-cuemarkd-media"
+  name: "cm-mediavault-media"
   namespace: "media"
   labels:
-    app.kubernetes.io/name: "cuemarkd"
+    app.kubernetes.io/name: "mediavault"
     app.kubernetes.io/instance: "cm"
     app.kubernetes.io/component: "media"
-    app.kubernetes.io/part-of: cuemarkd
+    app.kubernetes.io/part-of: mediavault
     app.kubernetes.io/version: "0.1.0"
     app.kubernetes.io/managed-by: "Helm"
-    helm.sh/chart: "cuemarkd-0.1.0"
+    helm.sh/chart: "mediavault-0.1.0"
 # Every CUEMARKD_* variable of cuemarkd-media. The worker has no secrets.
 # An empty value is the worker's default.
 data:
@@ -265,20 +265,20 @@ data:
   CUEMARKD_FFPROBE: "/usr/local/bin/ffprobe"
 
 ---
-# Source: cuemarkd/templates/data-pvc.yaml
+# Source: mediavault/templates/data-pvc.yaml
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: "cm-cuemarkd-data"
+  name: "cm-mediavault-data"
   namespace: "media"
   labels:
-    app.kubernetes.io/name: "cuemarkd"
+    app.kubernetes.io/name: "mediavault"
     app.kubernetes.io/instance: "cm"
     app.kubernetes.io/component: "server"
-    app.kubernetes.io/part-of: cuemarkd
+    app.kubernetes.io/part-of: mediavault
     app.kubernetes.io/version: "0.1.0"
     app.kubernetes.io/managed-by: "Helm"
-    helm.sh/chart: "cuemarkd-0.1.0"
+    helm.sh/chart: "mediavault-0.1.0"
   annotations:
     helm.sh/resource-policy: keep
 spec:
@@ -289,24 +289,24 @@ spec:
       storage: "10Gi"
 
 ---
-# Source: cuemarkd/templates/services.yaml
+# Source: mediavault/templates/services.yaml
 apiVersion: v1
 kind: Service
 metadata:
-  name: "cm-cuemarkd"
+  name: "cm-mediavault"
   namespace: "media"
   labels:
-    app.kubernetes.io/name: "cuemarkd"
+    app.kubernetes.io/name: "mediavault"
     app.kubernetes.io/instance: "cm"
     app.kubernetes.io/component: "server"
-    app.kubernetes.io/part-of: cuemarkd
+    app.kubernetes.io/part-of: mediavault
     app.kubernetes.io/version: "0.1.0"
     app.kubernetes.io/managed-by: "Helm"
-    helm.sh/chart: "cuemarkd-0.1.0"
+    helm.sh/chart: "mediavault-0.1.0"
 spec:
   type: "ClusterIP"
   selector:
-    app.kubernetes.io/name: "cuemarkd"
+    app.kubernetes.io/name: "mediavault"
     app.kubernetes.io/instance: "cm"
     app.kubernetes.io/component: "server"
   ports:
@@ -316,22 +316,22 @@ spec:
       protocol: TCP
 
 ---
-# Source: cuemarkd/templates/services.yaml
+# Source: mediavault/templates/services.yaml
 # The worker, reachable from the server's pods only (NetworkPolicy). An HLS
 # job lives in one worker process, so the server sticks to one replica.
 apiVersion: v1
 kind: Service
 metadata:
-  name: "cm-cuemarkd-media"
+  name: "cm-mediavault-media"
   namespace: "media"
   labels:
-    app.kubernetes.io/name: "cuemarkd"
+    app.kubernetes.io/name: "mediavault"
     app.kubernetes.io/instance: "cm"
     app.kubernetes.io/component: "media"
-    app.kubernetes.io/part-of: cuemarkd
+    app.kubernetes.io/part-of: mediavault
     app.kubernetes.io/version: "0.1.0"
     app.kubernetes.io/managed-by: "Helm"
-    helm.sh/chart: "cuemarkd-0.1.0"
+    helm.sh/chart: "mediavault-0.1.0"
 spec:
   type: ClusterIP
   sessionAffinity: ClientIP
@@ -339,7 +339,7 @@ spec:
     clientIP:
       timeoutSeconds: 86400
   selector:
-    app.kubernetes.io/name: "cuemarkd"
+    app.kubernetes.io/name: "mediavault"
     app.kubernetes.io/instance: "cm"
     app.kubernetes.io/component: "media"
   ports:
@@ -349,20 +349,20 @@ spec:
       protocol: TCP
 
 ---
-# Source: cuemarkd/templates/server-deployment.yaml
+# Source: mediavault/templates/server-deployment.yaml
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: "cm-cuemarkd"
+  name: "cm-mediavault"
   namespace: "media"
   labels:
-    app.kubernetes.io/name: "cuemarkd"
+    app.kubernetes.io/name: "mediavault"
     app.kubernetes.io/instance: "cm"
     app.kubernetes.io/component: "server"
-    app.kubernetes.io/part-of: cuemarkd
+    app.kubernetes.io/part-of: mediavault
     app.kubernetes.io/version: "0.1.0"
     app.kubernetes.io/managed-by: "Helm"
-    helm.sh/chart: "cuemarkd-0.1.0"
+    helm.sh/chart: "mediavault-0.1.0"
 spec:
   # SQLite has one writer: exactly one replica, and the old pod is gone
   # before the new one opens the database. With Postgres too: the data
@@ -374,23 +374,23 @@ spec:
   revisionHistoryLimit: 5
   selector:
     matchLabels:
-      app.kubernetes.io/name: "cuemarkd"
+      app.kubernetes.io/name: "mediavault"
       app.kubernetes.io/instance: "cm"
       app.kubernetes.io/component: "server"
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: "cuemarkd"
+        app.kubernetes.io/name: "mediavault"
         app.kubernetes.io/instance: "cm"
         app.kubernetes.io/component: "server"
-        app.kubernetes.io/part-of: cuemarkd
+        app.kubernetes.io/part-of: mediavault
         app.kubernetes.io/version: "0.1.0"
         app.kubernetes.io/managed-by: "Helm"
-        helm.sh/chart: "cuemarkd-0.1.0"
+        helm.sh/chart: "mediavault-0.1.0"
       annotations:
-        checksum/config: ec421513ff36ecbe1a0cb44fe67b604d659a316f06b60a1fd36b965b5d23cbf4
+        checksum/config: d890fef0b866494d08398da35e59ac460f88abb58f0fa56bd4382e03acd4d5e1
     spec:
-      serviceAccountName: "cm-cuemarkd"
+      serviceAccountName: "cm-mediavault"
       automountServiceAccountToken: false
       enableServiceLinks: false
       terminationGracePeriodSeconds: 60
@@ -403,13 +403,13 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       containers:
-        - name: cuemarkd
+        - name: mediavault
           image: "ghcr.io/it-is-i-lobster-tail/mediavault:0.1.0"
           imagePullPolicy: "IfNotPresent"
           args: ["serve"]
           envFrom:
             - configMapRef:
-                name: "cm-cuemarkd"
+                name: "cm-mediavault"
           env:
             - name: GOMEMLIMIT
               value: "2147483648"
@@ -467,7 +467,7 @@ spec:
       volumes:
         - name: data
           persistentVolumeClaim:
-            claimName: "cm-cuemarkd-data"
+            claimName: "cm-mediavault-data"
         - name: tmp
           emptyDir:
             sizeLimit: 256Mi
@@ -476,20 +476,20 @@ spec:
             claimName: "films"
             readOnly: true
 ---
-# Source: cuemarkd/templates/worker-deployment.yaml
+# Source: mediavault/templates/worker-deployment.yaml
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: "cm-cuemarkd-media"
+  name: "cm-mediavault-media"
   namespace: "media"
   labels:
-    app.kubernetes.io/name: "cuemarkd"
+    app.kubernetes.io/name: "mediavault"
     app.kubernetes.io/instance: "cm"
     app.kubernetes.io/component: "media"
-    app.kubernetes.io/part-of: cuemarkd
+    app.kubernetes.io/part-of: mediavault
     app.kubernetes.io/version: "0.1.0"
     app.kubernetes.io/managed-by: "Helm"
-    helm.sh/chart: "cuemarkd-0.1.0"
+    helm.sh/chart: "mediavault-0.1.0"
 spec:
   replicas: 1
   # A GPU is a whole device: free it before the new pod asks for it.
@@ -501,23 +501,23 @@ spec:
   revisionHistoryLimit: 5
   selector:
     matchLabels:
-      app.kubernetes.io/name: "cuemarkd"
+      app.kubernetes.io/name: "mediavault"
       app.kubernetes.io/instance: "cm"
       app.kubernetes.io/component: "media"
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: "cuemarkd"
+        app.kubernetes.io/name: "mediavault"
         app.kubernetes.io/instance: "cm"
         app.kubernetes.io/component: "media"
-        app.kubernetes.io/part-of: cuemarkd
+        app.kubernetes.io/part-of: mediavault
         app.kubernetes.io/version: "0.1.0"
         app.kubernetes.io/managed-by: "Helm"
-        helm.sh/chart: "cuemarkd-0.1.0"
+        helm.sh/chart: "mediavault-0.1.0"
       annotations:
-        checksum/config: b69b3f947cb272b14f4aa9dc68a791671f257f89513e88287ea1045b4162d0b6
+        checksum/config: 8b1cd0c3221cd750384ab1e78e5e306001f1a97ece4f5e3006cce190f041e2a0
     spec:
-      serviceAccountName: "cm-cuemarkd-media"
+      serviceAccountName: "cm-mediavault-media"
       automountServiceAccountToken: false
       enableServiceLinks: false
       runtimeClassName: "nvidia"
@@ -542,7 +542,7 @@ spec:
           imagePullPolicy: "IfNotPresent"
           envFrom:
             - configMapRef:
-                name: "cm-cuemarkd-media"
+                name: "cm-mediavault-media"
           env:
             - name: GOMEMLIMIT
               value: "3865470566"
