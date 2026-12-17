@@ -2,6 +2,7 @@ package contracttest
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -269,7 +270,10 @@ func musicScenarios(s *suite, listener *audiocoretest.Caller) {
 	s.do(call{method: "GET", target: "/v1/me/home"}, 401)
 
 	// Search: one product per request. Music answers artists, albums,
-	// tracks, genres and playlists.
+	// tracks, genres and playlists, from an index the imports above feed.
+	if e := f.app.CatchUpSearch(context.Background()); e != nil {
+		t.Fatal(e)
+	}
 	res := s.do(call{cert: listener, method: "GET", target: "/v1/search?scope=music&q=ambient"}, 200).Body.String()
 	if !strings.Contains(res, `"kind":"genre"`) {
 		t.Errorf("genre search: %s", truncate(res))

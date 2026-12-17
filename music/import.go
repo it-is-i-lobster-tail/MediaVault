@@ -15,7 +15,6 @@ import (
 	"sort"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
 )
@@ -258,13 +257,25 @@ func (m *Module) importManifest(ctx context.Context, lib string, status *string)
 		if e != nil {
 			return e
 		}
+		searchBefore, e := takeSearchSnapshot(ctx, tx, lib)
+		if e != nil {
+			return e
+		}
 		if e = m.writePlan(ctx, tx, lib, p, kept, removed > 0); e != nil {
 			return e
 		}
 		if e = refreshAlbums(ctx, tx, lib); e != nil {
 			return e
 		}
-		if e = m.logChanges(ctx, tx, lib, mf.Generation, old, oldAlbums); e != nil {
+		rec := newSearchRecorder(tx)
+		if e = m.logChanges(ctx, tx, rec, lib, mf.Generation, old, oldAlbums); e != nil {
+			return e
+		}
+		searchAfter, e := takeSearchSnapshot(ctx, tx, lib)
+		if e != nil {
+			return e
+		}
+		if e = rec.recordSnapshotChanges(ctx, lib, searchBefore, searchAfter); e != nil {
 			return e
 		}
 		var now int
@@ -631,8 +642,10 @@ func fingerprints(ctx context.Context, tx *sql.Tx, q, lib string) (map[string]st
 
 // logChanges compares fingerprints before and after the write and appends a
 // change-feed entry for every changed track and album, and for the artists
-// and genres linked to them before or after.
-func (m *Module) logChanges(ctx context.Context, tx *sql.Tx, lib string, gen int64, old map[string]*oldTrack, oldAlbums map[string]string) error {
+// and genres linked to them before or after. Each changed track is also a
+// search change (albums, artists and genres are found by their search text,
+// see recordSnapshotChanges).
+func (m *Module) logChanges(ctx context.Context, tx *sql.Tx, rec *searchRecorder, lib string, gen int64, old map[string]*oldTrack, oldAlbums map[string]string) error {
 	now := time.Now().UnixNano()
 	newTracks, e := fingerprints(ctx, tx, trackFP, lib)
 	if e != nil {
@@ -648,7 +661,6 @@ func (m *Module) logChanges(ctx context.Context, tx *sql.Tx, lib string, gen int
 	}
 	// Artists and genres linked to a changed track, before or after.
 	artists, genres := map[string]bool{}, map[string]bool{}
-	var changedTracks []string
 	for _, id := range sortedKeys(newTracks) {
 		fp := newTracks[id]
 		if t := old[id]; t != nil {
@@ -662,11 +674,13 @@ func (m *Module) logChanges(ctx context.Context, tx *sql.Tx, lib string, gen int
 				genres[g] = true
 			}
 		}
-		changedTracks = append(changedTracks, id)
 		if _, e = tx.ExecContext(ctx, "UPDATE music_tracks SET fp=? WHERE id=?", fp, id); e != nil {
 			return e
 		}
 		if e = log("music_track", id); e != nil {
+			return e
+		}
+		if e = rec.add(ctx, "music_track", id); e != nil {
 			return e
 		}
 		for q, set := range map[string]map[string]bool{"SELECT artist_id FROM music_track_artists WHERE track_id=?": artists, "SELECT genre_id FROM music_track_genres WHERE track_id=?": genres} {
@@ -709,148 +723,6 @@ func (m *Module) logChanges(ctx context.Context, tx *sql.Tx, lib string, gen int
 	}
 	for _, g := range sortedKeys(genres) {
 		if e = log("genre", g); e != nil {
-			return e
-		}
-	}
-	return m.reindex(ctx, tx, changedTracks)
-}
-
-// searchIndex maintains music_search. On SQLite it goes through
-// music_search_rows, which maps (kind, id) to the FTS rowid: FTS5 cannot
-// index its UNINDEXED columns, so deleting "WHERE kind=? AND id=?" would
-// scan the whole table per row. On PostgreSQL music_search is an ordinary
-// table keyed by (kind, id), and a trigger computes its search terms.
-type searchIndex struct {
-	find, drop, unmap, add, mapRow *sql.Stmt
-}
-
-func newSearchIndex(ctx context.Context, tx *sql.Tx, dialect db.Dialect) (*searchIndex, error) {
-	s := &searchIndex{}
-	stmts := []struct {
-		st **sql.Stmt
-		q  string
-	}{{&s.find, "SELECT row FROM music_search_rows WHERE kind=? AND id=?"}, {&s.drop, "DELETE FROM music_search WHERE rowid=?"},
-		{&s.unmap, "DELETE FROM music_search_rows WHERE kind=? AND id=?"}, {&s.add, "INSERT INTO music_search(kind,id,name,extra) VALUES(?,?,?,?)"},
-		{&s.mapRow, "INSERT INTO music_search_rows VALUES(?,?,?)"}}
-	if dialect == db.Postgres {
-		stmts = stmts[:2]
-		stmts[0].st, stmts[0].q = &s.unmap, "DELETE FROM music_search WHERE kind=? AND id=?"
-		stmts[1].st, stmts[1].q = &s.add, "INSERT INTO music_search(kind,id,name,extra) VALUES(?,?,?,?)"
-	}
-	for _, x := range stmts {
-		st, e := tx.PrepareContext(ctx, x.q)
-		if e != nil {
-			s.Close()
-			return nil, e
-		}
-		*x.st = st
-	}
-	return s, nil
-}
-
-func (s *searchIndex) Close() {
-	for _, st := range []*sql.Stmt{s.find, s.drop, s.unmap, s.add, s.mapRow} {
-		if st != nil {
-			st.Close()
-		}
-	}
-}
-
-// set replaces the row of (kind, id); present=false only removes it.
-func (s *searchIndex) set(ctx context.Context, kind, id string, present bool, name, extra string) error {
-	if s.find == nil {
-		if _, e := s.unmap.ExecContext(ctx, kind, id); e != nil || !present {
-			return e
-		}
-		_, e := s.add.ExecContext(ctx, kind, id, name, extra)
-		return e
-	}
-	var row int64
-	switch e := s.find.QueryRowContext(ctx, kind, id).Scan(&row); {
-	case e == nil:
-		if _, e = s.drop.ExecContext(ctx, row); e != nil {
-			return e
-		}
-		if _, e = s.unmap.ExecContext(ctx, kind, id); e != nil {
-			return e
-		}
-	case !errors.Is(e, sql.ErrNoRows):
-		return e
-	}
-	if !present {
-		return nil
-	}
-	r, e := s.add.ExecContext(ctx, kind, id, name, extra)
-	if e != nil {
-		return e
-	}
-	if row, e = r.LastInsertId(); e != nil {
-		return e
-	}
-	_, e = s.mapRow.ExecContext(ctx, kind, id, row)
-	return e
-}
-
-// reindex refreshes the full-text rows of the changed tracks, their albums
-// and their artists.
-func (m *Module) reindex(ctx context.Context, tx *sql.Tx, tracks []string) error {
-	if len(tracks) == 0 {
-		return nil
-	}
-	ix, e := newSearchIndex(ctx, tx, db.DialectOf(m.app.Read()))
-	if e != nil {
-		return e
-	}
-	defer ix.Close()
-	trackRow, e := tx.PrepareContext(ctx, `SELECT t.title,t.album_id,al.title,t.available,coalesce((SELECT group_concat(a.name,' ') FROM music_track_artists ta JOIN music_artists a ON a.id=ta.artist_id WHERE ta.track_id=t.id),'')
- FROM music_tracks t JOIN music_albums al ON al.id=t.album_id WHERE t.id=?`)
-	if e != nil {
-		return e
-	}
-	defer trackRow.Close()
-	trackArtists, e := tx.PrepareContext(ctx, "SELECT artist_id FROM music_track_artists WHERE track_id=?")
-	if e != nil {
-		return e
-	}
-	defer trackArtists.Close()
-	albums, artists := map[string]bool{}, map[string]bool{}
-	for _, id := range tracks {
-		var title, album, albumTitle, names string
-		var available bool
-		if e := trackRow.QueryRowContext(ctx, id).Scan(&title, &album, &albumTitle, &available, &names); e != nil {
-			return e
-		}
-		albums[album] = true
-		if e := ix.set(ctx, "music_track", id, available, title, names+" "+albumTitle); e != nil {
-			return e
-		}
-		rows, e := trackArtists.QueryContext(ctx, id)
-		if e != nil {
-			return e
-		}
-		for rows.Next() {
-			var a string
-			_ = rows.Scan(&a)
-			artists[a] = true
-		}
-		rows.Close()
-	}
-	for _, id := range sortedKeys(albums) {
-		var title, artist, name string
-		if e := tx.QueryRowContext(ctx, "SELECT al.title,al.artist_id,a.name FROM music_albums al JOIN music_artists a ON a.id=al.artist_id WHERE al.id=?", id).Scan(&title, &artist, &name); e != nil {
-			return e
-		}
-		artists[artist] = true
-		if e := ix.set(ctx, "album", id, true, title, name); e != nil {
-			return e
-		}
-	}
-	for _, id := range sortedKeys(artists) {
-		var name string
-		if e := tx.QueryRowContext(ctx, "SELECT name FROM music_artists WHERE id=?", id).Scan(&name); e != nil {
-			return e
-		}
-		if e := ix.set(ctx, "artist", id, true, name, ""); e != nil {
 			return e
 		}
 	}

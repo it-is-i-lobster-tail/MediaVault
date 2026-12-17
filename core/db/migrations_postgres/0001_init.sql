@@ -711,17 +711,6 @@ CREATE TABLE music_ratings(account_id TEXT COLLATE "C" NOT NULL REFERENCES users
 CREATE TABLE music_queues(account_id TEXT COLLATE "C" PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,revision TEXT COLLATE "C" NOT NULL,state TEXT COLLATE "C" NOT NULL,updated_ns BIGINT NOT NULL,device_id TEXT COLLATE "C" NOT NULL);
 CREATE TABLE music_plays(account_id TEXT COLLATE "C" NOT NULL REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,play_id TEXT COLLATE "C" NOT NULL,track_id TEXT COLLATE "C" NOT NULL REFERENCES music_tracks DEFERRABLE,started_ns BIGINT NOT NULL,played_ms BIGINT NOT NULL,completed BIGINT NOT NULL,fingerprint TEXT COLLATE "C" NOT NULL,received_ns BIGINT NOT NULL,PRIMARY KEY(account_id,play_id));
 CREATE INDEX music_plays_recent ON music_plays(account_id,started_ns);
--- music_search is addressed by (kind, id) here; music_search_rows, which maps
--- those to FTS5 rowids on SQLite, stays empty.
-CREATE TABLE music_search(kind TEXT COLLATE "C" NOT NULL,id TEXT COLLATE "C" NOT NULL,name TEXT COLLATE "C" NOT NULL,extra TEXT COLLATE "C" NOT NULL,terms tsvector,PRIMARY KEY(kind,id));
-CREATE INDEX music_search_terms ON music_search USING gin (terms);
-CREATE FUNCTION music_search_terms() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN
- new.terms := mv_search_vector(new.name||' '||new.extra);
- RETURN new;
-END $$;
-CREATE TRIGGER music_search_terms BEFORE INSERT OR UPDATE ON music_search FOR EACH ROW EXECUTE FUNCTION music_search_terms();
-CREATE TABLE music_search_rows(kind TEXT COLLATE "C" NOT NULL,id TEXT COLLATE "C" NOT NULL,"row" BIGINT NOT NULL,PRIMARY KEY(kind,id));
 CREATE TABLE music_genre_stats(library_id TEXT COLLATE "C" NOT NULL,genre_id TEXT COLLATE "C" NOT NULL,album_count BIGINT NOT NULL,track_count BIGINT NOT NULL,PRIMARY KEY(library_id,genre_id));
 CREATE TABLE music_artist_stats(library_id TEXT COLLATE "C" NOT NULL,artist_id TEXT COLLATE "C" NOT NULL,album_count BIGINT NOT NULL,track_count BIGINT NOT NULL,
  artwork TEXT COLLATE "C" NOT NULL,artwork_year BIGINT NOT NULL,artwork_album TEXT COLLATE "C" NOT NULL,PRIMARY KEY(library_id,artist_id));

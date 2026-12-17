@@ -705,8 +705,6 @@ CREATE TABLE music_ratings(account_id TEXT NOT NULL REFERENCES users(id) ON DELE
 CREATE TABLE music_queues(account_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,revision TEXT NOT NULL,state TEXT NOT NULL,updated_ns INTEGER NOT NULL,device_id TEXT NOT NULL);
 CREATE TABLE music_plays(account_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,play_id TEXT NOT NULL,track_id TEXT NOT NULL REFERENCES music_tracks,started_ns INTEGER NOT NULL,played_ms INTEGER NOT NULL,completed INTEGER NOT NULL,fingerprint TEXT NOT NULL,received_ns INTEGER NOT NULL,PRIMARY KEY(account_id,play_id));
 CREATE INDEX music_plays_recent ON music_plays(account_id,started_ns);
-CREATE VIRTUAL TABLE music_search USING fts5(kind,id UNINDEXED,name,extra,tokenize='unicode61',prefix='1 2 3');
-CREATE TABLE music_search_rows(kind TEXT NOT NULL,id TEXT NOT NULL,row INTEGER NOT NULL,PRIMARY KEY(kind,id)) WITHOUT ROWID;
 CREATE TABLE music_genre_stats(library_id TEXT NOT NULL,genre_id TEXT NOT NULL,album_count INTEGER NOT NULL,track_count INTEGER NOT NULL,PRIMARY KEY(library_id,genre_id)) WITHOUT ROWID;
 CREATE TABLE music_artist_stats(library_id TEXT NOT NULL,artist_id TEXT NOT NULL,album_count INTEGER NOT NULL,track_count INTEGER NOT NULL,
  artwork TEXT NOT NULL,artwork_year INTEGER NOT NULL,artwork_album TEXT NOT NULL,PRIMARY KEY(library_id,artist_id)) WITHOUT ROWID;

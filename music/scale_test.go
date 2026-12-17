@@ -19,7 +19,9 @@ import (
 // TestImportScale imports a generated library, re-imports a changed
 // manifest and times the hot read paths. NEPTONE_SCALE sets the track count
 // (default 2000; `make test-scale` uses 50000). NEPTONE_SCALE_PLANS=1 logs
-// EXPLAIN QUERY PLAN of every list, sort, search, genre and sync query.
+// EXPLAIN QUERY PLAN of every list, sort, genre and sync query (search is
+// the in-memory index; its documents' load is the "search docs" plans).
+// Import times exclude the index catching up, which is logged apart.
 //
 // Always checked: import cost grows linearly. The per-track time of the
 // first import and of the changed re-import at n tracks must stay within
@@ -163,9 +165,7 @@ func scaleImport(t *testing.T, n int) (l *lib, first, again time.Duration) {
 			Number: i%10 + 1, Year: 1960 + album%60, Genres: []string{genres[album%len(genres)]},
 		})
 	}
-	start := time.Now()
-	l.mustPublish()
-	first = time.Since(start)
+	first = timedImport(t, l, "first ")
 
 	// 10% retagged, 1% moved, 1% removed.
 	for i := 0; i < n; i += 10 {
@@ -181,10 +181,28 @@ func scaleImport(t *testing.T, n int) (l *lib, first, again time.Duration) {
 	for i := 7; i < n; i += 100 {
 		l.remove(fmt.Sprintf("Artist %04d/Album %05d/%02d Track %06d.mp3", i/50, i/10, i%10+1, i))
 	}
-	start = time.Now()
-	l.mustPublish()
-	again = time.Since(start)
+	again = timedImport(t, l, "changed re-")
 	return l, first, again
+}
+
+// timedImport times one import (which records one search change per
+// changed document in its transaction, no index rows) and logs, apart,
+// how long the in-memory index then takes to apply those changes.
+func timedImport(t *testing.T, l *lib, what string) time.Duration {
+	t.Helper()
+	start := time.Now()
+	if e := l.importManifest(); e != nil {
+		t.Fatal(e)
+	}
+	d := time.Since(start)
+	var changes int
+	if e := l.f.App.Read().QueryRow("SELECT count(*) FROM search_changes WHERE index_name='music'").Scan(&changes); e != nil {
+		t.Fatal(e)
+	}
+	start = time.Now()
+	l.catchUp()
+	t.Logf("%d tracks: %simport %v; search index caught up in %v (%d change rows so far)", len(l.files), what, d, time.Since(start), changes)
+	return d
 }
 
 // logPlans prints the query plan of each catalog query shape.
@@ -213,9 +231,9 @@ func logPlans(t *testing.T, l *lib) {
 		"artists name":               "SELECT a.id FROM music_artists a WHERE " + visibleArtist + " ORDER BY lower(a.sort_name) ASC,a.id ASC LIMIT 51",
 		"artists rows":               "SELECT " + artistCols + " FROM music_artists a WHERE " + visibleArtist + " AND a.id IN ('a','b')",
 		"genres":                     "SELECT * FROM (" + genreRows + ") ge WHERE tracks>0 ORDER BY lower(ge.name) ASC,ge.id ASC LIMIT 201",
-		"search":                     "SELECT id FROM music_search WHERE music_search MATCH 'kind:\"album\" AND {name extra}:\"a\"*' LIMIT 200",
-		"search ranked":              "SELECT id FROM music_search WHERE music_search MATCH 'kind:\"music_track\" AND {name extra}:\"trac\"*' ORDER BY rank LIMIT 200",
-		"search rows":                "SELECT row FROM music_search_rows WHERE kind='music_track' AND id='x'",
+		"search docs tracks":         searchQueries["music_track"] + " AND t.id IN ('a','b')",
+		"search docs artists":        searchQueries["artist"] + " AND s.artist_id IN ('a','b')",
+		"search snapshot albums":     searchQueries["album"] + " AND al.library_id='demo'",
 		"sync tracks":                "SELECT t.id FROM music_tracks t WHERE t.library_id='demo' AND t.available=1 AND t.id>'' ORDER BY t.id LIMIT 200",
 		"sync artists":               "SELECT a.id FROM music_artists a WHERE a.id>'' AND (EXISTS(SELECT 1 FROM music_albums al WHERE al.artist_id=a.id AND al.library_id='demo' AND al.available=1) OR EXISTS(SELECT 1 FROM music_track_artists ta JOIN music_tracks t ON t.id=ta.track_id WHERE ta.artist_id=a.id AND t.library_id='demo' AND t.available=1)) ORDER BY a.id LIMIT 200",
 		"sync genres":                "SELECT genre_id FROM music_genre_stats WHERE library_id='demo' AND genre_id>'' ORDER BY genre_id LIMIT 200",
