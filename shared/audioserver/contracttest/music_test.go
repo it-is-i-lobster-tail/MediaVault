@@ -268,17 +268,69 @@ func musicScenarios(s *suite, listener *audiocoretest.Caller) {
 	}
 	s.do(call{method: "GET", target: "/v1/me/home"}, 401)
 
-	// Search: artists, albums, tracks, genres and playlists.
-	res := s.do(call{cert: listener, method: "GET", target: "/v1/search?q=ambient"}, 200).Body.String()
+	// Search: one product per request. Music answers artists, albums,
+	// tracks, genres and playlists.
+	res := s.do(call{cert: listener, method: "GET", target: "/v1/search?scope=music&q=ambient"}, 200).Body.String()
 	if !strings.Contains(res, `"kind":"genre"`) {
 		t.Errorf("genre search: %s", truncate(res))
 	}
-	res = s.do(call{cert: listener, method: "GET", target: "/v1/search?q=renam&kinds=playlist"}, 200).Body.String()
+	res = s.do(call{cert: listener, method: "GET", target: "/v1/search?scope=music&q=renam&kinds=playlist"}, 200).Body.String()
 	if !strings.Contains(res, `"kind":"playlist"`) {
 		t.Errorf("playlist search: %s", truncate(res))
 	}
-	s.do(call{cert: listener, method: "GET", target: "/v1/search?q=open&kinds=music_track,album&limit=5"}, 200)
-	s.do(call{cert: listener, method: "GET", target: "/v1/search?q=x&kinds=bogus", invalid: true}, 400)
+	s.do(call{cert: listener, method: "GET", target: "/v1/search?scope=music&q=open&kinds=music_track,album&limit=5"}, 200)
+	for _, target := range []string{
+		"/v1/search?q=x",                              // no scope
+		"/v1/search?scope=video&q=x",                  // unknown scope
+		"/v1/search?scope=music,podcasts&q=x",         // one value only
+		"/v1/search?scope=music&scope=podcasts&q=x",   // one value only
+		"/v1/search?scope=music&q=x&kinds=bogus",      // unknown kind
+		"/v1/search?scope=music&q=x&kinds=book",       // a kind of another product
+		"/v1/search?scope=audiobooks&q=x&kinds=album", // a kind of another product
+		"/v1/search?scope=podcasts&q=x&kinds=book",    // a kind of another product
+	} {
+		s.do(call{cert: listener, method: "GET", target: target, invalid: true}, 400)
+	}
+	// "Fixture" names the seeded book and show; a music playlist of that
+	// name makes a music search match too. Each product lists only its own
+	// kinds, best first, every result with a score.
+	s.do(call{cert: listener, method: "POST", target: "/v1/me/playlists", body: `{"name":"Fixture episode mix"}`,
+		headers: hdr("Idempotency-Key", "6f1d1c2a-3b4c-4d5e-8f60-718293a4b5c6")}, 201)
+	type scored struct {
+		Results []struct {
+			Kind  string   `json:"kind"`
+			Score *float64 `json:"score"`
+		} `json:"results"`
+	}
+	searchKinds := func(target string) map[string]bool {
+		got := decode[scored](t, s.do(call{cert: listener, method: "GET", target: target}, 200))
+		kinds := map[string]bool{}
+		prev := 1.0
+		for _, r := range got.Results {
+			if r.Score == nil || *r.Score < 0 || *r.Score > prev {
+				t.Errorf("%s: score missing, out of range or out of order: %+v", target, got.Results)
+				break
+			}
+			prev = *r.Score
+			kinds[r.Kind] = true
+		}
+		return kinds
+	}
+	for _, q := range []string{"fixture", "episode"} {
+		got := searchKinds("/v1/search?scope=music&q=" + q)
+		if !got["playlist"] || got["book"] || got["show"] || got["episode"] {
+			t.Errorf("music search %q lists %v", q, got)
+		}
+	}
+	if got := searchKinds("/v1/search?scope=audiobooks&q=fixture"); !got["book"] || len(got) != 1 {
+		t.Errorf("audiobooks search lists %v", got)
+	}
+	if got := searchKinds("/v1/search?scope=podcasts&q=fixture"); !got["show"] || got["playlist"] || got["book"] {
+		t.Errorf("podcasts search lists %v", got)
+	}
+	if got := searchKinds("/v1/search?scope=podcasts&q=episode&kinds=episode"); !got["episode"] || len(got) != 1 {
+		t.Errorf("podcasts episode search lists %v", got)
+	}
 
 	// Unmatched and link: Closing is replaced by a new file the scanner
 	// cannot prove is the same recording.

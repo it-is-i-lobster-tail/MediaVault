@@ -350,19 +350,19 @@ func TestSearchHomeAndIdempotentProgress(t *testing.T) {
 	s := newSpoken(t)
 	saga := s.bookID("Saga")
 	tracks, digests := s.tracks(saga)
-	res := string(s.do(s.a, "GET", "/v1/search?q=saga&kinds=book", "", nil, 200))
+	res := string(s.do(s.a, "GET", "/v1/search?scope=audiobooks&q=saga&kinds=book", "", nil, 200))
 	if !strings.Contains(res, `"kind":"book"`) || !strings.Contains(res, saga) || !strings.Contains(res, `"artwork_hash":null`) {
 		t.Fatalf("book search: %s", res)
 	}
 	// Query syntax is literal: FTS operators and quotes match nothing, never error.
 	for _, q := range []string{`"`, `sa* OR x`, `title:saga`, `NEAR(a b)`, `-`, `)`} {
-		s.do(s.a, "GET", "/v1/search?q="+url.QueryEscape(q), "", nil, 200)
+		s.do(s.a, "GET", "/v1/search?scope=audiobooks&q="+url.QueryEscape(q), "", nil, 200)
 	}
 	for _, q := range []string{"bogus=1", "limit=1&limit=2", "limit=1;q=x", "q=%zz"} {
 		s.do(s.a, "GET", "/v1/books?"+q, "", nil, 400)
 	}
 	s.grant("bob")
-	if res := string(s.do(s.b, "GET", "/v1/search?q=saga", "", nil, 200)); strings.Contains(res, saga) {
+	if res := string(s.do(s.b, "GET", "/v1/search?scope=audiobooks&q=saga", "", nil, 200)); strings.Contains(res, saga) {
 		t.Fatalf("ungranted search hit: %s", res)
 	}
 	key := map[string]string{"If-None-Match": "*", "Idempotency-Key": "8d6f0f9e-9d36-4b5c-9a43-2c1f1f0e8a11"}

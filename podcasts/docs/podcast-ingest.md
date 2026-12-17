@@ -297,8 +297,11 @@ deleted bookmark is `deleted`. The queue (account state outside any library)
 is re-sent after every library is paged in or out, filtered to granted
 episodes.
 
-`GET /v1/search` matches granted shows (title, publisher) and episodes
-(title) by prefix with FTS5, the query always one literal phrase.
+`GET /v1/search?scope=podcasts` (kinds `show`, `episode`) matches granted
+shows (title, publisher) and episodes (title) by prefix with FTS5, the
+query always one literal phrase. Its scores are provisional, restating
+that order, until the module searches its in-memory index
+([search.md](../../shared/audiocore/docs/search.md)).
 `GET /v1/me/home` lists unfinished episodes in `continue_listening` with the
 `edition_id` to resume, finished ones in `recently_played` and the newest
 available episodes of followed shows that arrived after the follow in

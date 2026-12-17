@@ -87,9 +87,12 @@ log entries are kept 180 days and an older cursor is `410 cursor_expired`.
 
 ## Search and home
 
-`GET /v1/search` matches available, granted books by a prefix of the title,
-author, narrator or series (FTS5; the query is always one literal phrase,
-so FTS syntax in it matches nothing rather than erroring). `GET /v1/me/home`
+`GET /v1/search?scope=audiobooks` (kind `book`) matches available, granted
+books by a prefix of the title, author, narrator or series (FTS5; the
+query is always one literal phrase, so FTS syntax in it matches nothing
+rather than erroring). Its scores are provisional, restating that order,
+until the module searches its in-memory index
+([search.md](../../shared/audiocore/docs/search.md)). `GET /v1/me/home`
 lists unfinished books in `continue_listening` (with `track_id` and
 `position_ms`), finished ones in `recently_played` and the newest books in
 `recently_added`.

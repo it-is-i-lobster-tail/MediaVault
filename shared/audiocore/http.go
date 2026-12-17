@@ -53,6 +53,10 @@ func WriteError(w http.ResponseWriter, e error) {
 		}
 		w.Header().Set("Retry-After", retry)
 	}
+	if p == ErrSearchPreparing {
+		// A first build of a large index takes seconds.
+		w.Header().Set("Retry-After", "5")
+	}
 	JSON(w, p.Status, map[string]string{"code": p.Code, "request_id": w.Header().Get("X-Request-ID")})
 }
 

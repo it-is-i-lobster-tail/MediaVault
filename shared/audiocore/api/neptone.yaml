@@ -372,12 +372,31 @@ paths:
     get:
       operationId: search
       tags: [account]
-      summary: Search granted libraries across all media kinds
+      summary: Search one product's granted libraries
+      description: |
+        A search is for one product, named by `scope`: a `music` search
+        returns only music kinds, never a book, show or episode.
+
+        Matching: the text is cut into words (lower-cased, Latin diacritics
+        removed, split at anything that is not a letter or a digit). Every
+        word must match the item: as a whole word, the last word also as
+        the start of a word, and a word of five letters or more also with
+        one typo (a letter added, missing, changed, or two neighbours
+        swapped). Exact matches rank above prefix matches, which rank above
+        typo matches. Results come best first, each with its `score`.
+
+        While the product's search index is being built (after a start or
+        a rebuild) the answer is `503 preparing` with `Retry-After`.
       parameters:
         - {name: q, in: query, required: true, schema: {type: string, minLength: 1, maxLength: 200}}
+        - name: scope
+          in: query
+          required: true
+          description: The product to search; one value. A product the server does not run is `404`.
+          schema: {$ref: '#/components/schemas/SearchScope'}
         - name: kinds
           in: query
-          description: Comma-separated kinds to include; all when omitted.
+          description: 'Comma-separated kinds to include, all of the scope''s when omitted. Each must be a kind of the scope (`music`: `artist`, `album`, `music_track`, `genre`, `playlist`; `audiobooks`: `book`; `podcasts`: `show`, `episode`), else `400`.'
           style: form
           explode: false
           schema: {type: array, uniqueItems: true, items: {$ref: '#/components/schemas/SearchKind'}}
@@ -385,14 +404,16 @@ paths:
         - {$ref: '#/components/parameters/Limit'}
       responses:
         '200':
-          description: Ranked results; each carries a `kind` discriminator
+          description: Ranked results, best first; each carries a `kind` discriminator and a `score`
           content:
             application/json:
               schema: {$ref: '#/components/schemas/SearchResults'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/SearchPreparing'}
   /sync:
     get:
       operationId: syncChanges
@@ -2525,6 +2546,14 @@ components:
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Problem'}
+    SearchPreparing:
+      description: The product's search index is being built; retry after `Retry-After` seconds
+      x-neptone-error-codes: [preparing]
+      headers:
+        Retry-After: {$ref: '#/components/headers/RetryAfter'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Problem'}
     InternalError:
       description: Unexpected server failure
       x-neptone-error-codes: [internal_error]
@@ -2817,6 +2846,7 @@ components:
         - settings_changed
         - unauthenticated
         - forbidden
+        - preparing
     # ----------------------------------------------------------- primitives
     OpaqueId:
       type: string
@@ -2894,9 +2924,19 @@ components:
     MediaKind:
       type: string
       enum: [audiobook, podcast, music]
+    SearchScope:
+      type: string
+      description: 'The product a search is for. Its kinds: `music` artist, album, music_track, genre, playlist; `audiobooks` book; `podcasts` show, episode.'
+      enum: [music, audiobooks, podcasts]
     SearchKind:
       type: string
       enum: [artist, album, music_track, genre, book, show, episode, playlist]
+    SearchScore:
+      type: number
+      format: double
+      minimum: 0
+      maximum: 1
+      description: How well the item matched a search, higher is better; set only in `GET /search` results. Scores of different products compare, so their lists can be merged.
     SyncKind:
       type: string
       description: |
@@ -3043,48 +3083,56 @@ components:
       properties:
         kind: {type: string, enum: [artist]}
         artist: {$ref: '#/components/schemas/Artist'}
+        score: {$ref: '#/components/schemas/SearchScore'}
     AlbumItem:
       type: object
       required: [kind, album]
       properties:
         kind: {type: string, enum: [album]}
         album: {$ref: '#/components/schemas/Album'}
+        score: {$ref: '#/components/schemas/SearchScore'}
     MusicTrackItem:
       type: object
       required: [kind, track]
       properties:
         kind: {type: string, enum: [music_track]}
         track: {$ref: '#/components/schemas/MusicTrack'}
+        score: {$ref: '#/components/schemas/SearchScore'}
     GenreItem:
       type: object
       required: [kind, genre]
       properties:
         kind: {type: string, enum: [genre]}
         genre: {$ref: '#/components/schemas/Genre'}
+        score: {$ref: '#/components/schemas/SearchScore'}
     BookItem:
       type: object
       required: [kind, book]
       properties:
         kind: {type: string, enum: [book]}
         book: {$ref: '#/components/schemas/Book'}
+        score: {$ref: '#/components/schemas/SearchScore'}
     ShowItem:
       type: object
       required: [kind, show]
       properties:
         kind: {type: string, enum: [show]}
         show: {$ref: '#/components/schemas/Show'}
+        score: {$ref: '#/components/schemas/SearchScore'}
     EpisodeItem:
       type: object
       required: [kind, episode]
       properties:
         kind: {type: string, enum: [episode]}
         episode: {$ref: '#/components/schemas/Episode'}
+        score: {$ref: '#/components/schemas/SearchScore'}
     PlaylistItem:
       type: object
       required: [kind, playlist]
       properties:
         kind: {type: string, enum: [playlist]}
         playlist: {$ref: '#/components/schemas/PlaylistSummary'}
+        score: {$ref: '#/components/schemas/SearchScore'}
     SyncItem:
       description: 'The object of a sync upsert, discriminated by `kind`; a catalog item or one of the caller''s spoken-word state objects'
       oneOf:

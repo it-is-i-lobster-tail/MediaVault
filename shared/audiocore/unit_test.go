@@ -76,9 +76,10 @@ func TestWriteError(t *testing.T) {
 			t.Fatalf("%v: %d %q", tc.err, w.Code, w.Body)
 		}
 	}
-	for code, retry := range map[string]string{"request_limit": "60", "stream_limit": "5"} {
+	for p, retry := range map[Problem]string{{429, "request_limit"}: "60", {429, "stream_limit"}: "5", ErrSearchPreparing: "5"} {
+		code := p.Code
 		w := httptest.NewRecorder()
-		WriteError(w, Problem{429, code})
+		WriteError(w, p)
 		if w.Header().Get("Retry-After") != retry {
 			t.Fatalf("%s: Retry-After %q", code, w.Header().Get("Retry-After"))
 		}

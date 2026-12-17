@@ -193,7 +193,7 @@ Catalog responses carry a strong `ETag` and answer `If-None-Match` with 304.
 | `GET|PUT /me/ratings/{kind}/{id}` | `{kind, id, rating, rated_at}`; kinds `album`, `music_track`; `rating` 1–5, `null` clears |
 | `GET|PUT /me/music-queue` | `MusicQueue {track_ids ≤1000, current_index, position_ms, shuffle, repeat off|one|all, context {kind, id}, revision, updated_at, updated_by_device_id}`; create with `If-None-Match: *` |
 | `POST /me/plays` `{plays ≤500}` | `{accepted, duplicates, rejected: [{play_id, code}]}`; `play_id` deduplicates; only `music_track` here; any age is accepted (a device may be offline indefinitely); a start more than an hour in the future is `invalid_request` |
-| `GET /search?q=&kinds=&limit=` | `{results: [CatalogItem], next_cursor: ""}`; music contributes artists, albums and tracks (FTS prefix), genres and the caller's own playlists (substring) |
+| `GET /search?scope=music&q=&kinds=&limit=` | `{results: [CatalogItem with score], next_cursor: ""}`; kinds `artist`, `album`, `music_track`, `genre`, `playlist`, never another product's; artists, albums and tracks (FTS prefix), then genres and the caller's own playlists (substring), in that order; the scores are provisional (they restate that order) until music searches its in-memory index |
 | `GET /sync?cursor=&kinds=&limit=` | `SyncPage {changes, next_cursor, has_more, full_snapshot}` |
 | `GET /me/home` | `{recently_added, recently_played, continue_listening}`; music continue-listening is the queue's current track at its position, else the latest unfinished play |
 | `GET /artwork/{hash}?size=1200|600|300|96` | JPEG, always whole (`Range` ignored) |

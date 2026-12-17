@@ -264,15 +264,15 @@ func TestPodcastSyncStateSearchHomeArtwork(t *testing.T) {
 		}
 	}
 	// Search: shows and episodes, literal syntax, grant-scoped.
-	res := string(s.do(s.a, "GET", "/v1/search?q=fresh&kinds=episode", "", nil, 200))
+	res := string(s.do(s.a, "GET", "/v1/search?scope=podcasts&q=fresh&kinds=episode", "", nil, 200))
 	if !strings.Contains(res, `"kind":"episode"`) || !strings.Contains(res, fresh) {
 		t.Fatalf("episode search: %s", res)
 	}
-	if res := string(s.do(s.a, "GET", "/v1/search?q=fixture&kinds=show", "", nil, 200)); !strings.Contains(res, show) {
+	if res := string(s.do(s.a, "GET", "/v1/search?scope=podcasts&q=fixture&kinds=show", "", nil, 200)); !strings.Contains(res, show) {
 		t.Fatalf("show search: %s", res)
 	}
 	for _, q := range []string{`"`, `fresh OR x`, `title:fresh`, `*`, `NEAR(a b)`} {
-		s.do(s.a, "GET", "/v1/search?q="+url.QueryEscape(q), "", nil, 200)
+		s.do(s.a, "GET", "/v1/search?scope=podcasts&q="+url.QueryEscape(q), "", nil, 200)
 	}
 
 	// Revocation tombstones everything of the library; the queue is re-sent
@@ -288,7 +288,7 @@ func TestPodcastSyncStateSearchHomeArtwork(t *testing.T) {
 		t.Fatalf("queue after revoke: %v", v)
 	}
 	s.do(s.a, "GET", "/v1/artwork/"+own.Digest, "", nil, 404)
-	if res := string(s.do(s.a, "GET", "/v1/search?q=fresh", "", nil, 200)); strings.Contains(res, fresh) {
+	if res := string(s.do(s.a, "GET", "/v1/search?scope=podcasts&q=fresh", "", nil, 200)); strings.Contains(res, fresh) {
 		t.Fatalf("revoked search hit: %s", res)
 	}
 	s.grant("alice", "demo")

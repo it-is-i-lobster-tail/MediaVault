@@ -173,24 +173,6 @@ type MediaResolver interface {
 	ResolveMedia(ctx context.Context, p Principal, ref MediaRef) (MediaFile, error)
 }
 
-// SearchHit is one result of a kind-neutral search.
-type SearchHit struct {
-	Kind      string `json:"kind"` // "book", "show", "artist", "album", "music_track", ...
-	ID        string `json:"id"`
-	LibraryID string `json:"library_id"`
-	Title     string `json:"title"`
-	Subtitle  string `json:"subtitle"`
-	// Item, when set, is the contract's CatalogItem wrapper
-	// ({"kind": ..., "<member>": object}) served by GET /v1/search.
-	Item any `json:"-"`
-}
-
-// Searcher answers a granted, bounded text search for GET /v1/search.
-// query is user text (at most 200 bytes); implementations escape it.
-type Searcher interface {
-	Search(ctx context.Context, p Principal, query string, limit int) ([]SearchHit, error)
-}
-
 // Change is one catalog change for GET /v1/sync: an upsert of the item as
 // the principal now sees it, or a removal (deleted, or no longer granted).
 type Change struct {

@@ -124,8 +124,8 @@ func TestImportScale(t *testing.T) {
 	timed("albums -year", "/v1/albums?sort=-year", 200)
 	timed("artists first page", "/v1/artists", 200)
 	timed("genres", "/v1/genres", 200)
-	timed("search a", "/v1/search?q=a", 200)
-	timed("search track 01", "/v1/search?q=track%20001", 200)
+	timed("search a", "/v1/search?scope=music&q=a", 200)
+	timed("search track 01", "/v1/search?scope=music&q=track%20001", 200)
 	timed("sync first page", "/v1/sync", 200)
 	var tracks struct {
 		Tracks []Track `json:"tracks"`

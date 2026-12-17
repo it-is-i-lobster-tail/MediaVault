@@ -268,19 +268,37 @@ func (m *Module) showList(ctx context.Context, q audiocore.RowQueries, p princip
 	return out, rows.Err()
 }
 
+// SearchScope is the podcasts product's search.
+func (m *Module) SearchScope() string { return audiocore.ScopePodcasts }
+
+// SearchKinds are the kinds a podcast search returns.
+func (m *Module) SearchKinds() []string { return []string{"show", "episode"} }
+
 // Search matches granted shows (title, publisher) and episodes (title) by
-// prefix; the query is one phrase.
-func (m *Module) Search(ctx context.Context, p principal, q string, limit int) ([]audiocore.SearchHit, error) {
+// prefix; the query is one phrase. Scores are provisional until the
+// module searches an in-memory index: they only restate the database's
+// rank order, from 1 down.
+func (m *Module) Search(ctx context.Context, p principal, sq audiocore.SearchQuery) ([]audiocore.SearchHit, error) {
 	out := []audiocore.SearchHit{}
+	q, limit := sq.Text, sq.Limit
 	if strings.TrimSpace(q) == "" || !podText(q, 200, false) || limit < 1 {
 		return out, nil
+	}
+	kindCond := ""
+	switch {
+	case !sq.Wants("show") && !sq.Wants("episode"):
+		return out, nil
+	case !sq.Wants("show"):
+		kindCond = " AND x.kind='episode'"
+	case !sq.Wants("episode"):
+		kindCond = " AND x.kind='show'"
 	}
 	db := m.app.Read()
 	cond, rank, condArgs, rankArgs := m.app.SearchMatch("podcast_search", "x", q)
 	args := append(append(append([]any{p.AccountID}, condArgs...), rankArgs...), limit)
 	rows, e := db.QueryContext(ctx, `SELECT x.kind,x.id FROM podcast_search x
  JOIN podcast_shows s ON s.id=CASE x.kind WHEN 'show' THEN x.id ELSE (SELECT show_id FROM podcast_episodes WHERE id=x.id) END
- JOIN grants g ON g.library_id=s.library AND g.account_id=? WHERE `+cond+` ORDER BY `+rank+`,x.kind DESC,x.id LIMIT ?`, args...)
+ JOIN grants g ON g.library_id=s.library AND g.account_id=? WHERE `+cond+kindCond+` ORDER BY `+rank+`,x.kind DESC,x.id LIMIT ?`, args...)
 	if e != nil {
 		return nil, e
 	}
@@ -326,6 +344,9 @@ func (m *Module) Search(ctx context.Context, p principal, q string, limit int) (
 		if it, ok := items[h.kind+h.id]; ok {
 			out = append(out, it)
 		}
+	}
+	for i := range out {
+		out[i].Score = float64(len(out)-i) / float64(len(out))
 	}
 	return out, nil
 }

@@ -1075,11 +1075,11 @@ func TestSearch(t *testing.T) {
 	var res struct {
 		Results []map[string]json.RawMessage `json:"results"`
 	}
-	l.get(l.alice, "/v1/search?q=whisp", 200, &res)
+	l.get(l.alice, "/v1/search?scope=music&q=whisp", 200, &res)
 	if len(res.Results) != 1 || string(res.Results[0]["kind"]) != `"music_track"` || res.Results[0]["track"] == nil {
 		t.Fatalf("search %+v", res)
 	}
-	l.get(l.alice, "/v1/search?q=band", 200, &res)
+	l.get(l.alice, "/v1/search?scope=music&q=band", 200, &res)
 	kinds := map[string]bool{}
 	for _, r := range res.Results {
 		kinds[string(r["kind"])] = true
@@ -1087,11 +1087,11 @@ func TestSearch(t *testing.T) {
 	if !kinds[`"artist"`] || !kinds[`"album"`] || !kinds[`"music_track"`] {
 		t.Fatalf("band %v", kinds)
 	}
-	l.get(l.bob, "/v1/search?q=band", 200, &res)
+	l.get(l.bob, "/v1/search?scope=music&q=band", 200, &res)
 	if len(res.Results) != 0 {
 		t.Fatal("bob found music")
 	}
-	l.get(l.alice, `/v1/search?q=%22%29%28*+OR+NEAR`, 200, nil)
+	l.get(l.alice, `/v1/search?scope=music&q=%22%29%28*+OR+NEAR`, 200, nil)
 }
 
 func TestSyncFeed(t *testing.T) {

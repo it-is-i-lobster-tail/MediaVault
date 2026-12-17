@@ -378,9 +378,30 @@ func (m *Module) ChangesSince(ctx context.Context, p audiocore.Principal, raw st
 	return out, base64.RawURLEncoding.EncodeToString(b), more, nil
 }
 
-// Search matches granted artists, albums and tracks by prefix.
-func (m *Module) Search(ctx context.Context, p audiocore.Principal, q string, limit int) ([]audiocore.SearchHit, error) {
+// SearchScope is the music product's search.
+func (m *Module) SearchScope() string { return audiocore.ScopeMusic }
+
+// SearchKinds are the kinds a music search returns: playlists and genres
+// are music.
+func (m *Module) SearchKinds() []string {
+	return []string{"artist", "album", "music_track", "genre", "playlist"}
+}
+
+// Search matches granted artists, albums and tracks by prefix, genres and
+// the caller's own playlists by substring, in that order. Scores are
+// provisional until the module searches an in-memory index: they only
+// restate that order, from 1 down.
+func (m *Module) Search(ctx context.Context, p audiocore.Principal, sq audiocore.SearchQuery) ([]audiocore.SearchHit, error) {
+	out, e := m.search(ctx, p, sq)
+	for i := range out {
+		out[i].Score = float64(len(out)-i) / float64(len(out))
+	}
+	return out, e
+}
+
+func (m *Module) search(ctx context.Context, p audiocore.Principal, sq audiocore.SearchQuery) ([]audiocore.SearchHit, error) {
 	out := []audiocore.SearchHit{}
+	q, limit := sq.Text, sq.Limit
 	if strings.TrimSpace(q) == "" || len(q) > 200 || limit < 1 {
 		return out, nil
 	}
@@ -392,6 +413,9 @@ func (m *Module) Search(ctx context.Context, p audiocore.Principal, q string, li
 		order = ""
 	}
 	for _, kind := range []string{"artist", "album", "music_track"} {
+		if !sq.Wants(kind) {
+			continue
+		}
 		query, args := "SELECT id FROM music_search WHERE music_search MATCH ?"+order+" LIMIT ?", []any{`kind:"` + kind + `" AND ` + term, limit * 4}
 		if db.DialectOf(m.app.Read()) == db.Postgres {
 			// The same search over the tsvector PostgreSQL keeps.
@@ -445,12 +469,17 @@ func (m *Module) Search(ctx context.Context, p audiocore.Principal, q string, li
 	// Genres and the caller's own playlists match by case-insensitive
 	// substring; they are few.
 	like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(strings.ToLower(q)) + "%"
-	gs, e := loadGenres(ctx, m.app.Read(), `AND lower(ge.name) LIKE ?3 ESCAPE '\' ORDER BY lower(ge.name),ge.id LIMIT ?4`, p.AccountID, "", like, limit)
-	if e != nil {
-		return nil, e
+	if sq.Wants("genre") {
+		gs, e := loadGenres(ctx, m.app.Read(), `AND lower(ge.name) LIKE ?3 ESCAPE '\' ORDER BY lower(ge.name),ge.id LIMIT ?4`, p.AccountID, "", like, limit)
+		if e != nil {
+			return nil, e
+		}
+		for _, g := range gs {
+			out = append(out, audiocore.SearchHit{Kind: "genre", ID: g.ID, Title: g.Name, Item: wrapGenre(g)})
+		}
 	}
-	for _, g := range gs {
-		out = append(out, audiocore.SearchHit{Kind: "genre", ID: g.ID, Title: g.Name, Item: wrapGenre(g)})
+	if !sq.Wants("playlist") {
+		return out, nil
 	}
 	rows, e := m.app.Read().QueryContext(ctx, "SELECT "+playlistCols+` FROM music_playlists p WHERE p.account_id=? AND lower(p.name) LIKE ? ESCAPE '\' ORDER BY lower(p.name),p.id LIMIT ?`, p.AccountID, like, limit)
 	if e != nil {

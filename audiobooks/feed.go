@@ -128,11 +128,20 @@ func (m *Module) logState(ctx context.Context, tx *sql.Tx, account, kind, book, 
 	return m.log.LogChange(ctx, tx, lib, account, kind, id)
 }
 
+// SearchScope is the audiobooks product's search.
+func (m *Module) SearchScope() string { return audiocore.ScopeAudiobooks }
+
+// SearchKinds are the kinds a book search returns.
+func (m *Module) SearchKinds() []string { return []string{"book"} }
+
 // Search matches granted, available books by title, author, narrator or
-// series prefix (the query is one phrase).
-func (m *Module) Search(ctx context.Context, p audiocore.Principal, q string, limit int) ([]audiocore.SearchHit, error) {
+// series prefix (the query is one phrase). Scores are provisional until
+// the module searches an in-memory index: they only restate the
+// database's rank order, from 1 down.
+func (m *Module) Search(ctx context.Context, p audiocore.Principal, sq audiocore.SearchQuery) ([]audiocore.SearchHit, error) {
 	out := []audiocore.SearchHit{}
-	if strings.TrimSpace(q) == "" || len(q) > 200 || limit < 1 {
+	q, limit := sq.Text, sq.Limit
+	if strings.TrimSpace(q) == "" || len(q) > 200 || limit < 1 || !sq.Wants("book") {
 		return out, nil
 	}
 	cond, rank, args, rankArgs := m.app.SearchMatch("book_search", "s", q)
@@ -151,6 +160,9 @@ func (m *Module) Search(ctx context.Context, p audiocore.Principal, q string, li
 			b := it.(map[string]any)["book"].(BookView)
 			out = append(out, audiocore.SearchHit{Kind: "book", ID: id, LibraryID: b.LibraryID, Title: b.Title, Subtitle: b.Author, Item: it})
 		}
+	}
+	for i := range out {
+		out[i].Score = float64(len(out)-i) / float64(len(out))
 	}
 	return out, nil
 }

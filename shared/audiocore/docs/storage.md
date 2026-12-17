@@ -18,6 +18,10 @@ by `db.DialectOf`:
   both (lower-cased, Latin diacritics removed, split at anything that is
   not a letter or a digit); ranking is each database's own, so the order
   of equally good matches can differ.
+  These tables are on their way out: each product moves its search to an
+  in-memory index (`shared/search`) that the host feeds from
+  `search_changes` (see [search.md](search.md)); until it does, its
+  search reads these tables.
 - **The music search index.** On SQLite `music_search_rows` maps a row to
   its FTS5 rowid; on PostgreSQL `music_search` is keyed by `(kind, id)` and
   that table stays empty.
