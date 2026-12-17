@@ -166,7 +166,7 @@ function DownloadsList() {
 export function Downloads() {
   const [refresh, setRefresh] = useState(0);
   return (
-    <Page title="Downloads & transcoding">
+    <Page title="Audio downloads">
       <Section title="Transcoding">
         <Transcodes refresh={refresh} />
       </Section>

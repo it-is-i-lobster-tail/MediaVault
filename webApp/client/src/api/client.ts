@@ -1,40 +1,35 @@
-import createClient, { type Middleware } from 'openapi-fetch';
-import type { components, paths } from './schema';
+import createClient from 'openapi-fetch';
+import type { components as AudioComponents, paths as AudioPaths } from './audio';
+import type { components as CoreComponents, paths as CorePaths } from './core';
+import type { components as VideoComponents, paths as VideoPaths } from './video';
 
-export type Schemas = components['schemas'];
+/** Schemas of the music, audiobook and podcast API (/v1). */
+export type Schemas = AudioComponents['schemas'];
+/** Schemas of the video API (/api/v1). */
+export type Video = VideoComponents['schemas'];
+/** Schemas of the core API (/core/v1). */
+export type Core = CoreComponents['schemas'];
 
-/** Session state shared by the whole app (one tab, in memory only). */
-export interface CredentialStatus {
-  not_after: string;
-  renewal_due: boolean;
-  expired: boolean;
-  /** Public certificate details (older consoles omit them). */
-  not_before?: string;
-  subject?: string;
-  issuer?: string;
-  names?: string[];
-  key_algorithm?: string;
-  signature_algorithm?: string;
+/** Which of the server's two browser sessions this page uses. */
+export type SessionName = 'admin' | 'app';
+
+let sessionName: SessionName = 'app';
+
+/** Called once by each page's entry point, before anything is fetched. */
+export function configureSession(name: SessionName): void {
+  sessionName = name;
 }
 
 export interface SessionState {
-  named?: boolean;
-  operator?: string;
-  /** error: /auth/session could not be loaded (network, 5xx); retry offered. */
+  /** error: the server could not be asked (network, 5xx); retry offered. */
   status: 'unknown' | 'signed-in' | 'signed-out' | 'error';
-  csrf: string;
-  tag: string;
-  expiresAt: string;
-  idleTimeoutSeconds: number;
+  user?: Core['User'];
   /** Why the last session ended, shown on the sign-in screen. */
   reason: '' | 'expired' | 'signed-out';
-  /** The console's own certificates (browser and API), from the console. */
-  credentials?: Record<string, CredentialStatus | null>;
-  /** What went wrong when status is error. */
   error?: string;
 }
 
-let state: SessionState = { status: 'unknown', csrf: '', tag: '', expiresAt: '', idleTimeoutSeconds: 0, reason: '' };
+let state: SessionState = { status: 'unknown', reason: '' };
 const listeners = new Set<() => void>();
 
 export function getSession(): SessionState {
@@ -49,101 +44,68 @@ export function setSession(next: Partial<SessionState>): void {
   listeners.forEach((fn) => fn());
 }
 
-interface SessionInfo {
-  operator?: string;
-  authenticated: boolean;
-  csrf_token: string;
-  session_tag: string;
-  expires_at: string;
-  idle_timeout_seconds: number;
-  credentials?: Record<string, CredentialStatus | null>;
-}
-
-function applyInfo(info: SessionInfo): void {
-  setSession({ status: 'signed-in', operator: info.operator, named: !!info.operator, csrf: info.csrf_token, tag: info.session_tag, expiresAt: info.expires_at, idleTimeoutSeconds: info.idle_timeout_seconds, credentials: info.credentials, reason: '', error: undefined });
-}
-
 /** The fetch used by every call; tests replace globalThis.fetch. */
-const doFetch = (input: Request | string, init?: RequestInit) => globalThis.fetch(input, init);
-
-const jsonHeaders = (): HeadersInit => ({ 'Content-Type': 'application/json', 'X-CSRF-Token': state.csrf });
+const doFetch = (input: Request) => globalThis.fetch(input);
 
 /**
- * Loads the session. 401 means signed out; anything else that fails (the
- * console unreachable, a 5xx, a broken body) is an error state with a retry,
- * never an endless "Loading…".
+ * The server keeps this page's tokens in HttpOnly cookies. The header says
+ * which session the request belongs to, and is also what stops another site
+ * from making the browser send it.
  */
-export async function loadSession(): Promise<void> {
-  try {
-    const r = await doFetch('/auth/session', { credentials: 'same-origin' });
-    if (r.ok) applyInfo((await r.json()) as SessionInfo);
-    else if (r.status === 401) setSession({ status: 'signed-out', named: r.headers.get('X-Console-Auth') === 'oidc', operator: undefined, csrf: '', tag: '', error: undefined });
-    else setSession({ status: 'error', error: `The console answered ${r.status}.` });
-  } catch {
-    setSession({ status: 'error', error: 'The console could not be reached.' });
-  }
+function withSession(req: Request): Request {
+  const out = new Request(req);
+  out.headers.set('X-MediaVault-Session', sessionName);
+  return out;
 }
 
-export type SignInResult = { ok: true } | { ok: false; code: string; retryAfter: number };
+let refreshing: Promise<boolean> | undefined;
 
-export async function signIn(secret: string): Promise<SignInResult> {
-  const r = await doFetch('/auth/signin', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ secret }) });
-  if (r.ok) {
-    applyInfo((await r.json()) as SessionInfo);
-    return { ok: true };
-  }
-  const body = (await r.json().catch(() => ({}))) as { code?: string };
-  return { ok: false, code: body.code ?? `http_${r.status}`, retryAfter: Number(r.headers.get('Retry-After') ?? 0) };
+/** Rotates the tokens once, however many calls found theirs expired. */
+function refresh(): Promise<boolean> {
+  refreshing ??= doFetch(withSession(new Request(new URL('/core/v1/auth/refresh', window.location.origin), { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' })))
+    .then((r) => r.ok)
+    .catch(() => false)
+    .finally(() => {
+      refreshing = undefined;
+    });
+  return refreshing;
 }
 
-export async function signOut(): Promise<void> {
-  const r = await doFetch('/auth/signout', { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': state.csrf } }).catch(() => undefined);
-  if (!r?.ok && r?.status !== 401) {
-    setSession({ status: 'error', error: 'Sign-out could not be confirmed. Check your session and retry.' });
-    return;
-  }
-  setSession({ status: 'signed-out', operator: undefined, csrf: '', tag: '', reason: 'signed-out' });
+const signInPath = /\/core\/v1\/auth\/(oidc|email|passkey|refresh|pair\/(start|poll))/;
+
+/**
+ * Sends one API request with the session. An expired access token is
+ * refreshed and the request repeated once; when that fails too, the page is
+ * signed out.
+ */
+export async function sessionFetch(input: Request): Promise<Response> {
+  const again = input.clone();
+  const res = await doFetch(withSession(input));
+  if (res.status !== 401 || signInPath.test(new URL(input.url).pathname)) return res;
+  if (await refresh()) return doFetch(withSession(again));
+  if (state.status === 'signed-in') setSession({ status: 'signed-out', user: undefined, reason: 'expired' });
+  return res;
 }
 
-export interface QrPath {
-  version: number;
-  size: number;
-  path: string;
-}
+const origin = window.location.origin;
+const options = { credentials: 'same-origin' as const, fetch: sessionFetch };
 
-/** Renders an enrollment payload as a QR code path (drawn by the console). */
-export async function fetchQr(text: string): Promise<QrPath> {
-  const r = await doFetch('/console/qr', { method: 'POST', credentials: 'same-origin', headers: jsonHeaders(), body: JSON.stringify({ text }) });
-  if (r.status === 401) setSession({ status: 'signed-out', csrf: '', reason: 'expired' });
-  if (!r.ok) throw new Error(`qr_${r.status}`);
-  return (await r.json()) as QrPath;
-}
+/** Typed clients, one per API. */
+export const core = createClient<CorePaths>({ baseUrl: `${origin}/core/v1`, ...options });
+export const video = createClient<VideoPaths>({ baseUrl: `${origin}/api/v1`, ...options });
+export const api = createClient<AudioPaths>({ baseUrl: `${origin}/v1`, ...options });
 
-const session: Middleware = {
-  onRequest({ request }) {
-    if (request.method !== 'GET' && request.method !== 'HEAD') request.headers.set('X-CSRF-Token', state.csrf);
-    return request;
-  },
-  onResponse({ response }) {
-    if (response.status === 401) setSession({ status: 'signed-out', csrf: '', tag: '', reason: 'expired' });
-    return response;
-  },
-};
-
-/** Typed client for the console's /api relay (contract paths below /v1). */
-export const api = createClient<paths>({ baseUrl: `${window.location.origin}/api`, credentials: 'same-origin', fetch: (req: Request) => doFetch(req) });
-api.use(session);
-
-/** A problem from the API or the console relay. */
+/** A problem answer from an API. */
 export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
     readonly requestId: string,
+    readonly detail = '',
   ) {
     super(code);
   }
-  /** Planned routes answer 404 until the server implements them. */
+  /** The route is not on this server (music, audiobooks and podcasts can be off). */
   get notAvailable(): boolean {
     return this.status === 404 && this.code === 'not_found';
   }
@@ -154,8 +116,8 @@ export function unwrap<T>(res: { data?: T; error?: unknown; response: Response }
   // A 204 has no body: return null (never undefined, which useAction uses
   // to mean the call failed).
   if (res.response.ok) return (res.data ?? null) as T;
-  const e = (res.error ?? {}) as { code?: string; request_id?: string };
-  throw new ApiError(res.response.status, e.code ?? `http_${res.response.status}`, res.response.headers.get('X-Request-ID') ?? e.request_id ?? '');
+  const e = (res.error ?? {}) as { code?: string; request_id?: string; detail?: string };
+  throw new ApiError(res.response.status, e.code ?? `http_${res.response.status}`, res.response.headers.get('X-Request-ID') ?? e.request_id ?? '', e.detail);
 }
 
 /** A fresh RFC 9562 v4 UUID for Idempotency-Key. */
@@ -163,32 +125,31 @@ export function uuid(): string {
   return crypto.randomUUID();
 }
 
-
-export async function startLogin(): Promise<void> {
-  const r = await doFetch('/auth/login', { method: 'POST', credentials: 'same-origin' });
-  if (!r.ok) throw new Error('Sign-in unavailable');
-  const { redirect } = await r.json() as { redirect: string };
-  if (new URL(redirect).protocol !== 'https:') throw new Error('Invalid login URL');
-  window.location.assign(redirect);
+/**
+ * Asks the server who is signed in. 401 means signed out; anything else
+ * that fails is an error state with a retry, never an endless "Loading…".
+ */
+export async function loadSession(): Promise<void> {
+  try {
+    const r = await core.GET('/me');
+    if (r.response.ok && r.data) setSession({ status: 'signed-in', user: r.data, reason: '', error: undefined });
+    else if (r.response.status === 401) setSession({ status: 'signed-out', user: undefined, error: undefined });
+    else setSession({ status: 'error', error: `The server answered ${r.response.status}.` });
+  } catch {
+    setSession({ status: 'error', error: 'The server could not be reached.' });
+  }
 }
 
-interface BrowserSession {
-  tag: string;
-  created: string;
-  last_used: string;
+export async function signOut(): Promise<void> {
+  const r = await core.POST('/auth/sign-out').catch(() => undefined);
+  if (r && !r.response.ok && r.response.status !== 401) {
+    setSession({ status: 'error', error: 'Sign-out could not be confirmed. Check your session and retry.' });
+    return;
+  }
+  setSession({ status: 'signed-out', user: undefined, reason: 'signed-out' });
 }
 
-async function sessionRequest(init?: RequestInit) {
-  const r = await doFetch('/auth/sessions', { credentials: 'same-origin', ...init });
-  if (r.status === 401) setSession({ status: 'signed-out', csrf: '', tag: '', reason: 'expired' });
-  if (!r.ok) throw new Error('Could not manage sessions. Refresh and try again.');
-  return r;
-}
-
-export async function listSessions(): Promise<BrowserSession[]> {
-  return (await sessionRequest()).json() as Promise<BrowserSession[]>;
-}
-
-export async function revokeSession(tag: string): Promise<void> {
-  await sessionRequest({ method: 'POST', headers: jsonHeaders(), body: JSON.stringify({ tag }) });
+/** The session this page was configured with. */
+export function currentSession(): SessionName {
+  return sessionName;
 }

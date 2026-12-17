@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { api, ApiError, unwrap } from './api/client';
+import { ApiError } from './api/client';
 
 export interface Load<T> {
   data: T | undefined;
@@ -66,39 +66,4 @@ export function useNow(intervalMs = 1000): number {
     return () => clearInterval(id);
   }, [intervalMs]);
   return Math.floor(now / 1000);
-}
-
-/** The console's own account and device at the API (GET /me). */
-export interface Self {
-  account: string;
-  device: string;
-}
-
-let selfCache: Promise<Self> | undefined;
-
-/** Forgets the cached identity (sign-out, tests). */
-export function resetSelf(): void {
-  selfCache = undefined;
-}
-
-function loadSelf(): Promise<Self> {
-  if (!selfCache) {
-    const p = api.GET('/me').then((r) => {
-      const me = unwrap(r);
-      return { account: me.account.id, device: me.device.id };
-    });
-    selfCache = p;
-    p.catch(() => {
-      if (selfCache === p) selfCache = undefined; // retried on next use
-    });
-  }
-  return selfCache;
-}
-
-/**
- * The console's own identity, used to hide actions that would lock the
- * console out (the relay and the API refuse them too). Undefined until known.
- */
-export function useSelf(): Self | undefined {
-  return useLoad(loadSelf).data;
 }

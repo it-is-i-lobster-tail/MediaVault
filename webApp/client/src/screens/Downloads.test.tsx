@@ -8,15 +8,16 @@ import * as fx from '../test/fixtures';
 describe('Downloads & transcoding', () => {
   it('falls back to "not available on this server" when the routes answer 404', async () => {
     signedIn();
-    mockApi();
+    const gone = { status: 404, body: { code: 'not_found' } };
+    mockApi({ 'GET /v1/admin/transcodes': gone, 'GET /v1/admin/downloads': gone });
     render(<Downloads />);
-    expect(await screen.findByText(/Transcoding status is part of the API contract/)).toBeTruthy();
-    expect(await screen.findByText(/The download list is part of the API contract/)).toBeTruthy();
+    expect(await screen.findByText(/Transcoding status needs music, audiobooks and podcasts/)).toBeTruthy();
+    expect(await screen.findByText(/The download list needs music, audiobooks and podcasts/)).toBeTruthy();
   });
 
   it('renders typed mock data when the routes exist', async () => {
     signedIn();
-    mockApi({ 'GET /api/admin/transcodes': { body: fx.transcodes }, 'GET /api/admin/downloads': { body: fx.downloads } });
+    mockApi({ 'GET /v1/admin/transcodes': { body: fx.transcodes }, 'GET /v1/admin/downloads': { body: fx.downloads } });
     render(<Downloads />);
     expect(await screen.findByText('5.0 GiB / 20.0 GiB')).toBeTruthy();
     const jobs = screen.getByRole('table', { name: 'Transcode jobs' });
@@ -31,7 +32,7 @@ describe('Downloads & transcoding', () => {
 
   it('warns when the transcoder runs original-only', async () => {
     signedIn();
-    mockApi({ 'GET /api/admin/transcodes': { body: fx.transcodesOriginalOnly }, 'GET /api/admin/downloads': { body: fx.downloads } });
+    mockApi({ 'GET /v1/admin/transcodes': { body: fx.transcodesOriginalOnly }, 'GET /v1/admin/downloads': { body: fx.downloads } });
     render(<Downloads />);
     expect(await screen.findByText('original only')).toBeTruthy();
     expect(screen.getByRole('alert').textContent).toMatch(/only original files are served: opus-caf self-test encode/);
@@ -39,15 +40,15 @@ describe('Downloads & transcoding', () => {
 
   it('filters by state and account with canonical queries', async () => {
     signedIn();
-    const m = mockApi({ 'GET /api/admin/transcodes': { body: fx.transcodes }, 'GET /api/admin/downloads': { body: fx.downloads } });
+    const m = mockApi({ 'GET /v1/admin/transcodes': { body: fx.transcodes }, 'GET /v1/admin/downloads': { body: fx.downloads } });
     render(<Downloads />);
     await screen.findByRole('table', { name: 'Device downloads' });
     await userEvent.selectOptions(screen.getByLabelText('Job state'), 'failed');
     await userEvent.selectOptions(screen.getByLabelText('State'), 'stale');
     await userEvent.type(screen.getByLabelText('Account id'), 'alice');
-    const t = m.find('GET', '/api/admin/transcodes').pop()!;
+    const t = m.find('GET', '/v1/admin/transcodes').pop()!;
     expect(t.query.get('state')).toBe('failed');
-    const d = m.find('GET', '/api/admin/downloads').pop()!;
+    const d = m.find('GET', '/v1/admin/downloads').pop()!;
     expect(d.query.get('state')).toBe('stale');
     expect(d.query.get('account')).toBe('alice');
     expect(d.query.get('limit')).toBe('50');
@@ -60,8 +61,8 @@ describe('Media policies', () => {
     const policy = { mode: 'on_demand', profiles: ['64', '32', '24'], rules: [], max_mib: 0, idle_days: 30, file_mib: 0, source_mib: 0 };
     const settings = { shared_mib: 0, music: { ...policy, profiles: ['flac', '160'] }, audiobook: policy, podcast: policy };
     const view = { settings, revision: '', ceiling_bytes: 1073741824, usage: { music: 0, audiobook: 0, podcast: 4096, legacy: 0 } };
-    const path = '/api/admin/transcodes/settings';
-    const clear = '/api/admin/transcodes/clear';
+    const path = '/v1/admin/transcodes/settings';
+    const clear = '/v1/admin/transcodes/clear';
     const m = mockApi({
       ['GET ' + path]: { body: view },
       ['PUT ' + path]: c => {

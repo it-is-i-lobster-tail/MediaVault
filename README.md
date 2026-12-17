@@ -13,7 +13,7 @@ audiobooks and podcasts). This repository is the backend and the web app.
 | `music/`, `audiobooks/`, `podcasts/` | The three audio products (formerly NeptoneD's modules), each with its own docs. `podcasts/` also holds the feed collector (`podcasts/feed`, the only part with outbound network access), its TLS profile (`podcasts/collectortls`) and the collector and indexer tools (`podcasts/cmd`). |
 | `media/` | Media processing any product can use: `media/audiotranscode` (audio transcoding, e.g. FLAC to AAC or MP3), `media/worker` (the media worker's protocol and client) and `media/mediaworker` (the worker itself: ffprobe and ffmpeg, video transcoding and remuxing, HLS). |
 | `shared/` | Code more than one product uses, one folder per thing: `shared/audiocore` (the `/v1` API host of the three audio products, its spec `shared/audiocore/api/neptone.yaml` and conventions in `shared/audiocore/docs`), `shared/audioserver` (the three products composed, as `mediavault` mounts them, and the contract tests), `shared/catalog` (library scanning and manifests, with the `neptone-indexer` tool), `shared/downloads`, `shared/audiofixtures` (the pinned test corpus) and `shared/fuzzsmoke`. |
-| `webApp/` | The browser app, `webApp/client` (React). It was NeptoneD's admin console and has no server to talk to until the admin console is rebuilt on the MediaVault APIs. |
+| `webApp/` | The browser app. `webApp/client` (React) builds two pages, the admin console under `/admin` and minimal media pages (`/video`, `/music`, `/audiobooks`, `/podcasts`); `webApp/host` is the Go handler that serves the build from the one server. |
 
 One Go module (`github.com/it-is-i-lobster-tail/mediavault`, Go 1.27.5)
 holds everything.
@@ -44,6 +44,18 @@ CUEMARKD_OIDC_REDIRECTS=http://127.0.0.1/callback,cuemark://auth/callback,nepton
 CUEMARKD_APPLE_APP_IDS=TEAMID.<cuemark bundle id>,TEAMID.<neptone bundle id>
 ```
 
+With `MEDIAVAULT_WEB_DIR` naming a build of `webApp/client`, the same
+listener serves the web app on every path the APIs do not own: the admin
+console under `/admin`, the media pages elsewhere (`webApp/host`). The
+pages sign in through `/core/v1` like the apps, but their tokens travel
+only as `HttpOnly` cookies (`core/websession`; the rules are in
+`core/api/core.yaml` under "Browser sessions"). The identity provider
+sends a browser back to `<origin>/auth/callback` (media pages) or
+`<origin>/admin/auth/callback` (console), so both belong in
+`CUEMARKD_OIDC_REDIRECTS`. Build the pages with
+`npm --prefix webApp/client ci && npm --prefix webApp/client run build`
+(output in `webApp/client/dist`).
+
 It reads the video settings (`CUEMARKD_*`, including `CUEMARKD_LISTEN`
 and `CUEMARKD_TRUSTED_PROXIES`) and, when `NEPTONE_CONFIG` names one, the
 audio configuration file; without it `/v1` answers 404. Everything is in
@@ -57,7 +69,7 @@ still two sets, video's and audio's.
 go build ./...
 make test                       # audio packages (Makefile at the root)
 make -C video test              # video packages
-npm --prefix webApp/client ci && npm --prefix webApp/client test
+npm --prefix webApp/client ci && npm --prefix webApp/client test   # the web app; also: run typecheck, run lint, run check:api
 ```
 
 There is no deployment for the one server yet: the old Compose file and

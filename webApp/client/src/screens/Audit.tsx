@@ -28,7 +28,7 @@ export function Audit() {
         ) : (
           <>
             <form className="form-row" role="search" onSubmit={submit}>
-              <Field label="Search actor, operation, target or console session">{(id) => <input id={id} type="search" value={input} onChange={(e) => setInput(e.target.value)} maxLength={200} />}</Field>
+              <Field label="Search actor, operation or target">{(id) => <input id={id} type="search" value={input} onChange={(e) => setInput(e.target.value)} maxLength={200} />}</Field>
               <button type="submit" className="secondary">
                 Search
               </button>
@@ -44,7 +44,6 @@ export function Audit() {
                   <td>{a.created_at.replace('T', ' ').replace('Z', '')}</td>
                   <td>
                     <Name>{a.actor}</Name>
-                    {a.console_session && <div className="muted small mono" title="Console browser session">session {a.console_session}</div>}
                   </td>
                   <td>
                     <Name>{a.operation}</Name>
