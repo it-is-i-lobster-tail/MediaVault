@@ -15,8 +15,10 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
+	"github.com/it-is-i-lobster-tail/mediavault/core/websession"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audioserver"
 	video "github.com/it-is-i-lobster-tail/mediavault/video/server"
+	webhost "github.com/it-is-i-lobster-tail/mediavault/webApp/host"
 )
 
 type mailbox struct {
@@ -113,7 +115,21 @@ func TestOneServer(t *testing.T) {
 	base := "http://" + ln.Addr().String()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- serve(ctx, ln, vcfg, acfg, slog.New(slog.DiscardHandler)) }()
+	webDir := t.TempDir()
+	for name, body := range map[string]string{"index.html": "media pages", "admin/index.html": "admin console"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(webDir, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(webDir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	web, err := webhost.Open(webDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { web.Close() })
+	go func() { done <- serve(ctx, ln, vcfg, acfg, web, slog.New(slog.DiscardHandler)) }()
 	t.Cleanup(func() {
 		cancel()
 		select {
@@ -161,6 +177,67 @@ func TestOneServer(t *testing.T) {
 			t.Errorf("%s: %d %s, want %d %s", c.path, st, body, c.status, c.code)
 		}
 	}
+
+	// The web app's pages, and API paths that stay the APIs' even when
+	// nothing answers there.
+	for path, want := range map[string]string{"/": "media pages", "/music": "media pages", "/admin": "admin console", "/admin/accounts": "admin console", "/core/v1/nothing": "unauthenticated", "/api/v1/nothing": "unauthenticated"} {
+		if _, body := get(path, ""); !strings.Contains(body, want) {
+			t.Errorf("%s: %s, want %s", path, body, want)
+		}
+	}
+
+	// A browser session: the page names its session, the tokens travel
+	// as cookies and never reach it.
+	browser := func(method, path, session string, cookies ...*http.Cookie) (*http.Response, string) {
+		t.Helper()
+		req, _ := http.NewRequest(method, base+path, nil)
+		req.Header.Set(websession.Header, session)
+		for _, c := range cookies {
+			req.AddCookie(c)
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		return res, string(b)
+	}
+	access := &http.Cookie{Name: "__Host-mv-app-access", Value: ts.AccessToken}
+	if res, body := browser("GET", "/core/v1/me", websession.App, access); res.StatusCode != 200 || !strings.Contains(body, ts.UserID) {
+		t.Fatalf("browser /me: %d %s", res.StatusCode, body)
+	}
+	if res, body := browser("GET", "/v1/libraries", websession.App, access); res.StatusCode != 200 {
+		t.Fatalf("browser audio libraries: %d %s", res.StatusCode, body)
+	}
+	if res, body := browser("GET", "/core/v1/me", websession.Admin, access); res.StatusCode != 401 {
+		t.Fatalf("the admin session took the media pages' cookie: %d %s", res.StatusCode, body)
+	}
+	res, body := browser("POST", "/core/v1/auth/refresh", websession.App, &http.Cookie{Name: "__Secure-mv-app-refresh", Value: ts.RefreshToken})
+	if res.StatusCode != 200 || strings.Contains(body, `"access_token":"A`) || !strings.Contains(body, `"access_token":""`) || !strings.Contains(body, `"refresh_token":""`) {
+		t.Fatalf("browser refresh: %d %s", res.StatusCode, body)
+	}
+	var fresh *http.Cookie
+	for _, c := range res.Cookies() {
+		if strings.Contains(body, c.Value) && c.Value != "" {
+			t.Errorf("cookie %s is also in the body", c.Name)
+		}
+		if c.Name == "__Host-mv-app-access" {
+			fresh = c
+		}
+	}
+	if fresh == nil || fresh.Value == ts.AccessToken {
+		t.Fatalf("refresh set no new access cookie: %v", res.Cookies())
+	}
+	if res, body := browser("GET", "/core/v1/me", websession.App, &http.Cookie{Name: fresh.Name, Value: fresh.Value}); res.StatusCode != 200 {
+		t.Fatalf("after refresh: %d %s", res.StatusCode, body)
+	}
+	if res, _ := browser("POST", "/core/v1/auth/sign-out", websession.App, &http.Cookie{Name: fresh.Name, Value: fresh.Value}); res.StatusCode != 204 || len(res.Cookies()) != 2 {
+		t.Fatalf("browser sign-out: %d %v", res.StatusCode, res.Cookies())
+	}
+	if res, _ := browser("GET", "/core/v1/me", websession.App, &http.Cookie{Name: fresh.Name, Value: fresh.Value}); res.StatusCode != 401 {
+		t.Fatalf("signed out, still in: %d", res.StatusCode)
+	}
 }
 
 func TestVideoOnly(t *testing.T) {
@@ -180,7 +257,7 @@ func TestVideoOnly(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- serve(ctx, ln, vcfg, nil, slog.New(slog.DiscardHandler)) }()
+	go func() { done <- serve(ctx, ln, vcfg, nil, nil, slog.New(slog.DiscardHandler)) }()
 	res, err := http.Get("http://" + ln.Addr().String() + "/v1/libraries")
 	if err != nil {
 		t.Fatal(err)

@@ -23,7 +23,21 @@ info:
     - An unauthenticated request to a route that needs a token is a 401
       before anything else is looked at, including an unknown path.
     - Tokens are sent only as `Authorization: Bearer <token>`, never in a
-      query string or cookie.
+      query string. The one exception is the browser session below.
+    - Browser sessions. The server's own web pages never hold a token. A
+      page sends `X-MediaVault-Session: app` (the media pages) or `admin`
+      (the admin console) on every request, to this API and the product
+      APIs alike, and no `Authorization` header. The operations that
+      answer with a `TokenSet` then set the tokens as `HttpOnly`, `Secure`,
+      `SameSite=Strict` cookies and leave `access_token` and
+      `refresh_token` empty in the body; `refreshTokens` reads the refresh
+      token from its cookie and ignores the request body; `signOut` clears
+      the cookies. The two sessions use separate cookies, and the `app`
+      session is refused (403) on the products' admin routes. A request
+      the browser marks as coming from another site is refused (403). A
+      same-origin `GET` without the header (an audio, video or image
+      element) may use the `app` session's cookie. Apps keep using the
+      `Authorization` header and are not affected.
     - Every operation needs a bearer access token unless it declares
       `security: []`.
     - Outside `/core/v1`, `GET /.well-known/apple-app-site-association`

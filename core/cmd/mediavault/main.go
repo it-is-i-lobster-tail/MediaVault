@@ -26,9 +26,11 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/core/websession"
 	audiocore "github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audioserver"
 	video "github.com/it-is-i-lobster-tail/mediavault/video/server"
+	webhost "github.com/it-is-i-lobster-tail/mediavault/webApp/host"
 )
 
 func main() {
@@ -57,6 +59,15 @@ func run(args []string, getenv func(string) string, stderr io.Writer) error {
 		}
 		acfg = &c
 	}
+	// The web app is optional too: without its build directory the server
+	// is the APIs alone.
+	var web *webhost.Handler
+	if dir := getenv("MEDIAVAULT_WEB_DIR"); dir != "" {
+		if web, err = webhost.Open(dir); err != nil {
+			return fmt.Errorf("MEDIAVAULT_WEB_DIR: %w", err)
+		}
+		defer web.Close()
+	}
 	log := slog.New(slog.NewJSONHandler(stderr, nil))
 	slog.SetDefault(log)
 
@@ -66,11 +77,11 @@ func run(args []string, getenv func(string) string, stderr io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("CUEMARKD_LISTEN: %w", err)
 	}
-	return serve(ctx, ln, vcfg, acfg, log)
+	return serve(ctx, ln, vcfg, acfg, web, log)
 }
 
 // serve runs everything on ln until ctx ends or a part fails.
-func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audioserver.Config, log *slog.Logger) error {
+func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audioserver.Config, web http.Handler, log *slog.Logger) error {
 	defer ln.Close()
 
 	ctx, stop := context.WithCancel(ctx)
@@ -99,7 +110,7 @@ func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audios
 	}
 
 	hs := &http.Server{
-		Handler:           routes(vs.Handler(), audioH, vcfg.TrustedProxies),
+		Handler:           routes(vs.Handler(), audioH, web, vcfg.TrustedProxies),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
 		// No WriteTimeout: direct play, HLS and audio streams run for
@@ -138,12 +149,14 @@ func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audios
 	return result
 }
 
-// routes sends /v1/ to the audio API and everything else to the HTTP host
-// that serves the core and video APIs (core/httpapi). The
-// audio API is told the client's address as the video API works it out:
-// X-Forwarded-For only from CUEMARKD_TRUSTED_PROXIES.
-func routes(videoH, audioH http.Handler, trusted []netip.Prefix) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+// routes sends /v1/ to the audio API, the rest of the API paths to the
+// HTTP host that serves the core and video APIs (core/httpapi), and, when
+// the web app is on, every other path to its pages. Browser sessions
+// (core/websession) apply to all three APIs alike. The audio API is told
+// the client's address as the video API works it out: X-Forwarded-For
+// only from CUEMARKD_TRUSTED_PROXIES.
+func routes(videoH, audioH, web http.Handler, trusted []netip.Prefix) http.Handler {
+	apis := websession.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.URL.Path, "/v1/") {
 			videoH.ServeHTTP(w, r)
 			return
@@ -158,7 +171,27 @@ func routes(videoH, audioH http.Handler, trusted []netip.Prefix) http.Handler {
 		}
 		r2.Header.Del("X-Forwarded-For")
 		audioH.ServeHTTP(w, r2)
+	}))
+	if web == nil {
+		return apis
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if apiPath(r.URL.Path) {
+			apis.ServeHTTP(w, r)
+			return
+		}
+		web.ServeHTTP(w, r)
 	})
+}
+
+// apiPath reports the paths the APIs own; the web app has the rest.
+func apiPath(p string) bool {
+	for _, prefix := range []string{"/core/v1/", "/api/v1/", "/v1/", "/.well-known/"} {
+		if strings.HasPrefix(p, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // version is the module version the binary was built from.

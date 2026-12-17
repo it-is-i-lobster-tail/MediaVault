@@ -44,6 +44,13 @@ CUEMARKD_OIDC_REDIRECTS=http://127.0.0.1/callback,cuemark://auth/callback,nepton
 CUEMARKD_APPLE_APP_IDS=TEAMID.<cuemark bundle id>,TEAMID.<neptone bundle id>
 ```
 
+With `MEDIAVAULT_WEB_DIR` naming a build of `webApp/client`, the same
+listener serves the web app on every path the APIs do not own: the admin
+console under `/admin`, the media pages elsewhere (`webApp/host`). The
+pages sign in through `/core/v1` like the apps, but their tokens travel
+only as `HttpOnly` cookies (`core/websession`; the rules are in
+`core/api/core.yaml` under "Browser sessions").
+
 It reads the video settings (`CUEMARKD_*`, including `CUEMARKD_LISTEN`
 and `CUEMARKD_TRUSTED_PROXIES`) and, when `NEPTONE_CONFIG` names one, the
 audio configuration file; without it `/v1` answers 404. Everything is in
