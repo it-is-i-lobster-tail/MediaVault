@@ -287,9 +287,6 @@ func (a *App) handlerFor(admin bool, tokens TokenCheck) http.Handler {
 				p, e = a.authenticate(r, access, rates, admin)
 			}
 			if e == nil {
-				if a.C.Storage.ActiveActive && p.Role == "listener" {
-					r = r.WithContext(context.WithValue(r.Context(), listenerWriteKey{}, p.AccountID))
-				}
 				if p.Session != "" {
 					ctx := WithConsoleSession(r.Context(), p.Session)
 					r = r.WithContext(context.WithValue(ctx, consoleOperatorKey{}, p.Operator))
@@ -318,9 +315,7 @@ func (a *App) handlerFor(admin bool, tokens TokenCheck) http.Handler {
 		sw := &statusWriter{ResponseWriter: w}
 		route := "rejected"
 		// Routes enforce their own query limit (2048 bytes by default).
-		if a.IsFenced() {
-			WriteError(sw, Problem{http.StatusServiceUnavailable, "service_unavailable"})
-		} else if len(r.URL.RawQuery) > MaxQueryLimit || len(r.URL.Path) > 400 {
+		if len(r.URL.RawQuery) > MaxQueryLimit || len(r.URL.Path) > 400 {
 			WriteError(sw, ErrInvalid)
 		} else {
 			a.serveRecovered(sw, r, m, rid)

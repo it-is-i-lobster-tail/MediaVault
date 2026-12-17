@@ -1,6 +1,0 @@
-{
-  "exchange_dir": "/var/lib/neptone/exchange",
-  "libraries": {
-    "books": "/media/books"
-  }
-}

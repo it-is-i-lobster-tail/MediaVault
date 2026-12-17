@@ -184,12 +184,6 @@ func backupPodcastFiles(ctx context.Context, cfg *core.PodcastConfig, db *sql.DB
 // Conservative retention: only online copies still present in the latest catalog, played
 // before the grace cutoff, and with no protected or unconfirmed edition reference.
 func (m *Module) evictPodcast(ctx context.Context, library string, incoming int64) error {
-
-	unlock, err := m.app.GuardPodcastPlayback(ctx, false)
-	if err != nil || unlock == nil {
-		return err
-	}
-	defer unlock()
 	p := m.app.C.Podcasts
 	m.app.LockStreams()
 	defer m.app.UnlockStreams()

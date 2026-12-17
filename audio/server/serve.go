@@ -20,7 +20,6 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
 	"github.com/it-is-i-lobster-tail/mediavault/audio/enroll"
-	"github.com/it-is-i-lobster-tail/mediavault/audio/pgstore"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/transport"
 )
 
@@ -80,7 +79,7 @@ type ServeOptions struct {
 	Ready func(*App)
 }
 
-// Serve runs the audio API until ctx ends or the database is fenced:
+// Serve runs the audio API until ctx ends:
 // the certificate listeners (main, admin and enrollment), catalog and
 // podcast imports, backups and the probe markers in the scratch
 // directory.
@@ -97,32 +96,11 @@ func Serve(ctx context.Context, c Config, opts ServeOptions) error {
 	}
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	var a *App
-	for {
-		a, e = Open(c)
-		if !errors.Is(e, pgstore.ErrInUse) || !c.Storage.Standby {
-			break
-		}
-		mark(c, "liveness", true)
-		select {
-		case <-ctx.Done():
-			mark(c, "liveness", false)
-			return nil
-		case <-time.After(2 * time.Second):
-		}
-	}
+	a, e := Open(c)
 	if e != nil {
 		return e
 	}
 	defer a.Close()
-	if c.Storage.Standby {
-		// The mounted leaf, trust roots or enrollment CA may have
-		// changed during an arbitrarily long period on standby.
-		b, e = bundle(c)
-		if e != nil {
-			return errors.New("mounted TLS bundle failed validation at promotion")
-		}
-	}
 	apply(a, b)
 	a.DiscoverBackups()
 	if opts.Ready != nil {
@@ -306,7 +284,7 @@ func Serve(ctx context.Context, c Config, opts ServeOptions) error {
 		defer t.Stop()
 		for {
 			bctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
-			e := a.ScheduledBackup(bctx)
+			e := a.Backup(bctx)
 			cancel()
 			if e != nil && ctx.Err() == nil {
 				slog.Warn("backup_failed")
@@ -329,9 +307,6 @@ func Serve(ctx context.Context, c Config, opts ServeOptions) error {
 	var result error
 	select {
 	case <-ctx.Done():
-	case <-a.Fenced():
-		result = pgstore.ErrFenced
-		closeConnections()
 	case result = <-done:
 	}
 	stop()

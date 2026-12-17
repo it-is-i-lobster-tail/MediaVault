@@ -137,8 +137,7 @@ func (m *Module) setFile(ctx context.Context, file, state, code string, ent *aud
 		}
 		// The ready row becomes visible at commit. Reserve its cache pin
 		// first, while the writer still excludes confirmation and deletion.
-		// Confirmation or deletion on a peer cannot release local pins.
-		if ent != nil && confirmed == 0 && !m.svc.Replicated() {
+		if ent != nil && confirmed == 0 {
 			pinned = m.pin(file, ent.Key)
 		}
 		return nil
@@ -224,9 +223,8 @@ func (m *Module) resume(ctx context.Context) {
 	}
 }
 
-// ensureFile queues a missing representation and takes a hold only when
-// the same server will see confirmations and deletions. A cold replica may
-// need to regenerate a ready file, so all transitions require a pending row.
+// ensureFile queues a missing representation and holds it until the file
+// is confirmed or deleted.
 func (m *Module) ensureFile(ctx context.Context, p core.Principal, file string, ref core.MediaRef, digest, profile, key string) error {
 	if m.held(file) {
 		return nil
@@ -247,16 +245,12 @@ func (m *Module) ensureFile(ctx context.Context, p core.Principal, file string, 
 		m.setFile(ctx, file, "stale", "representation_changed", nil, pendingFile)
 		return errRevision
 	}
-	_, release, e := m.svc.Ensure(ctx, ref, p.AccountID, mf, src, rep, audiotranscode.PriorityDownload, !m.svc.Replicated())
+	_, release, e := m.svc.Ensure(ctx, ref, p.AccountID, mf, src, rep, audiotranscode.PriorityDownload, true)
 	if e != nil {
 		m.fail(ctx, file, errCode(e))
 		return e
 	}
-	// On a replica the scheduler owns this fill until completion. A peer
-	// can finish or delete the download without a local callback.
-	if !m.svc.Replicated() {
-		m.hold(file, release)
-	}
+	m.hold(file, release)
 	return nil
 }
 
@@ -297,11 +291,6 @@ func sourceGone(code string) string {
 }
 
 func (m *Module) fail(ctx context.Context, file, code string) {
-	// Local resource pressure must not turn another node's in-progress
-	// download into a terminal failure. Retry on the next reconciliation.
-	if m.svc.Replicated() && code != "encode_failed" && code != "output_verification_failed" {
-		return
-	}
 	st, c := outcome(code)
 	m.setFile(ctx, file, st, c, nil, pendingFile)
 }

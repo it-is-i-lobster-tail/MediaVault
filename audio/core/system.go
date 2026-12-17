@@ -118,12 +118,7 @@ func (a *App) system(w http.ResponseWriter, r *http.Request, p Principal) error 
 		"started_at": started.UTC().Format(time.RFC3339), "uptime_seconds": int64(now.Sub(started).Seconds())}
 
 	var pages, size, free int64
-	if a.C.Storage.PostgreSQL() {
-		size = 1
-		if e := a.rd.QueryRowContext(ctx, "SELECT pg_database_size(current_database())").Scan(&pages); e != nil {
-			return e
-		}
-	} else if e := a.rd.QueryRowContext(ctx, "SELECT page_count, page_size, (SELECT freelist_count FROM pragma_freelist_count) FROM pragma_page_count, pragma_page_size").Scan(&pages, &size, &free); e != nil {
+	if e := a.rd.QueryRowContext(ctx, "SELECT page_count, page_size, (SELECT freelist_count FROM pragma_freelist_count) FROM pragma_page_count, pragma_page_size").Scan(&pages, &size, &free); e != nil {
 		return e
 	}
 	dbPath := filepath.Join(a.C.StateDir, "neptone.db")
@@ -155,9 +150,6 @@ func (a *App) system(w http.ResponseWriter, r *http.Request, p Principal) error 
 	database := map[string]any{"schema": a.schema, "size_bytes": pages * size, "free_bytes": free * size,
 		"wal_bytes": fileSize(dbPath + "-wal"), "state_free_bytes": FreeBytes(a.C.StateDir), "migrations": ledger}
 
-	if a.C.Storage.PostgreSQL() {
-		database["wal_bytes"] = int64(0)
-	}
 	type library struct {
 		ID     string       `json:"id"`
 		Kinds  []string     `json:"kinds"`

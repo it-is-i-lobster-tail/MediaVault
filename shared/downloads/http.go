@@ -328,11 +328,6 @@ func (m *Module) reconcileFile(ctx context.Context, p core.Principal, f File) er
 		return nil // passthrough: ready since creation
 	}
 	if f.State == "ready" {
-		// A miss in this replica's cache says nothing about the published
-		// download. Only the file endpoint needs the actual bytes.
-		if m.svc.Replicated() {
-			return nil
-		}
 		if _, ok := m.svc.Cache.Peek(f.key); ok || f.ConfirmedAt != nil {
 			return nil
 		}
@@ -349,10 +344,6 @@ func (m *Module) reconcileFile(ctx context.Context, p core.Principal, f File) er
 		}
 		m.ensureFile(ctx, p, f.FileID, ref, f.MediaVersion, f.Profile, f.key)
 	case "failed":
-		if m.svc.Replicated() {
-			m.ensureFile(ctx, p, f.FileID, ref, f.MediaVersion, f.Profile, f.key)
-			return nil
-		}
 		m.fail(ctx, f.FileID, msg)
 		m.forgetHold(f.FileID)
 	case "running":
@@ -608,14 +599,12 @@ func (m *Module) start(ctx context.Context, p core.Principal, pd *plannedDownloa
 			m.setFile(ctx, pd.fileIDs[i], "ready", "", &ent, pendingFile)
 			continue
 		}
-		_, release, e := m.svc.Ensure(ctx, f.ref, p.AccountID, f.m, f.src, f.rep, audiotranscode.PriorityDownload, !m.svc.Replicated())
+		_, release, e := m.svc.Ensure(ctx, f.ref, p.AccountID, f.m, f.src, f.rep, audiotranscode.PriorityDownload, true)
 		if e != nil {
 			m.fail(ctx, pd.fileIDs[i], errCode(e))
 			continue
 		}
-		if !m.svc.Replicated() {
-			m.hold(pd.fileIDs[i], release)
-		}
+		m.hold(pd.fileIDs[i], release)
 	}
 }
 
@@ -650,13 +639,6 @@ func (m *Module) get(w http.ResponseWriter, r *http.Request, p core.Principal) e
 	if inm != "" && inm == d.ETag() && wait > 0 {
 		deadline := time.NewTimer(time.Duration(wait) * time.Second)
 		defer deadline.Stop()
-		// Local notifications cannot wake a poll when a peer commits.
-		var poll <-chan time.Time
-		if m.svc.Replicated() {
-			ticker := time.NewTicker(time.Second)
-			defer ticker.Stop()
-			poll = ticker.C
-		}
 		// Subscribe before reloading so a local commit cannot be missed.
 		ch := m.waitChan()
 		if d, e = m.load(ctx, p, id, p.DeviceID, true); e != nil {
@@ -666,15 +648,6 @@ func (m *Module) get(w http.ResponseWriter, r *http.Request, p core.Principal) e
 			expired := false
 			select {
 			case <-ch:
-			case <-poll:
-				// Avoid resolving every file of a large book every second.
-				var revision string
-				if e = m.app.Read().QueryRowContext(ctx, "SELECT revision FROM downloads WHERE id=? AND account=? AND device=?", id, p.AccountID, p.DeviceID).Scan(&revision); e != nil {
-					return e
-				}
-				if revision == d.Revision {
-					continue
-				}
 			case <-deadline.C:
 				expired = true
 			case <-ctx.Done():
@@ -861,13 +834,6 @@ func (m *Module) file(w http.ResponseWriter, r *http.Request, p core.Principal) 
 	}
 	e = m.svc.ServeDownload(w, r, p, ref, f.MediaVersion, f.key, *f.SHA256, *f.Bytes)
 	if audiotranscode.EntryGone(e) {
-		if m.svc.Replicated() {
-			w.Header().Set("Retry-After", "5")
-			if err := m.ensureFile(ctx, p, f.FileID, ref, f.MediaVersion, f.Profile, f.key); err != nil {
-				return err
-			}
-			return errNotReady
-		}
 		m.unpin(f.FileID)
 		m.setFile(ctx, f.FileID, "queued", "", nil, "state='ready' AND confirmed_ns=0")
 		m.reconcileFile(ctx, p, File{FileID: f.FileID, mediaKind: f.mediaKind, ItemID: f.ItemID, MediaVersion: f.MediaVersion, Profile: f.Profile, key: f.key,

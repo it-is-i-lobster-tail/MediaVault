@@ -89,9 +89,6 @@ func migrationSets(mods []Module) []MigrationSet {
 
 // Initialize creates the database with every migration and the bootstrap operator.
 func Initialize(c Config, mods ...Module) error {
-	if err := c.Storage.Validate(); err != nil {
-		return err
-	}
 	if c.BootstrapFile == "" {
 		return errors.New("bootstrap file required")
 	}
@@ -113,9 +110,6 @@ func Initialize(c Config, mods ...Module) error {
 		return e
 	}
 	defer lock.Close()
-	if c.Storage.PostgreSQL() {
-		return initializePostgres(c, b, mods)
-	}
 	p := filepath.Join(c.StateDir, "neptone.db")
 	f, e = os.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if e != nil {
@@ -177,7 +171,6 @@ type App struct {
 	Log     *slog.Logger
 	Metrics *Metrics
 
-	fenced        <-chan struct{}
 	db, rd        *sql.DB
 	lock          *os.File
 	schema        int
@@ -211,14 +204,8 @@ func Open(c Config, mods ...Module) (*App, error) {
 var ErrRestoreRequired = errors.New("snapshot requires offline recover-operator -disable-existing before serving")
 
 func openDatabase(c Config, recovery bool, mods ...Module) (*App, error) {
-	if err := c.Storage.Validate(); err != nil {
-		return nil, err
-	}
 	if c.BootstrapFile != "" {
 		return nil, errors.New("remove bootstrap configuration before serve")
-	}
-	if c.Storage.PostgreSQL() {
-		return openPostgres(c, recovery, mods)
 	}
 	l, e := acquire(c.StateDir)
 	if e != nil {
@@ -340,9 +327,7 @@ func (a *App) Close() {
 		_ = a.rd.Close()
 	}
 	if a.db != nil {
-		if !a.C.Storage.PostgreSQL() {
-			_, _ = a.db.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
-		}
+		_, _ = a.db.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
 		_ = a.db.Close()
 	}
 	if a.lock != nil {
@@ -369,15 +354,7 @@ func (a *App) Schema() int { return a.schema }
 
 // Write runs fn in a transaction on this process's writer connection.
 func (a *App) Write(ctx context.Context, fn func(*sql.Tx) error) error {
-	if !a.C.Storage.ActiveActive {
-		return writeTx(ctx, a.db, fn)
-	}
-	return writeTx(ctx, a.db, func(tx *sql.Tx) error {
-		if err := coordinateWrite(ctx, tx); err != nil {
-			return err
-		}
-		return fn(tx)
-	})
+	return writeTx(ctx, a.db, fn)
 }
 
 // Audit records an operator or offline action inside a write transaction.
@@ -401,11 +378,6 @@ func (a *App) Import(ctx context.Context, lib string) error {
 	if len(kinds) == 0 {
 		return errors.New("unknown library")
 	}
-	unlock, err := a.lockImport(ctx, lib)
-	if err != nil {
-		return err
-	}
-	defer unlock()
 	var errs []error
 	missing := 0
 	for _, kind := range kinds {
@@ -465,9 +437,6 @@ func (a *App) TrackScan(lib string, fn func(status *string) error) (err error) {
 }
 
 func ApproveRemoval(c Config, library, digest string, mods ...Module) error {
-	if c.Storage.ActiveActive {
-		return errors.New("offline approval requires exclusive PostgreSQL access")
-	}
 	if _, ok := c.Libraries[library]; !ok || !HashPattern.MatchString(digest) {
 		return errors.New("invalid library or digest")
 	}
@@ -489,9 +458,6 @@ func ApproveRemoval(c Config, library, digest string, mods ...Module) error {
 func RevETag(v string) string { return strconv.Quote(v) }
 
 func (a *App) Healthy(ctx context.Context) bool {
-	if a.IsFenced() || (a.C.Storage.PostgreSQL() && a.db.PingContext(ctx) != nil) {
-		return false
-	}
 	var i int
 	if !(a.certExpiry.Load() > time.Now().Unix() && a.rd.QueryRowContext(ctx, "SELECT 1").Scan(&i) == nil &&
 		WritableDir(a.C.StateDir) && WritableDir(a.C.BackupDir) && (a.C.PodcastOnly() || ReadableDir(a.C.ExchangeDir))) {

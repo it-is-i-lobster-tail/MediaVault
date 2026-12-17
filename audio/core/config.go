@@ -8,8 +8,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-
-	"github.com/it-is-i-lobster-tail/mediavault/audio/pgstore"
 )
 
 // AdminAddress is omitted for a shared listener. Reject empty or null
@@ -32,7 +30,6 @@ func (a *AdminAddress) UnmarshalJSON(raw []byte) error {
 // Config is the whole API configuration file. Module sections that need
 // cross-cutting validation (overlap with service storage) are validated here.
 type Config struct {
-	Storage       pgstore.Config    `json:"storage,omitzero"`
 	Podcasts      *PodcastConfig    `json:"podcasts"`
 	Transcode     *TranscodeConfig  `json:"transcode,omitempty"`
 	Listen        string            `json:"listen"`
@@ -96,9 +93,6 @@ func LoadConfig(path string) (Config, error) {
 	}
 	defer b.Close()
 	if e = Decode(b, &c, 128<<10); e != nil {
-		return c, e
-	}
-	if e = c.Storage.Validate(); e != nil {
 		return c, e
 	}
 	if c.Listen == "" {

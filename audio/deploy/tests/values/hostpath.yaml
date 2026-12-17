@@ -1,8 +1,0 @@
-# Single-node cluster: media from host directories (not permitted under the
-# Restricted Pod Security level; the policy pass only warns).
-libraries:
-  - id: books
-    root: {mountPath: /media/books, hostPath: {path: /srv/media/books}}
-  - id: family
-    root: {mountPath: /media/family, hostPath: {path: /srv/media/family}}
-    musicRoot: {mountPath: /media/family-music, hostPath: {path: /srv/media/family-music}}

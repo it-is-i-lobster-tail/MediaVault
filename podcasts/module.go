@@ -115,11 +115,6 @@ func (m *Module) Open(app *core.App) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
-	unlock, err := app.LockPodcastStore(ctx)
-	if err != nil {
-		return err
-	}
-	defer unlock()
 	return m.reconcilePodcasts(ctx)
 }
 func (m *Module) Register(r *core.Router) {

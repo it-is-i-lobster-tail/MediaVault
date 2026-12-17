@@ -81,11 +81,6 @@ func (m *Module) ImportPodcasts(ctx context.Context) error {
 	if p == nil {
 		return nil
 	}
-	unlock, err := m.app.LockPodcastStore(ctx)
-	if err != nil {
-		return err
-	}
-	defer unlock()
 	m.podMu.Lock()
 	defer m.podMu.Unlock()
 	reports, e := os.OpenRoot(p.Reports)

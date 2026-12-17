@@ -591,11 +591,6 @@ func (m *Module) podQueue(w http.ResponseWriter, r *http.Request, p principal) e
 }
 
 func (m *Module) podAudio(w http.ResponseWriter, r *http.Request, p principal) error {
-	unlock, err := m.app.GuardPodcastPlayback(r.Context(), true)
-	if err != nil {
-		return err
-	}
-	defer unlock()
 	if core.ProfileRequested(r) {
 		// Transcoded profiles keep the edition contract: ?edition= is
 		// checked and X-Neptone-Edition names the edition the bytes derive from.

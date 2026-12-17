@@ -46,11 +46,6 @@ func quarantineSnapshot(ctx context.Context, path string) error {
 func (a *App) Backup(ctx context.Context) error { return a.backup(ctx, false) }
 
 func (a *App) backup(ctx context.Context, allowPartial bool) error {
-	unlock, err := a.LockPodcastStore(ctx)
-	if err != nil {
-		return err
-	}
-	defer unlock()
 	a.backupMu.Lock()
 	defer a.backupMu.Unlock()
 	var contributors []BackupContributor
@@ -69,8 +64,7 @@ func (a *App) backup(ctx context.Context, allowPartial bool) error {
 	}
 	defer os.RemoveAll(staging)
 	p := filepath.Join(staging, "neptone.db")
-	// Both engines export a standalone SQLite snapshot for offline recovery.
-	if e = a.databaseSnapshot(ctx, p); e != nil {
+	if _, e = a.db.ExecContext(ctx, "VACUUM INTO ?", p); e != nil {
 		return e
 	}
 	if e = os.Chmod(p, 0600); e != nil {

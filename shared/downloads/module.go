@@ -76,11 +76,6 @@ func (m *Module) Open(app *core.App) error {
 		svc.Close()
 		return err
 	}
-	// Each replica has a private cache. Reconcile pending download_files on
-	// access instead of replaying the entire cluster backlog on every boot.
-	if app.C.Storage.ActiveActive {
-		return nil
-	}
 	ctx := context.Background()
 	svc.Recover(ctx)
 	m.resume(ctx)
