@@ -157,7 +157,9 @@ func Snapshot(ctx context.Context, d *sql.DB, fn func(tx *sql.Tx) error) error {
 }
 
 // Tables lists cuemarkd's tables in d, sorted by name: on SQLite without
-// its own tables and the FTS5 shadow tables. Tests walk the schema with it.
+// its own tables and the FTS5 shadow tables, and on both without the
+// tables Copy leaves out (the trigger-fed audio search tables and
+// search_changes). Tests walk the schema with it.
 func Tables(ctx context.Context, d *sql.DB) ([]string, error) {
 	return listTables(ctx, d, DialectOf(d))
 }
@@ -165,14 +167,16 @@ func Tables(ctx context.Context, d *sql.DB) ([]string, error) {
 // listTables lists the cuemarkd tables of d (SQLite's own and the FTS5
 // table's shadow tables left out), in name order.
 func listTables(ctx context.Context, d Querier, dialect Dialect) ([]string, error) {
-	// Without the FTS5 tables' shadow tables, and without the two search
-	// tables that triggers fill as their source rows are copied.
+	// Without the FTS5 tables' shadow tables, without the two search
+	// tables that triggers fill as their source rows are copied, and
+	// without search_changes: the in-memory search indexes are rebuilt
+	// from the data at start-up, so their change feed is no state.
 	q := `SELECT name FROM pragma_table_list WHERE schema = 'main' AND type IN ('table', 'virtual')
-  AND name NOT LIKE 'sqlite\_%' ESCAPE '\' AND name NOT IN ('book_search', 'podcast_search') ORDER BY name`
+  AND name NOT LIKE 'sqlite\_%' ESCAPE '\' AND name NOT IN ('book_search', 'podcast_search', 'search_changes') ORDER BY name`
 	if dialect == Postgres {
 		q = `SELECT table_name FROM information_schema.tables
 WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'
-  AND table_name NOT IN ('book_search', 'podcast_search') ORDER BY table_name`
+  AND table_name NOT IN ('book_search', 'podcast_search', 'search_changes') ORDER BY table_name`
 	}
 	rows, err := d.QueryContext(ctx, q)
 	if err != nil {

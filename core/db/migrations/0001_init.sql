@@ -775,3 +775,14 @@ CREATE TABLE download_files(id TEXT PRIMARY KEY,download_id TEXT NOT NULL REFERE
  sha256 TEXT NOT NULL DEFAULT '',confirmed_ns INTEGER NOT NULL DEFAULT 0, edition_id TEXT NOT NULL DEFAULT '',UNIQUE(download_id,ordinal));
 CREATE INDEX download_files_by_key ON download_files(cache_key);
 CREATE TABLE transcode_policy(id INTEGER PRIMARY KEY CHECK(id=1),revision TEXT NOT NULL,body TEXT NOT NULL);
+
+-- ----------------------------------------------------- search change feed
+
+-- One row per committed change to a document of an in-memory search index
+-- (shared/search/feed): written by db.RecordSearchChange in the
+-- transaction that changes the data, read by the index's feeder in seq
+-- order, pruned after 24 hours. No foreign keys: a row may name something
+-- already deleted, which the feeder reads as a deletion. Not copied by a
+-- backup or a restore: every index is rebuilt at start-up.
+CREATE TABLE search_changes(seq INTEGER PRIMARY KEY AUTOINCREMENT,index_name TEXT NOT NULL,kind TEXT NOT NULL,ref_id TEXT NOT NULL,at INTEGER NOT NULL);
+CREATE INDEX search_changes_by_at ON search_changes(at);

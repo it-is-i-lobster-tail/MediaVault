@@ -1,8 +1,8 @@
 // Package search is the in-memory search engine the products share: one
 // Index per product (video, music, audiobooks, podcasts), each with its own
 // schema of weighted text fields, all in one process. It holds no database
-// and serves no HTTP; a feeder loads it and keeps it current, handlers
-// search it.
+// and serves no HTTP; a feeder (package shared/search/feed) loads it and
+// keeps it current, handlers search it.
 //
 // # Matching and ranking
 //
