@@ -65,3 +65,12 @@ export function certTone(unix: number, now = Date.now() / 1000): 'ok' | 'warn' |
 export function count(n: number): string {
   return n.toLocaleString('en-GB');
 }
+
+/** Relative time for the unix milliseconds the core and video APIs use. */
+export function relativeMs(ms: number | null | undefined): string {
+  return relative(ms ? ms / 1000 : 0);
+}
+
+export function dateTimeMs(ms: number | null | undefined): string {
+  return dateTime(ms ? ms / 1000 : 0);
+}

@@ -10,9 +10,10 @@ function subscribe(fn: () => void) {
   };
 }
 
-export function navigate(to: string): void {
+export function navigate(to: string, replace = false): void {
   if (to === window.location.pathname + window.location.search) return;
-  window.history.pushState(null, '', to);
+  if (replace) window.history.replaceState(null, '', to);
+  else window.history.pushState(null, '', to);
   subs.forEach((fn) => fn());
   // Move focus to the new screen's heading for keyboard and screen readers.
   queueMicrotask(() => document.querySelector<HTMLElement>('main h1')?.focus());

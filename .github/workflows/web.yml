@@ -1,0 +1,44 @@
+name: web
+
+on:
+  pull_request:
+    paths:
+      - webApp/client/**
+      # The generated API types must match the three specs.
+      - core/api/**
+      - video/api/**
+      - shared/audiocore/api/**
+      - .github/workflows/web.yml
+  push:
+    branches: [main]
+    paths:
+      - webApp/client/**
+      - core/api/**
+      - video/api/**
+      - shared/audiocore/api/**
+      - .github/workflows/web.yml
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: webApp/client
+
+jobs:
+  client:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The runner image's own Node (22 or newer, as package.json asks):
+      # no action to pin for it.
+      - run: node --version
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run check:api
+      - run: npm test
+      - run: npm run build

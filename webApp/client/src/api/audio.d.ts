@@ -29,17 +29,14 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Describe the calling account, device, grants, certificate, and limits
-         * @description Served to listener and operator principals. `certificate` describes the
-         *     certificate presented on this connection; `renew_after` is half-way
-         *     through its lifetime. `features` lists the enabled modules (`audiobook`,
-         *     `podcast`, `music`, `downloads`, `enrollment`) plus `certificate_renewal`
-         *     when an issuing intermediate is loaded and the caller is a listener,
-         *     `transcoding` when the server can transcode, and `live_transcoding`
-         *     when uncached profiles and `?t=` stream while encoding. `transcoding`
-         *     reports the configured codecs and the profile ladder of each media
-         *     kind (null when only originals are served); each item's
-         *     `.../representations` stays authoritative for what it offers.
+         * Describe the caller's grants and the server's limits and capabilities
+         * @description `features` lists the enabled modules (`audiobook`, `podcast`, `music`,
+         *     `downloads`) plus `transcoding` when the server can transcode and
+         *     `live_transcoding` when uncached profiles and `?t=` stream while
+         *     encoding. `transcoding` reports the configured codecs and the profile
+         *     ladder of each media kind (null when only originals are served); each
+         *     item's `.../representations` stays authoritative for what it offers.
+         *     The account itself (name, sign-in methods, devices) is `GET /core/v1/me`.
          */
         get: operations["getMe"];
         put?: never;
@@ -236,52 +233,6 @@ export interface paths {
          *     `invalid_request`.
          */
         post: operations["reportPlays"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/me/certificate": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Renew the calling device's certificate with a fresh key
-         * @description Listener principals only, authenticated by the current unexpired
-         *     certificate. `csr_pem` has the redeem CSR form (ML-DSA-65, empty subject,
-         *     no extensions) but with **no attributes**, signed by a **new** key that
-         *     is not any device's current or pending key. The issued leaf keeps the
-         *     device's URI; its lifetime is `leaf_validity_days`, capped at the
-         *     issuing intermediate's notAfter.
-         *
-         *     The new key becomes the device's **pending** binding. The current key
-         *     keeps working until the pending key is first used on the main listener,
-         *     which activates it and retires the current key. The pending key
-         *     authenticates only for `renewal_grace_hours` (default 24) after issue;
-         *     unused by then, it lapses, the current key carries on, and a fresh
-         *     renewal is allowed.
-         *
-         *     While a pending key is live, a renewal by the current key is accepted
-         *     only for that same pending key: it is an idempotent replay (`200`, the
-         *     same chain). Any other key gets `409 renewal_pending`, so a thief of
-         *     the current key cannot replace the legitimate pending key. The pending
-         *     key cannot call this before activation, because its first request
-         *     activates it. Concurrent renewals: exactly one is issued, and the rest
-         *     get `409 renewal_pending` (or `200` with the same chain for the same
-         *     key). A key equal to the current key, any bound or pending key, any
-         *     key a device was bound to before or held as a pending key (the key
-         *     history), the server leaf, a root or the issuing intermediate gets
-         *     `409 key_not_fresh`. Every request, replay, refusal and activation is
-         *     audited. An expired certificate cannot renew: the device must be
-         *     enrolled again.
-         */
-        post: operations["renewCertificate"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1183,57 +1134,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/enrollments/redeem": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Redeem a one-time enrollment code for a device certificate
-         * @description Before sending anything the client verifies the enrollment listener's
-         *     chain against the server-root SHA-256 from the QR payload (see
-         *     `docs/enrollment.md`, "Client trust establishment"). The listener sends
-         *     its root as the last certificate.
-         *
-         *     `csr_pem` is one `CERTIFICATE REQUEST` PEM block: PKCS#10 version 0,
-         *     **empty subject**, an ML-DSA-65 key (2.16.840.1.101.3.4.3.18), signed
-         *     with ML-DSA-65 (empty context) by that key, and exactly one attribute:
-         *     PKCS#9 `challengePassword` (1.2.840.113549.1.9.7) with a single
-         *     UTF8String (or PrintableString) value equal to `code`. Anything else is
-         *     `400 invalid_csr`. The CSR chooses nothing: identity, account,
-         *     validity and extensions come from the enrollment record.
-         *
-         *     A CSR whose key equals the server leaf or chain, a configured root or
-         *     the issuing intermediate is `400 invalid_csr`, and the code is not
-         *     consumed.
-         *
-         *     Idempotent: the same code with the same key before `expires_at`
-         *     returns the identical response with `200`, but only while the device it
-         *     created is active and its account enabled. Every code, key or account
-         *     problem is the same `403 enrollment_refused`. Requests are limited per
-         *     source address (`per_ip_per_minute`), and a source that collects
-         *     `ip_failure_limit` refusals is blocked for 15 minutes; both are `429
-         *     rate_limited`. Sources are IPv4 addresses or IPv6 /64 prefixes; when the
-         *     limiter's table is full, new sources share one overflow budget. The
-         *     listener must be reached without an L7 proxy, since the limits key on
-         *     the TCP peer address. Connections are also limited per source (4
-         *     concurrent, 4 new per second) and in total (32 concurrent, 8 new per
-         *     second); a connection over budget is closed before the handshake.
-         *     Every refusal costs the server the same work whether or not the code's
-         *     selector exists. Any other method, path, query string or `OPTIONS *` is
-         *     `404 not_found`.
-         */
-        post: operations["redeemEnrollment"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/admin/status": {
         parameters: {
             query?: never;
@@ -1263,33 +1163,6 @@ export interface paths {
          * @description Per-route statistics are keyed by mux pattern (for example `GET /v1/books/{id}`), so cardinality is bounded by the route table; requests refused before routing are under `rejected`.
          */
         get: operations["getAdminMetrics"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/security": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Certificate, device credential, enrollment and security-event overview
-         * @description Read-only. Public certificate details only (subject, issuer,
-         *     algorithms, validity, SHA-256 of the DER): never keys, CSRs, codes,
-         *     fingerprints of pending keys or other secrets. `events` are the 50
-         *     newest security-relevant audit entries of the last 90 days:
-         *     revocations, enrollments, renewals and their refusals, locked
-         *     enrollments, disabled accounts, restores and refused self-lockout or
-         *     last-operator changes (`refused-self-lockout`, `refused-last-operator`).
-         *     Takes no query parameters.
-         */
-        get: operations["getAdminSecurity"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1337,50 +1210,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/accounts": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List accounts (at most 1000, oldest first) */
-        get: operations["listAccounts"];
-        put?: never;
-        /**
-         * Create a listener account
-         * @description Accounts created here always have role `listener`; operators are created by `init`, `recover-operator` or `POST /admin/devices`. `id` defaults to a random 32-hex id.
-         */
-        post: operations["createAccount"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/accounts/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: components["parameters"]["AccountIdPath"];
-            };
-            cookie?: never;
-        };
-        /** Get an account with its devices */
-        get: operations["getAccount"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /**
-         * Disable/enable an account or change its display name
-         * @description Disabling an account immediately refuses all its devices (`403 account_disabled`), ends their streams and cancels its pending enrollments; devices stay bound, so re-enabling restores access.
-         */
-        patch: operations["updateAccount"];
-        trace?: never;
-    };
     "/admin/accounts/{id}/grants": {
         parameters: {
             query?: never;
@@ -1403,107 +1232,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/devices": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List devices with certificate expiry, last contact and renewal state (at most 2000, oldest first) */
-        get: operations["listDevices"];
-        put?: never;
-        /**
-         * Bind a device URI and public-key fingerprint to an account (manual enrollment)
-         * @description Creates the account with the given role if it does not exist. Role `listener` needs a `urn:neptone:device:` URI; role `operator` an operator, console or (legacy root only) device URI. Superseded for listeners by enrollment codes, kept for operators, the console and recovery.
-         */
-        post: operations["registerDevice"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/devices/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: components["parameters"]["IdPath"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Revoke an active device and interrupt its streams */
-        delete: operations["revokeDevice"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/enrollments": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List enrollments, newest first (at most 500); the code is never listed */
-        get: operations["listEnrollments"];
-        put?: never;
-        /**
-         * Create a one-time enrollment code and its QR payload
-         * @description The account must be an enabled listener account. The device URI is
-         *     `urn:neptone:device:<device_label>`; the label must not belong to an
-         *     active device whose certificate may still be valid, nor to an open
-         *     enrollment. The code expires after `code_ttl_seconds` (default 600) and
-         *     is returned only in this response.
-         */
-        post: operations["createEnrollment"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/enrollments/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: components["parameters"]["IdPath"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Cancel a pending or locked enrollment */
-        delete: operations["revokeEnrollment"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/libraries": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Libraries with scan history, failures, pending removals and unmatched-track counts */
-        get: operations["listAdminLibraries"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/admin/libraries/{id}/scan": {
         parameters: {
             query?: never;
@@ -1515,8 +1243,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Queue an import of the library's latest published manifest */
-        post: operations["triggerLibraryScan"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1648,8 +1375,8 @@ export interface paths {
         /**
          * Search the audit log, newest first
          * @description Entries are ordered by time, then id, newest first. `q` matches a
-         *     case-insensitive substring of `actor`, `operation` or `target`, or
-         *     equals `console_session`. Case-insensitivity is Unicode simple
+         *     case-insensitive substring of `actor`, `operation` or `target`.
+         *     Case-insensitivity is Unicode simple
          *     lower-casing (not full case folding, no normalisation). Control
          *     characters are refused. Unknown, repeated or malformed parameters
          *     (including malformed percent-escapes) and a cursor not issued by this
@@ -1698,24 +1425,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/podcasts/sources": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List podcast subscriptions (configured and API-managed) */
-        get: operations["listPodcastSources"];
-        put?: never;
-        /** Add a podcast subscription */
-        post: operations["createPodcastSource"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/admin/podcasts/sources/{id}": {
         parameters: {
             query?: never;
@@ -1728,8 +1437,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Stop collecting a podcast source (already imported episodes remain) */
-        delete: operations["deletePodcastSource"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1781,6 +1489,11 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * @description Every error code defined by this contract (decode `Problem.code` into this with a fallback)
+         * @enum {string}
+         */
+        ProblemCode: "invalid_request" | "token_expired" | "auth_unavailable" | "not_found" | "request_limit" | "stream_limit" | "transcode_limit" | "internal_error" | "single_range_only" | "range_not_satisfiable" | "stream_ended" | "media_unavailable" | "media_revision_changed" | "precondition_required" | "stale_revision" | "bookmark_limit" | "pin_limit" | "episode_audio_unavailable" | "edition_confirmation_required" | "episode_edition_unavailable" | "idempotency_key_reused" | "idempotency_in_progress" | "creation_deleted" | "cursor_expired" | "profile_unavailable" | "representation_not_ready" | "t_requires_transcode" | "start_out_of_range" | "encode_failed" | "output_verification_failed" | "download_too_large" | "favourite_limit" | "playlist_limit" | "playlist_item_limit" | "playlist_order_mismatch" | "playlist_entry_missing" | "download_limit" | "download_not_ready" | "digest_mismatch" | "link_conflict" | "settings_changed" | "unauthenticated" | "forbidden";
+        /**
          * @description Server-generated opaque id (32 lowercase hex characters)
          * @example 9f2c4e1a7b3d5f60a1b2c3d4e5f60718
          */
@@ -1800,18 +1513,6 @@ export interface components {
          * @example alex
          */
         AccountId: string;
-        /** @example urn:neptone:device:alex-phone */
-        DeviceUri: string;
-        /**
-         * @description Client identity: `urn:neptone:device:` (listener root), `urn:neptone:operator:` or `urn:neptone:console:` (operator root)
-         * @example urn:neptone:operator:alex
-         */
-        ClientUri: string;
-        /**
-         * @description Label part of `urn:neptone:device:<label>`
-         * @example alex-phone
-         */
-        DeviceLabel: string;
         /**
          * @description Opaque pagination or sync cursor; never parse or construct one
          * @example c2VxPTEyMzQ1
@@ -1896,11 +1597,6 @@ export interface components {
              */
             request_id: string;
         };
-        /**
-         * @description Every error code defined by this contract (decode `Problem.code` into this with a fallback)
-         * @enum {string}
-         */
-        ProblemCode: "invalid_request" | "device_required" | "token_required" | "token_expired" | "invalid_token" | "auth_unavailable" | "service_unavailable" | "certificate_required" | "device_denied" | "device_expired" | "operator_required" | "account_disabled" | "not_found" | "request_limit" | "stream_limit" | "transcode_limit" | "internal_error" | "single_range_only" | "range_not_satisfiable" | "stream_ended" | "media_unavailable" | "media_revision_changed" | "precondition_required" | "stale_revision" | "bookmark_limit" | "pin_limit" | "account_role_mismatch" | "device_already_registered" | "last_operator" | "self_lockout" | "episode_audio_unavailable" | "edition_confirmation_required" | "episode_edition_unavailable" | "idempotency_key_reused" | "idempotency_in_progress" | "creation_deleted" | "cursor_expired" | "profile_unavailable" | "representation_not_ready" | "t_requires_transcode" | "start_out_of_range" | "encode_failed" | "output_verification_failed" | "download_too_large" | "favourite_limit" | "playlist_limit" | "playlist_item_limit" | "playlist_order_mismatch" | "playlist_entry_missing" | "download_limit" | "download_not_ready" | "digest_mismatch" | "enrollment_not_pending" | "enrollment_refused" | "invalid_csr" | "rate_limited" | "issuer_unavailable" | "enrollment_not_configured" | "device_label_in_use" | "listener_required" | "key_not_fresh" | "renewal_pending" | "account_exists" | "scan_in_progress" | "link_conflict" | "source_exists" | "settings_changed" | "source_config_managed";
         Library: {
             id: components["schemas"]["LibraryId"];
         };
@@ -1920,15 +1616,12 @@ export interface components {
             audit_id: components["schemas"]["OpaqueId"];
         };
         Me: {
-            account: components["schemas"]["MeAccount"];
-            device: components["schemas"]["MeDevice"];
-            /** @enum {string} */
-            role: "listener" | "operator";
+            account_id: components["schemas"]["AccountId"];
+            device_id: components["schemas"]["AccountId"];
+            admin: boolean;
             grants: components["schemas"]["MeGrant"][];
-            /** @description The device certificate. Absent for a device signed in with an access token behind the front door (docs/central-auth.md), which has none. */
-            certificate?: components["schemas"]["MeCertificate"];
             limits: components["schemas"]["MeLimits"];
-            /** @description Enabled modules (`audiobook`, `podcast`, `music`, `downloads`, `enrollment`) plus `certificate_renewal`, `transcoding` and `live_transcoding`; ignore unknown values */
+            /** @description Enabled modules (`audiobook`, `podcast`, `music`, `downloads`) plus `transcoding` and `live_transcoding`; ignore unknown values */
             features: string[];
             transcoding: components["schemas"]["MeTranscoding"];
         };
@@ -1953,43 +1646,6 @@ export interface components {
                 music?: components["schemas"]["Profile"][];
             };
         } | null;
-        MeAccount: {
-            id: components["schemas"]["AccountId"];
-            /** @description Empty when never set */
-            display_name: string;
-            /** @enum {string} */
-            role: "listener" | "operator";
-        };
-        MeDevice: {
-            id: components["schemas"]["OpaqueId"];
-            uri: components["schemas"]["ClientUri"];
-            /** @enum {string} */
-            source: "manual" | "enrollment";
-            /**
-             * Format: int64
-             * @description Unix seconds; 0 for devices bound before this was recorded
-             */
-            created: number;
-            /**
-             * Format: int64
-             * @description Unix seconds of the last authenticated request (written at most every 5 minutes)
-             */
-            last_seen: number | null;
-        };
-        MeCertificate: {
-            /**
-             * Format: int64
-             * @description Unix seconds
-             */
-            not_after: number;
-            /**
-             * Format: int64
-             * @description Unix seconds, half-way through the presented certificate's lifetime
-             */
-            renew_after: number;
-            /** @description True when POST /me/certificate can issue for this caller */
-            renewal_available: boolean;
-        };
         MeGrant: {
             library_id: components["schemas"]["LibraryId"];
             /** @description Every kind the library serves, the same list as the catalog's Library.media - the primary root's kind, the kind of each additional root, and podcast when a podcast source targets the library. */
@@ -2924,82 +2580,9 @@ export interface components {
             file_id: components["schemas"]["OpaqueId"];
             sha256: components["schemas"]["Sha256"];
         };
-        /**
-         * @description One-time code: 34 lowercase RFC 4648 base32 characters; an 8-character public selector then a 26-character secret (130 bits from a CSPRNG)
-         * @example abcdefgh234567abcdefgh234567abcdef
-         */
-        EnrollmentCode: string;
-        EnrollmentRedemption: {
-            code: components["schemas"]["EnrollmentCode"];
-            /** @description PEM `CERTIFICATE REQUEST` (ML-DSA-65, empty subject, challengePassword = code) */
-            csr_pem: string;
-        };
-        EnrollmentRedeemed: {
-            device_id: components["schemas"]["OpaqueId"];
-            account_id: components["schemas"]["AccountId"];
-            device_uri: components["schemas"]["DeviceUri"];
-            /** @description Leaf then the issuing intermediate (two PEM certificates); present both as the client certificate */
-            certificate_chain_pem: string;
-            /** @description The server root (one PEM certificate) whose SHA-256 is the QR `ca`; pin it for the main listener */
-            server_ca_pem: string;
-            /**
-             * @description `host:port` of the main listener
-             * @example neptone.example.net:8443
-             */
-            api_address: string;
-            /**
-             * @description DNS name to verify in the server certificate
-             * @example neptone.example.net
-             */
-            server_name: string;
-            /**
-             * Format: int64
-             * @description Leaf notAfter, Unix seconds
-             */
-            not_after: number;
-        };
-        CertificateRenewal: {
-            /** @description PEM `CERTIFICATE REQUEST` signed by a new ML-DSA-65 key; empty subject, no attributes */
-            csr_pem: string;
-        };
-        CertificateRenewed: {
-            device_id: components["schemas"]["OpaqueId"];
-            device_uri: components["schemas"]["DeviceUri"];
-            /** @description Leaf then the issuing intermediate */
-            certificate_chain_pem: string;
-            server_ca_pem: string;
-            /**
-             * Format: int64
-             * @description Leaf notAfter, Unix seconds
-             */
-            not_after: number;
-            audit_id: components["schemas"]["OpaqueId"];
-        };
         AdminStatus: {
-            /**
-             * @description Database schema version
-             * @example 2
-             */
-            schema: number;
-            /**
-             * Format: int64
-             * @description Null before the first backup
-             */
-            backup_age_seconds: number | null;
-            /**
-             * Format: int64
-             * @description Server certificate expiry (Unix seconds); 0 when unknown
-             */
-            certificate_expiry_unix: number;
-            /**
-             * Format: int64
-             * @description Online issuing intermediate notAfter (Unix seconds); 0 when none is loaded. Device leaves are capped at it
-             */
-            issuing_ca_expiry_unix: number;
             /** Format: int64 */
             state_free_bytes: number;
-            /** Format: int64 */
-            backup_free_bytes: number;
             /** Format: int64 */
             denied_requests: number;
             /** Format: int64 */
@@ -3007,110 +2590,6 @@ export interface components {
             /** Format: int64 */
             stream_write_failures: number;
             active_streams: number;
-        };
-        AdminSecurity: {
-            /**
-             * Format: int64
-             * @description Unix seconds
-             */
-            generated_at: number;
-            certificates: components["schemas"]["CertificateSummary"][];
-            devices: components["schemas"]["DeviceCredentialCounts"];
-            /** @description Active devices with a known certificate expiry, soonest first */
-            soonest_expiries: components["schemas"]["DeviceExpiry"][];
-            /** @description Renewed certificates issued but not yet used, newest first */
-            pending_renewals: components["schemas"]["PendingRenewal"][];
-            enrollment: components["schemas"]["EnrollmentLimits"];
-            events: components["schemas"]["AuditEntry"][];
-        };
-        CertificateSummary: {
-            /** @enum {string} */
-            role: "server" | "server_intermediate" | "server_root" | "listener_root" | "operator_root" | "legacy_root" | "issuing";
-            /** @description RFC 2253 distinguished name; empty for a leaf identified only by its subject alternative names */
-            subject: string;
-            issuer: string;
-            /** @description Subject alternative names (DNS names and URIs) */
-            names: string[];
-            /** @example ML-DSA-65 */
-            key_algorithm: string;
-            /** @example ML-DSA-65 */
-            signature_algorithm: string;
-            /**
-             * Format: int64
-             * @description Unix seconds
-             */
-            not_before: number;
-            /**
-             * Format: int64
-             * @description Unix seconds
-             */
-            not_after: number;
-            /** @description SHA-256 of the certificate DER */
-            sha256: string;
-        };
-        DeviceCredentialCounts: {
-            active: number;
-            /** @description Active listener devices */
-            listener: number;
-            /** @description Active operator devices other than admin consoles */
-            operator: number;
-            /** @description Active admin-console identities */
-            console: number;
-            /** @description Active devices whose last known certificate has expired */
-            expired: number;
-            /** @description Active devices whose certificate expires within 30 days */
-            expiring_30d: number;
-            /** @description Active devices the server never saw a certificate for */
-            unknown_expiry: number;
-            revoked: number;
-        };
-        DeviceExpiry: {
-            device_id: components["schemas"]["OpaqueId"];
-            account_id: components["schemas"]["AccountId"];
-            uri: components["schemas"]["ClientUri"];
-            /** @enum {string} */
-            role: "listener" | "operator";
-            /** Format: int64 */
-            not_after: number;
-        };
-        PendingRenewal: {
-            device_id: components["schemas"]["OpaqueId"];
-            account_id: components["schemas"]["AccountId"];
-            uri: components["schemas"]["ClientUri"];
-            /**
-             * Format: int64
-             * @description Unix seconds; 0 when unknown
-             */
-            issued_at: number;
-            /**
-             * Format: int64
-             * @description Renewed certificate expiry; 0 when unknown
-             */
-            not_after: number;
-            /** Format: int64 */
-            current_not_after: number | null;
-        };
-        EnrollmentLimits: {
-            /** @description The enrollment listener is configured */
-            enabled: boolean;
-            /** @description An online issuing intermediate is loaded */
-            issuing_loaded: boolean;
-            code_ttl_seconds: number;
-            leaf_validity_days: number;
-            renewal_grace_hours: number;
-            /** @description Wrong codes per enrollment before it locks */
-            max_failures: number;
-            per_ip_per_minute: number;
-            /** @description Failures per source IP per 15 minutes before a block */
-            ip_failure_limit: number;
-            max_connections: number;
-            max_new_connections_per_second: number;
-            per_source_connections: number;
-            per_source_new_connections_per_second: number;
-            open_enrollments: number;
-            locked_enrollments: number;
-            /** @description Redeem attempts with an unknown code since the database was created */
-            unknown_code_attempts: number;
         };
         AdminSystem: {
             /** Format: int64 */
@@ -3131,29 +2610,6 @@ export interface components {
                 started_at: components["schemas"]["Timestamp"];
                 /** Format: int64 */
                 uptime_seconds: number;
-            };
-            database: {
-                schema: number;
-                /** Format: int64 */
-                size_bytes: number;
-                /**
-                 * Format: int64
-                 * @description Unused pages inside the database file
-                 */
-                free_bytes: number;
-                /** Format: int64 */
-                wal_bytes: number;
-                /**
-                 * Format: int64
-                 * @description Free space on the state volume
-                 */
-                state_free_bytes: number;
-                migrations: {
-                    module: string;
-                    version: number;
-                    name: string;
-                    applied_at: components["schemas"]["Timestamp"];
-                }[];
             };
             /** @description Null when the downloads module is not served */
             transcode: {
@@ -3190,34 +2646,10 @@ export interface components {
                     count: number;
                 }[];
             }[];
-            backup: {
-                /**
-                 * Format: date-time
-                 * @description Null before the first backup since start-up discovery
-                 */
-                last_backup_at: string | null;
-                /** Format: int64 */
-                age_seconds: number | null;
-                interval_seconds: number;
-                /** Format: int64 */
-                free_bytes: number;
-            };
             config: {
-                listen: string;
-                server_name: string;
                 state_dir: string;
-                backup_dir: string;
                 exchange_dir: string;
                 scratch_dir: string;
-                /** @description Directory only; certificate and key contents are never returned */
-                tls_dir: string;
-                max_connections: number;
-                max_new_connections_per_second: number;
-                enrollment: {
-                    listen: string;
-                    enroll_address: string;
-                    api_address: string;
-                } | null;
                 podcasts: {
                     sources: number;
                     /** Format: int64 */
@@ -3232,7 +2664,7 @@ export interface components {
             routes: {
                 [key: string]: components["schemas"]["RouteMetrics"];
             };
-            /** @description Core counters (`denied_requests`, `progress_conflicts`, `stream_write_failures`, `handshake_refusals`, `connection_refusals`, `handler_panics`) plus module counters named `<module>_<event>`. `enrollment_issuer_remaining_seconds` and `enrollment_issuer_short_lifetime` (1 when the issuing intermediate has less life left than `leaf_validity_days`) are gauges. `tls_bundle_reload_rejected` and `tls_bundle_reload_rejected_<reason>` count distinct rejected TLS-directory reloads (`unreadable`, `server_roots`, `client_roots`, `root_overlap`, `server_certificate`, `issuer_incomplete`, `issuer_invalid`, `other`) */
+            /** @description Core counters (`denied_requests`, `progress_conflicts`, `stream_write_failures`, `handler_panics`) plus module counters named `<module>_<event>` */
             counters: {
                 [key: string]: number;
             };
@@ -3300,227 +2732,8 @@ export interface components {
              */
             failure_code: "" | "manifest_rejected" | "media_mount_or_content_mismatch" | "manifest_requires_removal_approval" | "catalog_database_write_failed";
         };
-        DeviceRegistration: {
-            uri: components["schemas"]["ClientUri"];
-            fingerprint: components["schemas"]["Sha256"];
-            account_id: components["schemas"]["AccountId"];
-            /** @enum {string} */
-            role: "operator" | "listener";
-        };
-        DeviceRegistered: {
-            device_id: components["schemas"]["OpaqueId"];
-            account_id: components["schemas"]["AccountId"];
-            audit_id: components["schemas"]["OpaqueId"];
-        };
         GrantsReplace: {
             libraries: components["schemas"]["LibraryId"][];
-        };
-        Account: {
-            id: components["schemas"]["AccountId"];
-            /** @description Empty when never set */
-            display_name: string;
-            /** @enum {string} */
-            role: "listener" | "operator";
-            disabled: boolean;
-            /**
-             * Format: int64
-             * @description Unix seconds; 0 for accounts created before this was recorded
-             */
-            created: number;
-            active_devices: number;
-            /** @description Granted libraries in id order */
-            libraries: components["schemas"]["LibraryId"][];
-        };
-        AccountList: {
-            accounts: components["schemas"]["Account"][];
-        };
-        AccountReceipt: {
-            account: components["schemas"]["Account"];
-            audit_id: components["schemas"]["OpaqueId"];
-        };
-        AccountDetail: {
-            account: components["schemas"]["Account"];
-            devices: components["schemas"]["AdminDevice"][];
-        };
-        AccountCreate: {
-            id?: components["schemas"]["AccountId"];
-            /** @description No control characters and no leading or trailing space */
-            display_name: string;
-        };
-        AccountPatch: {
-            disabled?: boolean;
-            display_name?: string;
-        };
-        AdminDevice: {
-            id: components["schemas"]["OpaqueId"];
-            uri: components["schemas"]["ClientUri"];
-            account_id: components["schemas"]["AccountId"];
-            /** @enum {string} */
-            role: "listener" | "operator";
-            active: boolean;
-            /** @enum {string} */
-            source: "manual" | "enrollment";
-            /**
-             * Format: int64
-             * @description Unix seconds of the last certificate seen or issued; null when the server never saw one
-             */
-            not_after: number | null;
-            /**
-             * Format: int64
-             * @description Unix seconds of the last authenticated request
-             */
-            last_seen: number | null;
-            /**
-             * Format: int64
-             * @description Unix seconds; 0 when unknown
-             */
-            created: number;
-            /** @description A renewed key is issued but not yet used */
-            renewal_pending: boolean;
-            holdings: components["schemas"]["DeviceHoldings"];
-        };
-        /** @description The device's offline downloads (null when downloads are not served) */
-        DeviceHoldings: {
-            /** @description Download records of the device in any state */
-            downloads: number;
-            /** @description Files the device confirmed storing */
-            confirmed_files: number;
-            /** Format: int64 */
-            confirmed_bytes: number;
-        } | null;
-        AdminDeviceList: {
-            devices: components["schemas"]["AdminDevice"][];
-        };
-        /**
-         * @description `expired` is computed for a pending enrollment past `expires_at`; `locked` after `max_failures` wrong secrets
-         * @enum {string}
-         */
-        EnrollmentState: "pending" | "expired" | "redeemed" | "locked" | "cancelled";
-        Enrollment: {
-            id: components["schemas"]["OpaqueId"];
-            account_id: components["schemas"]["AccountId"];
-            device_uri: components["schemas"]["DeviceUri"];
-            state: components["schemas"]["EnrollmentState"];
-            /**
-             * Format: int64
-             * @description Unix seconds
-             */
-            created: number;
-            /**
-             * Format: int64
-             * @description Unix seconds
-             */
-            expires_at: number;
-            failures: number;
-            device_id: string | null;
-            /**
-             * Format: int64
-             * @description Unix seconds
-             */
-            redeemed_at: number | null;
-            /**
-             * Format: int64
-             * @description Unix seconds
-             */
-            certificate_not_after: number | null;
-            created_by: components["schemas"]["AccountId"];
-        };
-        EnrollmentList: {
-            enrollments: components["schemas"]["Enrollment"][];
-        };
-        EnrollmentCreate: {
-            account_id: components["schemas"]["AccountId"];
-            device_label: components["schemas"]["DeviceLabel"];
-        };
-        EnrollmentCreated: {
-            enrollment_id: components["schemas"]["OpaqueId"];
-            account_id: components["schemas"]["AccountId"];
-            device_uri: components["schemas"]["DeviceUri"];
-            code: components["schemas"]["EnrollmentCode"];
-            /**
-             * Format: int64
-             * @description Unix seconds
-             */
-            expires_at: number;
-            /**
-             * @description Exact text to encode in the QR code:
-             *     `neptone://enroll?v=1&n=<server_name>&e=<enroll host:port>&a=<api host:port>&ca=<server_ca_sha256>&c=<code>&x=<expires_at>`.
-             *     Keys in exactly this order, each once, no others; values use only
-             *     `[A-Za-z0-9.-_:~]` and anything else is percent-encoded. `ca` is
-             *     base64url without padding of SHA-256 over the server root DER.
-             *     Clients accept only `v=1` and must reject keys out of order and
-             *     non-canonical values (for example `%6E` for `n`, `%3A` for `:` or
-             *     lower-case hex).
-             * @example neptone://enroll?v=1&n=neptone.example.net&e=neptone.example.net:8444&a=neptone.example.net:8443&ca=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU&c=abcdefgh234567abcdefgh234567abcdef&x=1765580400
-             */
-            qr_payload: string;
-            qr: components["schemas"]["EnrollmentQr"];
-            audit_id: components["schemas"]["OpaqueId"];
-        };
-        /** @description The QR payload's fields */
-        EnrollmentQr: {
-            /** @description QR `n`: DNS name in both listeners' server certificates */
-            server_name: string;
-            /** @description QR `e`: `host:port` of the enrollment listener */
-            enroll_address: string;
-            /** @description QR `a`: `host:port` of the main listener */
-            api_address: string;
-            /** @description QR `ca`: base64url (no padding) SHA-256 of the server root certificate DER */
-            server_ca_sha256: string;
-            code: components["schemas"]["EnrollmentCode"];
-            /**
-             * Format: int64
-             * @description QR `x`: Unix seconds
-             */
-            expires_at: number;
-        };
-        AdminLibraryList: {
-            libraries: components["schemas"]["AdminLibrary"][];
-        };
-        AdminLibrary: {
-            id: components["schemas"]["LibraryId"];
-            media: components["schemas"]["MediaKind"][];
-            last_accepted?: components["schemas"]["AdminScanRun"];
-            /** @description Most recent first */
-            scan_history: components["schemas"]["AdminScanRun"][];
-            /** @description Per-file errors from the latest manifest */
-            failures: components["schemas"]["ScanFileError"][];
-            pending_removal?: components["schemas"]["PendingRemoval"];
-            unmatched_track_count: number;
-        };
-        AdminScanRun: {
-            id: components["schemas"]["OpaqueId"];
-            library_id: components["schemas"]["LibraryId"];
-            /** @enum {string} */
-            trigger: "schedule" | "operator";
-            /** @enum {string} */
-            state: "queued" | "running" | "accepted" | "unchanged" | "rejected";
-            queued_at: components["schemas"]["Timestamp"];
-            /** Format: date-time */
-            started_at: string | null;
-            /** Format: date-time */
-            finished_at: string | null;
-            /** Format: int64 */
-            generation: number | null;
-            files: number;
-            file_errors: number;
-            failure_code: string | null;
-        };
-        ScanFileError: {
-            /** @description Path relative to the library root */
-            path: string;
-            /** @example unsupported_codec */
-            code: string;
-        };
-        /** @description A manifest that removes items and waits for offline operator approval (`neptone-api approve-removal`) */
-        PendingRemoval: {
-            manifest_digest: components["schemas"]["Sha256"];
-            /** Format: int64 */
-            generation: number;
-            removed_tracks: number;
-            /** @description Books and albums that would lose all tracks */
-            removed_items: number;
-            detected_at: components["schemas"]["Timestamp"];
         };
         UnmatchedTracksPage: {
             tracks: components["schemas"]["UnmatchedTrack"][];
@@ -3717,18 +2930,12 @@ export interface components {
         };
         AuditEntry: {
             id: components["schemas"]["OpaqueId"];
-            /** @description Account id, `account:operator-slug` for named console operators, or `offline` for CLI recovery actions */
+            /** @description The account id of the admin who did it */
             actor: string;
             /** @example replace-grants */
             operation: string;
             target: string;
             created_at: components["schemas"]["Timestamp"];
-            /**
-             * @description Admin-console browser-session tag of the request that wrote the
-             *     entry (`X-Neptone-Console-Session`, accepted only from a
-             *     `urn:neptone:console:` identity); empty for every other caller.
-             */
-            console_session: string;
         };
         AuditPage: {
             entries: components["schemas"]["AuditEntry"][];
@@ -3780,56 +2987,6 @@ export interface components {
         EpisodeEditionApproval: {
             edition_id: components["schemas"]["OpaqueId"];
         };
-        /**
-         * @description `bundle`: operator-supplied offline bundles only (no network).
-         *     `strict`: collected over the qualified strict-mTLS publisher path.
-         *     `public`: collected from an ordinary public HTTPS feed and its
-         *     enclosure hosts (upstream hosts are outside the post-quantum transport
-         *     scope; HTTPS on 443 unless `allow_ports` lists others).
-         * @enum {string}
-         */
-        PodcastSourceMode: "public" | "strict" | "bundle";
-        PodcastSourceList: {
-            sources: components["schemas"]["PodcastSource"][];
-        };
-        /** @description A collector source (same fields as the collector registry) plus server bookkeeping */
-        PodcastSource: {
-            id: string;
-            library_id: components["schemas"]["LibraryId"];
-            title: string;
-            mode: components["schemas"]["PodcastSourceMode"];
-            /** @description Feed URL (`public` and `strict`) */
-            feed: string | null;
-            /** @description `strict` only: qualified origin id serving the feed */
-            feed_origin: string | null;
-            /** @description `strict` only: qualified origin ids allowed for enclosures */
-            media_origins: string[];
-            /** @description `public` only: non-443 HTTPS ports the feed and enclosures may use */
-            allow_ports: number[];
-            /** @enum {string} */
-            managed_by: "config" | "api";
-            /** Format: date-time */
-            created_at: string | null;
-            /** Format: date-time */
-            last_success_at: string | null;
-            /** Format: int64 */
-            generation: number;
-            show_id: string | null;
-        };
-        PodcastSourceCreate: {
-            id: string;
-            library_id: components["schemas"]["LibraryId"];
-            title: string;
-            mode: components["schemas"]["PodcastSourceMode"];
-            /** @description Required for `public` and `strict` */
-            feed?: string;
-            /** @description Required for `strict` */
-            feed_origin?: string;
-            /** @description `strict` only */
-            media_origins?: string[];
-            /** @description `public` only */
-            allow_ports?: number[];
-        };
     };
     responses: {
         /** @description Malformed request (bad parameter, body, header combination, or oversized URL) */
@@ -3856,8 +3013,8 @@ export interface components {
                 "application/json": components["schemas"]["Problem"];
             };
         };
-        /** @description No verified client certificate */
-        DeviceRequired: {
+        /** @description No access token, or one that is unknown, signed out or of a disabled account (`unauthenticated`); or one past its lifetime (`token_expired`, refresh it and retry) */
+        Unauthenticated: {
             headers: {
                 [name: string]: unknown;
             };
@@ -3865,25 +3022,7 @@ export interface components {
                 "application/json": components["schemas"]["Problem"];
             };
         };
-        /** @description Certificate not bound to an active device, from the wrong root for its identity or role, or revoked (`device_denied`); expired while this connection was open (`device_expired`; an expired certificate otherwise fails the TLS handshake, re-enroll); or account disabled (`account_disabled`) */
-        Forbidden: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                "application/json": components["schemas"]["Problem"];
-            };
-        };
-        /** @description Device denied, or device certificate expired before the write committed */
-        ForbiddenWrite: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                "application/json": components["schemas"]["Problem"];
-            };
-        };
-        /** @description Device denied or expired, or the stream ended because the certificate expired */
+        /** @description The stream ended because the device signed out or lost access while it ran */
         ForbiddenStream: {
             headers: {
                 [name: string]: unknown;
@@ -3892,17 +3031,8 @@ export interface components {
                 "application/json": components["schemas"]["Problem"];
             };
         };
-        /** @description Device denied or expired, or the account is not an operator */
-        ForbiddenOperator: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                "application/json": components["schemas"]["Problem"];
-            };
-        };
-        /** @description Device denied or expired, or the account is not an operator */
-        ForbiddenOperatorWrite: {
+        /** @description The account is not an admin */
+        ForbiddenAdmin: {
             headers: {
                 [name: string]: unknown;
             };
@@ -4399,8 +3529,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["Forbidden"];
+            401: components["responses"]["Unauthenticated"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };
@@ -4414,7 +3543,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Account, device and server capabilities */
+            /** @description Grants and server capabilities */
             200: {
                 headers: {
                     /** @description Value 1 advertises durable playlist and bookmark creation. */
@@ -4426,8 +3555,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["Forbidden"];
+            401: components["responses"]["Unauthenticated"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };
@@ -4451,8 +3579,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["Forbidden"];
+            401: components["responses"]["Unauthenticated"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };
@@ -4479,8 +3606,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["Forbidden"];
+            401: components["responses"]["Unauthenticated"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };
@@ -4504,8 +3630,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["Forbidden"];
+            401: components["responses"]["Unauthenticated"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };
@@ -4543,8 +3668,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenWrite"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             /** @description Media changed, edition unavailable or bookmark limit reached */
             409: {
@@ -4586,8 +3710,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenWrite"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             /** @description Media changed, edition unavailable or bookmark limit reached */
             409: {
@@ -4641,8 +3764,7 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenWrite"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["IdempotencyInProgress"];
             422: components["responses"]["IdempotencyKeyReused"];
@@ -4685,8 +3807,7 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["Forbidden"];
+            401: components["responses"]["Unauthenticated"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };
@@ -4721,8 +3842,7 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenWrite"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             /** @description Favourite limit reached */
             409: {
@@ -4768,8 +3888,7 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenWrite"];
+            401: components["responses"]["Unauthenticated"];
             409: components["responses"]["IdempotencyInProgress"];
             422: components["responses"]["IdempotencyKeyReused"];
             429: components["responses"]["RateLimited"];
@@ -4798,8 +3917,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["Forbidden"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
@@ -4841,8 +3959,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenWrite"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["IdempotencyInProgress"];
             422: components["responses"]["IdempotencyKeyReused"];
@@ -4883,84 +4000,11 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenWrite"];
+            401: components["responses"]["Unauthenticated"];
             409: components["responses"]["IdempotencyInProgress"];
             422: components["responses"]["IdempotencyKeyReused"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
-        };
-    };
-    renewCertificate: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CertificateRenewal"];
-            };
-        };
-        responses: {
-            /** @description Replay of the live pending renewal for the same key (same chain) */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CertificateRenewed"];
-                };
-            };
-            /** @description New certificate chain (pending binding) */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CertificateRenewed"];
-                };
-            };
-            /** @description Malformed request, or a CSR that is not exactly the documented PKCS#10 form */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                };
-            };
-            401: components["responses"]["DeviceRequired"];
-            /** @description Device denied, expired or disabled, or the caller is not a listener */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description A different renewal is pending, or the CSR key is not fresh (current, bound, pending, server, root or issuing key) */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                };
-            };
-            429: components["responses"]["RateLimited"];
-            500: components["responses"]["InternalError"];
-            /** @description No valid online issuing intermediate is loaded */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                };
-            };
         };
     };
     search: {
@@ -4989,8 +4033,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["Forbidden"];
+            401: components["responses"]["Unauthenticated"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };
@@ -5020,8 +4063,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["Forbidden"];
+            401: components["responses"]["Unauthenticated"];
             /** @description Cursor too old or from another `kinds` set; resync without a cursor */
             410: {
                 headers: {
@@ -5073,8 +4115,7 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["Forbidden"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
@@ -5105,8 +4146,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["Forbidden"];
+            401: components["responses"]["Unauthenticated"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };
@@ -5132,8 +4172,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["Forbidden"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
@@ -5160,8 +4199,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["Forbidden"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             /** @description The media is unavailable or changed on disk while it was analysed */
             409: {
@@ -5213,7 +4251,7 @@ export interface operations {
             206: components["responses"]["AudioPartial"];
             304: components["responses"]["AudioNotModified"];
             400: components["responses"]["AudioInvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
+            401: components["responses"]["Unauthenticated"];
             403: components["responses"]["ForbiddenStream"];
             404: components["responses"]["NotFound"];
             /** @description Media unavailable or changed on disk, profile not offered, a transcode that cannot be served yet (`representation_not_ready`, with `Retry-After`), or one that failed (`encode_failed`, `output_verification_failed`; remembered for 10 minutes) */
@@ -5269,7 +4307,7 @@ export interface operations {
             206: components["responses"]["AudioPartialHead"];
             304: components["responses"]["AudioNotModified"];
             400: components["responses"]["AudioInvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
+            401: components["responses"]["Unauthenticated"];
             403: components["responses"]["ForbiddenStream"];
             404: components["responses"]["NotFound"];
             /** @description Media unavailable or changed on disk, profile not offered, a transcode that cannot be served yet (`representation_not_ready`, with `Retry-After`), or one that failed (`encode_failed`, `output_verification_failed`; remembered for 10 minutes) */
@@ -5311,8 +4349,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["Forbidden"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
@@ -5359,8 +4396,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenWrite"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             /** @description The track is unavailable or its media revision changed */
             409: {
@@ -5403,8 +4439,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["Forbidden"];
+            401: components["responses"]["Unauthenticated"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };
@@ -5430,8 +4465,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["Forbidden"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
@@ -5462,8 +4496,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["Forbidden"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
@@ -5490,8 +4523,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["Forbidden"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
@@ -5518,8 +4550,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["Forbidden"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             /** @description The episode has no available audio, or it changed while it was analysed */
             409: {
@@ -5573,7 +4604,7 @@ export interface operations {
             206: components["responses"]["EpisodeAudioPartial"];
             304: components["responses"]["AudioNotModified"];
             400: components["responses"]["AudioInvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
+            401: components["responses"]["Unauthenticated"];
             403: components["responses"]["ForbiddenStream"];
             404: components["responses"]["NotFound"];
             /** @description Audio unavailable, edition changed, profile not offered, a transcode that cannot be served yet (`representation_not_ready`, with `Retry-After`), or one that failed (`encode_failed`, `output_verification_failed`; remembered for 10 minutes) */
@@ -5631,7 +4662,7 @@ export interface operations {
             206: components["responses"]["EpisodeAudioPartialHead"];
             304: components["responses"]["AudioNotModified"];
             400: components["responses"]["AudioInvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
+            401: components["responses"]["Unauthenticated"];
             403: components["responses"]["ForbiddenStream"];
             404: components["responses"]["NotFound"];
             /** @description Audio unavailable, edition changed, profile not offered, a transcode that cannot be served yet (`representation_not_ready`, with `Retry-After`), or one that failed (`encode_failed`, `output_verification_failed`; remembered for 10 minutes) */
@@ -5680,8 +4711,7 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenWrite"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["IdempotencyInProgress"];
             422: components["responses"]["IdempotencyKeyReused"];
@@ -5719,8 +4749,7 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenWrite"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["IdempotencyInProgress"];
             422: components["responses"]["IdempotencyKeyReused"];
@@ -5752,8 +4781,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["Forbidden"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
@@ -5792,8 +4820,7 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenWrite"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             /** @description Pin limit reached */
             409: {
@@ -5831,8 +4858,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["Forbidden"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
@@ -5878,8 +4904,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenWrite"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             /** @description The edition is not current/available, or an edition change needs confirmation */
             409: {
@@ -5917,8 +4942,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["Forbidden"];
+            401: components["responses"]["Unauthenticated"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };
@@ -5961,8 +4985,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenWrite"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["IdempotencyInProgress"];
             412: components["responses"]["StaleRevision"];
@@ -6013,8 +5036,7 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["Forbidden"];
+            401: components["responses"]["Unauthenticated"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };
@@ -6051,8 +5073,7 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["Forbidden"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
@@ -6102,8 +5123,7 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["Forbidden"];
+            401: components["responses"]["Unauthenticated"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };
@@ -6140,8 +5160,7 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["Forbidden"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
@@ -6182,8 +5201,7 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["Forbidden"];
+            401: components["responses"]["Unauthenticated"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };
@@ -6234,8 +5252,7 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["Forbidden"];
+            401: components["responses"]["Unauthenticated"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };
@@ -6272,8 +5289,7 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["Forbidden"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
@@ -6300,8 +5316,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["Forbidden"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             /** @description The media is unavailable or changed on disk while it was analysed */
             409: {
@@ -6355,7 +5370,7 @@ export interface operations {
             206: components["responses"]["MusicAudioPartial"];
             304: components["responses"]["AudioNotModified"];
             400: components["responses"]["AudioInvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
+            401: components["responses"]["Unauthenticated"];
             403: components["responses"]["ForbiddenStream"];
             404: components["responses"]["NotFound"];
             /** @description Media unavailable or changed, profile not offered, a transcode that cannot be served yet (`representation_not_ready`, with `Retry-After`), or one that failed (`encode_failed`, `output_verification_failed`; remembered for 10 minutes) */
@@ -6412,7 +5427,7 @@ export interface operations {
             206: components["responses"]["AudioPartialHead"];
             304: components["responses"]["AudioNotModified"];
             400: components["responses"]["AudioInvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
+            401: components["responses"]["Unauthenticated"];
             403: components["responses"]["ForbiddenStream"];
             404: components["responses"]["NotFound"];
             /** @description Media unavailable or changed, profile not offered, a transcode that cannot be served yet (`representation_not_ready`, with `Retry-After`), or one that failed (`encode_failed`, `output_verification_failed`; remembered for 10 minutes) */
@@ -6455,8 +5470,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["Forbidden"];
+            401: components["responses"]["Unauthenticated"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };
@@ -6496,8 +5510,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenWrite"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             /** @description Playlist or item limit reached */
             409: {
@@ -6541,8 +5554,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenWrite"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             /** @description Playlist or item limit reached */
             409: {
@@ -6600,8 +5612,7 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["Forbidden"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
@@ -6636,8 +5647,7 @@ export interface operations {
         responses: {
             200: components["responses"]["PlaylistChanged"];
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenWrite"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["PlaylistConflict"];
             412: components["responses"]["StaleRevision"];
@@ -6678,8 +5688,7 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenWrite"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["IdempotencyInProgress"];
             412: components["responses"]["StaleRevision"];
@@ -6718,8 +5727,7 @@ export interface operations {
         responses: {
             200: components["responses"]["PlaylistChanged"];
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenWrite"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["PlaylistConflict"];
             412: components["responses"]["StaleRevision"];
@@ -6758,8 +5766,7 @@ export interface operations {
         responses: {
             200: components["responses"]["PlaylistChanged"];
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenWrite"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["PlaylistConflict"];
             412: components["responses"]["StaleRevision"];
@@ -6798,8 +5805,7 @@ export interface operations {
         responses: {
             200: components["responses"]["PlaylistChanged"];
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenWrite"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["PlaylistConflict"];
             412: components["responses"]["StaleRevision"];
@@ -6838,8 +5844,7 @@ export interface operations {
         responses: {
             200: components["responses"]["PlaylistChanged"];
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenWrite"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["PlaylistConflict"];
             412: components["responses"]["StaleRevision"];
@@ -6869,8 +5874,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["Forbidden"];
+            401: components["responses"]["Unauthenticated"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };
@@ -6913,8 +5917,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenWrite"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["IdempotencyInProgress"];
             412: components["responses"]["StaleRevision"];
@@ -6949,8 +5952,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["Forbidden"];
+            401: components["responses"]["Unauthenticated"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };
@@ -6988,8 +5990,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenWrite"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             /** @description Device download quota reached (500 per device, counting every new download of the request; nothing is created), an item's media is unavailable, or an idempotent replay is in flight */
             409: {
@@ -7050,8 +6051,7 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["Forbidden"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
@@ -7086,8 +6086,7 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenWrite"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["IdempotencyInProgress"];
             422: components["responses"]["IdempotencyKeyReused"];
@@ -7131,8 +6130,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenWrite"];
+            401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             /** @description A digest differs from the server's, or a file is not ready */
             409: {
@@ -7173,7 +6171,7 @@ export interface operations {
             206: components["responses"]["FilePartial"];
             304: components["responses"]["AudioNotModified"];
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
+            401: components["responses"]["Unauthenticated"];
             403: components["responses"]["ForbiddenStream"];
             404: components["responses"]["NotFound"];
             /** @description The file is not ready (`download_not_ready`, with `Retry-After`), or stale or unavailable */
@@ -7217,7 +6215,7 @@ export interface operations {
             206: components["responses"]["AudioPartialHead"];
             304: components["responses"]["AudioNotModified"];
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
+            401: components["responses"]["Unauthenticated"];
             403: components["responses"]["ForbiddenStream"];
             404: components["responses"]["NotFound"];
             /** @description The file is not ready (`download_not_ready`, with `Retry-After`), or stale or unavailable */
@@ -7234,96 +6232,6 @@ export interface operations {
             416: components["responses"]["RangeNotSatisfiable"];
             429: components["responses"]["StreamLimited"];
             500: components["responses"]["InternalError"];
-        };
-    };
-    redeemEnrollment: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["EnrollmentRedemption"];
-            };
-        };
-        responses: {
-            /** @description Replay of an earlier successful redemption with the same key */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EnrollmentRedeemed"];
-                };
-            };
-            /** @description Device created, bound to the account and issued a certificate */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EnrollmentRedeemed"];
-                };
-            };
-            /** @description Malformed request, or a CSR that is not exactly the documented PKCS#10 form */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Code unknown, malformed, expired, cancelled, locked or redeemed with another key; challenge differs from the code; account disabled or not a listener; key already bound */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                };
-            };
-            404: components["responses"]["NotFound"];
-            /** @description Source address over its request rate or blocked after repeated refusals */
-            429: {
-                headers: {
-                    "Retry-After": components["headers"]["RetryAfter"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Request headers too large (about 8 KiB in total); plain text from the HTTP server, not a Problem */
-            431: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/plain": string;
-                };
-            };
-            500: components["responses"]["InternalError"];
-            /** @description Unsupported transfer coding; plain text from the HTTP server, not a Problem */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/plain": string;
-                };
-            };
-            /** @description No valid online issuing intermediate is loaded */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                };
-            };
         };
     };
     getAdminStatus: {
@@ -7345,8 +6253,8 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenOperator"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["ForbiddenAdmin"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };
@@ -7370,33 +6278,8 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenOperator"];
-            429: components["responses"]["RateLimited"];
-            500: components["responses"]["InternalError"];
-        };
-    };
-    getAdminSecurity: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Security overview */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AdminSecurity"];
-                };
-            };
-            400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenOperator"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["ForbiddenAdmin"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };
@@ -7420,8 +6303,8 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenOperator"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["ForbiddenAdmin"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };
@@ -7445,145 +6328,8 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenOperator"];
-            429: components["responses"]["RateLimited"];
-            500: components["responses"]["InternalError"];
-        };
-    };
-    listAccounts: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Accounts */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AccountList"];
-                };
-            };
-            400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenOperator"];
-            429: components["responses"]["RateLimited"];
-            500: components["responses"]["InternalError"];
-        };
-    };
-    createAccount: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AccountCreate"];
-            };
-        };
-        responses: {
-            /** @description Created account */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AccountReceipt"];
-                };
-            };
-            400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenOperatorWrite"];
-            /** @description Account id already exists */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                };
-            };
-            429: components["responses"]["RateLimited"];
-            500: components["responses"]["InternalError"];
-        };
-    };
-    getAccount: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: components["parameters"]["AccountIdPath"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Account detail */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AccountDetail"];
-                };
-            };
-            400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenOperator"];
-            404: components["responses"]["NotFound"];
-            429: components["responses"]["RateLimited"];
-            500: components["responses"]["InternalError"];
-        };
-    };
-    updateAccount: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: components["parameters"]["AccountIdPath"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AccountPatch"];
-            };
-        };
-        responses: {
-            /** @description Updated account */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AccountReceipt"];
-                };
-            };
-            400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenOperatorWrite"];
-            404: components["responses"]["NotFound"];
-            /**
-             * @description `self_lockout`: the caller would disable its own account.
-             *     `last_operator`: no other enabled operator account with an active,
-             *     non-console operator device would remain (the admin console does
-             *     not count: it cannot recover a locked-out server).
-             */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                };
-            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["ForbiddenAdmin"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };
@@ -7613,289 +6359,9 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenOperatorWrite"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["ForbiddenAdmin"];
             404: components["responses"]["NotFound"];
-            429: components["responses"]["RateLimited"];
-            500: components["responses"]["InternalError"];
-        };
-    };
-    listDevices: {
-        parameters: {
-            query?: {
-                account_id?: components["schemas"]["AccountId"];
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Devices */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AdminDeviceList"];
-                };
-            };
-            400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenOperator"];
-            429: components["responses"]["RateLimited"];
-            500: components["responses"]["InternalError"];
-        };
-    };
-    registerDevice: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DeviceRegistration"];
-            };
-        };
-        responses: {
-            /** @description Device bound */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DeviceRegistered"];
-                };
-            };
-            400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenOperatorWrite"];
-            /** @description Existing account has another role, or the URI/fingerprint is already bound */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                };
-            };
-            429: components["responses"]["RateLimited"];
-            500: components["responses"]["InternalError"];
-        };
-    };
-    revokeDevice: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: components["parameters"]["IdPath"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Audit receipt */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AuditReceipt"];
-                };
-            };
-            400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenOperatorWrite"];
-            404: components["responses"]["NotFound"];
-            /**
-             * @description `self_lockout`: the caller would revoke the device it is
-             *     authenticating with. `last_operator`: the target is the last
-             *     active, non-console operator device of an enabled account.
-             */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                };
-            };
-            429: components["responses"]["RateLimited"];
-            500: components["responses"]["InternalError"];
-        };
-    };
-    listEnrollments: {
-        parameters: {
-            query?: {
-                account_id?: components["schemas"]["AccountId"];
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Enrollments */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EnrollmentList"];
-                };
-            };
-            400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenOperator"];
-            429: components["responses"]["RateLimited"];
-            500: components["responses"]["InternalError"];
-        };
-    };
-    createEnrollment: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["EnrollmentCreate"];
-            };
-        };
-        responses: {
-            /** @description Enrollment with the plaintext code and QR payload (never returned again) */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EnrollmentCreated"];
-                };
-            };
-            400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenOperatorWrite"];
-            404: components["responses"]["NotFound"];
-            /** @description Not a listener account, account disabled, label in use, or no enrollment configuration */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                };
-            };
-            429: components["responses"]["RateLimited"];
-            500: components["responses"]["InternalError"];
-            /** @description No valid online issuing intermediate is loaded */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    revokeEnrollment: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: components["parameters"]["IdPath"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Audit receipt */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AuditReceipt"];
-                };
-            };
-            400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenOperatorWrite"];
-            404: components["responses"]["NotFound"];
-            /** @description Already redeemed or cancelled (revoke the device instead) */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                };
-            };
-            429: components["responses"]["RateLimited"];
-            500: components["responses"]["InternalError"];
-        };
-    };
-    listAdminLibraries: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description One entry per configured library, in id order */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AdminLibraryList"];
-                };
-            };
-            400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenOperator"];
-            429: components["responses"]["RateLimited"];
-            500: components["responses"]["InternalError"];
-        };
-    };
-    triggerLibraryScan: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: components["parameters"]["LibraryIdPath"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Scan queued */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AdminScanRun"];
-                };
-            };
-            400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenOperatorWrite"];
-            404: components["responses"]["NotFound"];
-            /** @description A scan of this library is already queued or running */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                };
-            };
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };
@@ -7925,8 +6391,8 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenOperator"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["ForbiddenAdmin"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
@@ -7957,8 +6423,8 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenOperatorWrite"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["ForbiddenAdmin"];
             404: components["responses"]["NotFound"];
             /** @description The target is still present or already linked, or kinds differ */
             409: {
@@ -7997,8 +6463,8 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenOperator"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["ForbiddenAdmin"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };
@@ -8022,8 +6488,8 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenOperator"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["ForbiddenAdmin"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };
@@ -8051,8 +6517,8 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenOperator"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["ForbiddenAdmin"];
             /** @description Settings changed since the revision was loaded */
             409: {
                 headers: {
@@ -8089,8 +6555,8 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenOperator"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["ForbiddenAdmin"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };
@@ -8121,8 +6587,8 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenOperator"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["ForbiddenAdmin"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };
@@ -8152,8 +6618,8 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenOperator"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["ForbiddenAdmin"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };
@@ -8177,8 +6643,8 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenOperator"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["ForbiddenAdmin"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };
@@ -8202,118 +6668,8 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenOperator"];
-            429: components["responses"]["RateLimited"];
-            500: components["responses"]["InternalError"];
-        };
-    };
-    listPodcastSources: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Sources in id order */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PodcastSourceList"];
-                };
-            };
-            400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenOperator"];
-            429: components["responses"]["RateLimited"];
-            500: components["responses"]["InternalError"];
-        };
-    };
-    createPodcastSource: {
-        parameters: {
-            query?: never;
-            header?: {
-                /**
-                 * @description Client-generated UUID that makes the request safe to replay, scoped to
-                 *     the account and retained for at least 45 days. A replay with the same
-                 *     key and request returns the stored response with
-                 *     `Idempotent-Replayed: true`; the same key with a different request
-                 *     returns `422 idempotency_key_reused`; a concurrent duplicate returns
-                 *     `409 idempotency_in_progress`. See docs/api-conventions.md.
-                 */
-                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PodcastSourceCreate"];
-            };
-        };
-        responses: {
-            /** @description Created source */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PodcastSource"];
-                };
-            };
-            400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenOperatorWrite"];
-            404: components["responses"]["NotFound"];
-            /** @description Source id exists */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                };
-            };
-            422: components["responses"]["IdempotencyKeyReused"];
-            429: components["responses"]["RateLimited"];
-            500: components["responses"]["InternalError"];
-        };
-    };
-    deletePodcastSource: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: components["schemas"]["LibraryId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Deleted */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenOperatorWrite"];
-            404: components["responses"]["NotFound"];
-            /** @description The source is defined in the configuration file */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                };
-            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["ForbiddenAdmin"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };
@@ -8339,8 +6695,8 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenOperator"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["ForbiddenAdmin"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
@@ -8381,8 +6737,8 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["DeviceRequired"];
-            403: components["responses"]["ForbiddenOperatorWrite"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["ForbiddenAdmin"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["IdempotencyInProgress"];
             422: components["responses"]["IdempotencyKeyReused"];

@@ -1,19 +1,29 @@
-// Fails when src/api/schema.d.ts differs from what openapi-typescript
-// generates from ../../shared/audiocore/api/neptone.yaml today (CI drift check).
+// Fails when a generated type file under src/api differs from what
+// openapi-typescript makes from its API spec today (the CI drift check).
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const dir = mkdtempSync(join(tmpdir(), 'neptone-api-'));
+const specs = {
+  audio: '../../shared/audiocore/api/neptone.yaml',
+  video: '../../video/api/cuemarkd.yaml',
+  core: '../../core/api/core.yaml',
+};
+
+const dir = mkdtempSync(join(tmpdir(), 'mediavault-api-'));
+let stale = false;
 try {
-  const out = join(dir, 'schema.d.ts');
-  execFileSync(process.execPath, ['node_modules/openapi-typescript/bin/cli.js', '../../shared/audiocore/api/neptone.yaml', '-o', out], { stdio: 'pipe' });
-  if (readFileSync(out, 'utf8') !== readFileSync('src/api/schema.d.ts', 'utf8')) {
-    console.error('src/api/schema.d.ts is stale: run `npm run gen:api` in webApp/client/ and commit the result.');
-    process.exit(1);
+  for (const [name, spec] of Object.entries(specs)) {
+    const out = join(dir, `${name}.d.ts`);
+    execFileSync(process.execPath, ['node_modules/openapi-typescript/bin/cli.js', spec, '-o', out], { stdio: 'pipe' });
+    if (readFileSync(out, 'utf8') !== readFileSync(`src/api/${name}.d.ts`, 'utf8')) {
+      console.error(`src/api/${name}.d.ts is stale: run \`npm run gen:api\` in webApp/client/ and commit the result.`);
+      stale = true;
+    }
   }
-  console.log('src/api/schema.d.ts matches shared/audiocore/api/neptone.yaml');
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }
+if (stale) process.exit(1);
+console.log('The generated API types match the specs.');

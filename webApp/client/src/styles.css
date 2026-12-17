@@ -716,3 +716,20 @@ summary {
   align-items: center;
   gap: var(--space-1);
 }
+
+/* The browser's own players on the media pages. */
+.player {
+  position: sticky;
+  bottom: 0;
+  padding: var(--space-3);
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
+.player audio {
+  width: 100%;
+}
+.video {
+  width: 100%;
+  max-height: 70vh;
+  background: #000;
+}

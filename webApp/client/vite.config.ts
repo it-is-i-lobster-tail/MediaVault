@@ -1,12 +1,13 @@
 import { defineConfig } from 'vitest/config';
 
-// The build is embedded in the neptone-console binary (go:embed), so it goes
-// straight into webApp/server/assets/dist. No dev server proxy: the app is
-// only ever served by the console, which does sign-in, CSRF and the API relay.
+// Two pages, one build: the media pages at the root and the admin console
+// under /admin. webApp/host serves the output folder (MEDIAVAULT_WEB_DIR);
+// there is no dev server proxy.
 export default defineConfig({
   oxc: { jsx: { runtime: 'automatic' } },
   build: {
-    outDir: '../server/assets/dist',
+    outDir: 'dist',
+    rollupOptions: { input: { index: 'index.html', admin: 'admin/index.html' } },
     emptyOutDir: true,
     target: 'es2022',
     sourcemap: false,
@@ -17,7 +18,7 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
-    environmentOptions: { jsdom: { url: 'https://console.test/' } },
+    environmentOptions: { jsdom: { url: 'https://mediavault.test/' } },
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'],

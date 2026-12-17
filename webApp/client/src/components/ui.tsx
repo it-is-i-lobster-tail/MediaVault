@@ -60,11 +60,11 @@ export function Loading({ label = 'Loading' }: { label?: string }) {
   );
 }
 
-/** The state shown when a planned route answers 404 on this server. */
+/** Shown where music, audiobooks and podcasts are switched off. */
 export function NotAvailable({ what }: { what: string }) {
   return (
     <div className="notice notice-info" role="status">
-      <strong>Not available on this server.</strong> {what} is part of the API contract but this server does not implement it yet.
+      <strong>Not available on this server.</strong> {what} needs music, audiobooks and podcasts, which are off here (no NEPTONE_CONFIG).
     </div>
   );
 }
@@ -92,26 +92,28 @@ export function ErrorNote({ error, onRetry }: { error: Error | undefined; onRetr
 }
 
 const messages: Record<string, string> = {
-  account_exists: 'An account with that id already exists.',
-  account_disabled: 'The account is disabled.',
-  account_role_mismatch: 'That account is not a listener account.',
-  device_label_in_use: 'That device label is in use.',
-  enrollment_not_configured: 'Enrollment is not configured on this server.',
-  issuer_unavailable: 'No issuing certificate is loaded, so codes cannot be issued.',
-  enrollment_not_pending: 'That enrollment is no longer pending.',
-  last_operator: 'This would remove the last operator.',
-  self_lockout: 'The console cannot disable, regrant or revoke its own account or device.',
-  scan_in_progress: 'A scan of this library is already running.',
-  link_conflict: 'Those tracks cannot be linked.',
-  source_exists: 'A source with that id already exists.',
-  source_config_managed: 'That source is defined in the server configuration.',
+  unauthenticated: 'You are not signed in.',
+  forbidden: 'This account may not do that.',
   invalid_request: 'The server refused the request as invalid.',
   not_found: 'Not found.',
-  upstream_unavailable: 'The console cannot reach the API.',
-  csrf_refused: 'The request was refused (CSRF). Reload the page.',
-  origin_refused: 'The request was refused (origin). Reload the page.',
-  signed_out: 'Your session has ended.',
+  conflict: 'That clashes with what is already there.',
+  email_taken: 'Another user already has that email address.',
+  email_oidc_linked: 'A user who signs in through the identity provider cannot have a sign-in email.',
+  last_admin: 'This would leave the server without an admin.',
+  admin_exists: 'An admin already exists; the setup code is no longer needed.',
+  invalid_setup_code: 'That setup code is wrong or has expired.',
+  invalid_pairing_code: 'That pairing code is unknown, expired or already decided.',
+  paired_session_cannot_approve: 'A device signed in by pairing cannot approve another.',
+  paired_session_cannot_register: 'A device signed in by pairing cannot add a passkey.',
+  passkeys_disabled: 'Passkeys need a public https address on this server.',
+  passkey_failed: 'The passkey was not accepted.',
+  scan_in_progress: 'A scan of this library is already running.',
+  scan_running: 'A scan of this library is already running.',
+  link_conflict: 'Those tracks cannot be linked.',
+  settings_changed: 'The settings changed since you loaded them. Reload and try again.',
+  rate_limited: 'Too many requests. Wait a moment.',
   request_limit: 'Too many requests. Wait a minute.',
+  worker_unavailable: 'The media worker cannot be reached.',
 };
 
 export function describe(code: string): string {
