@@ -85,10 +85,10 @@ func (m *Module) waitChan() <-chan struct{} {
 // in progress (or some are ready and others queued); queued when nothing
 // started; otherwise ready.
 const aggregateSQL = `SELECT CASE
- WHEN sum(state='stale')>0 THEN 'stale'
- WHEN sum(state='failed')>0 AND sum(state IN ('queued','transcoding'))=0 THEN 'failed'
- WHEN sum(state='transcoding')>0 OR (sum(state='queued')>0 AND sum(state IN ('ready','failed'))>0) THEN 'transcoding'
- WHEN sum(state='queued')>0 THEN 'queued'
+ WHEN count(CASE WHEN state='stale' THEN 1 END)>0 THEN 'stale'
+ WHEN count(CASE WHEN state='failed' THEN 1 END)>0 AND count(CASE WHEN state IN ('queued','transcoding') THEN 1 END)=0 THEN 'failed'
+ WHEN count(CASE WHEN state='transcoding' THEN 1 END)>0 OR (count(CASE WHEN state='queued' THEN 1 END)>0 AND count(CASE WHEN state IN ('ready','failed') THEN 1 END)>0) THEN 'transcoding'
+ WHEN count(CASE WHEN state='queued' THEN 1 END)>0 THEN 'queued'
  ELSE 'ready' END FROM download_files WHERE download_id=?`
 
 // refresh recomputes a download's state and gives it a new revision.

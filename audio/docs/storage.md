@@ -6,10 +6,29 @@ the video tables. The schema is `core/db/migrations/0001_init.sql`; the
 audio tables refer to `users(id)` and `devices(id)` and go with them when
 an account or a device is deleted.
 
-**SQLite only for now.** The audio tables and queries exist for SQLite. On
-PostgreSQL the server runs sign-in and video; `mediavault` refuses to start
-music, audiobooks and podcasts there until they are ported to the core
-Postgres layer.
+**Both databases.** The audio tables are in the SQLite schema and in its
+PostgreSQL twin, and one set of queries, written in SQLite's dialect, runs
+on both through `core/db`'s connector. Three things differ and are chosen
+by `db.DialectOf`:
+
+- **Search.** SQLite has FTS5 tables (`book_search`, `podcast_search`,
+  `music_search`); PostgreSQL has tables of the same names holding a
+  `tsvector`, kept by triggers. Both search the words of the query as a
+  phrase whose last word is a prefix. The words are made the same way on
+  both (lower-cased, Latin diacritics removed, split at anything that is
+  not a letter or a digit); ranking is each database's own, so the order
+  of equally good matches can differ.
+- **The music search index.** On SQLite `music_search_rows` maps a row to
+  its FTS5 rowid; on PostgreSQL `music_search` is keyed by `(kind, id)` and
+  that table stays empty.
+- **The audit list's index hint** (`INDEXED BY`), SQLite only.
+
+Write queries both databases read the same way (`video/CLAUDE.md` has the
+list): no integer used as a condition (`x=1`, not `x`), `count(CASE WHEN
+... THEN 1 END)` rather than `sum(a=b)`, `lower(x)` rather than `COLLATE
+NOCASE`, `CASE` rather than two-argument `max`, and `CAST(? AS INTEGER)`
+where a parameter's type is not clear from its use. Case-insensitive
+sorting folds ASCII only, on both.
 
 ## Directories
 
@@ -24,8 +43,8 @@ Postgres layer.
 
 ## Not built yet
 
-- A backup of the audio tables and the podcast store (the video side's
-  `cuemarkd backup` copies the whole SQLite file, audio tables included,
-  but not the podcast store).
+- A backup of the podcast store (`cuemarkd backup` copies the database,
+  audio tables included, from either database; the search tables are
+  rebuilt by a restore).
 - A command to approve a manifest that removes most of a library
   (`(*core.App).ApproveRemoval` exists; nothing calls it outside tests).

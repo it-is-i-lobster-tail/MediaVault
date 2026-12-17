@@ -129,14 +129,16 @@ func (m *Module) logState(ctx context.Context, tx *sql.Tx, account, kind, book, 
 }
 
 // Search matches granted, available books by title, author, narrator or
-// series prefix (FTS5; the query is one quoted literal).
+// series prefix (the query is one phrase).
 func (m *Module) Search(ctx context.Context, p core.Principal, q string, limit int) ([]core.SearchHit, error) {
 	out := []core.SearchHit{}
 	if strings.TrimSpace(q) == "" || len(q) > 200 || limit < 1 {
 		return out, nil
 	}
+	cond, rank, args, rankArgs := m.app.SearchMatch("book_search", "s", q)
+	args = append(append(append(args, p.AccountID), rankArgs...), limit)
 	ids, e := queryIDs(ctx, m.app.Read(), `SELECT b.id FROM book_search s JOIN books b ON b.id=s.id JOIN grants g ON g.library_id=b.library_id
- WHERE book_search MATCH ? AND g.account_id=? AND b.available=1 ORDER BY s.rank,b.id LIMIT ?`, ftsLiteral(q), p.AccountID, limit)
+ WHERE `+cond+` AND g.account_id=? AND b.available=1 ORDER BY `+rank+`,b.id LIMIT ?`, args...)
 	if e != nil {
 		return nil, e
 	}
@@ -152,10 +154,6 @@ func (m *Module) Search(ctx context.Context, p core.Principal, q string, limit i
 	}
 	return out, nil
 }
-
-// ftsLiteral makes user text one quoted FTS5 prefix term: operators, column
-// filters and quotes inside it are literal.
-func ftsLiteral(q string) string { return `"` + strings.ReplaceAll(q, `"`, `""`) + `"*` }
 
 // Home lists unfinished books (continue listening, with the track to
 // resume), finished books (recently played) and recently added books.

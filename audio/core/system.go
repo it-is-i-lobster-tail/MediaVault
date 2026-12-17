@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
-	"os"
 	"runtime"
 	"runtime/debug"
 	"sort"
@@ -93,13 +92,6 @@ func CountRows(ctx context.Context, rd *sql.DB, kind, query string) ([]MediaCoun
 		out = append(out, v)
 	}
 	return out, rows.Err()
-}
-
-func fileSize(p string) int64 {
-	if s, e := os.Stat(p); e == nil {
-		return s.Size()
-	}
-	return 0
 }
 
 // system reports version, runtime, cache and library state and a

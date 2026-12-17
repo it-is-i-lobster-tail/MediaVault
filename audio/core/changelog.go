@@ -78,7 +78,7 @@ func (l *ChangeLog) Prune(ctx context.Context, tx *sql.Tx) error {
 	if _, e := tx.ExecContext(ctx, "DELETE FROM "+l.Table+" WHERE seq<=?", through.Int64); e != nil {
 		return e
 	}
-	_, e := tx.ExecContext(ctx, "UPDATE "+l.Table+"_feed SET pruned_through=max(pruned_through,?)", through.Int64)
+	_, e := tx.ExecContext(ctx, "UPDATE "+l.Table+"_feed SET pruned_through=CASE WHEN pruned_through>? THEN pruned_through ELSE ? END", through.Int64, through.Int64)
 	return e
 }
 
@@ -138,10 +138,9 @@ func (l *ChangeLog) resolve(ctx context.Context, q RowQueries, p Principal, kind
 	return out, nil
 }
 
-// FeedHead reads a cursor watermark from the same snapshot as the page.
-// PostgreSQL sequences advance before commit. Another account can commit a
-// higher number first, so only count changes serialized with this account.
-// Catalog changes take the exclusive transaction barrier.
+// FeedHead reads a cursor watermark from the same snapshot as the page: the
+// highest sequence number committed or pruned. It reads rows, never the
+// counter behind seq, which on PostgreSQL advances before a commit.
 func (a *App) FeedHead(ctx context.Context, tx *sql.Tx, table, account string) (int64, int64, error) {
 	feed := table + "_feed"
 	switch table {
@@ -156,16 +155,13 @@ func (a *App) FeedHead(ctx context.Context, tx *sql.Tx, table, account string) (
 	if err != nil {
 		return 0, 0, err
 	}
-	var assigned int64
-	if err = tx.QueryRowContext(ctx, "SELECT seq FROM sqlite_sequence WHERE name=?", table).Scan(&assigned); err != nil && err != sql.ErrNoRows {
-		return 0, 0, err
-	}
-	return max(head, assigned), pruned, nil
+	// Pruning can empty the log; its mark keeps the head from going back.
+	return max(head, pruned), pruned, nil
 }
 
 // ChangesSince implements ChangeFeed over the log (see ChangeLog).
 func (l *ChangeLog) ChangesSince(ctx context.Context, app *App, p Principal, raw string, limit int) ([]Change, string, bool, error) {
-	tx, e := app.Read().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, e := app.ReadTx(ctx)
 	if e != nil {
 		return nil, "", false, e
 	}

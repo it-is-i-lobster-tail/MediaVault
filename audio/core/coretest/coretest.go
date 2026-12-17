@@ -1,5 +1,5 @@
-// Package coretest builds an audio core on a fresh SQLite database (the
-// audio side does not run on Postgres yet) with signed-in callers for
+// Package coretest builds an audio core on a fresh test database (SQLite,
+// or Postgres when the suite runs against one) with signed-in callers for
 // module tests.
 package coretest
 
@@ -53,7 +53,7 @@ func New(t testing.TB, mods func() []core.Module) *Fixture {
 	if e := os.WriteFile(c.Libraries["demo"]+"/.neptone-library", []byte("demo"), 0600); e != nil {
 		t.Fatal(e)
 	}
-	database, e := db.Open(context.Background(), d+"/state/mediavault.db")
+	database, e := db.OpenTest(context.Background(), d+"/state/mediavault.db")
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -205,4 +205,28 @@ func Serve(h http.Handler, r *http.Request) *httptest.ResponseRecorder {
 // the caller sets App once it has opened one.
 func On(c core.Config, d *sql.DB) *Fixture {
 	return &Fixture{Config: c, DB: d, callers: map[string]*Caller{}}
+}
+
+// FailingTrigger returns the statements that make and drop a trigger named
+// name which fails every write matching on ("BEFORE INSERT ON t", or
+// "BEFORE UPDATE OF c ON t") and, if not empty, the row condition when,
+// with the error msg: a simulated storage failure, on either database.
+func FailingTrigger(d *sql.DB, name, on, when, msg string) (create, drop []string) {
+	table := on[strings.LastIndex(on, " ")+1:]
+	if db.DialectOf(d) == db.Postgres {
+		if when != "" {
+			when = " WHEN (" + when + ")"
+		}
+		return []string{
+				"CREATE FUNCTION " + name + "() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION '" + msg + "'; END $$",
+				"CREATE TRIGGER " + name + " " + on + " FOR EACH ROW" + when + " EXECUTE FUNCTION " + name + "()",
+			}, []string{
+				"DROP TRIGGER " + name + " ON " + table,
+				"DROP FUNCTION " + name,
+			}
+	}
+	if when != "" {
+		when = " WHEN " + when
+	}
+	return []string{"CREATE TRIGGER " + name + " " + on + when + " BEGIN SELECT RAISE(ABORT,'" + msg + "'); END"}, []string{"DROP TRIGGER " + name}
 }

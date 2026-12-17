@@ -111,7 +111,7 @@ func (m *Module) loadPlaylist(ctx context.Context, q querier, p core.Principal, 
 	if e != nil {
 		return v, e
 	}
-	rows, e := q.QueryContext(ctx, `SELECT e.id,e.track_id,e.added_ns,coalesce(t.available,0) AND g.account_id IS NOT NULL FROM music_playlist_entries e JOIN music_tracks t ON t.id=e.track_id
+	rows, e := q.QueryContext(ctx, `SELECT e.id,e.track_id,e.added_ns,coalesce(t.available,0)=1 AND g.account_id IS NOT NULL FROM music_playlist_entries e JOIN music_tracks t ON t.id=e.track_id
  LEFT JOIN grants g ON g.library_id=t.library_id AND g.account_id=? WHERE e.playlist_id=? ORDER BY e.ordinal`, p.AccountID, id)
 	if e != nil {
 		return v, e

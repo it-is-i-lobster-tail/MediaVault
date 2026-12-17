@@ -7,6 +7,11 @@ make fuzz-smoke    # every Fuzz* target briefly
 make -C video test # video and core
 ```
 
+Every suite runs on both databases. With `CUEMARKD_TEST_POSTGRES_URL` set
+(a `postgres://` URL to a PostgreSQL 18 the tests may create schemas in)
+each fixture gets a fresh schema there; unset, it is a SQLite file. Both
+runs must pass before a merge; CI runs the audio packages on each.
+
 Tests that need ffmpeg or ffprobe skip without them;
 `NEPTONE_REQUIRE_FFMPEG=1` turns those skips into failures.
 

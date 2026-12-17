@@ -8,6 +8,7 @@ on:
       - go.sum
       - Makefile
       - audio/**
+      - core/**
       - music/**
       - audiobooks/**
       - podcasts/**
@@ -20,6 +21,7 @@ on:
       - go.sum
       - Makefile
       - audio/**
+      - core/**
       - music/**
       - audiobooks/**
       - podcasts/**
@@ -93,6 +95,45 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: go-test-log
+          path: go-test.log
+          retention-days: 7
+
+  test-postgres:
+    # The same tests on PostgreSQL 18: one set of queries serves both
+    # databases, and only a run on each proves it. With them, the copy
+    # between the two (backup and restore) and the one server's start-up.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      CUEMARKD_TEST_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Install ffmpeg/ffprobe
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: make test 2>&1 | tee go-test.log
+      - run: go test -run 'TestCopy|TestPostgresSearchFold' ./core/db/ 2>&1 | tee -a go-test.log
+      - run: go test ./core/cmd/mediavault/ 2>&1 | tee -a go-test.log
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-test-postgres-log
           path: go-test.log
           retention-days: 7
 

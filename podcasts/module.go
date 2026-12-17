@@ -44,47 +44,6 @@ func New() *Module {
 
 func (m *Module) Name() string { return "podcast" }
 
-const podcastV3 = `
-ALTER TABLE podcast_shows ADD COLUMN artwork TEXT NOT NULL DEFAULT '';
-ALTER TABLE podcast_episodes ADD COLUMN artwork TEXT NOT NULL DEFAULT '';
-ALTER TABLE podcast_episodes ADD COLUMN added_ns INTEGER NOT NULL DEFAULT 0;
-UPDATE podcast_episodes SET added_ns=CAST(strftime('%s','now') AS INTEGER)*1000000000;
-ALTER TABLE podcast_queue_revisions ADD COLUMN updated INTEGER NOT NULL DEFAULT 0;
-CREATE INDEX podcast_shows_artwork ON podcast_shows(artwork) WHERE artwork<>'';
-CREATE INDEX podcast_episodes_artwork ON podcast_episodes(artwork) WHERE artwork<>'';
-CREATE INDEX podcast_episodes_added ON podcast_episodes(added_ns);
-CREATE INDEX podcast_progress_account ON podcast_progress(account,updated);
-CREATE TABLE podcast_changes(seq INTEGER PRIMARY KEY AUTOINCREMENT,library_id TEXT NOT NULL,account_id TEXT NOT NULL,kind TEXT NOT NULL,item_id TEXT NOT NULL,at_ns INTEGER NOT NULL);
-CREATE INDEX podcast_changes_by_key ON podcast_changes(library_id,account_id,kind,item_id);
-CREATE INDEX podcast_changes_by_account ON podcast_changes(account_id,kind,item_id);
-CREATE INDEX podcast_changes_by_time ON podcast_changes(at_ns);
-CREATE TABLE podcast_changes_feed(id INTEGER PRIMARY KEY CHECK(id=1),pruned_through INTEGER NOT NULL);
-INSERT INTO podcast_changes_feed VALUES(1,0);
-CREATE VIRTUAL TABLE podcast_search USING fts5(id UNINDEXED,kind UNINDEXED,title,subtitle,tokenize='unicode61');
-INSERT INTO podcast_search SELECT id,'show',title,publisher FROM podcast_shows;
-INSERT INTO podcast_search SELECT id,'episode',title,'' FROM podcast_episodes;
-CREATE TRIGGER podcast_search_show_insert AFTER INSERT ON podcast_shows BEGIN
- INSERT INTO podcast_search VALUES(new.id,'show',new.title,new.publisher);
-END;
-CREATE TRIGGER podcast_search_show_update AFTER UPDATE OF title,publisher ON podcast_shows BEGIN
- DELETE FROM podcast_search WHERE id=old.id;
- INSERT INTO podcast_search VALUES(new.id,'show',new.title,new.publisher);
-END;
-CREATE TRIGGER podcast_search_show_delete AFTER DELETE ON podcast_shows BEGIN
- DELETE FROM podcast_search WHERE id=old.id;
-END;
-CREATE TRIGGER podcast_search_episode_insert AFTER INSERT ON podcast_episodes BEGIN
- INSERT INTO podcast_search VALUES(new.id,'episode',new.title,'');
-END;
-CREATE TRIGGER podcast_search_episode_update AFTER UPDATE OF title ON podcast_episodes BEGIN
- DELETE FROM podcast_search WHERE id=old.id;
- INSERT INTO podcast_search VALUES(new.id,'episode',new.title,'');
-END;
-CREATE TRIGGER podcast_search_episode_delete AFTER DELETE ON podcast_episodes BEGIN
- DELETE FROM podcast_search WHERE id=old.id;
-END;
-`
-
 func (m *Module) Enabled() bool { return m.app != nil && m.app.C.Podcasts != nil }
 func (m *Module) Open(app *core.App) error {
 	m.app = app

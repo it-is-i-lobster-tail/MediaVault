@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
+	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
 )
 
@@ -714,21 +715,29 @@ func (m *Module) logChanges(ctx context.Context, tx *sql.Tx, lib string, gen int
 	return m.reindex(ctx, tx, changedTracks)
 }
 
-// searchIndex maintains music_search through music_search_rows, which maps
-// (kind, id) to the FTS rowid: FTS5 cannot index its UNINDEXED columns, so
-// deleting "WHERE kind=? AND id=?" would scan the whole table per row.
+// searchIndex maintains music_search. On SQLite it goes through
+// music_search_rows, which maps (kind, id) to the FTS rowid: FTS5 cannot
+// index its UNINDEXED columns, so deleting "WHERE kind=? AND id=?" would
+// scan the whole table per row. On PostgreSQL music_search is an ordinary
+// table keyed by (kind, id), and a trigger computes its search terms.
 type searchIndex struct {
 	find, drop, unmap, add, mapRow *sql.Stmt
 }
 
-func newSearchIndex(ctx context.Context, tx *sql.Tx) (*searchIndex, error) {
+func newSearchIndex(ctx context.Context, tx *sql.Tx, dialect db.Dialect) (*searchIndex, error) {
 	s := &searchIndex{}
-	for _, x := range []struct {
+	stmts := []struct {
 		st **sql.Stmt
 		q  string
 	}{{&s.find, "SELECT row FROM music_search_rows WHERE kind=? AND id=?"}, {&s.drop, "DELETE FROM music_search WHERE rowid=?"},
 		{&s.unmap, "DELETE FROM music_search_rows WHERE kind=? AND id=?"}, {&s.add, "INSERT INTO music_search(kind,id,name,extra) VALUES(?,?,?,?)"},
-		{&s.mapRow, "INSERT INTO music_search_rows VALUES(?,?,?)"}} {
+		{&s.mapRow, "INSERT INTO music_search_rows VALUES(?,?,?)"}}
+	if dialect == db.Postgres {
+		stmts = stmts[:2]
+		stmts[0].st, stmts[0].q = &s.unmap, "DELETE FROM music_search WHERE kind=? AND id=?"
+		stmts[1].st, stmts[1].q = &s.add, "INSERT INTO music_search(kind,id,name,extra) VALUES(?,?,?,?)"
+	}
+	for _, x := range stmts {
 		st, e := tx.PrepareContext(ctx, x.q)
 		if e != nil {
 			s.Close()
@@ -749,6 +758,13 @@ func (s *searchIndex) Close() {
 
 // set replaces the row of (kind, id); present=false only removes it.
 func (s *searchIndex) set(ctx context.Context, kind, id string, present bool, name, extra string) error {
+	if s.find == nil {
+		if _, e := s.unmap.ExecContext(ctx, kind, id); e != nil || !present {
+			return e
+		}
+		_, e := s.add.ExecContext(ctx, kind, id, name, extra)
+		return e
+	}
 	var row int64
 	switch e := s.find.QueryRowContext(ctx, kind, id).Scan(&row); {
 	case e == nil:
@@ -781,7 +797,7 @@ func (m *Module) reindex(ctx context.Context, tx *sql.Tx, tracks []string) error
 	if len(tracks) == 0 {
 		return nil
 	}
-	ix, e := newSearchIndex(ctx, tx)
+	ix, e := newSearchIndex(ctx, tx, db.DialectOf(m.app.Read()))
 	if e != nil {
 		return e
 	}
@@ -850,6 +866,6 @@ func pruneFeed(ctx context.Context, tx *sql.Tx) error {
 	if _, e := tx.ExecContext(ctx, "DELETE FROM music_changes WHERE seq<=?", through.Int64); e != nil {
 		return e
 	}
-	_, e := tx.ExecContext(ctx, "UPDATE music_feed SET pruned_through=max(pruned_through,?)", through.Int64)
+	_, e := tx.ExecContext(ctx, "UPDATE music_feed SET pruned_through=CASE WHEN pruned_through>? THEN pruned_through ELSE ? END", through.Int64, through.Int64)
 	return e
 }

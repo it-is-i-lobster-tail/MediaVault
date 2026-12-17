@@ -175,7 +175,7 @@ func (m *Module) podEditions(w http.ResponseWriter, r *http.Request, p principal
 	if _, e := core.StrictQuery(r.URL.RawQuery); e != nil {
 		return invalid
 	}
-	tx, e := m.app.Read().BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true})
+	tx, e := m.app.ReadTx(r.Context())
 	if e != nil {
 		return e
 	}

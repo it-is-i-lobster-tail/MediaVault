@@ -6,6 +6,7 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"reflect"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -283,6 +284,15 @@ func (p bindPlan) bind(args []driver.NamedValue) ([]driver.NamedValue, error) {
 			a = positional[r.pos-1]
 		}
 		v := a.Value
+		// A pointer is its value or NULL, as database/sql binds it for
+		// SQLite; pgx would take a *bool as it is and refuse it.
+		if rv := reflect.ValueOf(v); rv.IsValid() && rv.Kind() == reflect.Pointer {
+			if rv.IsNil() {
+				v = nil
+			} else if e := rv.Elem(); e.Kind() == reflect.Bool || e.Kind() == reflect.String {
+				v = e.Interface()
+			}
+		}
 		switch x := v.(type) {
 		case bool:
 			v = boolInt(x)
@@ -369,9 +379,18 @@ func rewrite(query string) (string, bindPlan, error) {
 				}
 				num = v
 				refs[num] = bindRef{pos: num}
+				posNext = max(posNext, num+1)
 			} else {
-				refs[num] = bindRef{pos: posNext}
-				posNext++
+				// After a ?NNN a plain ? takes the next number and that
+				// argument, as in SQLite ("a=?1 AND b IN (?,?)" reads
+				// arguments 1, 2 and 3). Among @names it is the next
+				// unnamed argument.
+				pos := posNext
+				if len(names) == 0 {
+					pos = max(pos, num)
+				}
+				refs[num] = bindRef{pos: pos}
+				posNext = pos + 1
 			}
 			largest = max(largest, num)
 			b.WriteString("$" + strconv.Itoa(num))

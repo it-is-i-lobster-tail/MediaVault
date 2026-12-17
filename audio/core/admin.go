@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 )
 
 func (a *App) setGrants(w http.ResponseWriter, r *http.Request, p Principal) error {
@@ -222,7 +224,11 @@ func (a *App) audit(w http.ResponseWriter, r *http.Request, p Principal) error {
 	}
 	// audit_by_time serves the ordering and the cursor; q is matched with
 	// Unicode simple lower-casing on both sides (Fold / neptone_fold).
-	rows, e := a.db.QueryContext(r.Context(), `SELECT id,actor,operation,target,created FROM audit INDEXED BY audit_by_time
+	hint := " INDEXED BY audit_by_time"
+	if db.DialectOf(a.db) == db.Postgres {
+		hint = "" // SQLite's spelling; PostgreSQL picks the index itself
+	}
+	rows, e := a.db.QueryContext(r.Context(), `SELECT id,actor,operation,target,created FROM audit`+hint+`
  WHERE (created<? OR (created=? AND id<?))
    AND (?='' OR instr(neptone_fold(actor),?)>0 OR instr(neptone_fold(operation),?)>0 OR instr(neptone_fold(target),?)>0)
  ORDER BY created DESC, id DESC LIMIT ?`, afterAt, afterAt, afterID, q, q, q, q, limit+1)

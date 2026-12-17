@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"modernc.org/sqlite"
 )
 
@@ -57,4 +58,24 @@ func init() {
 		}
 		return nil, errors.New("neptone_fold: text expected")
 	})
+}
+
+// SearchMatch is the condition, ranking and arguments of a prefix search
+// for q in a module's search table, named alias in the query: the words of
+// q as a phrase, the last one a prefix. SQLite's tables are FTS5; on
+// PostgreSQL they hold a tsvector of the same words (db.SearchTerms). The
+// ranking's arguments follow the condition's wherever ORDER BY comes.
+func (a *App) SearchMatch(table, alias, q string) (cond, rank string, condArgs, rankArgs []any) {
+	if db.DialectOf(a.db) == db.SQLite {
+		return table + " MATCH ?", alias + ".rank", []any{`"` + strings.ReplaceAll(q, `"`, `""`) + `"*`}, nil
+	}
+	words := db.SearchTerms(q)
+	for i, w := range words {
+		words[i] = "'" + w + "'"
+	}
+	tsq := strings.Join(words, " <-> ")
+	if tsq != "" {
+		tsq += ":*"
+	}
+	return alias + ".terms @@ CAST(? AS tsquery)", "ts_rank(" + alias + ".terms, CAST(? AS tsquery)) DESC", []any{tsq}, []any{tsq}
 }

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/audio/core"
+	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 )
 
 // Unmatched tracks are new logical tracks created by an import that also
@@ -161,7 +162,7 @@ func (m *Module) link(w http.ResponseWriter, r *http.Request, p core.Principal) 
 		if e := m.reindex(ctx, tx, []string{b.Replaces}); e != nil {
 			return e
 		}
-		ix, e := newSearchIndex(ctx, tx)
+		ix, e := newSearchIndex(ctx, tx, db.DialectOf(m.app.Read()))
 		if e != nil {
 			return e
 		}
@@ -216,9 +217,7 @@ func mergeTrack(ctx context.Context, tx *sql.Tx, from, into string) error {
  artwork,version,path,size,mtime_ns,codec,container,bitrate_kbps,sample_rate,bit_depth,channels,lossless,duration_ms,available,vanished_ns,unmatched,fp)=
  (SELECT album_id,title,sort_title,artist_sort,disc,number,year,compilation,mb_recording,mb_track,mb_release,mb_artists,rg_track_gain,rg_track_peak,rg_album_gain,rg_album_peak,
  artwork,version,path,size,mtime_ns,codec,container,bitrate_kbps,sample_rate,bit_depth,channels,lossless,duration_ms,1,0,0,'' FROM music_tracks WHERE id=?1) WHERE id=?2`,
-		"DELETE FROM music_track_artists WHERE track_id=?2",
 		"UPDATE music_track_artists SET track_id=?2 WHERE track_id=?1",
-		"DELETE FROM music_track_genres WHERE track_id=?2",
 		"UPDATE music_track_genres SET track_id=?2 WHERE track_id=?1",
 		"UPDATE music_files SET track_id=?2 WHERE track_id=?1",
 		"UPDATE music_playlist_entries SET track_id=?2 WHERE track_id=?1",
@@ -228,6 +227,12 @@ func mergeTrack(ctx context.Context, tx *sql.Tx, from, into string) error {
 		"DELETE FROM music_ratings WHERE kind='music_track' AND item_id=?1",
 		"UPDATE music_plays SET track_id=?2 WHERE track_id=?1",
 		"DELETE FROM music_tracks WHERE id=?1",
+	}
+	// The surviving track takes the other's credits and genres.
+	for _, q := range []string{"DELETE FROM music_track_artists WHERE track_id=?", "DELETE FROM music_track_genres WHERE track_id=?"} {
+		if _, e := tx.ExecContext(ctx, q, into); e != nil {
+			return e
+		}
 	}
 	for _, q := range stmts {
 		if _, e := tx.ExecContext(ctx, q, from, into); e != nil {
