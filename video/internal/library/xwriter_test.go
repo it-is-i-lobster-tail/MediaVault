@@ -986,8 +986,6 @@ func libRows(t testing.TB, d *sql.DB, lib string) map[string]int64 {
 		"item_studios": `SELECT COUNT(*) FROM item_studios WHERE item_id IN (SELECT id FROM items WHERE library_id = ?1)`,
 		"artwork":      `SELECT COUNT(*) FROM artwork WHERE item_id IN (SELECT id FROM items WHERE library_id = ?1)`,
 		"user_data":    `SELECT COUNT(*) FROM user_data WHERE item_id IN (SELECT id FROM items WHERE library_id = ?1)`,
-		"search_index": `SELECT COUNT(*) FROM search_index WHERE library_id = ?1 OR ref_id IN (SELECT id FROM items WHERE library_id = ?1)`,
-		"search_refs":  `SELECT COUNT(*) FROM search_refs WHERE ref_id IN (SELECT id FROM items WHERE library_id = ?1)`,
 	}
 	out := map[string]int64{}
 	for k, v := range q {
@@ -1008,11 +1006,11 @@ func TestDeleteLibraryCascadesEverything(t *testing.T) {
 	beforeA := libRows(t, w.D, w.A.Lib.ID)
 	beforeB := libRows(t, w.D, w.B.Lib.ID)
 	for k, v := range beforeB {
-		if v == 0 && k != "search_refs" {
+		if v == 0 {
 			t.Logf("note: world has no %s rows for the library (nothing to cascade)", k)
 		}
 	}
-	if beforeB["items"] == 0 || beforeB["user_data"] == 0 || beforeB["search_index"] == 0 || beforeB["subtitles"] == 0 || beforeB["artwork"] == 0 || beforeB["scan_entries"] == 0 || beforeB["access"] == 0 {
+	if beforeB["items"] == 0 || beforeB["user_data"] == 0 || beforeB["subtitles"] == 0 || beforeB["artwork"] == 0 || beforeB["scan_entries"] == 0 || beforeB["access"] == 0 {
 		t.Fatalf("world too thin: %v", beforeB)
 	}
 	art, err := w.S.DeleteLibrary(ctx, w.B.Lib.ID)

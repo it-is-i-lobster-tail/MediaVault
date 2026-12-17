@@ -398,33 +398,6 @@ CREATE TABLE scan_entries (
 );
 CREATE INDEX scan_entries_scan ON scan_entries(scan_id, id);
 
--- ---------------------------------------------------------------- search
-
--- SQLite's FTS5 table, as a table with a tsvector. rowid is the FTS5
--- rowid (search_refs.doc_id), under the same name so statements that
--- address a row by it read alike. terms is computed by cuemarkd, not by a
--- Postgres text search configuration, so it tokenizes as the FTS5 table's
--- unicode61 tokenizer does whatever the server's locale (db.SearchTerms):
--- words of letters and digits, lower-cased, Latin diacritics removed;
--- weighted A for the titles, B for people, D for the overview.
-CREATE TABLE search_index (
-    rowid          BIGINT PRIMARY KEY,
-    title          TEXT COLLATE "C" NOT NULL DEFAULT '',
-    original_title TEXT COLLATE "C" NOT NULL DEFAULT '',
-    overview       TEXT COLLATE "C" NOT NULL DEFAULT '',
-    people         TEXT COLLATE "C" NOT NULL DEFAULT '',
-    ref_id         TEXT COLLATE "C" NOT NULL,
-    ref_kind       TEXT COLLATE "C" NOT NULL,
-    library_id     TEXT COLLATE "C" NOT NULL,
-    terms          tsvector NOT NULL
-);
-CREATE INDEX search_index_terms ON search_index USING gin (terms);
-
-CREATE TABLE search_refs (
-    ref_id TEXT COLLATE "C" PRIMARY KEY,
-    doc_id BIGINT NOT NULL UNIQUE
-);
-
 -- Play sessions and the keyframe cache.
 
 CREATE TABLE play_sessions (

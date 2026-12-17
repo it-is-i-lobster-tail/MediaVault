@@ -80,6 +80,8 @@ func mapVideoError(err error) *apiError {
 		return errBadCurs
 	case errors.Is(err, playback.ErrPreparing):
 		return &apiError{Status: http.StatusServiceUnavailable, Code: codePreparing, Detail: "the server is preparing the media; retry", RetryAfter: 5 * time.Second}
+	case errors.Is(err, library.ErrSearchPreparing):
+		return &apiError{Status: http.StatusServiceUnavailable, Code: codePreparing, Detail: "the server is building its search index; retry", RetryAfter: 2 * time.Second}
 	case errors.Is(err, playback.ErrMediaUnavailable):
 		return &apiError{Status: http.StatusServiceUnavailable, Code: codeMediaUnavailable, Detail: "the media file is not available on the server now", RetryAfter: 30 * time.Second}
 	case errors.Is(err, playback.ErrWorkerUnavailable):

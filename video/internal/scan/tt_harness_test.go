@@ -164,6 +164,8 @@ func ttNew(t *testing.T, mods ...func(*ttOpts)) *ttEnv {
 	t.Cleanup(func() { d.Close() })
 	e.d = d
 	e.st = library.New(d, e.clock.Now)
+	librarytest.StartSearch(t, e.st)
+	librarytest.CatchUpSearch(t, e.st)
 	e.hs = httptest.NewServer(e.w)
 	t.Cleanup(e.hs.Close)
 	e.tr = &http.Transport{}
@@ -433,9 +435,6 @@ func (e *ttEnv) integrity(what string) {
 		{"item_people dangling", `SELECT count(*) FROM item_people x WHERE NOT EXISTS (SELECT 1 FROM items i WHERE i.id=x.item_id) OR NOT EXISTS (SELECT 1 FROM people p WHERE p.id=x.person_id)`},
 		{"item_genres dangling", `SELECT count(*) FROM item_genres x WHERE NOT EXISTS (SELECT 1 FROM items i WHERE i.id=x.item_id) OR NOT EXISTS (SELECT 1 FROM genres p WHERE p.id=x.genre_id)`},
 		{"item_studios dangling", `SELECT count(*) FROM item_studios x WHERE NOT EXISTS (SELECT 1 FROM items i WHERE i.id=x.item_id) OR NOT EXISTS (SELECT 1 FROM studios p WHERE p.id=x.studio_id)`},
-		{"search_refs dangling", `SELECT count(*) FROM search_refs r WHERE r.ref_id NOT IN (SELECT id FROM items) AND r.ref_id NOT IN (SELECT id FROM people)`},
-		{"search rows without a ref", `SELECT count(*) FROM search_index s WHERE s.rowid NOT IN (SELECT doc_id FROM search_refs)`},
-		{"search refs without a row", `SELECT count(*) FROM search_refs r WHERE r.doc_id NOT IN (SELECT rowid FROM search_index)`},
 		{"scan entries without scan", `SELECT count(*) FROM scan_entries x WHERE NOT EXISTS (SELECT 1 FROM scans s WHERE s.id=x.scan_id)`},
 		{"duplicate (item,version,part)", `SELECT count(*) FROM (SELECT item_id FROM media_files WHERE item_id IS NOT NULL AND missing_since IS NULL GROUP BY item_id, version_name, part_index HAVING count(*)>1)`},
 	}
@@ -443,6 +442,12 @@ func (e *ttEnv) integrity(what string) {
 		if n := e.num(c.q); n != 0 {
 			e.t.Errorf("%s: integrity: %d x %s", what, n, c.name)
 		}
+	}
+	// The search index holds one document per searchable item and person.
+	librarytest.CatchUpSearch(e.t, e.st)
+	want := e.num(`SELECT (SELECT count(*) FROM items WHERE kind IN ('movie','series','episode','video','channel')) + (SELECT count(*) FROM people)`)
+	if got := e.st.SearchIndex().Feeder().Status().Documents; got != want {
+		e.t.Errorf("%s: integrity: search index has %d documents, want %d", what, got, want)
 	}
 	rows, err := e.d.Query(`PRAGMA foreign_key_check`)
 	if err != nil {
@@ -509,7 +514,7 @@ func (e *ttEnv) artFiles(what string) {
 func (e *ttEnv) snapshot() map[string]string {
 	e.t.Helper()
 	out := map[string]string{}
-	rows, err := e.d.Query(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'search_index_%' AND name NOT IN ('scans','scan_entries','schema_migrations')`)
+	rows, err := e.d.Query(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('scans','scan_entries','schema_migrations')`)
 	if err != nil {
 		e.t.Fatal(err)
 	}

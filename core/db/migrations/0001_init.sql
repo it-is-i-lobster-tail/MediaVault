@@ -344,30 +344,6 @@ CREATE TABLE scan_entries (
 ) STRICT;
 CREATE INDEX scan_entries_scan ON scan_entries(scan_id, id);
 
--- ---------------------------------------------------------------- search
-
--- One full-text index over items and people. Maintained by the library
--- package inside the same transaction as the write (no triggers).
-CREATE VIRTUAL TABLE search_index USING fts5(
-    title,
-    original_title,
-    overview,
-    people,                 -- names credited on the item, space-joined
-    ref_id UNINDEXED,       -- items.id or people.id
-    ref_kind UNINDEXED,     -- item kind, or 'person'
-    library_id UNINDEXED,   -- '' for people
-    tokenize = 'unicode61 remove_diacritics 2',
-    prefix = '2 3'
-);
-
--- Maps an item or person id to its search_index rowid, so a rewrite of one
--- row is a rowid lookup instead of a scan of the FTS table's UNINDEXED
--- ref_id column. Kept in step by the library package.
-CREATE TABLE search_refs (
-    ref_id TEXT PRIMARY KEY,
-    doc_id INTEGER NOT NULL UNIQUE
-) STRICT, WITHOUT ROWID;
-
 -- ----------------------------------------- play sessions, keyframe cache
 
 -- One playback of one media file by one device. A row ends (ended_at set)

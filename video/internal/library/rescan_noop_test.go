@@ -9,15 +9,14 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
 )
 
 // tableDump renders every table (FTS shadow tables included) as text.
 func tableDump(t *testing.T, d *sql.DB) map[string]string {
 	t.Helper()
-	list := `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'search_index'`
+	list := `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`
 	if db.DialectOf(d) == db.Postgres {
-		list = `SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema() AND table_name <> 'search_index'`
+		list = `SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema()`
 	}
 	rows, err := d.Query(list)
 	xMust(t, err)
@@ -54,7 +53,7 @@ func tableDump(t *testing.T, d *sql.DB) map[string]string {
 // table and to report zero Writer changes.
 func TestUnchangedRescanWritesNothing(t *testing.T) {
 	ctx := context.Background()
-	d, s, _ := librarytest.Open(t)
+	d, s, _ := newStore(t)
 	movies, err := s.CreateLibrary(ctx, "Films", library.KindMovies, []library.Folder{{Root: "f", Path: "."}})
 	xMust(t, err)
 	shows, err := s.CreateLibrary(ctx, "TV", library.KindShows, []library.Folder{{Root: "t", Path: "."}})

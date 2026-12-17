@@ -6,11 +6,13 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log/slog"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/search/feed"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 )
 
@@ -79,7 +81,39 @@ func Open(t testing.TB) (*sql.DB, *library.Store, *Clock) {
 	}
 	t.Cleanup(func() { d.Close() })
 	clock := NewClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	return d, library.New(d, clock.Now), clock
+	s := library.New(d, clock.Now)
+	StartSearch(t, s)
+	CatchUpSearch(t, s) // the first build, of nothing, is done before any search
+	return d, s, clock
+}
+
+// StartSearch starts s's search index and closes it when the test ends
+// (before a database closed by an earlier cleanup). Searches answer
+// library.ErrSearchPreparing until its first build is done
+// (CatchUpSearch waits for it).
+func StartSearch(t testing.TB, s *library.Store) {
+	t.Helper()
+	x, err := s.StartSearch(feed.Options{Logger: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatalf("start search: %v", err)
+	}
+	t.Cleanup(func() { _ = x.Close() })
+}
+
+// CatchUpSearch waits until s's search index holds every change committed
+// so far: the index follows the database moments after a commit, and a
+// test searching right after a write must not race it.
+func CatchUpSearch(t testing.TB, s *library.Store) {
+	t.Helper()
+	x := s.SearchIndex()
+	if x == nil {
+		t.Fatal("the store's search index is not running")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if err := x.CatchUp(ctx); err != nil {
+		t.Fatalf("search catch-up: %v", err)
+	}
 }
 
 // CreateUser inserts a minimal users row (the accounts tables belong to
@@ -274,5 +308,6 @@ func Seed(t testing.TB) *Fixture {
 		}
 		return w.RecomputeLibrary(ctx, f.Tube.ID)
 	}))
+	CatchUpSearch(t, s)
 	return f
 }

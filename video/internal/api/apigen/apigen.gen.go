@@ -3674,6 +3674,22 @@ type ClientInterface interface {
 
 	// Search Search items and people.
 	//
+	// Matches movies, series, episodes, videos and channels by their
+	// title, original title, the names credited on them and their
+	// overview, and people by name. Text is split into words of letters
+	// and digits, compared without case or Latin diacritics. Every word
+	// must match (only the first 8 count, each up to 64 characters): the
+	// last as the start of a word, the others whole, and a word of five
+	// or more letters also with one typo (a letter added, missing,
+	// changed or two swapped). A run of CJK characters is one word.
+	// Results are ranked by where the words match (title over original
+	// title over credited names over overview; a whole word over a
+	// prefix over a typo; short fields a little higher), equally ranked
+	// items newest first. Only items of libraries the caller can see are returned,
+	// and a person only when credited on such an item (in `library_id`,
+	// when given). Results reflect changes within moments of their
+	// commit.
+	//
 	// Corresponds with GET /search (the `Search` operationId).
 	Search(ctx context.Context, params *SearchParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -4924,6 +4940,22 @@ func (c *Client) ReportProgress(ctx context.Context, playSessionID PlaySessionID
 }
 
 // Search Search items and people.
+//
+// Matches movies, series, episodes, videos and channels by their
+// title, original title, the names credited on them and their
+// overview, and people by name. Text is split into words of letters
+// and digits, compared without case or Latin diacritics. Every word
+// must match (only the first 8 count, each up to 64 characters): the
+// last as the start of a word, the others whole, and a word of five
+// or more letters also with one typo (a letter added, missing,
+// changed or two swapped). A run of CJK characters is one word.
+// Results are ranked by where the words match (title over original
+// title over credited names over overview; a whole word over a
+// prefix over a typo; short fields a little higher), equally ranked
+// items newest first. Only items of libraries the caller can see are returned,
+// and a person only when credited on such an item (in `library_id`,
+// when given). Results reflect changes within moments of their
+// commit.
 //
 // Corresponds with GET /search (the `Search` operationId).
 func (c *Client) Search(ctx context.Context, params *SearchParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -8456,6 +8488,22 @@ type ClientWithResponsesInterface interface {
 
 	// SearchWithResponse Search items and people.
 	//
+	// Matches movies, series, episodes, videos and channels by their
+	// title, original title, the names credited on them and their
+	// overview, and people by name. Text is split into words of letters
+	// and digits, compared without case or Latin diacritics. Every word
+	// must match (only the first 8 count, each up to 64 characters): the
+	// last as the start of a word, the others whole, and a word of five
+	// or more letters also with one typo (a letter added, missing,
+	// changed or two swapped). A run of CJK characters is one word.
+	// Results are ranked by where the words match (title over original
+	// title over credited names over overview; a whole word over a
+	// prefix over a typo; short fields a little higher), equally ranked
+	// items newest first. Only items of libraries the caller can see are returned,
+	// and a person only when credited on such an item (in `library_id`,
+	// when given). Results reflect changes within moments of their
+	// commit.
+	//
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with GET /search (the `Search` operationId).
@@ -11534,6 +11582,11 @@ type SearchResponse429Headers struct {
 	RetryAfter *int32
 }
 
+// SearchResponse503Headers the declared response headers of an HTTP 503 response for Search
+type SearchResponse503Headers struct {
+	RetryAfter *int32
+}
+
 type SearchResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -11545,8 +11598,12 @@ type SearchResponse struct {
 	ApplicationProblemJSON401 *Unauthorized
 	// ApplicationProblemJSON429 the response for an HTTP 429 `application/problem+json` response
 	ApplicationProblemJSON429 *TooManyRequests
+	// ApplicationProblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationProblemJSON503 *Problem
 	// Headers429 the parsed response headers for an HTTP 429 response
 	Headers429 *SearchResponse429Headers
+	// Headers503 the parsed response headers for an HTTP 503 response
+	Headers503 *SearchResponse503Headers
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -11567,6 +11624,11 @@ func (r SearchResponse) GetApplicationProblemJSON401() *Unauthorized {
 // GetApplicationProblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
 func (r SearchResponse) GetApplicationProblemJSON429() *TooManyRequests {
 	return r.ApplicationProblemJSON429
+}
+
+// GetApplicationProblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r SearchResponse) GetApplicationProblemJSON503() *Problem {
+	return r.ApplicationProblemJSON503
 }
 
 // GetBody returns the raw response body bytes
@@ -12746,6 +12808,22 @@ func (c *ClientWithResponses) ReportProgressWithResponse(ctx context.Context, pl
 }
 
 // SearchWithResponse Search items and people.
+//
+// Matches movies, series, episodes, videos and channels by their
+// title, original title, the names credited on them and their
+// overview, and people by name. Text is split into words of letters
+// and digits, compared without case or Latin diacritics. Every word
+// must match (only the first 8 count, each up to 64 characters): the
+// last as the start of a word, the others whole, and a word of five
+// or more letters also with one typo (a letter added, missing,
+// changed or two swapped). A run of CJK characters is one word.
+// Results are ranked by where the words match (title over original
+// title over credited names over overview; a whole word over a
+// prefix over a typo; short fields a little higher), equally ranked
+// items newest first. Only items of libraries the caller can see are returned,
+// and a person only when credited on such an item (in `library_id`,
+// when given). Results reflect changes within moments of their
+// commit.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -15177,6 +15255,13 @@ func ParseSearchResponse(rsp *http.Response) (*SearchResponse, error) {
 		}
 		response.ApplicationProblemJSON429 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON503 = &dest
+
 	}
 
 	switch {
@@ -15190,6 +15275,16 @@ func ParseSearchResponse(rsp *http.Response) (*SearchResponse, error) {
 			headers.RetryAfter = &value
 		}
 		response.Headers429 = &headers
+	case rsp.StatusCode == 503:
+		var headers SearchResponse503Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int32
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers503 = &headers
 	}
 
 	return response, nil
@@ -21495,6 +21590,36 @@ func (response Search429ApplicationProblemPlusJSONResponse) VisitSearchResponse(
 		}
 	}
 	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type Search503ResponseHeaders struct {
+	RetryAfter *int32
+}
+
+type Search503ApplicationProblemPlusJSONResponse struct {
+	Body    Problem
+	Headers Search503ResponseHeaders
+}
+
+func (response Search503ApplicationProblemPlusJSONResponse) VisitSearchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int32"})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }

@@ -5,14 +5,13 @@ import (
 	"unicode"
 )
 
-// Search on Postgres. SQLite's search_index is an FTS5 table whose
-// unicode61 tokenizer (remove_diacritics 2) splits text into words of
-// letters and digits, lower-cases them and removes diacritics. Postgres's
-// own text search would tokenize by the server's locale and needs the
-// unaccent extension for diacritics, so cuemarkd makes the words itself,
-// here, the same way on both sides of a search: SearchTerms for the text
-// stored in a row's terms (a tsvector built from the words as they are),
-// SearchWord for each word of a query.
+// Search words. SQLite's FTS5 unicode61 tokenizer (remove_diacritics 2)
+// splits text into words of letters and digits, lower-cases them and
+// removes diacritics. Postgres's own text search would tokenize by the
+// server's locale and needs the unaccent extension for diacritics, so the
+// words are made here, the same way everywhere they are compared: by the
+// Postgres search columns, and by the in-memory search indexes
+// (shared/search) for their documents and queries.
 
 // SearchTerms splits text into the words a search can find, normalised by
 // SearchWord.
@@ -85,13 +84,3 @@ var searchFold = func() map[rune]rune {
 	}
 	return m
 }()
-
-// InsertSearchRowPostgres adds a search_index row on Postgres. Its
-// arguments are those of SQLite's insert (rowid, title, original title,
-// overview, people, ref id, ref kind, library id) followed by the terms of
-// the titles, of the people and of the overview (SearchTerms of each).
-const InsertSearchRowPostgres = `INSERT INTO search_index (rowid, title, original_title, overview, people, ref_id, ref_kind, library_id, terms)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?,
-    setweight(array_to_tsvector(CAST(? AS text[])), 'A') ||
-    setweight(array_to_tsvector(CAST(? AS text[])), 'B') ||
-    setweight(array_to_tsvector(CAST(? AS text[])), 'D'))`

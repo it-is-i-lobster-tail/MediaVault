@@ -202,9 +202,8 @@ WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'
 var seeded = []string{"schema_migrations", "book_changes_feed", "podcast_changes_feed", "music_feed"}
 
 // tableColumns lists t's columns in d as the copy addresses them: on
-// search_index, the FTS5 table's rowid first and Postgres's terms left out
-// (computed from the text); on music_search likewise, the rowid only
-// between two SQLite files.
+// music_search, Postgres's terms left out (computed from the text) and the
+// FTS5 table's rowid first, only between two SQLite files.
 func tableColumns(ctx context.Context, d Querier, dialect Dialect, t string, bothSQLite bool) ([]string, error) {
 	var q string
 	var args []any
@@ -228,7 +227,7 @@ WHERE table_schema = current_schema() AND table_name = ? ORDER BY ordinal_positi
 		if err := rows.Scan(&c); err != nil {
 			return nil, err
 		}
-		if (t == "search_index" && (c == "terms" || c == "rowid")) || (t == "music_search" && c == "terms") {
+		if t == "music_search" && c == "terms" {
 			continue
 		}
 		cols = append(cols, c)
@@ -241,7 +240,7 @@ WHERE table_schema = current_schema() AND table_name = ? ORDER BY ordinal_positi
 	}
 	// music_search_rows refers to music_search's rows by rowid, between two
 	// SQLite files; PostgreSQL computes music_search's terms by trigger.
-	if t == "search_index" || (t == "music_search" && bothSQLite) {
+	if t == "music_search" && bothSQLite {
 		cols = append([]string{"rowid"}, cols...)
 	}
 	return cols, nil
@@ -259,17 +258,8 @@ func copyTable(ctx context.Context, src Querier, tx *sql.Tx, to Dialect, t strin
 		return 0, err
 	}
 	defer rows.Close()
-	var insert string
-	searchPG := t == "search_index" && to == Postgres
-	if searchPG {
-		if !slices.Equal(cols, []string{"rowid", "title", "original_title", "overview", "people", "ref_id", "ref_kind", "library_id"}) {
-			return 0, fmt.Errorf("unexpected search_index columns %v", cols)
-		}
-		insert = InsertSearchRowPostgres
-	} else {
-		insert = `INSERT INTO "` + t + `" (` + strings.Join(quoted, ", ") + `) VALUES (` +
-			strings.TrimSuffix(strings.Repeat("?, ", len(cols)), ", ") + `)`
-	}
+	insert := `INSERT INTO "` + t + `" (` + strings.Join(quoted, ", ") + `) VALUES (` +
+		strings.TrimSuffix(strings.Repeat("?, ", len(cols)), ", ") + `)`
 	st, err := tx.PrepareContext(ctx, insert)
 	if err != nil {
 		return 0, err
@@ -285,13 +275,7 @@ func copyTable(ctx context.Context, src Querier, tx *sql.Tx, to Dialect, t strin
 		if err := rows.Scan(ptrs...); err != nil {
 			return n, err
 		}
-		args := vals
-		if searchPG {
-			text := func(i int) string { s, _ := vals[i].(string); return s }
-			args = append(slices.Clone(vals),
-				SearchTerms(text(1)+" "+text(2)), SearchTerms(text(4)), SearchTerms(text(3)))
-		}
-		if _, err := st.ExecContext(ctx, args...); err != nil {
+		if _, err := st.ExecContext(ctx, vals...); err != nil {
 			return n, err
 		}
 		n++

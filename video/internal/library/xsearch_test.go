@@ -5,56 +5,69 @@ import (
 	"database/sql"
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
 )
 
-// checkSearchIndex fails the test when search_index and search_refs are not in
-// step with items and people: no orphans, no duplicates, nothing missing, and
-// each row mirrors its item.
+// stores maps each test database to the store whose search index follows
+// it, so checks given only the database find the index.
+var stores sync.Map // *sql.DB -> *library.Store
+
+func storeOf(t testing.TB, d *sql.DB) *library.Store {
+	t.Helper()
+	s, ok := stores.Load(d)
+	if !ok {
+		t.Fatal("no store registered for the database")
+	}
+	return s.(*library.Store)
+}
+
+// checkSearchIndex fails the test when the in-memory search index is not
+// in step with items and people once it has caught up: one document per
+// searchable item and per person (no orphan, no duplicate, nothing
+// missing), and every item found by its own title.
 func checkSearchIndex(t testing.TB, d *sql.DB) {
 	t.Helper()
+	s := storeOf(t, d)
+	librarytest.CatchUpSearch(t, s)
 	q := func(query string) int64 { return xCount(t, d, query) }
-	if n := q(`SELECT COUNT(*) FROM search_index WHERE rowid NOT IN (SELECT doc_id FROM search_refs)`); n != 0 {
-		t.Errorf("search_index: %d rows without a search_refs entry", n)
-	}
-	if n := q(`SELECT COUNT(*) FROM search_refs WHERE doc_id NOT IN (SELECT rowid FROM search_index)`); n != 0 {
-		t.Errorf("search_refs: %d entries without a search_index row", n)
-	}
-	if n := q(`SELECT COUNT(*) FROM search_refs WHERE ref_id NOT IN (SELECT id FROM items) AND ref_id NOT IN (SELECT id FROM people)`); n != 0 {
-		t.Errorf("search_refs: %d orphans (item or person gone)", n)
-	}
-	if n := q(`SELECT COUNT(*) FROM search_index WHERE ref_id NOT IN (SELECT id FROM items) AND ref_id NOT IN (SELECT id FROM people)`); n != 0 {
-		t.Errorf("search_index: %d orphans (item or person gone)", n)
-	}
-	if n := q(`SELECT COUNT(*) - COUNT(DISTINCT ref_id) FROM search_index`); n != 0 {
-		t.Errorf("search_index: %d duplicate ref_ids", n)
-	}
 	want := q(`SELECT (SELECT COUNT(*) FROM items WHERE kind IN ('movie','series','episode','video','channel')) + (SELECT COUNT(*) FROM people)`)
-	if got := q(`SELECT COUNT(*) FROM search_index`); got != want {
-		t.Errorf("search_index has %d rows, want %d (searchable items + people)", got, want)
+	if got := s.SearchIndex().Feeder().Status().Documents; int64(got) != want {
+		t.Errorf("search index has %d documents, want %d (searchable items + people)", got, want)
 	}
-	if got := q(`SELECT COUNT(*) FROM search_refs`); got != want {
-		t.Errorf("search_refs has %d rows, want %d", got, want)
+	rows, err := d.Query(`SELECT id, title FROM items WHERE kind IN ('movie','series','episode','video','channel') ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if n := q(`SELECT COUNT(*) FROM search_index s JOIN items i ON i.id = s.ref_id WHERE s.title <> i.title OR s.library_id <> i.library_id OR s.ref_kind <> i.kind
-		OR s.original_title <> IFNULL(i.original_title,'') OR s.overview <> IFNULL(i.overview,'')`); n != 0 {
-		t.Errorf("search_index: %d rows differ from their item", n)
+	type item struct{ id, title string }
+	var items []item
+	for rows.Next() {
+		var it item
+		if err := rows.Scan(&it.id, &it.title); err != nil {
+			t.Fatal(err)
+		}
+		items = append(items, it)
 	}
-	if n := q(`SELECT COUNT(*) FROM search_index s JOIN items i ON i.id = s.ref_id WHERE s.people <>
-		IFNULL((SELECT group_concat(x.name, ' ') FROM (SELECT p.name FROM (SELECT DISTINCT person_id FROM item_people WHERE item_id = i.id) ip JOIN people p ON p.id = ip.person_id ORDER BY p.id) x), '')`); n != 0 {
-		t.Errorf("search_index: %d items whose people column differs from their credits", n)
-	}
-	if n := q(`SELECT COUNT(*) FROM search_index s JOIN people p ON p.id = s.ref_id WHERE s.title <> p.name OR s.ref_kind <> 'person' OR s.library_id <> ''`); n != 0 {
-		t.Errorf("search_index: %d person rows differ from the person", n)
+	rows.Close()
+	for _, it := range items {
+		res, err := s.Search(context.Background(), library.SystemAccess, it.title, "", 50)
+		if err != nil {
+			t.Fatalf("Search(%q): %v", it.title, err)
+		}
+		if len(res.Items) < 50 && !slices.Contains(xIDs(res.Items), it.id) {
+			t.Errorf("item %s is not found by its title %q", it.id, it.title)
+		}
 	}
 }
 
 func search(t testing.TB, s *library.Store, a library.Access, q string) library.SearchResult {
 	t.Helper()
+	librarytest.CatchUpSearch(t, s)
 	res, err := s.Search(context.Background(), a, q, "", 50)
 	if err != nil {
 		t.Fatalf("Search(%q): %v", q, err)
@@ -109,7 +122,7 @@ func TestSearchTextBehaviour(t *testing.T) {
 		want []string
 	}{
 		{"matrix", []string{matrix}}, {"MATRIX", []string{matrix}}, {"mAtRiX", []string{matrix}}, {"matr", []string{matrix}}, {"the matrix", []string{matrix}},
-		{"matrix the", []string{matrix}}, {"matrix t", []string{matrix}}, {"matrix th", []string{matrix}}, {"mat trix", nil}, {"atrix", nil},
+		{"matrix the", []string{matrix}}, {"matrix t", []string{matrix}}, {"matrix th", []string{matrix}}, {"mat trix", nil}, {"atrix", []string{matrix}}, {"matirx", []string{matrix}}, {"atri", nil},
 		{"amelie", []string{amelie}}, {"Amélie", []string{amelie}}, {"AMÉLIE", []string{amelie}}, {"amél", []string{amelie}}, {"ame", []string{amelie}},
 		{"blue red", []string{both}}, {"red blue", []string{both}}, {"blue", []string{both, blue}}, {"blue re", []string{both}}, {"blue zzz", nil},
 		{"zanzibar", []string{over}}, {"hacker", []string{matrix}}, {"keanu", []string{matrix}}, {"reeves keanu", []string{matrix}}, {"das boot", []string{orig}}, {"titel", []string{orig}},
@@ -139,6 +152,7 @@ func TestSearchTextBehaviour(t *testing.T) {
 	for i := 0; i < 70; i++ {
 		addMovie(t, w, lib, fmt.Sprintf("bulk%d", i), fmt.Sprintf("Bulkword %d", i), "")
 	}
+	librarytest.CatchUpSearch(t, s)
 	for _, c := range []struct{ limit, want int }{{0, 20}, {-5, 20}, {1, 1}, {50, 50}, {51, 50}, {1000000, 50}} {
 		r, err := s.Search(context.Background(), sys, "bulkword", "", c.limit)
 		xMust(t, err)
@@ -316,6 +330,7 @@ func TestSearchHiddenPeopleDoNotStarveVisibleOnes(t *testing.T) {
 	}
 	addMovie(t, w, hidden, "m", "Hidden Movie", "", names...)
 	visItem := addMovie(t, w, vis, "m", "Visible Movie", "", "Zed Visible")
+	librarytest.CatchUpSearch(t, s)
 	res, err := s.Search(ctx, library.Access{UserID: "u"}, "zed", "", 2)
 	xMust(t, err)
 	for _, p := range res.People {
@@ -453,7 +468,7 @@ func TestSearchIndexAfterUpdateLibraryRemovesFolder(t *testing.T) {
 	if out.Name != "L2" || len(out.Folders) != 1 || out.ItemCounts["movie"] != 1 || len(art) != 1 {
 		t.Errorf("update = %+v art=%v", out, art)
 	}
-	if len(search(t, s, library.SystemAccess, "movie1").Items) != 0 || len(search(t, s, library.SystemAccess, "movie0").Items) != 1 {
+	if res := search(t, s, library.SystemAccess, "movie"); len(res.Items) != 1 || res.Items[0].Title != "Movie0" {
 		t.Errorf("search not in step after folder removal")
 	}
 	checkSearchIndex(t, d)

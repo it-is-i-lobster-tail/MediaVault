@@ -102,11 +102,8 @@ Build tools are `tool` lines in go.mod and run as `go tool sqlc`,
   `MAX(a, b)`; `COUNT(col)` or `CASE`, not arithmetic on comparisons;
   `CAST(param AS INTEGER)` where a bare parameter's type is ambiguous;
   an explicit `ORDER BY` for every order a caller relies on (NULLs sort
-  first in SQLite and last in Postgres: order by `x IS NOT NULL, x`). The
-  few statements that cannot be shared (full-text search; the search
-  index insert) are chosen by `db.DialectOf`. Search on Postgres is a
-  `tsvector` column (`terms`) built in Go (`db.SearchTerms`, the same
-  folding as FTS5's `remove_diacritics`).
+  first in SQLite and last in Postgres: order by `x IS NOT NULL, x`).
+  Video search has no SQL of its own: see Search below.
 - On Postgres a failed statement ends the transaction: code never carries
   on in a transaction after a statement failed (a retry inside one uses a
   savepoint, as pair start's user-code retry does), tests included.
@@ -473,6 +470,20 @@ started within the period less min(period/10, 1 h) (a scan time after the
 slot is a clock error and does not count) or while a scan of it runs; a
 dirty library whose watch scan has not started is scanned at its slot, the
 start covering its changes.
+
+**Search.** `GET /search` reads the in-memory index `video`
+(`shared/search`, kept equal to the database by `shared/search/feed`;
+`library/searchindex.go`): items of the searchable kinds (scope: their
+library; fields title 1.0, original title 0.9, credited names 0.6,
+overview 0.2; ties newer `added_at` first) and people (their name, no
+scope). Every write that changes a document records it with
+`db.RecordSearchChange` in its transaction, and a delete that cascades
+lists the affected items or orphaned people first. A search takes the
+caller's libraries as the index's scope rule, then loads the hits under
+`Access` from the database, which also decides people (credited on a
+visible item, in `library_id` when given), asking the index again for
+more when hits were dropped. Until the first build after start-up it is
+503 `preparing` with `Retry-After`.
 
 **Artwork.** Three widths per kind, made at scan time, stored under
 `<data dir>/artwork/`, served with a strong ETag and long-lived caching.
