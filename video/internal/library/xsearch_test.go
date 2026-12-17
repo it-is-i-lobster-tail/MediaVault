@@ -201,7 +201,7 @@ func TestSearchCJKAndTokenizerLimits(t *testing.T) {
 			t.Logf("tokenizer limit: Search(%q) found=%v, a user would expect %v", c.q, found, !found)
 		}
 	}
-	t.Log("note: unicode61 has no CJK word segmentation: a run of CJK characters is one token, so only prefixes of a run match (mid-title substrings do not)")
+	t.Log("note: the search index has no CJK word segmentation (shared/search): a run of CJK characters is one word, so only prefixes of a run match (mid-title substrings do not)")
 }
 
 func TestSearchOperatorsAreInert(t *testing.T) {

@@ -311,6 +311,10 @@ first, then episodes newest published first. The write that changes a
 show's title or publisher or an episode's title, status or date records
 the change in the same transaction (from the same diff that feeds the sync
 log); a show rename records all its episodes with one `INSERT ... SELECT`.
+That is the change-feed rule every product keeps (a write that changes
+searchable text records a change in the same transaction,
+[search.md](../../shared/audiocore/docs/search.md)); search runs no SQL, so
+it is the same on SQLite and PostgreSQL.
 `GET /v1/me/home` lists unfinished episodes in `continue_listening` with the
 `edition_id` to resume, finished ones in `recently_played` and the newest
 available episodes of followed shows that arrived after the follow in

@@ -4,8 +4,6 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
-
-	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 )
 
 // reference is the naive engine the real one is checked against: every
@@ -78,7 +76,7 @@ func (r *reference) search(q Query) []Hit {
 		for wi, w := range words {
 			best := 0.0
 			for f, text := range d.Fields {
-				terms := db.SearchTerms(text)
+				terms := Terms(text)
 				n := uint8(min(len(terms), 255))
 				for _, t := range terms {
 					fa := 0.0

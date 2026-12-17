@@ -6,8 +6,9 @@
 //
 // # Matching and ranking
 //
-// Text is cut into words and folded exactly as the database search does
-// (core/db's SplitSearchWords and SearchWord). A query keeps at most
+// Text is cut into words of letters and digits, lower-cased and stripped
+// of the diacritics of Latin letters (Terms), the same way for documents
+// and queries whatever the database. A query keeps at most
 // MaxQueryWords words of at most MaxWordRunes runes. Every word must match
 // the document in some field: as the same term, as a prefix of a term (the
 // last word only), or, for words of five runes or more, as a term one
@@ -57,7 +58,14 @@
 //	1-word typo (swap)           p50 152 µs, p99  8.2 ms, mean 1.2 ms
 //	merge of a full delta        0.65 s, in the background
 //
-// The slow tail is queries made only of the most common words, whose
-// postings run to hundreds of thousands. A merge or a load briefly holds
+// Known limits, kept as they are: the slow tail is queries made only of
+// the most common words, whose postings run to hundreds of thousands
+// (above, a one-word prefix's p99 is 17 ms against a mean of 2.9 ms); at
+// the sizes the products reach (TestSearchScale in core/cmd/mediavault,
+// 417k music documents) the index's own answer to a three-letter prefix
+// stays under 4 ms at p95 and loading the hits from the database is most
+// of a request. The delta is merged after a fixed defaultMergeAt (4096)
+// changes, so a large import merges once per 4096 changes, each merge
+// linear in the base, in the background. A merge or a load briefly holds
 // a second base.
 package search

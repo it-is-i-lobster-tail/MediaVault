@@ -86,10 +86,26 @@ with the caller's grants does the access check; items visible to everyone
 such as playlists can stay a database query beside the index. Tests call
 `App.CatchUpSearch(ctx)` after a write instead of sleeping.
 
-## Until each module moves
+## The rule, and one query path
 
-Music, audiobooks and podcasts still search their FTS5 / `tsvector` tables
-through `App.SearchMatch` (see [storage.md](storage.md)). Their scores are
-provisional: they restate the database's order as `(n-i)/n` for the i-th
-of n hits, so they are monotonic with the order but mean nothing across
-products.
+Every write that changes a document's text, or whether it exists, records
+the change with `db.RecordSearchChange` in the same transaction, deletions
+included; nothing else keeps the index current. `core/db`'s
+`TestSearchWritesRecordChanges` reads the source and fails when a function
+writes one of the tables the indexes are built from without recording a
+change itself (directly or through a helper of its package), unless it is
+listed with the reason it need not (its caller records, or it changes
+nothing a document holds). It reads names, so it cannot tell whether the
+right documents are recorded; each module's tests check that a fresh build
+after a restart answers as the fed index did.
+
+Search runs no SQL, so it is the same on SQLite and PostgreSQL: the
+feeder's `All` and `Load` queries are ordinary queries in the shared
+dialect, and the words are folded in Go (`search.Terms`).
+
+## Measured
+
+`TestSearchScale` (`core/cmd/mediavault`, run with `MEDIAVAULT_SCALE=1`)
+fills a database with five times the library in
+`core/docs/storage-layout.md` and times real requests through the one
+server; its numbers are in [storage-layout.md](../../../core/docs/storage-layout.md#sizing).

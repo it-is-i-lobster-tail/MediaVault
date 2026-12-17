@@ -561,26 +561,6 @@ CREATE FUNCTION neptone_fold(s text) RETURNS text
 LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
 AS $$ SELECT lower(s COLLATE pg_c_utf8) $$;
 
--- Full-text search for music, audiobooks and podcasts. SQLite has FTS5
--- tables kept by triggers; here the same triggers keep a tsvector. Its
--- words are made as db.SearchTerms makes them (the queries' words come
--- from that function): lower-cased, combining accents and the diacritics
--- of Latin letters removed, split at anything that is not a letter or a
--- digit, whatever the server's locale. Positions are kept, so a phrase
--- matches as a phrase.
-CREATE FUNCTION mv_search_fold(t text) RETURNS text
-LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
-AS $$ SELECT translate(regexp_replace(lower(t COLLATE pg_c_utf8), '[\u0300-\u036f]', '', 'g'),
-    'àáâãäåāăąǎǟǡǻȁȃȧạảấầẩẫậắằẳẵặçćĉċčďđèéêëēĕėęěȅȇȩẹẻẽếềểễệĝğġģǧǵĥħȟìíîïĩīĭįıǐȉȋịỉĵǰķǩĺļľŀłñńņňŉǹòóôõöøōŏőơǒǫǭǿȍȏȫȭȯȱọỏốồổỗộớờởỡợŕŗřȑȓśŝşšșſţťŧțùúûüũūŭůűųưǔǖǘǚǜȕȗụủứừửữựŵýÿŷȳỳỵỷỹźżž',
-    'aaaaaaaaaaaaaaaaaaaaaaaaaaaacccccddeeeeeeeeeeeeeeeeeeeegggggghhhiiiiiiiiiiiiiijjkklllllnnnnnnoooooooooooooooooooooooooooooooorrrrrssssssttttuuuuuuuuuuuuuuuuuuuuuuuuuwyyyyyyyyzzz') $$;
-
-CREATE FUNCTION mv_search_vector(t text) RETURNS tsvector
-LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
-AS $$ SELECT coalesce(string_agg(quote_literal(w) || ':' || least(n, 16383), ' ' ORDER BY n), '')::tsvector
-    FROM regexp_split_to_table(mv_search_fold(t) COLLATE pg_c_utf8, '[^[:alnum:]]+') WITH ORDINALITY AS x(w, n)
-    WHERE w <> '' $$;
-
-
 -- Music, audiobooks and podcasts. Accounts and devices are the core ones
 -- (users, devices); rows a user or device owns go with it.
 -- Ids are 32 hex characters; times are unix seconds, or nanoseconds in

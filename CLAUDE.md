@@ -21,8 +21,8 @@ podcasts) Apple apps, plus the web app. See `README.md` for the layout.
 - **Per-area rules still apply.** `video/CLAUDE.md` holds the video
   service's rules (its trust boundary, data conventions and testing
   rules). The audio side's conventions are in `shared/audiocore/docs/`
-  (`api-conventions.md`, `storage.md`, `testing.md`); each audio product
-  and `media/audiotranscode` has its own `docs/`.
+  (`api-conventions.md`, `search.md`, `storage.md`, `testing.md`); each
+  audio product and `media/audiotranscode` has its own `docs/`.
 - **The layout is final**: `core video music audiobooks podcasts webApp
   shared media`. No other top-level folder; `shared/` holds one
   descriptively named folder per shared thing; transcoding, probing and
@@ -35,6 +35,14 @@ podcasts) Apple apps, plus the web app. See `README.md` for the layout.
   private to `video/`.
   `core` imports no product (`core/db/core_imports_test.go`); its
   packages keep the video service's rules (`video/CLAUDE.md`).
+- **Search is in memory.** Each product has one `shared/search` index,
+  built from its tables at start-up and kept current by
+  `shared/search/feed` from `search_changes`. The rule: a write that
+  changes searchable text (or whether a searchable thing exists) records
+  a change with `db.RecordSearchChange` in the same transaction;
+  `core/db`'s `TestSearchWritesRecordChanges` reads the source for it.
+  Search runs no SQL, so there is one query path for both databases:
+  no full-text tables, nothing chosen by `db.DialectOf` for search.
 - Go 1.27.5 everywhere (go.mod, the Makefile's `GO_IMAGE`, every
   Dockerfile). `gofmt` and `go vet` clean.
 - Comments say why, not what. No model names or AI mentions in code.

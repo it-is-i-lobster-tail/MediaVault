@@ -21,7 +21,7 @@ Applies to every operation in [`api/neptone.yaml`](../api/neptone.yaml). Operati
 
 - `GET /search?scope=&q=&kinds=&limit=` searches one product: `scope` is required and is exactly one of `music` (kinds `artist`, `album`, `music_track`, `genre`, `playlist`), `audiobooks` (`book`) or `podcasts` (`show`, `episode`). A music search never returns a book, show or episode. `kinds`, when given, must be kinds of the scope, else `400 invalid_request`; a product the server does not run is `404 not_found`.
 - Matching: the text is cut into words (lower-cased, Latin diacritics removed, split at anything that is not a letter or a digit). Every word must match the item; the last word may also be the start of a word, and a word of five letters or more may have one typo (a letter added, missing or changed, or two neighbours swapped). Exact matches rank above prefixes, prefixes above typos.
-- Results are `CatalogItem` objects, best first, each with a `score` from 0 to 1 (higher is better). Scores of different products compare, so a client may merge lists of several searches by score. Until each product's search moves to its in-memory index the scores only restate its order.
+- Results are `CatalogItem` objects, best first, each with a `score` from 0 to 1 (higher is better). Scores of different products compare, so a client may merge lists of several searches by score.
 - While a product's index is being built (after a start or a rebuild) the answer is `503 preparing` with `Retry-After`; retry then.
 - How a module takes part is in [search.md](search.md).
 

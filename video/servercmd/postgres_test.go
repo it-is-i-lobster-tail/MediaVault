@@ -80,14 +80,12 @@ VALUES (?, 0, 10, 20, ?, 1000, 1, ?)`, mf, []byte{1, 2, 3}, gop); err != nil {
 	}
 }
 
-// dumpTables renders every cuemarkd table's rows as sorted text (music's
-// search table by its text columns), for comparing a database with its
-// copies across the two dialects.
+// dumpTables renders every cuemarkd table's rows as sorted text, for
+// comparing a database with its copies across the two dialects.
 func dumpTables(t *testing.T, d *sql.DB) map[string]string {
 	t.Helper()
 	ctx := context.Background()
-	// db.Tables leaves out SQLite's FTS5 shadow tables and the search tables
-	// triggers fill.
+	// db.Tables leaves out SQLite's own tables and the search change feed.
 	names, err := db.Tables(ctx, d)
 	if err != nil {
 		t.Fatal(err)
@@ -95,12 +93,7 @@ func dumpTables(t *testing.T, d *sql.DB) map[string]string {
 	names = slices.DeleteFunc(names, func(n string) bool { return n == "schema_migrations" })
 	out := map[string]string{}
 	for _, n := range names {
-		cols := "*"
-		switch n {
-		case "music_search":
-			cols = "kind, id, name, extra"
-		}
-		r, err := d.QueryContext(ctx, `SELECT `+cols+` FROM "`+n+`"`)
+		r, err := d.QueryContext(ctx, `SELECT * FROM "`+n+`"`)
 		if err != nil {
 			t.Fatal(err)
 		}

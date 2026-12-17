@@ -5,12 +5,10 @@ import (
 	"database/sql"
 	"path/filepath"
 	"testing"
-	"unicode"
 )
 
 // A SQLite database with music, audiobook and podcast rows copies into a
-// fresh SQLite database whole: the trigger-fed search tables are rebuilt
-// and the change feeds' counters come over.
+// fresh SQLite database whole, the change feeds' counters included.
 func TestCopyCarriesAudioTables(t *testing.T) {
 	ctx := context.Background()
 	src, err := Open(ctx, filepath.Join(t.TempDir(), "src.db"))
@@ -45,9 +43,8 @@ func TestCopyCarriesAudioTables(t *testing.T) {
 	}
 }
 
-// The audio rows go from SQLite into Postgres and back into SQLite: the
-// search tables are rebuilt on each side (triggers on Postgres compute the
-// terms) and the change log continues after the copied numbers.
+// The audio rows go from SQLite into Postgres and back into SQLite, and
+// the change log continues after the copied numbers.
 func TestCopyCarriesAudioTablesThroughPostgres(t *testing.T) {
 	if TestPostgresURL() == "" {
 		t.Skip(TestPostgresEnv + " not set: no Postgres to test against")
@@ -102,39 +99,5 @@ func TestCopyCarriesAudioTablesThroughPostgres(t *testing.T) {
 	}
 	if err := back.QueryRowContext(ctx, `SELECT pruned_through, (SELECT COUNT(*) FROM book_changes) FROM music_feed`).Scan(&pruned, &rows); err != nil || pruned != 5 || rows != 2 {
 		t.Errorf("after the copy back: pruned_through %d, %d change rows, %v", pruned, rows, err)
-	}
-}
-
-// The search words Postgres makes in SQL (mv_search_fold) are the ones Go
-// makes for the queries (SearchWord): every letter the fold table knows,
-// in both cases.
-func TestPostgresSearchFoldMatchesGo(t *testing.T) {
-	if TestPostgresURL() == "" {
-		t.Skip(TestPostgresEnv + " not set: no Postgres to test against")
-	}
-	ctx := context.Background()
-	pg, err := OpenTestPostgres(ctx, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer pg.Close()
-	var all []rune
-	for r := range searchFold {
-		all = append(all, r, unicode.ToUpper(r))
-	}
-	all = append(all, []rune("AZaz09ßæÆЖжΣσ")...)
-	for _, r := range all {
-		in := "x" + string(r) + "y"
-		var got string
-		if err := pg.QueryRowContext(ctx, `SELECT mv_search_fold(?)`, in).Scan(&got); err != nil {
-			t.Fatal(err)
-		}
-		if want := SearchWord(in); got != want {
-			t.Errorf("mv_search_fold(%q) = %q, Go makes %q", in, got, want)
-		}
-	}
-	var vec string
-	if err := pg.QueryRowContext(ctx, `SELECT CAST(mv_search_vector(?) AS text)`, "Café-Zürich, 2nd  time").Scan(&vec); err != nil || vec != `'2nd':3 'cafe':1 'time':4 'zurich':2` {
-		t.Errorf("mv_search_vector = %q, %v", vec, err)
 	}
 }

@@ -1,33 +1,30 @@
-package db
+package search
 
 import (
 	"strings"
 	"unicode"
 )
 
-// Search words. SQLite's FTS5 unicode61 tokenizer (remove_diacritics 2)
-// splits text into words of letters and digits, lower-cases them and
-// removes diacritics. Postgres's own text search would tokenize by the
-// server's locale and needs the unaccent extension for diacritics, so the
-// words are made here, the same way everywhere they are compared: by the
-// Postgres search columns, and by the in-memory search indexes
-// (shared/search) for their documents and queries.
+// Words. Text is split into words of letters and digits, lower-cased and
+// stripped of the diacritics of Latin letters, the same way for documents
+// and queries, whatever the database or the server's locale: the index
+// compares words, never the database.
 
-// SearchTerms splits text into the words a search can find, normalised by
-// SearchWord.
-func SearchTerms(text string) []string {
-	words := SplitSearchWords(text)
+// Terms splits text into the words a search can find, folded as the
+// index folds them. A product that scores something beside the index (music
+// scores the caller's own playlists) uses it so that both read text alike.
+func Terms(text string) []string {
+	words := splitWords(text)
 	for i, w := range words {
-		words[i] = SearchWord(w)
+		words[i] = foldWord(w)
 	}
 	return words
 }
 
-// SplitSearchWords splits text into words of letters and digits, as the
-// FTS5 tokenizer does. Combining marks (Unicode Mn) are dropped first, so
-// text in decomposed form ("e" + U+0301, as macOS and iOS produce) stays
-// one word.
-func SplitSearchWords(text string) []string {
+// splitWords splits text into words of letters and digits. Combining marks
+// (Unicode Mn) are dropped first, so text in decomposed form ("e" + U+0301,
+// as macOS and iOS produce) stays one word.
+func splitWords(text string) []string {
 	text = strings.Map(func(r rune) rune {
 		if unicode.Is(unicode.Mn, r) {
 			return -1
@@ -37,13 +34,13 @@ func SplitSearchWords(text string) []string {
 	return strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) })
 }
 
-// SearchWord lower-cases a word and removes the diacritics of Latin
-// letters, one letter for one (ligatures such as æ and ß stay, as in FTS5).
-func SearchWord(w string) string {
+// foldWord lower-cases a word and removes the diacritics of Latin letters,
+// one letter for one (ligatures such as æ and ß stay).
+func foldWord(w string) string {
 	var b strings.Builder
 	b.Grow(len(w))
 	for _, r := range strings.ToLower(w) {
-		if f, ok := searchFold[r]; ok {
+		if f, ok := latinFold[r]; ok {
 			r = f
 		}
 		b.WriteRune(r)
@@ -51,10 +48,10 @@ func SearchWord(w string) string {
 	return b.String()
 }
 
-// searchFold maps lower-case Latin letters with diacritics (Latin-1
+// latinFold maps lower-case Latin letters with diacritics (Latin-1
 // Supplement, Latin Extended-A and the Vietnamese vowels of Latin Extended
 // Additional) to their base letter.
-var searchFold = func() map[rune]rune {
+var latinFold = func() map[rune]rune {
 	groups := map[rune]string{
 		'a': "àáâãäåāăąǎǟǡǻȁȃȧạảấầẩẫậắằẳẵặ",
 		'c': "çćĉċč",

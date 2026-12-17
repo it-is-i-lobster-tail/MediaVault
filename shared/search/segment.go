@@ -9,8 +9,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"unicode/utf8"
-
-	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 )
 
 // A forward-index entry is a term number in the low bits and a field
@@ -297,7 +295,7 @@ func (b *builder) add(d *Document) error {
 	for f := range b.nfields {
 		var words []string
 		if f < len(d.Fields) {
-			words = db.SearchTerms(d.Fields[f])
+			words = Terms(d.Fields[f])
 		}
 		b.fieldLen = append(b.fieldLen, uint8(min(len(words), 255)))
 		for _, w := range words {

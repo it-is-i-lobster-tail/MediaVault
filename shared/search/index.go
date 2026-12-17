@@ -11,8 +11,6 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
-
-	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 )
 
 // Limits of a schema and of a search.
@@ -230,7 +228,7 @@ func newDeltaDoc(d *Document, nfields int) *deltaDoc {
 	dd := &deltaDoc{kind: d.Kind, id: d.ID, scope: d.Scope, tie: d.Tie,
 		terms: make([][]string, nfields), fieldLen: make([]uint8, nfields)}
 	for f, text := range d.Fields {
-		words := db.SearchTerms(text)
+		words := Terms(text)
 		dd.fieldLen[f] = uint8(min(len(words), 255))
 		slices.Sort(words)
 		dd.terms[f] = slices.Compact(words)

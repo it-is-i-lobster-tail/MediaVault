@@ -386,15 +386,17 @@ func grantedLibraries(ctx context.Context, q querier, account string) ([]string,
 	return out, rows.Err()
 }
 
-// indexHits searches the index and loads the hits, best first. It asks for
-// more than limit: an artist or genre in several granted libraries is one
-// hit per library, and hits the database no longer shows are dropped.
+// indexHits searches the index and loads the hits, best first. It asks the
+// index for more than limit: an artist or genre in several granted
+// libraries is one hit per library, and hits the database no longer shows
+// are dropped. It loads them from the database a limit's worth at a time,
+// best first, and stops once limit are visible: loading costs far more per
+// hit than the index does, and the hits past the limit are seldom needed.
 func (m *Module) indexHits(ctx context.Context, p audiocore.Principal, libs, kinds []string, q string, limit int) ([]audiocore.SearchHit, error) {
 	found := m.ix.Search(search.Query{Text: q, Kinds: kinds, Scopes: search.Scopes{IDs: libs}, Limit: min(limit*4, search.MaxLimit)})
 	type ref struct{ kind, id string }
 	var order []ref
 	score := map[ref]float64{}
-	ids := map[string][]string{}
 	for _, h := range found {
 		r := ref{h.Kind, searchRef(h.Kind, h.ID)}
 		if _, dup := score[r]; dup {
@@ -402,40 +404,44 @@ func (m *Module) indexHits(ctx context.Context, p audiocore.Principal, libs, kin
 		}
 		score[r] = h.Score
 		order = append(order, r)
-		ids[h.Kind] = append(ids[h.Kind], r.id)
-	}
-	items := map[ref]any{}
-	for kind, list := range ids {
-		got, e := m.items(ctx, m.app.Read(), p, kind, list)
-		if e != nil {
-			return nil, e
-		}
-		for id, it := range got {
-			items[ref{kind, id}] = it
-		}
 	}
 	out := []audiocore.SearchHit{}
-	for _, r := range order {
-		item, ok := items[r]
-		if !ok {
-			continue
+	for start := 0; start < len(order) && len(out) < limit; {
+		batch := order[start:min(start+limit-len(out), len(order))]
+		start += len(batch)
+		ids := map[string][]string{}
+		for _, r := range batch {
+			ids[r.kind] = append(ids[r.kind], r.id)
 		}
-		h := audiocore.SearchHit{Kind: r.kind, ID: r.id, Item: item, Score: score[r]}
-		switch v := item.(map[string]any); r.kind {
-		case "artist":
-			h.Title = v["artist"].(Artist).Name
-		case "album":
-			a := v["album"].(Album)
-			h.Title, h.Subtitle, h.LibraryID = a.Title, a.AlbumArtist.Name, a.LibraryID
-		case "music_track":
-			t := v["track"].(Track)
-			h.Title, h.Subtitle, h.LibraryID = t.Title, t.AlbumArtist.Name, t.LibraryID
-		case "genre":
-			h.Title = v["genre"].(Genre).Name
+		items := map[ref]any{}
+		for kind, list := range ids {
+			got, e := m.items(ctx, m.app.Read(), p, kind, list)
+			if e != nil {
+				return nil, e
+			}
+			for id, it := range got {
+				items[ref{kind, id}] = it
+			}
 		}
-		out = append(out, h)
-		if len(out) == limit {
-			break
+		for _, r := range batch {
+			item, ok := items[r]
+			if !ok {
+				continue
+			}
+			h := audiocore.SearchHit{Kind: r.kind, ID: r.id, Item: item, Score: score[r]}
+			switch v := item.(map[string]any); r.kind {
+			case "artist":
+				h.Title = v["artist"].(Artist).Name
+			case "album":
+				a := v["album"].(Album)
+				h.Title, h.Subtitle, h.LibraryID = a.Title, a.AlbumArtist.Name, a.LibraryID
+			case "music_track":
+				t := v["track"].(Track)
+				h.Title, h.Subtitle, h.LibraryID = t.Title, t.AlbumArtist.Name, t.LibraryID
+			case "genre":
+				h.Title = v["genre"].(Genre).Name
+			}
+			out = append(out, h)
 		}
 	}
 	return out, nil
@@ -470,7 +476,7 @@ func (m *Module) searchPlaylists(ctx context.Context, p audiocore.Principal, q s
 // like an artist of that name, and every matched playlist scores in
 // (0.45, 1].
 func playlistScore(q, name string) float64 {
-	words, terms := db.SearchTerms(q), db.SearchTerms(name)
+	words, terms := search.Terms(q), search.Terms(name)
 	if len(words) > search.MaxQueryWords {
 		words = words[:search.MaxQueryWords]
 	}

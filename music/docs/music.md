@@ -268,15 +268,24 @@ title. Equal scores order artists, albums, tracks, then genres.
   known only in an ungranted library never takes a place among the top
   hits. A search passes the caller's granted libraries, asks for four
   times the limit, folds the per-library copies of an artist or genre
-  into one hit, then loads every hit under the grants as before (a hit
-  no longer visible is dropped) and keeps the index's score.
+  into one hit, then loads the hits under the grants as before, best
+  first and a limit's worth at a time until the limit is reached (a hit
+  no longer visible is dropped), and keeps the index's score. Loading
+  costs far more per hit than the index (about 50 µs a track and 75 µs an
+  album at 375k tracks on SQLite, against 0.5 ms at the median and 3.9 ms
+  at p95 for the index's whole answer), so loading all four times the
+  limit had been most of a search's time. Measured at five times the
+  expected library: `core/docs/storage-layout.md`.
 - **Writes.** An import records, in its transaction, each track whose
   fingerprint changed and each album, artist and genre of the library
   whose search text or presence changed (compared before and after the
   write); a renamed artist or genre also records its documents in other
   libraries and the albums and tracks whose text names it, and a renamed
   album its tracks. Each document is recorded once per transaction. A
-  link records both tracks and compares the library the same way.
+  link records both tracks and compares the library the same way. This
+  is the change-feed rule every product keeps (a write that changes
+  searchable text records a change in the same transaction); search runs
+  no SQL, so it is the same on SQLite and PostgreSQL.
 - **Playlists** belong to one account, which a library scope cannot
   express, so they stay a database lookup (case-insensitive substring of
   the name). Their score follows the index's rule for a one-field

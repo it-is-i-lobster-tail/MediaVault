@@ -103,7 +103,8 @@ Build tools are `tool` lines in go.mod and run as `go tool sqlc`,
   `CAST(param AS INTEGER)` where a bare parameter's type is ambiguous;
   an explicit `ORDER BY` for every order a caller relies on (NULLs sort
   first in SQLite and last in Postgres: order by `x IS NOT NULL, x`).
-  Video search has no SQL of its own: see Search below.
+  Search has no SQL of its own, so it is one path on both databases:
+  see Search below.
 - On Postgres a failed statement ends the transaction: code never carries
   on in a transaction after a statement failed (a retry inside one uses a
   savepoint, as pair start's user-code retry does), tests included.
@@ -203,7 +204,8 @@ internal/
   (auth, passkey, mail and db live in ../core: core/auth, core/passkey,
   core/mail, core/db; the rest of this map is video/internal)
   db/            open SQLite or Postgres, migrations, the Postgres query
-                 rewriter, search terms, copy between databases (no
+                 rewriter, the search change feed's table
+                 (RecordSearchChange), copy between databases (no
                  queries of its own)
   auth/          users, OIDC broker, email codes, passkeys, pairing, devices,
                  sessions and tokens, setup code, rate limits, library-access
@@ -480,11 +482,14 @@ start covering its changes.
 `library/searchindex.go`): items of the searchable kinds (scope: their
 library; fields title 1.0, original title 0.9, credited names 0.6,
 overview 0.2; ties newer `added_at` first) and people (their name, no
-scope). Every write that changes a document records it with
-`db.RecordSearchChange` in its transaction, and a delete that cascades
-lists the affected items or orphaned people first. A search takes the
-caller's libraries as the index's scope rule, then loads the hits under
-`Access` from the database, which also decides people (credited on a
+scope). The rule: a write that changes searchable text, or whether a
+document exists, records it with `db.RecordSearchChange` in the same
+transaction, and a delete that cascades lists the affected items or
+orphaned people first; `core/db`'s `TestSearchWritesRecordChanges` reads
+the source and fails on a function that writes `libraries`, `items`,
+`people` or `item_people` without recording a change (or a listed reason
+it need not). A search takes the caller's libraries as the index's scope
+rule, then loads the hits under `Access` from the database, which also decides people (credited on a
 visible item, in `library_id` when given), asking the index again for
 more when hits were dropped. Until the first build after start-up it is
 503 `preparing` with `Retry-After`.

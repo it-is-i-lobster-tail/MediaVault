@@ -35,9 +35,8 @@ import (
 //
 // The other SQLite functions the queries use (instr, printf, group_concat,
 // json_extract) exist in the Postgres schema under the same names, defined
-// by its 0001 migration for exactly the uses cuemarkd has. Statements that
-// differ more than that (full-text search) are chosen per dialect by the
-// code that runs them (DialectOf).
+// by its 0001 migration for exactly the uses cuemarkd has. Search has no
+// SQL: the in-memory indexes (shared/search) answer it on both databases.
 
 // Dialect names the SQL database behind a *sql.DB.
 type Dialect int
@@ -395,9 +394,6 @@ func rewrite(query string) (string, bindPlan, error) {
 			largest = max(largest, num)
 			b.WriteString("$" + strconv.Itoa(num))
 			i = j
-		case ch == '@' && i+1 < n && query[i+1] == '@':
-			b.WriteString("@@")
-			i += 2
 		case ch == '@' && i+1 < n && isIdentStart(query[i+1]):
 			j := i + 1
 			for j < n && isIdent(query[j]) {

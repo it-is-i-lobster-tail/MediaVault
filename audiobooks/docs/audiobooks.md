@@ -97,7 +97,10 @@ dropped) and carry the index's scores. The import is the only writer of
 books (they are never deleted, only made unavailable); it records a search
 change for every book whose print changed, in its own transaction, and the
 host's feeder applies it, so an import shows in search without a restart
-and a start rebuilds the index from `books`.
+and a start rebuilds the index from `books`. That is the change-feed rule
+every product keeps: a write that changes searchable text records a change
+in the same transaction ([search.md](../../shared/audiocore/docs/search.md)).
+Search runs no SQL, so it is the same on SQLite and PostgreSQL.
 
 `GET /v1/books?q=` uses the same index for its ids: the best 1000 matches
 (`search.MaxLimit`, the most one query returns) among the granted

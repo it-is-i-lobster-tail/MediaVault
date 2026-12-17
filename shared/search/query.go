@@ -5,8 +5,6 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
-
-	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 )
 
 // typoMinRunes is the shortest query word that also matches terms one
@@ -23,12 +21,12 @@ const (
 // parseQuery returns the words of a query, folded as document terms are:
 // at most MaxQueryWords of them, each cut to MaxWordRunes runes.
 func parseQuery(text string) []string {
-	words := db.SplitSearchWords(text)
+	words := splitWords(text)
 	if len(words) > MaxQueryWords {
 		words = words[:MaxQueryWords]
 	}
 	for i, w := range words {
-		w = db.SearchWord(w)
+		w = foldWord(w)
 		if utf8.RuneCountInString(w) > MaxWordRunes {
 			n := 0
 			for j := range w {
