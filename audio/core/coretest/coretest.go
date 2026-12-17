@@ -1,6 +1,6 @@
-// Package coretest builds an audio core on a fresh test database (SQLite,
-// or Postgres when the core test variable names one) with signed-in callers
-// for module tests.
+// Package coretest builds an audio core on a fresh SQLite database (the
+// audio side does not run on Postgres yet) with signed-in callers for
+// module tests.
 package coretest
 
 import (
@@ -53,7 +53,7 @@ func New(t testing.TB, mods func() []core.Module) *Fixture {
 	if e := os.WriteFile(c.Libraries["demo"]+"/.neptone-library", []byte("demo"), 0600); e != nil {
 		t.Fatal(e)
 	}
-	database, e := db.OpenTest(context.Background(), d+"/state/mediavault.db")
+	database, e := db.Open(context.Background(), d+"/state/mediavault.db")
 	if e != nil {
 		t.Fatal(e)
 	}

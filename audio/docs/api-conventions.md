@@ -5,9 +5,9 @@ Applies to every operation in [`api/neptone.yaml`](../api/neptone.yaml). Operati
 ## Identifiers
 
 - **Catalog and state ids** (books, tracks, shows, episodes, editions, artists, albums, genres, playlists, downloads, devices) are opaque, server-generated, 32 lowercase hex characters. Never parse them or derive meaning from them.
-- **Labels** chosen by the operator (account ids, library ids, podcast source ids) match `^[a-z0-9][a-z0-9-]{0,62}$`.
+- **Labels** chosen by the admin (library ids, podcast source ids) match `^[a-z0-9][a-z0-9-]{0,62}$`.
 - **Content digests** are lowercase hex SHA-256: `media_revision` (book track), `audio_version` (music track), artwork hashes, and download file `sha256`.
-- A music track has a stable logical `id` (survives moves, retags and operator links) and an `audio_version` that changes whenever its bytes change. Playlists, favourites, ratings and plays refer to the `id`.
+- A music track has a stable logical `id` (survives moves, retags and admin links) and an `audio_version` that changes whenever its bytes change. Playlists, favourites, ratings and plays refer to the `id`.
 - An audiobook is never a podcast: books, shows/episodes and music have separate paths, schemas and kinds. A **library** is the authorization boundary and can hold all three.
 
 ## Pagination and cursors
@@ -39,7 +39,7 @@ Every state-changing listener operation accepts `Idempotency-Key: <UUID>` (v4 or
 
 Every JSON error is a `Problem`: `{"code": "...", "request_id": "..."}`. `request_id` equals the `X-Request-ID` header; include it in bug reports. Each error response in the contract lists its possible codes in `x-neptone-error-codes`; `ProblemCode` enumerates all of them. Decode `code` as an open string and map it to `ProblemCode` with a fallback, so new codes never break old clients. Branch on `code`, not on the HTTP status alone (several 409s exist per operation).
 
-Wrapper errors any operation can return: `401 device_required`, `403 device_denied` (and `account_disabled`, planned), `403 device_expired` (the certificate is past its expiry: renew it), `403 operator_required` (admin), `400 invalid_request` (URL over the route's query bound, 2048 bytes unless noted, or a 400-byte path), `404 not_found` (unknown route, or an item outside your grants: invisible items are indistinguishable from absent ones), `429 request_limit` (600 requests/minute/device), `500 internal_error`. Writes can also return `403 device_expired` when the certificate expires before the write commits. Every error has a JSON body.
+Errors any operation can return: `401 unauthenticated` (no access token, or one that is unknown, signed out or of a disabled account), `401 token_expired` (refresh it at `/core/v1` and retry), `403 forbidden` (an `/admin` operation, and the account is not an admin), `503 auth_unavailable` (retry), `400 invalid_request` (URL over the route's query bound, 2048 bytes unless noted, or a 400-byte path), `404 not_found` (unknown route, or an item outside your grants: invisible items are indistinguishable from absent ones), `429 request_limit` (600 requests/minute/device), `500 internal_error`. Every error has a JSON body.
 
 ## Time and numbers
 
@@ -65,8 +65,8 @@ Numbers are target kbps. A lossy source is never transcoded above 90% of its own
 - **Uncached transcodes** start promptly as a live stream: `200`, `Transfer-Encoding: chunked`, **no `Content-Length`, no `ETag`, `Accept-Ranges: none`**, `X-Neptone-Representation-State: streaming`. A `Range` starting at byte 0 is ignored (full stream). A range starting later returns `409 representation_not_ready` with `Retry-After`; the client can wait, play `original`, or poll the representations until `ready`. A live stream is for playback only: never store it as a download.
 - `X-Neptone-Profile` names the profile actually served. A server that predates transcoding ignores `profile` and omits the header, which means `original`. Transcoded responses also carry `X-Neptone-Representation-Ready` (whether a complete copy is cached), `X-Neptone-Duration-MS`, `X-Neptone-Media-Revision` and, on live streams, `X-Neptone-Start-Time` and the trailer `X-Neptone-Representation-Final` (`ready` when the stream ended with a complete copy cached, else `pending`).
 - `?t=<seconds>` (up to 3 decimals) starts a live transcode at that position, for seeking into an uncached profile: `X-Neptone-Start-Time` says where it started. `t` with `profile=original` is `400 t_requires_transcode`; beyond the duration is `400 start_out_of_range`. A profile the source cannot offer is `409 profile_unavailable`; a full transcoder is `429 transcode_limit` with `Retry-After`.
-- Streams count toward 4 concurrent per device and 64 in total (`429 stream_limit`), end when the device certificate expires (`403 stream_ended`), and are cut immediately on revocation or grant change.
-- Download files (`/me/downloads/{id}/files/{fileId}`) are always complete: known length, ranges, ETag = `sha256`. Confirm held files with `POST /me/downloads/{id}/confirm`. Downloaded files stay playable offline indefinitely: there is no offline time limit. Revocation still applies on contact: once the device reconnects, a revoked device is refused and downloads whose access was revoked become `stale` (`access_revoked`), and the client deletes them.
+- Streams count toward 4 concurrent per device and 64 in total (`429 stream_limit`), and are cut immediately when the device signs out or loses access (`403 stream_ended`) or its grants change.
+- Download files (`/me/downloads/{id}/files/{fileId}`) are always complete: known length, ranges, ETag = `sha256`. Confirm held files with `POST /me/downloads/{id}/confirm`. Downloaded files stay playable offline indefinitely: there is no offline time limit. Sign-out still applies on contact: once the device reconnects, a signed-out device is refused and downloads whose access was revoked become `stale` (`access_revoked`), and the client deletes them.
 
 ## Permanent creation identity
 
@@ -81,4 +81,3 @@ object ID. The record commits with the creation and is retained after
 deletion. A matching retry returns 201 with the current authorized
 representation. A deleted object returns 410, a different fingerprint 422.
 Current grants still apply. Ordinary mutation receipts expire after 45 days.
-Include creation_keys in backups, restores and database migrations.

@@ -84,6 +84,10 @@ type App struct {
 // migrated by core/db), registers the configured libraries and opens every
 // module. The caller keeps ownership of d and closes it after Close.
 func Open(c Config, d *sql.DB, mods ...Module) (*App, error) {
+	// The audio tables and queries exist for SQLite only so far.
+	if db.DialectOf(d) != db.SQLite {
+		return nil, errors.New("music, audiobooks and podcasts need the SQLite database for now: unset NEPTONE_CONFIG to run without them on PostgreSQL")
+	}
 	l, e := acquire(c.StateDir)
 	if e != nil {
 		return nil, e

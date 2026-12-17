@@ -291,7 +291,9 @@ func TestX5HistoryTampering(t *testing.T) {
 		want error
 	}{
 		{"renamed", `UPDATE schema_migrations SET name = 'renamed.sql' WHERE version = 1`, ErrForeignSchema},
-		{"gap at the start", `DELETE FROM schema_migrations WHERE version = 1`, ErrForeignSchema},
+		// With one migration an emptied history reads as a fresh database;
+		// applying the schema over the existing tables is what refuses it.
+		{"emptied", `DELETE FROM schema_migrations WHERE version = 1`, nil},
 		{"newer", `INSERT INTO schema_migrations VALUES (99, 'x.sql', 1)`, ErrNewerSchema},
 		{"newer with a gap", `INSERT INTO schema_migrations VALUES (HEADV + 2, 'x.sql', 1)`, ErrNewerSchema},
 		{"renumbered", `UPDATE schema_migrations SET version = HEADV + 1 WHERE version = 1`, nil},

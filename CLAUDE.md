@@ -5,12 +5,18 @@ podcasts) Apple apps, plus the web app. See `README.md` for the layout.
 
 ## Rules
 
-- **The apps' contracts don't break.** `core/api/core.yaml` (sign-in and
-  accounts, `/core/v1`), `video/api/cuemarkd.yaml` and
-  `audio/api/neptone.yaml` are what the apps call. A change to a
-  path, a field, a status code or the TLS profile those apps rely on needs
-  the owner's say-so. `shared/transport` is copied verbatim into the
-  Neptone app: keep it free of imports from the rest of this module.
+- **Pre-alpha, greenfield.** Nothing has shipped: no compatibility layers,
+  no data migrations, no legacy paths. A change that makes old code
+  unused deletes it. The schema is one file per database
+  (`core/db/migrations/0001_init.sql` and its Postgres twin), edited in
+  place until a first release is tagged.
+- **The API specs are the contracts.** `core/api/core.yaml` (sign-in and
+  accounts, `/core/v1`), `video/api/cuemarkd.yaml` (`/api/v1`) and
+  `audio/api/neptone.yaml` (`/v1`) are what the apps generate their
+  clients from; write the spec first and keep the contract tests green.
+- **One server, one sign-in.** Products check access tokens in-process
+  through `core/auth`; no product calls another over the network, and
+  there are no device certificates.
 - **Per-area rules still apply.** `video/CLAUDE.md` holds the video
   service's rules (its trust boundary, data conventions and testing
   rules). The audio side's conventions are in `audio/docs/` (notably
