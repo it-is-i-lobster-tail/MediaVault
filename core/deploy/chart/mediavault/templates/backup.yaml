@@ -69,6 +69,7 @@ spec:
                 "nodeSelector" $s.nodeSelector
                 "tolerations" $s.tolerations
                 "affinity" $affinity
+                "hostAliases" $s.hostAliases
                 "restartPolicy" "Never")) | nindent 10 }}
 {{- end }}
 {{- define "mediavault.backupContainers" -}}
@@ -100,6 +101,12 @@ spec:
     - name: tmp
       mountPath: /tmp
     {{- include "mediavault.postgresMount" . | replace "\n" "\n    " }}
+    {{- /* SSL_CERT_DIR comes with the server's ConfigMap: the database's CA is in that bundle. */}}
+    {{- if $s.caBundle.configMap }}
+    - name: ca-bundle
+      mountPath: {{ include "mediavault.caDir" . }}
+      readOnly: true
+    {{- end }}
 {{- end -}}
 {{- define "mediavault.backupVolumes" -}}
 - name: data
@@ -112,4 +119,15 @@ spec:
   emptyDir:
     sizeLimit: 256Mi
 {{- include "mediavault.postgresVolume" . }}
+{{- with .Values.server.caBundle }}
+{{- if .configMap }}
+- name: ca-bundle
+  configMap:
+    name: {{ .configMap | toString | quote }}
+    defaultMode: 0444
+    items:
+      - key: {{ .key | toString | quote }}
+        path: ca.crt
+{{- end }}
+{{- end }}
 {{- end -}}

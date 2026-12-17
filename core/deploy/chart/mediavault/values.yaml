@@ -107,6 +107,12 @@ server:
     configMap: ""
     key: ca.crt
 
+  # Extra /etc/hosts entries for the server and the backup job, for an
+  # issuer or database whose name the cluster's DNS does not know:
+  #   - ip: 192.0.2.10
+  #     hostnames: [sso.home.arpa]
+  hostAliases: []
+
   # Email sign-in codes through an SMTP relay (CUEMARKD_SMTP_*). Empty addr
   # disables email sign-in; every other smtp value then must stay empty.
   # With networkPolicy.enabled the relay must be allowed by
@@ -578,6 +584,9 @@ frontdoor:
   service:
     type: LoadBalancer
     port: 443
+    # A fixed node port (NodePort and LoadBalancer); 0 lets the cluster
+    # pick one.
+    nodePort: 0
     # Local keeps the client's address (what the per-IP limits and the
     # refusal log need); Cluster reaches the pod from every node but
     # shows a node address instead.
