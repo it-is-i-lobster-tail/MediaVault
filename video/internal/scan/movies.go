@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 
+	scanfw "github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/metadata"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/naming"
@@ -23,22 +24,22 @@ import (
 // Identity: the folder's movie is keyed by the folder path; any other movie
 // by its folder path plus parsed title and year, so renaming a file,
 // adding a version or splitting into parts keeps the item.
-func ClassifyMovies(root *Dir, sc Sidecars, rep reporter) []*Item {
+func ClassifyMovies(root *scanfw.Dir, sc scanfw.Sidecars, rep scanfw.Reporter) []*Item {
 	c := &movieClassifier{sc: sc, rep: rep}
 	c.dir(root)
 	return c.out
 }
 
 type movieClassifier struct {
-	sc  Sidecars
-	rep reporter
+	sc  scanfw.Sidecars
+	rep scanfw.Reporter
 	out []*Item
 }
 
-func (c *movieClassifier) dir(d *Dir) {
-	videos := d.files(naming.ClassVideo)
+func (c *movieClassifier) dir(d *scanfw.Dir) {
+	videos := d.Of(classVideo)
 	isRoot := d.Rel == ""
-	var extrasDirs []*Dir
+	var extrasDirs []*scanfw.Dir
 	for _, sub := range d.Dirs {
 		if _, ok := naming.ExtraFolderKind(sub.Name); ok {
 			extrasDirs = append(extrasDirs, sub)
@@ -67,8 +68,8 @@ func (c *movieClassifier) dir(d *Dir) {
 	}
 }
 
-func countVideos(d *Dir) int {
-	n := len(d.files(naming.ClassVideo))
+func countVideos(d *scanfw.Dir) int {
+	n := len(d.Of(classVideo))
 	for _, s := range d.Dirs {
 		n += countVideos(s)
 	}
@@ -77,9 +78,9 @@ func countVideos(d *Dir) int {
 
 // movieFolder plans the movies of a folder that directly holds videos. It
 // reports whether the folder's extras folders went to a movie.
-func (c *movieClassifier) movieFolder(d *Dir, videos []*File, isRoot bool, extrasDirs []*Dir) bool {
+func (c *movieClassifier) movieFolder(d *scanfw.Dir, videos []*scanfw.File, isRoot bool, extrasDirs []*scanfw.Dir) bool {
 	names := make([]string, len(videos))
-	byName := map[string]*File{}
+	byName := map[string]*scanfw.File{}
 	for i, v := range videos {
 		names[i] = v.Name
 		byName[v.Name] = v
@@ -115,7 +116,7 @@ func (c *movieClassifier) movieFolder(d *Dir, videos []*File, isRoot bool, extra
 		}
 	}
 	subs := subsDirs(d)
-	dirs := append([]*Dir{d}, subs...)
+	dirs := append([]*scanfw.Dir{d}, subs...)
 	keys := map[string]bool{}
 	attached := false
 	planned := map[string]bool{}
@@ -128,7 +129,7 @@ func (c *movieClassifier) movieFolder(d *Dir, videos []*File, isRoot bool, extra
 			if g.Year > 0 {
 				label += " (" + strconv.Itoa(g.Year) + ")"
 			}
-			key = "f:" + keyPath(joinRel(d.Rel, label))
+			key = "f:" + keyPath(scanfw.JoinRel(d.Rel, label))
 		}
 		for n, base := 2, key; keys[key]; n++ {
 			key = base + "#" + strconv.Itoa(n)
@@ -146,8 +147,8 @@ func (c *movieClassifier) movieFolder(d *Dir, videos []*File, isRoot bool, extra
 				if len(v.Files) > 1 {
 					part = p + 1
 				}
-				it.Files = append(it.Files, &PlannedFile{File: f, Version: v.Label, Part: part, Subtitles: subtitlesFor(f, videos, dirs...)})
-				bases = append(bases, f.Base())
+				it.Files = append(it.Files, &PlannedFile{Original: scanfw.Original{File: f}, Version: v.Label, Part: part, Subtitles: subtitlesFor(f, videos, dirs...)})
+				bases = append(bases, fileBase(f))
 			}
 		}
 		if len(it.Files) == 0 {
@@ -171,7 +172,7 @@ func (c *movieClassifier) movieFolder(d *Dir, videos []*File, isRoot bool, extra
 		if i == main {
 			nfoNames = append(nfoNames, "movie.nfo")
 		}
-		if f := findFile(d, naming.ClassNFO, nfoNames...); f != nil {
+		if f := findFile(d, classNFO, nfoNames...); f != nil {
 			if n, ok := readNFO(c.sc, f, c.rep); ok {
 				switch n.Kind {
 				case metadata.NFOMovie, metadata.NFOURL:
@@ -190,14 +191,14 @@ func (c *movieClassifier) movieFolder(d *Dir, videos []*File, isRoot bool, extra
 		applyNameIDs(it, g.IDs)
 
 		// Artwork: images named after a file first, then folder images.
-		for _, img := range d.files(naming.ClassImage) {
+		for _, img := range d.Of(classImage) {
 			for _, b := range bases {
 				a, ok := naming.ParseArtwork(b, img.Name)
 				if !ok || a.ForBase == "" {
 					continue
 				}
 				kind := artKind(a.Kind)
-				if a.Kind == naming.ArtThumb && strings.EqualFold(img.Base(), b) {
+				if a.Kind == naming.ArtThumb && strings.EqualFold(fileBase(img), b) {
 					kind = string(naming.ArtPoster) // "<movie>.jpg" is the poster
 				}
 				it.addArt(kind, img)
@@ -205,7 +206,7 @@ func (c *movieClassifier) movieFolder(d *Dir, videos []*File, isRoot bool, extra
 			}
 		}
 		if i == main {
-			for _, img := range d.files(naming.ClassImage) {
+			for _, img := range d.Of(classImage) {
 				if a, ok := naming.ParseArtwork("", img.Name); ok && a.ForBase == "" && a.Season == nil {
 					it.addArt(artKind(a.Kind), img)
 				}
@@ -242,8 +243,8 @@ func (c *movieClassifier) movieFolder(d *Dir, videos []*File, isRoot bool, extra
 	return attached
 }
 
-func (c *movieClassifier) extrasDir(movie *Item, d *Dir, kind naming.ExtraKind) {
-	videos := d.files(naming.ClassVideo)
+func (c *movieClassifier) extrasDir(movie *Item, d *scanfw.Dir, kind naming.ExtraKind) {
+	videos := d.Of(classVideo)
 	for _, f := range videos {
 		m := naming.ParseMovieFile(f.Rel)
 		k := kind
@@ -261,13 +262,13 @@ func (c *movieClassifier) extrasDir(movie *Item, d *Dir, kind naming.ExtraKind) 
 	}
 }
 
-func (c *movieClassifier) addExtra(parent *Item, f *File, kind naming.ExtraKind, title string, siblings []*File, dirs ...*Dir) {
+func (c *movieClassifier) addExtra(parent *Item, f *scanfw.File, kind naming.ExtraKind, title string, siblings []*scanfw.File, dirs ...*scanfw.Dir) {
 	x := &Item{Kind: library.ItemExtra, Key: parent.Key + "/x:" + keyPath(f.Rel), NameOnly: true}
 	x.Meta.Title = title
 	x.Meta.ExtraKind = extraKind(kind)
-	x.Files = []*PlannedFile{{File: f, Subtitles: subtitlesFor(f, siblings, dirs...)}}
-	for _, img := range dirs[0].files(naming.ClassImage) {
-		if a, ok := naming.ParseArtwork(f.Base(), img.Name); ok && a.ForBase != "" {
+	x.Files = []*PlannedFile{{Original: scanfw.Original{File: f}, Subtitles: subtitlesFor(f, siblings, dirs...)}}
+	for _, img := range dirs[0].Of(classImage) {
+		if a, ok := naming.ParseArtwork(fileBase(f), img.Name); ok && a.ForBase != "" {
 			x.addArt(string(naming.ArtThumb), img)
 		}
 	}
@@ -276,8 +277,8 @@ func (c *movieClassifier) addExtra(parent *Item, f *File, kind naming.ExtraKind,
 
 // findFile returns the first file of class c whose lower-cased name is one
 // of names, trying names in order.
-func findFile(d *Dir, c naming.FileClass, names ...string) *File {
-	files := d.files(c)
+func findFile(d *scanfw.Dir, c scanfw.Class, names ...string) *scanfw.File {
+	files := d.Of(c)
 	for _, n := range names {
 		for _, f := range files {
 			if lowerName(f.Name) == n {

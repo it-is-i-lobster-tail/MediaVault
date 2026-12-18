@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
 )
@@ -404,7 +405,7 @@ func TestMediaFileLifecycle(t *testing.T) {
 		}))
 		return out
 	}
-	known := func() library.KnownFile {
+	known := func() scan.Known {
 		kf, err := s.KnownFiles(ctx, folder)
 		xMust(t, err)
 		for _, k := range kf {
@@ -413,7 +414,7 @@ func TestMediaFileLifecycle(t *testing.T) {
 			}
 		}
 		t.Fatalf("file %s not known", id)
-		return library.KnownFile{}
+		return scan.Known{}
 	}
 	id = up("a.mkv", "k1", 100, 5)
 	if id2 := up("a.mkv", "k1", 100, 5); id2 != id {
@@ -1001,7 +1002,7 @@ func TestDeleteLibraryCascadesEverything(t *testing.T) {
 	for _, l := range w.libs() {
 		sc, err := w.S.CreateScan(ctx, l.Lib.ID)
 		xMust(t, err)
-		xMust(t, w.S.AddScanEntries(ctx, sc.ID, []library.ScanEntry{{Severity: "info", Code: "c", RelPath: "p", Message: "m"}}))
+		xMust(t, w.S.AddScanEntries(ctx, sc.ID, []scan.Entry{{Severity: "info", Code: "c", RelPath: "p", Message: "m"}}))
 	}
 	beforeA := libRows(t, w.D, w.A.Lib.ID)
 	beforeB := libRows(t, w.D, w.B.Lib.ID)

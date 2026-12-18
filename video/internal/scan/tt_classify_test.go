@@ -7,15 +7,16 @@ import (
 	"strings"
 	"testing"
 
+	scanfw "github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/naming"
 )
 
 // ttVideos lists every video file of a tree.
-func ttVideos(d *Dir) []*File {
-	var out []*File
+func ttVideos(d *scanfw.Dir) []*scanfw.File {
+	var out []*scanfw.File
 	for _, f := range d.Files {
-		if f.Class == naming.ClassVideo {
+		if f.Class == classVideo {
 			out = append(out, f)
 		}
 	}
@@ -26,7 +27,7 @@ func ttVideos(d *Dir) []*File {
 }
 
 // ttReported reports whether a report entry names rel or a folder above it.
-func ttReported(rep *Report, rel string) bool {
+func ttReported(rep *scanfw.Report, rel string) bool {
 	for _, e := range rep.Entries() {
 		if e.RelPath == rel || (e.RelPath != "" && strings.HasPrefix(rel, e.RelPath+"/")) {
 			return true
@@ -42,7 +43,7 @@ func ttReported(rep *Report, rel string) bool {
 //   - every item can be written (title, key, a file for leaves, children for
 //     containers) and has the right parent kind;
 //   - an item's (version, part) pairs are distinct.
-func ttCheckPlan(errf func(string, ...any), root *Dir, items []*Item, rep *Report) {
+func ttCheckPlan(errf func(string, ...any), root *scanfw.Dir, items []*Item, rep *scanfw.Report) {
 	planned := map[string]int{}
 	keys := map[string]string{}
 	check := func(it, parent *Item) {
@@ -111,7 +112,7 @@ func ttCheckPlan(errf func(string, ...any), root *Dir, items []*Item, rep *Repor
 	}
 }
 
-func ttClassify(kind string, root *Dir, side Sidecars, rep reporter) []*Item {
+func ttClassify(kind string, root *scanfw.Dir, side scanfw.Sidecars, rep scanfw.Reporter) []*Item {
 	switch kind {
 	case library.KindMovies:
 		return ClassifyMovies(root, side, rep)
@@ -122,7 +123,7 @@ func ttClassify(kind string, root *Dir, side Sidecars, rep reporter) []*Item {
 }
 
 // ttSafeClassify runs a classifier and turns a panic into a test failure.
-func ttSafeClassify(t *testing.T, kind string, root *Dir, side Sidecars, rep reporter) (items []*Item) {
+func ttSafeClassify(t *testing.T, kind string, root *scanfw.Dir, side scanfw.Sidecars, rep scanfw.Reporter) (items []*Item) {
 	t.Helper()
 	defer func() {
 		if p := recover(); p != nil {
@@ -136,14 +137,14 @@ func ttSafeClassify(t *testing.T, kind string, root *Dir, side Sidecars, rep rep
 type scn struct {
 	name   string
 	paths  []string
-	side   MapSidecars
+	side   scanfw.MapSidecars
 	want   []string // exact lines of flat(plan) that must be present
 	absent []string // line prefixes that must not be present
 	report []string // "code rel" entries that must be in the report
 	noCode []string // report codes that must not appear
 	files  int      // exact number of planned files; -1 = do not check
 	top    int      // exact number of top-level items; -1 = do not check
-	extra  func(t *ttProblemT, items []*Item, rep *Report)
+	extra  func(t *ttProblemT, items []*Item, rep *scanfw.Report)
 }
 
 func ttRun(t *testing.T, kind string, tcs []scn) {
@@ -152,7 +153,7 @@ func ttRun(t *testing.T, kind string, tcs []scn) {
 			var problems []string
 			problem := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
 			root := BuildTree(tc.paths...)
-			rep := &Report{}
+			rep := &scanfw.Report{}
 			items := ttSafeClassify(t, kind, root, tc.side, rep)
 			ttCheckPlan(problem, root, items, rep)
 			got := flat(items)
@@ -262,7 +263,7 @@ func ttMovieScenarios() []scn {
 			want: []string{`  file Epic (1998)/Epic (1998) - part1.mkv p=1`, `  file Epic (1998)/Epic (1998) - part2.mkv p=2`}},
 		{name: "every extra suffix", paths: []string{"Ex (2012)/Ex (2012).mkv", "Ex (2012)/Ex (2012)-trailer.mkv", "Ex (2012)/Ex (2012)-behindthescenes.mkv",
 			"Ex (2012)/Ex (2012)-deleted.mkv", "Ex (2012)/Ex (2012)-featurette.mkv", "Ex (2012)/Ex (2012)-interview.mkv", "Ex (2012)/Ex (2012)-scene.mkv", "Ex (2012)/Ex (2012)-short.mkv"},
-			top: 1, files: 8, extra: func(t *ttProblemT, items []*Item, _ *Report) {
+			top: 1, files: 8, extra: func(t *ttProblemT, items []*Item, _ *scanfw.Report) {
 				got := map[string]bool{}
 				for _, c := range items[0].Children {
 					got[c.Meta.ExtraKind] = true
@@ -275,7 +276,7 @@ func ttMovieScenarios() []scn {
 			}},
 		{name: "every extras folder", paths: []string{"Ex (2012)/Ex (2012).mkv", "Ex (2012)/Trailers/a.mkv", "Ex (2012)/Behind The Scenes/b.mkv", "Ex (2012)/Deleted Scenes/c.mkv",
 			"Ex (2012)/Featurettes/d.mkv", "Ex (2012)/Interviews/e.mkv", "Ex (2012)/Scenes/f.mkv", "Ex (2012)/Shorts/g.mkv", "Ex (2012)/Extras/h.mkv"},
-			top: 1, files: 9, extra: func(t *ttProblemT, items []*Item, _ *Report) {
+			top: 1, files: 9, extra: func(t *ttProblemT, items []*Item, _ *scanfw.Report) {
 				if n := len(items[0].Children); n != 8 {
 					t.Errorf("extras = %d, want 8", n)
 				}
@@ -288,7 +289,7 @@ func ttMovieScenarios() []scn {
 		{name: "same-title different-year remakes in one folder", paths: []string{"Remakes/Dune (1984).mkv", "Remakes/Dune (2021).mkv"}, top: 2, files: 2,
 			want: []string{`movie f:Remakes/Dune (1984) "Dune" y=1984`, `movie f:Remakes/Dune (2021) "Dune" y=2021`}},
 		{name: "same-title different-year remakes in a movie folder without year", paths: []string{"Dune/Dune (1984).mkv", "Dune/Dune (2021).mkv"}, top: 2, files: 2,
-			extra: func(t *ttProblemT, items []*Item, _ *Report) {
+			extra: func(t *ttProblemT, items []*Item, _ *scanfw.Report) {
 				ys := map[int]bool{}
 				for _, it := range items {
 					if it.Meta.Year != nil {
@@ -301,7 +302,7 @@ func ttMovieScenarios() []scn {
 			}},
 		{name: "same-title different-year remakes as loose files in the root", paths: []string{"Dune (1984).mkv", "Dune (2021).mkv", "Dune.2021.1080p.mkv"}, top: 2, files: 3},
 		{name: "same-title remake inside the movie folder of the first", paths: []string{"Dune (1984)/Dune (1984).mkv", "Dune (1984)/Dune (2021).mkv"}, top: 2, files: 2,
-			extra: func(t *ttProblemT, items []*Item, _ *Report) {
+			extra: func(t *ttProblemT, items []*Item, _ *scanfw.Report) {
 				for _, it := range items {
 					if it.Meta.Year == nil {
 						t.Errorf("no year: %+v", it.Meta)
@@ -309,17 +310,17 @@ func ttMovieScenarios() []scn {
 				}
 			}},
 		{name: "NFO <base>.nfo overrides the name", paths: []string{"Name (2001)/Name (2001).mkv", "Name (2001)/Name (2001).nfo"}, top: 1, files: 1,
-			side: MapSidecars{"Name (2001)/Name (2001).nfo": nfoOK},
+			side: scanfw.MapSidecars{"Name (2001)/Name (2001).nfo": nfoOK},
 			want: []string{`movie d:Name (2001) "Real Title" y=2001`}},
 		{name: "NFO year differs from the folder's: key stays on the path", paths: []string{"Name (1999)/Name (1999).mkv", "Name (1999)/movie.nfo"}, top: 1, files: 1,
-			side: MapSidecars{"Name (1999)/movie.nfo": nfoOK},
+			side: scanfw.MapSidecars{"Name (1999)/movie.nfo": nfoOK},
 			want: []string{`movie d:Name (1999) "Real Title" y=2001`}},
 		{name: "NFO on a loose file", paths: []string{"Loose (2001).mkv", "Loose (2001).nfo"}, top: 1, files: 1,
-			side: MapSidecars{"Loose (2001).nfo": nfoOK},
+			side: scanfw.MapSidecars{"Loose (2001).nfo": nfoOK},
 			want: []string{`movie f:Loose (2001) "Real Title" y=2001`}},
 		{name: "movie.nfo does not leak onto a second movie in the folder", paths: []string{"A (2001)/A (2001).mkv", "A (2001)/B (2002).mkv", "A (2001)/movie.nfo"}, top: 2, files: 2,
-			side: MapSidecars{"A (2001)/movie.nfo": nfoOK},
-			extra: func(t *ttProblemT, items []*Item, _ *Report) {
+			side: scanfw.MapSidecars{"A (2001)/movie.nfo": nfoOK},
+			extra: func(t *ttProblemT, items []*Item, _ *scanfw.Report) {
 				if b := ttFindItem(items, "movie", "Real Title"); b == nil || b.Key != "d:A (2001)" {
 					t.Errorf("NFO went to %+v", b)
 				}
@@ -328,9 +329,9 @@ func ttMovieScenarios() []scn {
 				}
 			}},
 		{name: "URL-only NFO gives ids", paths: []string{"U (2015)/U (2015).mp4", "U (2015)/movie.nfo"}, top: 1, files: 1,
-			side: MapSidecars{"U (2015)/movie.nfo": "https://www.themoviedb.org/movie/12345-u\n"},
+			side: scanfw.MapSidecars{"U (2015)/movie.nfo": "https://www.themoviedb.org/movie/12345-u\n"},
 			want: []string{`movie d:U (2015) "U" y=2015`},
-			extra: func(t *ttProblemT, items []*Item, _ *Report) {
+			extra: func(t *ttProblemT, items []*Item, _ *scanfw.Report) {
 				if items[0].Meta.ExternalIDs["tmdb"] != "12345" {
 					t.Errorf("ids = %v", items[0].Meta.ExternalIDs)
 				}
@@ -339,19 +340,19 @@ func ttMovieScenarios() []scn {
 				}
 			}},
 		{name: "invalid NFO falls back to the name", paths: []string{"Bad (2001)/Bad (2001).mkv", "Bad (2001)/movie.nfo"}, top: 1, files: 1,
-			side: MapSidecars{"Bad (2001)/movie.nfo": "\x00\x01 not xml"}, report: []string{"nfo_invalid Bad (2001)/movie.nfo"},
+			side: scanfw.MapSidecars{"Bad (2001)/movie.nfo": "\x00\x01 not xml"}, report: []string{"nfo_invalid Bad (2001)/movie.nfo"},
 			want: []string{`movie d:Bad (2001) "Bad" y=2001`}},
 		{name: "truncated XML NFO", paths: []string{"Bad (2001)/Bad (2001).mkv", "Bad (2001)/movie.nfo"}, top: 1, files: 1,
-			side: MapSidecars{"Bad (2001)/movie.nfo": "<movie><title>Half"}, want: []string{`movie d:Bad (2001) "Bad" y=2001`}},
+			side: scanfw.MapSidecars{"Bad (2001)/movie.nfo": "<movie><title>Half"}, want: []string{`movie d:Bad (2001) "Bad" y=2001`}},
 		{name: "empty NFO", paths: []string{"Bad (2001)/Bad (2001).mkv", "Bad (2001)/movie.nfo"}, top: 1, files: 1,
-			side: MapSidecars{"Bad (2001)/movie.nfo": ""}, want: []string{`movie d:Bad (2001) "Bad" y=2001`}},
+			side: scanfw.MapSidecars{"Bad (2001)/movie.nfo": ""}, want: []string{`movie d:Bad (2001) "Bad" y=2001`}},
 		{name: "NFO over the size cap", paths: []string{"Big (2001)/Big (2001).mkv", "Big (2001)/movie.nfo"}, top: 1, files: 1,
-			side:   MapSidecars{"Big (2001)/movie.nfo": "<movie><title>" + strings.Repeat("x", 8<<20) + "</title></movie>"},
+			side:   scanfw.MapSidecars{"Big (2001)/movie.nfo": "<movie><title>" + strings.Repeat("x", 8<<20) + "</title></movie>"},
 			report: []string{"nfo_invalid Big (2001)/movie.nfo"}, want: []string{`movie d:Big (2001) "Big" y=2001`}},
 		{name: "tvshow NFO in a movie folder is reported", paths: []string{"W (2001)/W (2001).mkv", "W (2001)/movie.nfo"}, top: 1, files: 1,
-			side: MapSidecars{"W (2001)/movie.nfo": `<tvshow><title>Show</title></tvshow>`}, report: []string{"nfo_invalid W (2001)/movie.nfo"}},
+			side: scanfw.MapSidecars{"W (2001)/movie.nfo": `<tvshow><title>Show</title></tvshow>`}, report: []string{"nfo_invalid W (2001)/movie.nfo"}},
 		{name: "NFO title with markup-ish text stays text", paths: []string{"X (2001)/X (2001).mkv", "X (2001)/movie.nfo"}, top: 1, files: 1,
-			side: MapSidecars{"X (2001)/movie.nfo": `<movie><title>&lt;script&gt;alert(1)&lt;/script&gt;</title></movie>`}},
+			side: scanfw.MapSidecars{"X (2001)/movie.nfo": `<movie><title>&lt;script&gt;alert(1)&lt;/script&gt;</title></movie>`}},
 		{name: "movie subfolder inside a movie folder is its own movie", paths: []string{"Movie (2010)/Movie (2010).mkv", "Movie (2010)/Bonus Disc/Other (2011).mkv"}, top: 2, files: 2},
 		{name: "sub folder without year inside a movie folder", paths: []string{"Movie (2010)/Movie (2010).mkv", "Movie (2010)/Disc 2/movie.mkv"}, top: 2, files: 2},
 		{name: "subtitles folder is not a movie", paths: []string{"Movie (2010)/Movie (2010).mkv", "Movie (2010)/Subs/Movie (2010).en.srt", "Movie (2010)/Subs/Movie (2010).fr.srt"}, top: 1, files: 1,
@@ -375,7 +376,7 @@ func ttShowScenarios() []scn {
 			want: []string{`series s:Show (2010) "Show" y=2010`, `  season s:Show (2010)/season:1 "Season 1" i=1`, `  season s:Show (2010)/season:2 "Season 2" i=2`,
 				`    episode s:Show (2010)/s1/e1 "Pilot" s=1 i=1`, `    episode s:Show (2010)/s1/e2 "Two" s=1 i=2`, `    episode s:Show (2010)/s2/e1 "Episode 1" s=2 i=1`}},
 		{name: "season folder spellings", paths: []string{"S/Season 1/S S01E01.mkv", "S/Series 2/S S02E01.mkv", "S/S03/S S03E01.mkv", "S/Season 04/S S04E01.mkv", "S/Specials/S S00E01.mkv"}, top: 1, files: 5,
-			extra: func(t *ttProblemT, items []*Item, _ *Report) {
+			extra: func(t *ttProblemT, items []*Item, _ *scanfw.Report) {
 				if n := ttCountKind(items, "season"); n != 5 {
 					t.Errorf("seasons = %d", n)
 				}
@@ -384,7 +385,7 @@ func ttShowScenarios() []scn {
 				}
 			}},
 		{name: "Season 0 and Specials are one season", paths: []string{"S/Season 0/S S00E01.mkv", "S/Specials/S S00E02.mkv"}, top: 1, files: 2,
-			extra: func(t *ttProblemT, items []*Item, _ *Report) {
+			extra: func(t *ttProblemT, items []*Item, _ *scanfw.Report) {
 				if n := ttCountKind(items, "season"); n != 1 {
 					t.Errorf("seasons = %d, want 1", n)
 				}
@@ -400,7 +401,7 @@ func ttShowScenarios() []scn {
 				`    episode s:S/s1/e5 "Episodes 5-6" s=1 i=5-6`, `    episode s:S/s1/e7 "Episodes 7-9" s=1 i=7-9`}},
 		{name: "overlapping multi-episode files", paths: []string{"S/Season 1/S S01E01-E02.mkv", "S/Season 1/S S01E02.mkv"}, top: 1, files: 2},
 		{name: "date based", paths: []string{"D/D - 2023-01-16.mkv", "D/D - 2023-01-15.mkv", "D/D.2022.12.31.mkv"}, top: 1, files: 3,
-			report: []string{"date_based_episodes D"}, extra: func(t *ttProblemT, items []*Item, _ *Report) {
+			report: []string{"date_based_episodes D"}, extra: func(t *ttProblemT, items []*Item, _ *scanfw.Report) {
 				if n := ttCountKind(items, "season"); n != 2 {
 					t.Errorf("seasons = %d, want 2 (2022, 2023)", n)
 				}
@@ -423,19 +424,19 @@ func ttShowScenarios() []scn {
 			report: []string{"loose_file Show S01E01.mkv"}},
 		{name: "season folder directly in the root", paths: []string{"Season 1/Show S01E01.mkv", "Season 1/Show S01E02.mkv"}, top: 0, files: 0,
 			report: []string{"loose_season_folder Season 1"}, // decision 14
-			extra: func(t *ttProblemT, items []*Item, rep *Report) {
+			extra: func(t *ttProblemT, items []*Item, rep *scanfw.Report) {
 				if s := ttFindItem(items, "series", "Season 1"); s != nil {
 					t.Errorf("a series titled %q was invented from a season folder", s.Meta.Title)
 				}
 			}},
 		{name: "nested show inside show", paths: []string{"Show/Season 1/Show S01E01.mkv", "Show/Spinoff/Season 1/Spinoff S01E01.mkv"}, top: 2, files: 2,
-			extra: func(t *ttProblemT, items []*Item, rep *Report) {
+			extra: func(t *ttProblemT, items []*Item, rep *scanfw.Report) {
 				if n := ttCountKind(items, "episode"); n != 2 {
 					t.Errorf("episodes = %d: the spinoff's S01E01 was folded into the parent's S01E01 as a version", n)
 				}
 			}, report: []string{"nested_series Show/Spinoff"}}, // decision 13
 		{name: "extras under series and season", paths: []string{"S/Extras/making of.mkv", "S/Season 1/S S01E01.mkv", "S/Season 1/Featurettes/cast.mkv", "S/Season 2/S S02E01.mkv", "S/Season 2/Behind The Scenes/x.mkv"}, top: 1, files: 5,
-			extra: func(t *ttProblemT, items []*Item, _ *Report) {
+			extra: func(t *ttProblemT, items []*Item, _ *scanfw.Report) {
 				if n := ttCountKind(items, "extra"); n != 3 {
 					t.Errorf("extras = %d", n)
 				}
@@ -443,7 +444,7 @@ func ttShowScenarios() []scn {
 		{name: "extras for a season with no episodes", paths: []string{"S/Season 1/S S01E01.mkv", "S/Season 9/Extras/x.mkv"}, top: 1, files: 2},
 		{name: "show with only extras", paths: []string{"S/Extras/x.mkv"}, top: -1, files: 1},
 		{name: "episode versions", paths: []string{"S/Season 1/S S01E01 - 1080p.mkv", "S/Season 1/S S01E01 - 720p.mkv", "S/Season 1/S S01E01.mkv"}, top: 1, files: 3,
-			extra: func(t *ttProblemT, items []*Item, _ *Report) {
+			extra: func(t *ttProblemT, items []*Item, _ *scanfw.Report) {
 				if n := ttCountKind(items, "episode"); n != 1 {
 					t.Errorf("episodes = %d, want 1", n)
 				}
@@ -454,26 +455,26 @@ func ttShowScenarios() []scn {
 			want: []string{`      file S/Season 1/S S01E01 cd1.mkv p=1`, `      file S/Season 1/S S01E01 cd2.mkv p=2`}},
 		{name: "episode NFO rescues an unparseable name", paths: []string{"S/Season 1/clip.mkv", "S/Season 1/clip.nfo"}, top: 1, files: 1,
 			want: []string{`    episode s:S/s1/e7 "Named" s=1 i=7`}, // decision 15
-			side: MapSidecars{"S/Season 1/clip.nfo": `<episodedetails><title>Named</title><season>1</season><episode>7</episode></episodedetails>`}},
+			side: scanfw.MapSidecars{"S/Season 1/clip.nfo": `<episodedetails><title>Named</title><season>1</season><episode>7</episode></episodedetails>`}},
 		{name: "NFO episode numbers conflicting with the name", paths: []string{"S/Season 1/S S01E01.mkv", "S/Season 1/S S01E01.nfo", "S/Season 1/S S01E02.mkv", "S/Season 1/S S01E02.nfo"}, top: 1, files: 2,
 			// Decision 13: the same S/E from two files are versions of one
 			// episode, reported as duplicate_episode with both paths.
 			report: []string{"duplicate_episode S/Season 1/S S01E02.mkv"},
-			side: MapSidecars{
+			side: scanfw.MapSidecars{
 				"S/Season 1/S S01E01.nfo": `<episodedetails><title>A</title><season>1</season><episode>5</episode></episodedetails>`,
 				"S/Season 1/S S01E02.nfo": `<episodedetails><title>B</title><season>1</season><episode>5</episode></episodedetails>`},
-			extra: func(t *ttProblemT, items []*Item, _ *Report) {
+			extra: func(t *ttProblemT, items []*Item, _ *scanfw.Report) {
 				if n := ttCountKind(items, "episode"); n != 1 {
 					t.Errorf("two files whose NFOs both claim S01E05 became %d episode(s), want 1 with two versions", n)
 				}
 			}},
 		{name: "invalid episode NFO", paths: []string{"S/Season 1/S S01E01.mkv", "S/Season 1/S S01E01.nfo"}, top: 1, files: 1,
-			side: MapSidecars{"S/Season 1/S S01E01.nfo": "garbage"}, report: []string{"nfo_invalid S/Season 1/S S01E01.nfo"},
+			side: scanfw.MapSidecars{"S/Season 1/S S01E01.nfo": "garbage"}, report: []string{"nfo_invalid S/Season 1/S S01E01.nfo"},
 			want: []string{`    episode s:S/s1/e1 "Episode 1" s=1 i=1`}},
 		{name: "invalid tvshow NFO", paths: []string{"S/tvshow.nfo", "S/Season 1/S S01E01.mkv"}, top: 1, files: 1,
-			side: MapSidecars{"S/tvshow.nfo": "<tvshow>"}, want: []string{`series s:S "S"`}},
+			side: scanfw.MapSidecars{"S/tvshow.nfo": "<tvshow>"}, want: []string{`series s:S "S"`}},
 		{name: "tvshow NFO overrides title", paths: []string{"folder/tvshow.nfo", "folder/Season 1/x S01E01.mkv"}, top: 1, files: 1,
-			side: MapSidecars{"folder/tvshow.nfo": `<tvshow><title>Real Show</title><year>1999</year></tvshow>`},
+			side: scanfw.MapSidecars{"folder/tvshow.nfo": `<tvshow><title>Real Show</title><year>1999</year></tvshow>`},
 			want: []string{`series s:folder "Real Show" y=1999`}},
 		{name: "video inside a Subs folder", paths: []string{"S/Season 1/S S01E01.mkv", "S/Season 1/Subs/S S01E02.mkv"}, top: 1, files: 1,
 			report: []string{"unexpected_video S/Season 1/Subs/S S01E02.mkv"}}, // decision 5
@@ -490,7 +491,7 @@ func ttYouTubeScenarios() []scn {
 	const ch = "Chan [UCabcdefghijklmnopqrstuv]"
 	return []scn{
 		{name: "channel with id", paths: []string{ch + "/20230301 - Third [wxyzABCDEFG].mkv"}, top: 1, files: 1,
-			extra: func(t *ttProblemT, items []*Item, _ *Report) {
+			extra: func(t *ttProblemT, items []*Item, _ *scanfw.Report) {
 				if items[0].Meta.ExternalIDs["youtube"] != "UCabcdefghijklmnopqrstuv" {
 					t.Errorf("channel ids = %v", items[0].Meta.ExternalIDs)
 				}
@@ -498,7 +499,7 @@ func ttYouTubeScenarios() []scn {
 		{name: "channel without id", paths: []string{"Plain/Some Video [wxyzABCDEFG].mkv"}, top: 1, files: 1,
 			want: []string{`channel c:Plain "Plain"`}},
 		{name: "year subfolders and playlists group only", paths: []string{"C/2022/a [dQw4w9WgXcQ].mkv", "C/2023/Playlist One/b [9bZkp7q19f0].mkv", "C/c [kJQP7kiw5Fk].mkv"}, top: 1, files: 3,
-			extra: func(t *ttProblemT, items []*Item, _ *Report) {
+			extra: func(t *ttProblemT, items []*Item, _ *scanfw.Report) {
 				if n := len(items[0].Children); n != 3 {
 					t.Errorf("videos = %d", n)
 				}
@@ -506,28 +507,28 @@ func ttYouTubeScenarios() []scn {
 		{name: "videos without info.json use the file name", paths: []string{"C/20240105 - Some Video [wxyzABCDEFG].mkv", "C/No Id Here.mp4"}, top: 1, files: 2,
 			want: []string{`  video c:C/vf:No Id Here "No Id Here"`}},
 		{name: "channel-level info.json", paths: []string{"C/C.info.json", "C/x [wxyzABCDEFG].mkv"}, top: 1, files: 1,
-			side: MapSidecars{"C/C.info.json": `{"id":"UC0123456789ABCDEFGHIJ_-","_type":"playlist","title":"C - Videos","channel":"Real Channel","channel_id":"UC0123456789ABCDEFGHIJ_-"}`},
+			side: scanfw.MapSidecars{"C/C.info.json": `{"id":"UC0123456789ABCDEFGHIJ_-","_type":"playlist","title":"C - Videos","channel":"Real Channel","channel_id":"UC0123456789ABCDEFGHIJ_-"}`},
 			want: []string{`channel c:C "Real Channel"`}},
 		{name: "invalid video info.json", paths: []string{"C/x [wxyzABCDEFG].mkv", "C/x [wxyzABCDEFG].info.json"}, top: 1, files: 1,
-			side: MapSidecars{"C/x [wxyzABCDEFG].info.json": "{{{"}, report: []string{"infojson_invalid C/x [wxyzABCDEFG].info.json"}},
+			side: scanfw.MapSidecars{"C/x [wxyzABCDEFG].info.json": "{{{"}, report: []string{"infojson_invalid C/x [wxyzABCDEFG].info.json"}},
 		{name: "invalid channel info.json", paths: []string{"C/C.info.json", "C/x [wxyzABCDEFG].mkv"}, top: 1, files: 1,
-			side: MapSidecars{"C/C.info.json": "[]"}, report: []string{"infojson_invalid C/C.info.json"}},
+			side: scanfw.MapSidecars{"C/C.info.json": "[]"}, report: []string{"infojson_invalid C/C.info.json"}},
 		{name: "info.json over the size cap", paths: []string{"C/x [wxyzABCDEFG].mkv", "C/x [wxyzABCDEFG].info.json"}, top: 1, files: 1,
-			side:   MapSidecars{"C/x [wxyzABCDEFG].info.json": `{"id":"wxyzABCDEFG","title":"` + strings.Repeat("a", 40<<20) + `"}`},
+			side:   scanfw.MapSidecars{"C/x [wxyzABCDEFG].info.json": `{"id":"wxyzABCDEFG","title":"` + strings.Repeat("a", 40<<20) + `"}`},
 			report: []string{"infojson_invalid C/x [wxyzABCDEFG].info.json"}},
 		{name: "info.json id wins over the name", paths: []string{"C/x [wxyzABCDEFG].mkv", "C/x [wxyzABCDEFG].info.json"}, top: 1, files: 1,
-			side: MapSidecars{"C/x [wxyzABCDEFG].info.json": `{"id":"ZZZZZZZZZZZ","title":"Real","extractor_key":"Youtube"}`},
+			side: scanfw.MapSidecars{"C/x [wxyzABCDEFG].info.json": `{"id":"ZZZZZZZZZZZ","title":"Real","extractor_key":"Youtube"}`},
 			want: []string{`  video c:C/v:ZZZZZZZZZZZ "Real"`}},
 		{name: "other extractor ids give identity only", paths: []string{"C/clip.mp4", "C/clip.info.json"}, top: 1, files: 1,
-			side: MapSidecars{"C/clip.info.json": `{"id":"12345","title":"Vimeo Clip","extractor_key":"Vimeo"}`},
-			extra: func(t *ttProblemT, items []*Item, _ *Report) {
+			side: scanfw.MapSidecars{"C/clip.info.json": `{"id":"12345","title":"Vimeo Clip","extractor_key":"Vimeo"}`},
+			extra: func(t *ttProblemT, items []*Item, _ *scanfw.Report) {
 				if v := items[0].Children[0]; v.Meta.ExternalIDs["youtube"] != "" {
 					t.Errorf("non-YouTube id stored as a youtube id: %v", v.Meta.ExternalIDs)
 				}
 			}},
 		{name: "two channels with the same name", paths: []string{"Chan/a [dQw4w9WgXcQ].mkv", "Chan [UCabcdefghijklmnopqrstuv]/b [9bZkp7q19f0].mkv"}, top: 2, files: 2},
 		{name: "same video id in two channels", paths: []string{"One/x [dQw4w9WgXcQ].mkv", "Two/x [dQw4w9WgXcQ].mkv"}, top: 2, files: 2,
-			extra: func(t *ttProblemT, items []*Item, _ *Report) {
+			extra: func(t *ttProblemT, items []*Item, _ *scanfw.Report) {
 				for _, c := range items {
 					if len(c.Children) != 1 {
 						t.Errorf("channel %s has %d videos", c.Meta.Title, len(c.Children))
@@ -542,7 +543,7 @@ func ttYouTubeScenarios() []scn {
 		{name: "case-different channel folders", paths: []string{"chan/a [dQw4w9WgXcQ].mkv", "Chan/b [9bZkp7q19f0].mkv"}, top: 2, files: 2},
 		{name: "ids that do not look like ids", paths: []string{"C/Title [short].mkv", "C/Title [has space 1].mkv", "C/Title [wxyz*BCDEFG].mkv"}, top: 1, files: 3},
 		{name: "video with empty info.json title", paths: []string{"C/x [wxyzABCDEFG].mkv", "C/x [wxyzABCDEFG].info.json"}, top: 1, files: 1,
-			side: MapSidecars{"C/x [wxyzABCDEFG].info.json": `{"id":"wxyzABCDEFG","title":"   "}`}},
+			side: scanfw.MapSidecars{"C/x [wxyzABCDEFG].info.json": `{"id":"wxyzABCDEFG","title":"   "}`}},
 		{name: "thumbnails and subtitles", paths: []string{"C/x [wxyzABCDEFG].mkv", "C/x [wxyzABCDEFG].jpg", "C/x [wxyzABCDEFG].en.srt"}, top: 1, files: 1},
 	}
 }
@@ -580,7 +581,7 @@ var ttExts = []string{"mkv", "mp4", "avi", "mkv", "mkv", "m2ts", "MKV", "webm"}
 // ttRandomTree builds a seeded random tree mixing every name shape. Paths are
 // deduplicated case-insensitively so the tree is also valid on case-folding
 // systems; case-only collisions have their own scenarios.
-func ttRandomTree(r *rand.Rand, kind string, n int) ([]string, MapSidecars) {
+func ttRandomTree(r *rand.Rand, kind string, n int) ([]string, scanfw.MapSidecars) {
 	names := ttMovieNames
 	switch kind {
 	case library.KindShows:
@@ -590,7 +591,7 @@ func ttRandomTree(r *rand.Rand, kind string, n int) ([]string, MapSidecars) {
 	}
 	seen := map[string]bool{}
 	var paths []string
-	side := MapSidecars{}
+	side := scanfw.MapSidecars{}
 	add := func(p string) {
 		if seen[strings.ToLower(p)] {
 			return
@@ -659,7 +660,7 @@ func TestClassifyRandomTrees(t *testing.T) {
 				r := rand.New(rand.NewSource(seed))
 				paths, side := ttRandomTree(r, kind, 3+r.Intn(40))
 				root := BuildTree(paths...)
-				rep := &Report{}
+				rep := &scanfw.Report{}
 				var bad []string
 				items := ttSafeClassify(t, kind, root, side, rep)
 				ttCheckPlan(func(f string, a ...any) {

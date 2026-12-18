@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 )
 
@@ -26,7 +27,7 @@ func TestCreateScanConcurrentExactlyOneWins(t *testing.T) {
 				var wg sync.WaitGroup
 				start := make(chan struct{})
 				errs := make([]error, 10)
-				scans := make([]library.Scan, 10)
+				scans := make([]scan.Scan, 10)
 				for i := range errs {
 					wg.Add(1)
 					go func() {
@@ -38,7 +39,7 @@ func TestCreateScanConcurrentExactlyOneWins(t *testing.T) {
 				close(start)
 				wg.Wait()
 				ok, conflict := 0, 0
-				var winner library.Scan
+				var winner scan.Scan
 				for i, err := range errs {
 					switch {
 					case err == nil:
@@ -53,14 +54,14 @@ func TestCreateScanConcurrentExactlyOneWins(t *testing.T) {
 				if ok != 1 || conflict != 9 {
 					t.Fatalf("round %d: %d succeeded, %d conflicts", round, ok, conflict)
 				}
-				if winner.State != library.ScanQueued || winner.LibraryID != lib.ID || winner.CreatedAt == 0 {
+				if winner.State != scan.Queued || winner.LibraryID != lib.ID || winner.CreatedAt == 0 {
 					t.Errorf("winner = %+v", winner)
 				}
 				if n := xCount(t, d, `SELECT COUNT(*) FROM scans WHERE library_id = ? AND state IN ('queued','running')`, lib.ID); n != 1 {
 					t.Errorf("%d active scans", n)
 				}
 				xMust(t, s.MarkScanRunning(ctx, winner.ID))
-				xMust(t, s.MarkScanFinished(ctx, winner.ID, library.ScanDone, library.ScanCounters{}, ""))
+				xMust(t, s.MarkScanFinished(ctx, winner.ID, scan.Done, scan.Counters{}, ""))
 			}
 			// Different libraries do not block each other.
 			l2, _ := s.CreateLibrary(ctx, "L2", library.KindMovies, []library.Folder{{Root: "r2", Path: "."}})
@@ -95,24 +96,24 @@ func TestScanStateTransitions(t *testing.T) {
 		t.Errorf("running unknown err = %v", err)
 	}
 	for _, st := range []string{"queued", "running", "bogus", ""} {
-		if err := s.MarkScanFinished(ctx, sc.ID, st, library.ScanCounters{}, ""); !errors.Is(err, library.ErrInvalid) {
+		if err := s.MarkScanFinished(ctx, sc.ID, st, scan.Counters{}, ""); !errors.Is(err, library.ErrInvalid) {
 			t.Errorf("finish as %q err = %v", st, err)
 		}
 	}
-	if err := s.MarkScanFinished(ctx, "nope", library.ScanDone, library.ScanCounters{}, ""); !errors.Is(err, library.ErrNotFound) {
+	if err := s.MarkScanFinished(ctx, "nope", scan.Done, scan.Counters{}, ""); !errors.Is(err, library.ErrNotFound) {
 		t.Errorf("finish unknown err = %v", err)
 	}
-	c := library.ScanCounters{FilesSeen: 10, FilesAdded: 4, FilesChanged: 3, FilesRemoved: 2, ItemsAdded: 5, ItemsRemoved: 1}
-	xMust(t, s.MarkScanFinished(ctx, sc.ID, library.ScanFailed, c, "disk on fire"))
+	c := scan.Counters{FilesSeen: 10, FilesAdded: 4, FilesChanged: 3, FilesRemoved: 2, ItemsAdded: 5, ItemsRemoved: 1}
+	xMust(t, s.MarkScanFinished(ctx, sc.ID, scan.Failed, c, "disk on fire"))
 	got, err := s.GetScan(ctx, sc.ID)
 	xMust(t, err)
-	if got.State != library.ScanFailed || got.ScanCounters != c || got.Error != "disk on fire" || got.StartedAt == nil || got.FinishedAt == nil || *got.FinishedAt < *got.StartedAt {
+	if got.State != scan.Failed || got.Counters != c || got.Error != "disk on fire" || got.StartedAt == nil || got.FinishedAt == nil || *got.FinishedAt < *got.StartedAt {
 		t.Errorf("finished scan = %+v", got)
 	}
 	// Terminal states are final.
 	for _, f := range []func() error{
 		func() error { return s.MarkScanRunning(ctx, sc.ID) },
-		func() error { return s.MarkScanFinished(ctx, sc.ID, library.ScanDone, library.ScanCounters{}, "") },
+		func() error { return s.MarkScanFinished(ctx, sc.ID, scan.Done, scan.Counters{}, "") },
 	} {
 		if err := f(); !errors.Is(err, library.ErrConflict) {
 			t.Errorf("transition out of failed err = %v", err)
@@ -125,9 +126,9 @@ func TestScanStateTransitions(t *testing.T) {
 	// A queued scan can be cancelled without running; a finished scan frees the library.
 	sc2, err := s.CreateScan(ctx, lib.ID)
 	xMust(t, err)
-	xMust(t, s.MarkScanFinished(ctx, sc2.ID, library.ScanCancelled, library.ScanCounters{}, ""))
+	xMust(t, s.MarkScanFinished(ctx, sc2.ID, scan.Cancelled, scan.Counters{}, ""))
 	g2, _ := s.GetScan(ctx, sc2.ID)
-	if g2.State != library.ScanCancelled || g2.StartedAt != nil || g2.FinishedAt == nil {
+	if g2.State != scan.Cancelled || g2.StartedAt != nil || g2.FinishedAt == nil {
 		t.Errorf("cancelled scan = %+v", g2)
 	}
 	if _, err := s.GetScan(ctx, "nope"); !errors.Is(err, library.ErrNotFound) {
@@ -140,7 +141,7 @@ func TestScanStateTransitions(t *testing.T) {
 	r, _ := s.CreateScan(ctx, l2.ID)
 	xMust(t, s.MarkScanRunning(ctx, r.ID))
 	done, _ := s.CreateScan(ctx, l3.ID)
-	xMust(t, s.MarkScanFinished(ctx, done.ID, library.ScanDone, c, ""))
+	xMust(t, s.MarkScanFinished(ctx, done.ID, scan.Done, c, ""))
 	n, err := s.FailInterruptedScans(ctx)
 	xMust(t, err)
 	if n != 2 {
@@ -148,14 +149,14 @@ func TestScanStateTransitions(t *testing.T) {
 	}
 	for _, id := range []string{q.ID, r.ID} {
 		g, _ := s.GetScan(ctx, id)
-		if g.State != library.ScanFailed || g.Error == "" || g.FinishedAt == nil {
+		if g.State != scan.Failed || g.Error == "" || g.FinishedAt == nil {
 			t.Errorf("interrupted scan = %+v", g)
 		}
 	}
-	if g, _ := s.GetScan(ctx, done.ID); g.State != library.ScanDone || g.ScanCounters != c {
+	if g, _ := s.GetScan(ctx, done.ID); g.State != scan.Done || g.Counters != c {
 		t.Errorf("done scan touched: %+v", g)
 	}
-	if g, _ := s.GetScan(ctx, sc2.ID); g.State != library.ScanCancelled {
+	if g, _ := s.GetScan(ctx, sc2.ID); g.State != scan.Cancelled {
 		t.Errorf("cancelled scan touched: %+v", g)
 	}
 	if n, _ := s.FailInterruptedScans(ctx); n != 0 {
@@ -175,19 +176,19 @@ func TestScanEntriesPagingFilterAndBatches(t *testing.T) {
 	other, _ := s.CreateLibrary(ctx, "O", library.KindMovies, []library.Folder{{Root: "o", Path: "."}})
 	osc, _ := s.CreateScan(ctx, other.ID)
 	sev := []string{"info", "warning", "error"}
-	var batch []library.ScanEntry
+	var batch []scan.Entry
 	for i := 0; i < 5000; i++ {
-		batch = append(batch, library.ScanEntry{Severity: sev[i%3], Code: fmt.Sprintf("c%d", i%7), RelPath: fmt.Sprintf("dir/%d.mkv", i), Message: fmt.Sprintf("msg %d with 'quotes' and \"more\" \x01 ünï", i)})
+		batch = append(batch, scan.Entry{Severity: sev[i%3], Code: fmt.Sprintf("c%d", i%7), RelPath: fmt.Sprintf("dir/%d.mkv", i), Message: fmt.Sprintf("msg %d with 'quotes' and \"more\" \x01 ünï", i)})
 	}
 	xMust(t, s.AddScanEntries(ctx, sc.ID, batch))
-	xMust(t, s.AddScanEntries(ctx, osc.ID, []library.ScanEntry{{Severity: "error", Code: "x", RelPath: "x", Message: "other scan"}}))
+	xMust(t, s.AddScanEntries(ctx, osc.ID, []scan.Entry{{Severity: "error", Code: "x", RelPath: "x", Message: "other scan"}}))
 	xMust(t, s.AddScanEntries(ctx, sc.ID, nil))
 	if n := xCount(t, d, `SELECT COUNT(*) FROM scan_entries WHERE scan_id = ?`, sc.ID); n != 5000 {
 		t.Fatalf("%d entries", n)
 	}
 	for _, size := range []int{1, 7, 200, 201, 0, -1} {
 		for _, severity := range []string{"", "info", "warning", "error"} {
-			var got []library.ScanEntry
+			var got []scan.Entry
 			cursor := ""
 			pages := 0
 			for {
@@ -248,11 +249,11 @@ func TestScanEntriesPagingFilterAndBatches(t *testing.T) {
 	if _, err := s.ListScanEntries(ctx, sc.ID, "", library.Page{Cursor: "%%%"}); !errors.Is(err, library.ErrInvalid) {
 		t.Errorf("bad cursor err = %v", err)
 	}
-	err := s.AddScanEntries(ctx, sc.ID, []library.ScanEntry{{Severity: "info", Code: "ok", RelPath: "a", Message: "m"}, {Severity: "fatal", Code: "bad", RelPath: "b", Message: "m"}})
+	err := s.AddScanEntries(ctx, sc.ID, []scan.Entry{{Severity: "info", Code: "ok", RelPath: "a", Message: "m"}, {Severity: "fatal", Code: "bad", RelPath: "b", Message: "m"}})
 	if !errors.Is(err, library.ErrInvalid) || xCount(t, d, `SELECT COUNT(*) FROM scan_entries WHERE code = 'ok'`) != 0 {
 		t.Errorf("bad severity in batch: err = %v (the whole batch must be refused)", err)
 	}
-	if err := s.AddScanEntries(ctx, "nope", []library.ScanEntry{{Severity: "info", Code: "c", RelPath: "a", Message: "m"}}); err == nil {
+	if err := s.AddScanEntries(ctx, "nope", []scan.Entry{{Severity: "info", Code: "c", RelPath: "a", Message: "m"}}); err == nil {
 		t.Errorf("entries for an unknown scan accepted")
 	} else if !errors.Is(err, library.ErrNotFound) {
 		t.Logf("note: AddScanEntries for an unknown scan returns a foreign key error (%v), not ErrNotFound", err)
@@ -282,7 +283,7 @@ func TestListScansPagingWithTies(t *testing.T) {
 		l := libs[round%3]
 		sc, err := s.CreateScan(ctx, l.ID)
 		xMust(t, err)
-		xMust(t, s.MarkScanFinished(ctx, sc.ID, library.ScanDone, library.ScanCounters{}, ""))
+		xMust(t, s.MarkScanFinished(ctx, sc.ID, scan.Done, scan.Counters{}, ""))
 		all = append(all, sc.ID)
 	}
 	for _, size := range []int{1, 5, 200} {

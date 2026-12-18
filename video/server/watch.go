@@ -4,9 +4,9 @@ import (
 	"context"
 	"log/slog"
 
+	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/watch"
 )
 

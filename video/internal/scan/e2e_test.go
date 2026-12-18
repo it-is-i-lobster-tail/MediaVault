@@ -22,6 +22,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/media/mediaworker"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
+	scanfw "github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/tools/fixtures/manifest"
 )
@@ -67,7 +68,7 @@ type e2e struct {
 	m      *manifest.Manifest
 	db     *sql.DB
 	st     *library.Store
-	svc    *Service
+	svc    *scanfw.Service
 	cw     *countingWorker
 	libs   map[string]library.Library
 	byName map[string]string // fixture library name -> id
@@ -131,7 +132,7 @@ func TestEndToEndFixtureLibrary(t *testing.T) {
 	start := time.Now()
 	for _, l := range m.Libraries {
 		sc := e.scan(l.Name)
-		t.Logf("first scan of %s: %+v", l.Name, sc.ScanCounters)
+		t.Logf("first scan of %s: %+v", l.Name, sc.Counters)
 	}
 	t.Logf("first scan of the fixture library: %v, %d probes, %d image requests", time.Since(start).Round(time.Millisecond), cw.probes.Load(), cw.images.Load())
 
@@ -152,8 +153,8 @@ func TestEndToEndFixtureLibrary(t *testing.T) {
 		p0, i0 := cw.probes.Load(), cw.images.Load()
 		for _, l := range m.Libraries {
 			sc := e.scan(l.Name)
-			if sc.ScanCounters != (library.ScanCounters{FilesSeen: sc.FilesSeen}) {
-				t.Errorf("rescan of %s: %+v", l.Name, sc.ScanCounters)
+			if sc.Counters != (scanfw.Counters{FilesSeen: sc.FilesSeen}) {
+				t.Errorf("rescan of %s: %+v", l.Name, sc.Counters)
 			}
 		}
 		if p, i := cw.probes.Load()-p0, cw.images.Load()-i0; p != 0 || i != 0 {
@@ -229,7 +230,7 @@ func TestEndToEndFixtureLibrary(t *testing.T) {
 			t.Errorf("episode not pruned")
 		}
 		if sc.FilesRemoved != 1 || sc.ItemsRemoved != 2 {
-			t.Errorf("counters %+v, want 1 file and 2 items (episode, season) removed", sc.ScanCounters)
+			t.Errorf("counters %+v, want 1 file and 2 items (episode, season) removed", sc.Counters)
 		}
 	})
 
@@ -264,7 +265,7 @@ func TestEndToEndFixtureLibrary(t *testing.T) {
 		cw.gate, cw.hit = nil, nil
 		cw.mu.Unlock()
 		got, _ := st.GetScan(ctx, sc.ID)
-		if got.State != library.ScanCancelled {
+		if got.State != scanfw.Cancelled {
 			t.Errorf("state %s (%s), want cancelled", got.State, got.Error)
 		}
 		sc2, err := svc.Start(ctx, lib.ID)
@@ -272,7 +273,7 @@ func TestEndToEndFixtureLibrary(t *testing.T) {
 			t.Fatal(err)
 		}
 		e.wait(sc2.ID)
-		if got, _ := st.GetScan(ctx, sc2.ID); got.State != library.ScanDone {
+		if got, _ := st.GetScan(ctx, sc2.ID); got.State != scanfw.Done {
 			t.Errorf("later scan: %s (%s)", got.State, got.Error)
 		}
 		if n := e.count(`SELECT COUNT(*) FROM media_files WHERE library_id = ? AND probed_at IS NULL`, lib.ID); n != 0 {
@@ -296,7 +297,7 @@ func (e *e2e) wait(scanID string) {
 	}
 }
 
-func (e *e2e) scan(name string) library.Scan {
+func (e *e2e) scan(name string) scanfw.Scan {
 	e.t.Helper()
 	sc, err := e.svc.Start(context.Background(), e.byName[name])
 	if err != nil {
@@ -307,7 +308,7 @@ func (e *e2e) scan(name string) library.Scan {
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	if got.State != library.ScanDone {
+	if got.State != scanfw.Done {
 		e.t.Fatalf("scan of %s: %s (%s)", name, got.State, got.Error)
 	}
 	return got

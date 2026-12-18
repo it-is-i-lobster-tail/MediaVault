@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 )
 
@@ -13,13 +14,13 @@ func TestScanTriggerRecorded(t *testing.T) {
 	_, s, _ := newStore(t)
 	lib, err := s.CreateLibrary(ctx, "L", library.KindMovies, []library.Folder{{Root: "r", Path: "."}})
 	xMust(t, err)
-	for _, trig := range []string{library.TriggerManual, library.TriggerWatch, library.TriggerSchedule} {
+	for _, trig := range []string{scan.TriggerManual, scan.TriggerWatch, scan.TriggerSchedule} {
 		sc, err := s.CreateScanWith(ctx, lib.ID, trig)
 		xMust(t, err)
 		if sc.Trigger != trig {
 			t.Fatalf("created with %q, reads %q", trig, sc.Trigger)
 		}
-		xMust(t, s.MarkScanFinished(ctx, sc.ID, library.ScanDone, library.ScanCounters{}, ""))
+		xMust(t, s.MarkScanFinished(ctx, sc.ID, scan.Done, scan.Counters{}, ""))
 		page, err := s.ListScans(ctx, lib.ID, library.Page{Limit: 1})
 		xMust(t, err)
 		if got := page.Scans[0]; got.ID != sc.ID || got.Trigger != trig {
@@ -28,10 +29,10 @@ func TestScanTriggerRecorded(t *testing.T) {
 	}
 	sc, err := s.CreateScan(ctx, lib.ID)
 	xMust(t, err)
-	if sc.Trigger != library.TriggerManual {
+	if sc.Trigger != scan.TriggerManual {
 		t.Fatalf("CreateScan trigger = %q", sc.Trigger)
 	}
-	xMust(t, s.MarkScanFinished(ctx, sc.ID, library.ScanDone, library.ScanCounters{}, ""))
+	xMust(t, s.MarkScanFinished(ctx, sc.ID, scan.Done, scan.Counters{}, ""))
 	if _, err := s.CreateScanWith(ctx, lib.ID, "cron"); !errors.Is(err, library.ErrInvalid) {
 		t.Fatalf("unknown trigger: %v", err)
 	}
@@ -46,19 +47,19 @@ func TestLastScanTimes(t *testing.T) {
 		return lib
 	}
 	done, failed, running, never := mk("done"), mk("failed"), mk("running"), mk("never")
-	scan := func(lib library.Library, state string) library.Scan {
-		sc, err := s.CreateScanWith(ctx, lib.ID, library.TriggerSchedule)
+	startScan := func(lib library.Library, state string) scan.Scan {
+		sc, err := s.CreateScanWith(ctx, lib.ID, scan.TriggerSchedule)
 		xMust(t, err)
 		if state != "" {
-			xMust(t, s.MarkScanFinished(ctx, sc.ID, state, library.ScanCounters{}, ""))
+			xMust(t, s.MarkScanFinished(ctx, sc.ID, state, scan.Counters{}, ""))
 		}
 		return sc
 	}
-	d1 := scan(done, library.ScanDone)
-	scan(failed, library.ScanDone)
-	f2 := scan(failed, library.ScanFailed)
-	scan(failed, library.ScanCancelled)
-	r := scan(running, "")
+	d1 := startScan(done, scan.Done)
+	startScan(failed, scan.Done)
+	f2 := startScan(failed, scan.Failed)
+	startScan(failed, scan.Cancelled)
+	r := startScan(running, "")
 
 	last, err := s.LastScanTimes(ctx)
 	xMust(t, err)

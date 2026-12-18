@@ -11,6 +11,7 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
+	scanfw "github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
 )
@@ -60,7 +61,7 @@ func TestKeyframeIndexHoldsNoConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	sc := e.scan(t, lib.ID)
-	if sc.State != library.ScanDone {
+	if sc.State != scanfw.Done {
 		t.Fatalf("scan: %s %s", sc.State, sc.Error)
 	}
 	if n := calls.Load(); n != 4 {

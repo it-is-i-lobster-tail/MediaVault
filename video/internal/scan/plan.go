@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	scanfw "github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/metadata"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/naming"
@@ -34,27 +35,21 @@ type Item struct {
 }
 
 // PlannedFile is a media file of an item: one version, or one part of one.
+// The framework's diff fills in its Original fields.
 type PlannedFile struct {
-	File      *File
-	FolderID  string // set by the service after classification
+	scanfw.Original
 	Version   string
 	Part      int
 	Subtitles []library.SubtitleInput
 
-	// Set by the applier.
-	mediaID  string
-	known    *library.KnownFile // the recorded row this file matched, if any
-	moved    bool               // matched by file key at another path
-	held     bool               // unchanged since a failed probe and not in the library: kept out
-	prevItem string             // item the file belonged to before this scan
-	failed   bool               // its probe failed (in this scan, or unchanged since)
+	mediaID string // set by the applier
 }
 
 // ArtCandidate is a local image for an item; the first candidate of a kind
 // wins.
 type ArtCandidate struct {
 	Kind     string // poster | backdrop | thumb | logo
-	File     *File
+	File     *scanfw.File
 	FolderID string
 }
 
@@ -163,16 +158,9 @@ func applyNameIDs(it *Item, ids naming.IDs) {
 
 func intp(n int) *int { return &n }
 
-// reporter receives scan report entries; paths are folder-relative.
-type reporter interface {
-	Info(code, rel, format string, args ...any)
-	Warn(code, rel, format string, args ...any)
-	Error(code, rel, format string, args ...any)
-}
-
 // readNFO reads and parses an NFO sidecar, reporting problems. ok is false
 // when the file cannot be used.
-func readNFO(sc Sidecars, f *File, rep reporter) (*metadata.NFO, bool) {
+func readNFO(sc scanfw.Sidecars, f *scanfw.File, rep scanfw.Reporter) (*metadata.NFO, bool) {
 	if sc == nil {
 		return nil, false
 	}
@@ -196,7 +184,7 @@ func readNFO(sc Sidecars, f *File, rep reporter) (*metadata.NFO, bool) {
 }
 
 // readInfoJSON reads and parses a yt-dlp info.json sidecar.
-func readInfoJSON(sc Sidecars, f *File, rep reporter) (*metadata.InfoJSON, bool) {
+func readInfoJSON(sc scanfw.Sidecars, f *scanfw.File, rep scanfw.Reporter) (*metadata.InfoJSON, bool) {
 	if sc == nil {
 		return nil, false
 	}
@@ -216,7 +204,7 @@ func readInfoJSON(sc Sidecars, f *File, rep reporter) (*metadata.InfoJSON, bool)
 // sidecarErr is a short, path-free description of a sidecar error.
 func sidecarErr(err error) string {
 	switch {
-	case errors.Is(err, errSidecarTooLarge), errors.Is(err, metadata.ErrTooLarge):
+	case errors.Is(err, scanfw.ErrSidecarTooLarge), errors.Is(err, metadata.ErrTooLarge):
 		return "file exceeds the size cap"
 	case errors.Is(err, metadata.ErrNoMetadata):
 		return "no usable metadata"
@@ -235,15 +223,15 @@ var subtitleFormats = map[string]bool{"srt": true, "ass": true, "ssa": true, "vt
 // siblings are the other videos the subtitles could belong to (the videos of
 // the video's folder): a subtitle goes only to the video whose name matches
 // it most strongly, so "Movie.2.en.srt" belongs to "Movie.2", not "Movie".
-func subtitlesFor(video *File, siblings []*File, dirs ...*Dir) []library.SubtitleInput {
-	base := video.Base()
+func subtitlesFor(video *scanfw.File, siblings []*scanfw.File, dirs ...*scanfw.Dir) []library.SubtitleInput {
+	base := fileBase(video)
 	var out []library.SubtitleInput
 	for _, d := range dirs {
 		if d == nil {
 			continue
 		}
 	subs:
-		for _, f := range d.files(naming.ClassSubtitle) {
+		for _, f := range d.Of(classSubtitle) {
 			_, ext := naming.SplitExt(f.Name)
 			if !subtitleFormats[ext] {
 				continue
@@ -256,7 +244,7 @@ func subtitlesFor(video *File, siblings []*File, dirs ...*Dir) []library.Subtitl
 				if o == video {
 					continue
 				}
-				if _, st, ok := naming.MatchSubtitle(o.Base(), f.Name); ok && st > strength {
+				if _, st, ok := naming.MatchSubtitle(fileBase(o), f.Name); ok && st > strength {
 					continue subs
 				}
 			}
@@ -276,8 +264,8 @@ func isSubsName(name string) bool {
 }
 
 // subsDirs returns the "Subs", "Sub" or "Subtitles" children of d.
-func subsDirs(d *Dir) []*Dir {
-	var out []*Dir
+func subsDirs(d *scanfw.Dir) []*scanfw.Dir {
+	var out []*scanfw.Dir
 	for _, c := range d.Dirs {
 		if isSubsName(c.Name) {
 			out = append(out, c)
@@ -287,12 +275,12 @@ func subsDirs(d *Dir) []*Dir {
 }
 
 // withSubs is d followed by its subtitles folders.
-func withSubs(d *Dir) []*Dir { return append([]*Dir{d}, subsDirs(d)...) }
+func withSubs(d *scanfw.Dir) []*scanfw.Dir { return append([]*scanfw.Dir{d}, subsDirs(d)...) }
 
 // reportVideosIn reports every video at or below d with code; d is a folder
 // whose videos the classifier does not add.
-func reportVideosIn(rep reporter, d *Dir, code, format string) {
-	for _, f := range d.files(naming.ClassVideo) {
+func reportVideosIn(rep scanfw.Reporter, d *scanfw.Dir, code, format string) {
+	for _, f := range d.Of(classVideo) {
 		rep.Warn(code, f.Rel, "%s", format)
 	}
 	for _, c := range d.Dirs {
@@ -301,7 +289,7 @@ func reportVideosIn(rep reporter, d *Dir, code, format string) {
 }
 
 // addArt appends a local art candidate unless one of the kind is present.
-func (it *Item) addArt(kind string, f *File) {
+func (it *Item) addArt(kind string, f *scanfw.File) {
 	for _, a := range it.Art {
 		if a.Kind == kind {
 			return
@@ -350,7 +338,7 @@ func distinctVersions(files []*PlannedFile) {
 			continue
 		}
 		label := ""
-		for _, c := range []string{f.File.Base(), f.File.Name} {
+		for _, c := range []string{fileBase(f.File), f.File.Name} {
 			if !seen[key(c, f.Part)] {
 				label = c
 				break
@@ -368,8 +356,8 @@ func distinctVersions(files []*PlannedFile) {
 
 // fileTitle is a title for a file whose name gave none: its base name, else
 // its whole name. Never blank (the store refuses blank titles).
-func fileTitle(f *File) string {
-	if t := strings.TrimSpace(f.Base()); t != "" {
+func fileTitle(f *scanfw.File) string {
+	if t := strings.TrimSpace(fileBase(f)); t != "" {
 		return t
 	}
 	if t := strings.TrimSpace(f.Name); t != "" {

@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	scanfw "github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 )
 
 // flat renders a plan as sorted lines, one per item and file, for compact
@@ -70,7 +72,7 @@ func flat(items []*Item) []string {
 	return out
 }
 
-func codes(r *Report) []string {
+func codes(r *scanfw.Report) []string {
 	var out []string
 	for _, e := range r.Entries() {
 		out = append(out, e.Code+" "+e.RelPath)
@@ -100,7 +102,7 @@ func TestMoviesClassifier(t *testing.T) {
 	tests := []struct {
 		name   string
 		paths  []string
-		side   MapSidecars
+		side   scanfw.MapSidecars
 		want   []string
 		absent []string
 		report []string
@@ -151,19 +153,19 @@ func TestMoviesClassifier(t *testing.T) {
 		{
 			name:  "movie.nfo wins over the name",
 			paths: []string{"Bunny (2008)/Bunny (2008).mp4", "Bunny (2008)/movie.nfo"},
-			side:  MapSidecars{"Bunny (2008)/movie.nfo": `<movie><title>Big Buck Bunny</title><year>2008</year><plot>Rabbit.</plot><genre>Animation</genre><uniqueid type="imdb">tt1254207</uniqueid><actor><name>Big Buck</name><role>Bunny</role></actor></movie>`},
+			side:  scanfw.MapSidecars{"Bunny (2008)/movie.nfo": `<movie><title>Big Buck Bunny</title><year>2008</year><plot>Rabbit.</plot><genre>Animation</genre><uniqueid type="imdb">tt1254207</uniqueid><actor><name>Big Buck</name><role>Bunny</role></actor></movie>`},
 			want:  []string{`movie d:Bunny (2008) "Big Buck Bunny" y=2008`},
 		},
 		{
 			name:  "URL-only NFO gives ids, name gives title",
 			paths: []string{"Url Only (2015)/Url Only (2015).mp4", "Url Only (2015)/movie.nfo"},
-			side:  MapSidecars{"Url Only (2015)/movie.nfo": "https://www.themoviedb.org/movie/12345-url-only\n"},
+			side:  scanfw.MapSidecars{"Url Only (2015)/movie.nfo": "https://www.themoviedb.org/movie/12345-url-only\n"},
 			want:  []string{`movie d:Url Only (2015) "Url Only" y=2015`},
 		},
 		{
 			name:   "invalid NFO is reported",
 			paths:  []string{"Bad (2001)/Bad (2001).mkv", "Bad (2001)/movie.nfo"},
-			side:   MapSidecars{"Bad (2001)/movie.nfo": "just some words"},
+			side:   scanfw.MapSidecars{"Bad (2001)/movie.nfo": "just some words"},
 			want:   []string{`movie d:Bad (2001) "Bad" y=2001`},
 			report: []string{"nfo_invalid Bad (2001)/movie.nfo"},
 		},
@@ -186,7 +188,7 @@ func TestMoviesClassifier(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			rep := &Report{}
+			rep := &scanfw.Report{}
 			got := flat(ClassifyMovies(BuildTree(tc.paths...), tc.side, rep))
 			wantLines(t, got, tc.want...)
 			for _, a := range tc.absent {
@@ -198,8 +200,8 @@ func TestMoviesClassifier(t *testing.T) {
 }
 
 func TestMoviesNFOMetadata(t *testing.T) {
-	side := MapSidecars{"Bunny (2008)/movie.nfo": `<movie><title>Big Buck Bunny</title><year>2008</year><plot>Rabbit.</plot><genre>Animation</genre><genre>Comedy</genre><studio>Blender</studio><mpaa>G</mpaa><uniqueid type="imdb">tt1254207</uniqueid><actor><name>Big Buck</name><role>Bunny</role></actor><director>Sacha</director></movie>`}
-	items := ClassifyMovies(BuildTree("Bunny (2008)/Bunny (2008).mp4", "Bunny (2008)/movie.nfo"), side, &Report{})
+	side := scanfw.MapSidecars{"Bunny (2008)/movie.nfo": `<movie><title>Big Buck Bunny</title><year>2008</year><plot>Rabbit.</plot><genre>Animation</genre><genre>Comedy</genre><studio>Blender</studio><mpaa>G</mpaa><uniqueid type="imdb">tt1254207</uniqueid><actor><name>Big Buck</name><role>Bunny</role></actor><director>Sacha</director></movie>`}
+	items := ClassifyMovies(BuildTree("Bunny (2008)/Bunny (2008).mp4", "Bunny (2008)/movie.nfo"), side, &scanfw.Report{})
 	if len(items) != 1 {
 		t.Fatalf("items = %d", len(items))
 	}
@@ -223,7 +225,7 @@ func TestShowsClassifier(t *testing.T) {
 	tests := []struct {
 		name   string
 		paths  []string
-		side   MapSidecars
+		side   scanfw.MapSidecars
 		want   []string
 		absent []string
 		report []string
@@ -257,7 +259,7 @@ func TestShowsClassifier(t *testing.T) {
 		{
 			name:  "multi-episode NFO joins titles",
 			paths: []string{"Show/Season 01/Show - S01E03-E04 - Double.mkv", "Show/Season 01/Show - S01E03-E04 - Double.nfo"},
-			side: MapSidecars{"Show/Season 01/Show - S01E03-E04 - Double.nfo": `<episodedetails><title>Double (1)</title><season>1</season><episode>3</episode></episodedetails>
+			side: scanfw.MapSidecars{"Show/Season 01/Show - S01E03-E04 - Double.nfo": `<episodedetails><title>Double (1)</title><season>1</season><episode>3</episode></episodedetails>
 <episodedetails><title>Double (2)</title><season>1</season><episode>4</episode></episodedetails>`},
 			want: []string{`    episode s:Show/s1/e3 "Double (1) / Double (2)" s=1 i=3-4`},
 		},
@@ -310,13 +312,13 @@ func TestShowsClassifier(t *testing.T) {
 		{
 			name:  "tvshow.nfo",
 			paths: []string{"Test Show/tvshow.nfo", "Test Show/Test Show S01E01.mkv"},
-			side:  MapSidecars{"Test Show/tvshow.nfo": `<tvshow><title>The Test Show</title><year>2019</year><uniqueid type="tvdb">900001</uniqueid></tvshow>`},
+			side:  scanfw.MapSidecars{"Test Show/tvshow.nfo": `<tvshow><title>The Test Show</title><year>2019</year><uniqueid type="tvdb">900001</uniqueid></tvshow>`},
 			want:  []string{`series s:Test Show "The Test Show" y=2019`},
 		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			rep := &Report{}
+			rep := &scanfw.Report{}
 			got := flat(ClassifyShows(BuildTree(tc.paths...), tc.side, rep))
 			wantLines(t, got, tc.want...)
 			for _, a := range tc.absent {
@@ -335,7 +337,7 @@ func TestYouTubeClassifier(t *testing.T) {
 	tests := []struct {
 		name   string
 		paths  []string
-		side   MapSidecars
+		side   scanfw.MapSidecars
 		want   []string
 		absent []string
 		report []string
@@ -348,7 +350,7 @@ func TestYouTubeClassifier(t *testing.T) {
 		{
 			name:  "info.json wins over the name",
 			paths: []string{ch + "/20230115 - First [abcdefghijk].mkv", ch + "/20230115 - First [abcdefghijk].info.json"},
-			side:  MapSidecars{ch + "/20230115 - First [abcdefghijk].info.json": info("abcdefghijk", "First Video Title", "20230115")},
+			side:  scanfw.MapSidecars{ch + "/20230115 - First [abcdefghijk].info.json": info("abcdefghijk", "First Video Title", "20230115")},
 			want:  []string{`  video c:Chan [UCabcdefghijklmnopqrstuv]/v:abcdefghijk "First Video Title" y=2023 `},
 		},
 		{
@@ -379,7 +381,7 @@ func TestYouTubeClassifier(t *testing.T) {
 		{
 			name:  "channel-level info.json",
 			paths: []string{"Plain/Plain.info.json", "Plain/x [Zz9Yy8Xx7Ww].mkv"},
-			side:  MapSidecars{"Plain/Plain.info.json": `{"id":"UC0123456789ABCDEFGHIJ_-","_type":"playlist","title":"Plain - Videos","channel":"Plain Name","channel_id":"UC0123456789ABCDEFGHIJ_-","description":"Desc"}`},
+			side:  scanfw.MapSidecars{"Plain/Plain.info.json": `{"id":"UC0123456789ABCDEFGHIJ_-","_type":"playlist","title":"Plain - Videos","channel":"Plain Name","channel_id":"UC0123456789ABCDEFGHIJ_-","description":"Desc"}`},
 			want:  []string{`channel c:Plain "Plain Name" `},
 		},
 		{
@@ -390,7 +392,7 @@ func TestYouTubeClassifier(t *testing.T) {
 		{
 			name:   "invalid info.json is reported",
 			paths:  []string{"Chan/x [Zz9Yy8Xx7Ww].mkv", "Chan/x [Zz9Yy8Xx7Ww].info.json"},
-			side:   MapSidecars{"Chan/x [Zz9Yy8Xx7Ww].info.json": `{not json`},
+			side:   scanfw.MapSidecars{"Chan/x [Zz9Yy8Xx7Ww].info.json": `{not json`},
 			want:   []string{`  video c:Chan/v:Zz9Yy8Xx7Ww "x" `},
 			report: []string{"infojson_invalid Chan/x [Zz9Yy8Xx7Ww].info.json"},
 		},
@@ -408,7 +410,7 @@ func TestYouTubeClassifier(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			rep := &Report{}
+			rep := &scanfw.Report{}
 			got := flat(ClassifyYouTube(BuildTree(tc.paths...), tc.side, rep))
 			for i := range got {
 				got[i] += " "
@@ -428,8 +430,8 @@ func TestYouTubeClassifier(t *testing.T) {
 }
 
 func TestYouTubeInfoMetadata(t *testing.T) {
-	side := MapSidecars{"C/v [abcdefghiJK].info.json": `{"id":"abcdefghiJK","title":"T","upload_date":"20230115","description":"D","channel":"Chan","extractor_key":"Youtube","categories":["Science"],"tags":["a","b","science"]}`}
-	items := ClassifyYouTube(BuildTree("C/v [abcdefghiJK].mkv", "C/v [abcdefghiJK].info.json"), side, &Report{})
+	side := scanfw.MapSidecars{"C/v [abcdefghiJK].info.json": `{"id":"abcdefghiJK","title":"T","upload_date":"20230115","description":"D","channel":"Chan","extractor_key":"Youtube","categories":["Science"],"tags":["a","b","science"]}`}
+	items := ClassifyYouTube(BuildTree("C/v [abcdefghiJK].mkv", "C/v [abcdefghiJK].info.json"), side, &scanfw.Report{})
 	v := items[0].Children[0]
 	if v.Meta.Premiered != "2023-01-15" || v.Meta.Overview != "D" || v.Meta.ExternalIDs["youtube"] != "abcdefghiJK" {
 		t.Errorf("meta = %+v", v.Meta)
@@ -440,8 +442,8 @@ func TestYouTubeInfoMetadata(t *testing.T) {
 }
 
 func TestMergeItems(t *testing.T) {
-	a := ClassifyShows(BuildTree("Show/Season 1/Show S01E01.mkv"), nil, &Report{})
-	b := ClassifyShows(BuildTree("Show/Season 1/Show S01E02.mkv", "Show/Season 2/Show S02E01.mkv"), nil, &Report{})
+	a := ClassifyShows(BuildTree("Show/Season 1/Show S01E01.mkv"), nil, &scanfw.Report{})
+	b := ClassifyShows(BuildTree("Show/Season 1/Show S01E02.mkv", "Show/Season 2/Show S02E01.mkv"), nil, &scanfw.Report{})
 	got := flat(mergeItems(a, b))
 	wantLines(t, got, `series s:Show "Show"`, `    episode s:Show/s1/e1 "Episode 1" s=1 i=1`, `    episode s:Show/s1/e2 "Episode 2" s=1 i=2`, `  season s:Show/season:2 "Season 2" i=2`)
 	n := 0
@@ -452,27 +454,6 @@ func TestMergeItems(t *testing.T) {
 	}
 	if n != 1 {
 		t.Errorf("season 1 appears %d times:\n%s", n, strings.Join(got, "\n"))
-	}
-}
-
-// TestReportCap: the cap is reserved per severity (decision 17), with a
-// share of each kept for the probe and artwork phases.
-func TestReportCap(t *testing.T) {
-	r := &Report{}
-	for i := range maxReportEntries + 10 {
-		r.Info("x", fmt.Sprint(i), "m")
-	}
-	early := reportCap(sevInfo, false)
-	e := r.Entries()
-	if len(e) != early+1 || e[len(e)-1].Code != CodeTruncated {
-		t.Fatalf("entries = %d, last %+v", len(e), e[len(e)-1])
-	}
-	r.Error("e", "x", "an error still lands")
-	r.lateEntries()
-	r.Info("late", "x", "a late info still lands")
-	e = r.Entries()
-	if e[len(e)-2].Code != "e" || e[len(e)-1].Code != "late" {
-		t.Fatalf("last entries %+v", e[len(e)-2:])
 	}
 }
 

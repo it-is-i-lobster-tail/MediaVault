@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api/apigen"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/events"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
@@ -40,7 +41,7 @@ func (s *Server) wireEvents() {
 			DownloadID: e.DownloadID, DeviceID: e.DeviceID, State: apigen.DownloadState(e.State),
 		})
 	})
-	s.d.Library.OnScanFinished(func(sc library.Scan) {
+	s.d.Library.OnScanFinished(func(sc scan.Scan) {
 		if !sc.Changed() {
 			return
 		}

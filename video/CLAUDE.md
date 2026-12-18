@@ -226,7 +226,10 @@ internal/
   (worker and mediaworker live in ../media: media/worker, media/mediaworker)
   worker/        the MediaVault<->worker protocol types and the HTTP client
   mediaworker/   the worker's server side: ffprobe/ffmpeg invocations, HLS jobs
-  scan/          the scan framework and the movie, show and YouTube classifiers
+  scan/          the movie, show and YouTube classifiers of the shared scan
+                 framework (../shared/scan: walk through a Source, diff,
+                 safety brakes, mode step, report, runner), with probes,
+                 keyframe indexes and artwork
   playback/      play sessions, the playback decision, signed URLs, segment
                  plans and playlists, keyframe and subtitle caches, progress
   playback/playbacktest/  in-process fake media worker for playback and api
@@ -252,8 +255,9 @@ clients/swift/   Swift package generated from the spec (CI build check)
 Dependency direction: `api` -> `auth`, `library`, `scan`, `playback`,
 `events`; `auth` -> `passkey`, `mail` (only `mail.ValidAddress`; sending
 goes through an interface that `cmd/mediavault-video` fills with `mail`);
-`playback` -> `auth`, `library`, `worker`; `scan` -> `library`,
-`naming`, `metadata`, `worker`; `watch` -> `library`, `scan`, `naming`;
+`playback` -> `auth`, `library`, `worker`; `scan` -> `shared/scan`,
+`library`, `naming`, `metadata`, `worker`; `watch` -> `library`,
+`shared/scan`, `naming`; `library` -> `shared/scan` (its scan types);
 `mediaworker` -> `worker`; `ctl` -> `api/apigen`, `passkey/passkeytest`; everything ->
 `db`/`config` as needed. `naming`, `metadata` and `events` import nothing
 from MediaVault. `cmd/mediavault-video` wires the hooks (auth and scan to events and
@@ -433,7 +437,7 @@ groups put their own text in the container title. A name written
 unless they are most of it or include a resolution.
 
 **Watching and scheduled scans.** `internal/watch` starts scans through
-`scan.Service.StartWith`, the admin route's entry point, recording the
+`shared/scan`'s `Service.StartWith`, the admin route's entry point, recording the
 trigger (`scans.triggered_by`; API `trigger`: `manual`, `watch`,
 `schedule`): the safety brakes apply unchanged, it never forces, its
 deletions wait for the missing grace (see Scanning), and the scan's end

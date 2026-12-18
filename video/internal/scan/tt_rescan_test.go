@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	scanfw "github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 )
 
@@ -117,7 +118,7 @@ func (m *movieEnv) extraIDs() map[string]string {
 
 // keepsAll rescans and checks every movie kept its id and watch state; a
 // title in renames is expected to show up under its new title.
-func (m *movieEnv) keepsAll(what string, renames map[string]string) library.Scan {
+func (m *movieEnv) keepsAll(what string, renames map[string]string) scanfw.Scan {
 	m.t.Helper()
 	before := map[string]string{}
 	for k, v := range m.ids {
@@ -162,7 +163,7 @@ func TestRescanMovieIdentity(t *testing.T) {
 		name   string
 		mutate func(m *movieEnv)
 		want   map[string]string
-		check  func(t *testing.T, m *movieEnv, sc library.Scan)
+		check  func(t *testing.T, m *movieEnv, sc scanfw.Scan)
 	}
 	tests := []tc{
 		{name: "rename the file", mutate: func(m *movieEnv) {
@@ -183,18 +184,18 @@ func TestRescanMovieIdentity(t *testing.T) {
 		}},
 		{name: "add a second version", mutate: func(m *movieEnv) {
 			m.put("films/Action/Heat (1995)/Heat (1995) - 4K.mkv", "heat in 4k, much longer")
-		}, check: func(t *testing.T, m *movieEnv, sc library.Scan) {
+		}, check: func(t *testing.T, m *movieEnv, sc scanfw.Scan) {
 			if n := m.num(`SELECT count(*) FROM media_files WHERE item_id=?`, m.ids["Heat (1995)"]); n != 2 {
 				t.Errorf("heat files = %d, want 2", n)
 			}
 			if sc.FilesAdded != 1 || sc.ItemsAdded != 0 {
-				t.Errorf("counters %+v", sc.ScanCounters)
+				t.Errorf("counters %+v", sc.Counters)
 			}
 		}},
 		{name: "replace a file with a better copy in place", mutate: func(m *movieEnv) {
 			m.put("films/Drama/Alien (1979)/Alien (1979).mkv", "a much better alien rip with more bytes")
 			m.touch("films/Drama/Alien (1979)/Alien (1979).mkv", time.Now().Add(time.Hour))
-		}, check: func(t *testing.T, m *movieEnv, sc library.Scan) {
+		}, check: func(t *testing.T, m *movieEnv, sc scanfw.Scan) {
 			if sc.FilesChanged != 1 {
 				t.Errorf("files changed = %d", sc.FilesChanged)
 			}
@@ -208,7 +209,7 @@ func TestRescanMovieIdentity(t *testing.T) {
 		{name: "replace a file by rename-over (new inode)", mutate: func(m *movieEnv) {
 			m.put("films/Drama/Alien (1979)/tmp.part", "replacement with new inode")
 			m.mv("films/Drama/Alien (1979)/tmp.part", "films/Drama/Alien (1979)/Alien (1979).mkv")
-		}, check: func(t *testing.T, m *movieEnv, sc library.Scan) {
+		}, check: func(t *testing.T, m *movieEnv, sc scanfw.Scan) {
 			if got := len(m.w.probed()) - m.p0; got != 1 {
 				t.Errorf("re-probes = %d, want 1 (%v)", got, m.w.probed()[m.p0:])
 			}
@@ -246,7 +247,7 @@ func TestRescanMovieIdentity(t *testing.T) {
 			}
 			m.integrity("with NFO")
 			m.rm("films/Action/Heat (1995)/movie.nfo")
-		}, check: func(t *testing.T, m *movieEnv, sc library.Scan) {
+		}, check: func(t *testing.T, m *movieEnv, sc scanfw.Scan) {
 			if got := m.str(`SELECT title FROM items WHERE id=?`, m.ids["Heat (1995)"]); got != "Heat" {
 				t.Errorf("title after removing the NFO = %q, want the name-based one", got)
 			}
@@ -256,7 +257,7 @@ func TestRescanMovieIdentity(t *testing.T) {
 		}},
 		{name: "invalid NFO added", mutate: func(m *movieEnv) {
 			m.put("films/Action/Heat (1995)/movie.nfo", "not xml at all")
-		}, check: func(t *testing.T, m *movieEnv, sc library.Scan) {
+		}, check: func(t *testing.T, m *movieEnv, sc scanfw.Scan) {
 			if !ttReportHas(m.entries(sc.ID), CodeNFOInvalid, "films/Action/Heat (1995)/movie.nfo") {
 				t.Errorf("no nfo_invalid entry")
 			}
@@ -267,7 +268,7 @@ func TestRescanMovieIdentity(t *testing.T) {
 			m.scan(m.lib.ID)
 			m.integrity("poster replaced")
 			m.rm("films/Action/Heat (1995)/poster.jpg")
-		}, check: func(t *testing.T, m *movieEnv, sc library.Scan) {
+		}, check: func(t *testing.T, m *movieEnv, sc scanfw.Scan) {
 			if got := m.str(`SELECT source FROM artwork WHERE item_id=? AND kind='poster'`, m.ids["Heat (1995)"]); got != "" {
 				t.Errorf("poster row %q survived the removal of poster.jpg", got)
 			}
@@ -330,7 +331,7 @@ func TestRescanVanishedFiles(t *testing.T) {
 
 	sc := m.scan(m.lib.ID)
 	if sc.FilesRemoved != 0 {
-		t.Errorf("a file missing for the first time was removed: %+v", sc.ScanCounters)
+		t.Errorf("a file missing for the first time was removed: %+v", sc.Counters)
 	}
 	if m.str(`SELECT missing_since FROM media_files WHERE rel_path=?`, rel) == "" {
 		t.Errorf("file not marked missing after the first scan")
@@ -351,10 +352,10 @@ func TestRescanVanishedFiles(t *testing.T) {
 	}
 	m.wantWatched(m.user, heat, int64(1000+len("Heat (1995)")), "restored")
 	if sc.FilesRemoved != 0 || sc.ItemsRemoved != 0 {
-		t.Errorf("counters %+v", sc.ScanCounters)
+		t.Errorf("counters %+v", sc.Counters)
 	}
 	if sc.FilesAdded != 0 {
-		t.Errorf("a restored file counted as added: %+v", sc.ScanCounters)
+		t.Errorf("a restored file counted as added: %+v", sc.Counters)
 	}
 	// And it must not be removed by the scan after the restore.
 	m.scan(m.lib.ID)
@@ -371,7 +372,7 @@ func TestRescanVanishedFiles(t *testing.T) {
 	m.scan(m.lib.ID)
 	sc = m.scan(m.lib.ID)
 	if sc.FilesRemoved != 3 { // the movie and its two extras
-		t.Errorf("counters after second scan: %+v", sc.ScanCounters)
+		t.Errorf("counters after second scan: %+v", sc.Counters)
 	}
 	if m.num(`SELECT count(*) FROM items WHERE id=?`, heat) != 0 || m.num(`SELECT count(*) FROM user_data WHERE item_id=?`, heat) != 0 {
 		t.Errorf("heat or its user data still present")
@@ -404,10 +405,10 @@ func TestRescanUnmountedFolderKeepsLibrary(t *testing.T) {
 	if n := m.num(`SELECT count(*) FROM media_files WHERE missing_since IS NOT NULL`); n != 0 {
 		t.Errorf("%d files marked missing", n)
 	}
-	if !ttReportHas(m.entries(sc.ID), CodeFolderUnavailable, "films") {
+	if !ttReportHas(m.entries(sc.ID), scanfw.CodeFolderUnavailable, "films") {
 		t.Errorf("no folder_unavailable entry:\n%s", ttCodes(m.entries(sc.ID)))
 	}
-	if sc.State != library.ScanDone || sc.Error == "" {
+	if sc.State != scanfw.Done || sc.Error == "" {
 		t.Errorf("scan %s %q, want done with the problem as its error", sc.State, sc.Error)
 	}
 }
@@ -433,7 +434,7 @@ func TestRescanIdempotent(t *testing.T) {
 		t.Errorf("rescan made %d image requests", got)
 	}
 	if sc.FilesAdded != 0 || sc.FilesChanged != 0 || sc.FilesRemoved != 0 || sc.ItemsAdded != 0 || sc.ItemsRemoved != 0 {
-		t.Errorf("rescan counters %+v", sc.ScanCounters)
+		t.Errorf("rescan counters %+v", sc.Counters)
 	}
 	if sc.FilesSeen != 4 {
 		t.Errorf("files seen = %d, want 4", sc.FilesSeen)
@@ -790,7 +791,7 @@ func TestRescanEmptyContainersPruned(t *testing.T) {
 // them (and the items left empty).
 func TestRescanMassMissingNeedsForce(t *testing.T) {
 	e := ttNew(t)
-	const n = massMissingMin + 1
+	const n = 20 + 1 // the framework's mass_missing floor, plus one
 	for i := range n {
 		title := fmt.Sprintf("Film %02d (%d)", i, 1960+i)
 		e.put("films/"+title+"/"+title+".mkv", title)
@@ -807,7 +808,7 @@ func TestRescanMassMissingNeedsForce(t *testing.T) {
 
 	for pass := 1; pass <= 2; pass++ {
 		sc := e.scan(lib.ID)
-		if !ttReportHas(e.entries(sc.ID), CodeMassMissing, "films") {
+		if !ttReportHas(e.entries(sc.ID), scanfw.CodeMassMissing, "films") {
 			t.Errorf("pass %d: no mass_missing entry:\n%s", pass, ttCodes(e.entries(sc.ID)))
 		}
 		if got := e.num(`SELECT count(*) FROM media_files WHERE missing_since IS NOT NULL`); got != n {
@@ -821,15 +822,15 @@ func TestRescanMassMissingNeedsForce(t *testing.T) {
 		}
 	}
 
-	sc, err := e.svc.StartWith(context.Background(), lib.ID, StartOptions{Force: true})
+	sc, err := e.svc.StartWith(context.Background(), lib.ID, scanfw.StartOptions{Force: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	sc = e.waitScan(sc.ID)
-	if sc.State != library.ScanDone {
+	if sc.State != scanfw.Done {
 		t.Fatalf("forced scan %s: %s", sc.State, sc.Error)
 	}
-	if ttReportHas(e.entries(sc.ID), CodeMassMissing, "films") {
+	if ttReportHas(e.entries(sc.ID), scanfw.CodeMassMissing, "films") {
 		t.Errorf("forced scan still reports mass_missing")
 	}
 	if sc.FilesRemoved != n {
