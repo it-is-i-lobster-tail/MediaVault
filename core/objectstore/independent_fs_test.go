@@ -296,15 +296,15 @@ func snapshot(t *testing.T, dir string) []string {
 func TestIndependentFSModesUnderUmasks(t *testing.T) {
 	for _, um := range []int{0o000, 0o077, 0o277} {
 		t.Run(fmt.Sprintf("umask%04o", um), func(t *testing.T) {
+			// The temporary parent is made before the umask changes: the
+			// testing package makes its own directories under the same mask.
+			parent := t.TempDir()
+			dir := filepath.Join(parent, "store")
 			old := syscall.Umask(um)
 			defer syscall.Umask(old)
-			dir := filepath.Join(t.TempDir(), "x", "store")
 			s, err := NewFS(dir)
 			if err != nil {
-				if um == 0o277 {
-					t.Skipf("umask 277 leaves no write bit: %v", err)
-				}
-				t.Fatal(err)
+				t.Fatalf("NewFS under umask %04o: %v (the store sets its modes explicitly)", um, err)
 			}
 			defer s.Close()
 			put(t, s, "p/q/r/obj", "hello")
@@ -515,4 +515,23 @@ func TestIndependentFSOpensExistingDirectoryAs0700(t *testing.T) {
 	_ = s
 	info, _ := os.Stat(dir)
 	t.Logf("pre-existing directory mode after NewFS: %v", info.Mode().Perm())
+}
+
+// A store directory whose parents do not exist is made with MkdirAll, which
+// gives the parents the process's umask: under umask 0277 they have no write
+// bit, so an ordinary user cannot create the store inside them. The
+// designed answer is an error; root ignores permissions and succeeds.
+func TestIndependentFSMissingParentsUnderStrictUmask(t *testing.T) {
+	base := t.TempDir()
+	old := syscall.Umask(0o277)
+	defer syscall.Umask(old)
+	s, err := NewFS(filepath.Join(base, "x", "store"))
+	if err == nil {
+		s.Close()
+	}
+	if root := os.Geteuid() == 0; root && err != nil {
+		t.Errorf("as root: %v", err)
+	} else if !root && err == nil {
+		t.Errorf("an ordinary user made a store inside a directory without a write bit")
+	}
 }
