@@ -102,6 +102,10 @@ commands:
   keys init --out PATH       write a new key file (for MEDIAVAULT_KEY_FILE) at PATH,
                             mode 0600, never over an existing file; prints the
                             path and the root key id
+  keys rotate-root [--batch N]
+                            rewrap every library key under the key file's first
+                            root line; prints counts; run it with the server
+                            stopped (see core/vault/README.md)
   version                   print the version
   healthcheck               exit 0 if the server on MEDIAVAULT_LISTEN answers /api/v1/healthz
 

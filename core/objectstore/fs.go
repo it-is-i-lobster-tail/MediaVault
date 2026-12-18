@@ -23,7 +23,8 @@ const tmpDir = ".tmp"
 // files 0600 whatever the umask. One process owns a directory: opening it
 // discards the Puts another left unfinished.
 type FS struct {
-	root *os.Root
+	root  *os.Root
+	ready *readiness
 }
 
 var _ Store = (*FS)(nil)
@@ -52,7 +53,7 @@ func NewFS(dir string) (*FS, error) {
 		root.Close()
 		return nil, err
 	}
-	return &FS{root: root}, nil
+	return &FS{root: root, ready: &readiness{}}, nil
 }
 
 // Close releases the directory.

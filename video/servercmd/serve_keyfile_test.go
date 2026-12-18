@@ -53,6 +53,7 @@ func TestServeRefusesBadKeyFiles(t *testing.T) {
 	for name, path := range cases {
 		out, errOut, code := runCmd(map[string]string{
 			"MEDIAVAULT_DATA_DIR": data, "MEDIAVAULT_MEDIA_ROOTS": "m=" + media, "MEDIAVAULT_KEY_FILE": path,
+			"MEDIAVAULT_STORE": "fs", "MEDIAVAULT_STORE_DIR": t.TempDir(),
 		}, "serve")
 		lines := strings.Split(strings.TrimSpace(errOut), "\n")
 		if code != 2 || len(lines) != 1 || !strings.Contains(lines[0], "MEDIAVAULT_KEY_FILE") || out != "" {

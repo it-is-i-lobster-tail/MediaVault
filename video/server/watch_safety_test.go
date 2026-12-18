@@ -46,6 +46,8 @@ func TestWatchNeverDestroysAnUnmountedLibrary(t *testing.T) {
 	cfg, err := config.LoadServer(func(k string) string {
 		return map[string]string{
 			"MEDIAVAULT_DATA_DIR":                  data,
+			"MEDIAVAULT_STORE":                     "fs",
+			"MEDIAVAULT_STORE_DIR":                 t.TempDir(),
 			"MEDIAVAULT_MEDIA_ROOTS":               "m=" + media,
 			"MEDIAVAULT_VIDEO_WATCH":               "poll",
 			"MEDIAVAULT_VIDEO_WATCH_POLL_INTERVAL": "1s",

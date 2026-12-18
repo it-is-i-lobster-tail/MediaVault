@@ -413,6 +413,7 @@ and the chart's own checks fail the render with a message naming the value):
 | `server.image`, `worker.image` | `ghcr.io/it-is-i-lobster-tail/mediavault` and `.../mediavault-media`, tag = appVersion | `repository`, `tag`, `digest` (`sha256:...`; used instead of the tag when set), `pullPolicy`. `imagePullSecrets` applies to both. |
 | `server.publicURL` | none | `MEDIAVAULT_PUBLIC_URL`; required with an issuer. Passkeys need it with https and a host name (an IP address renders, but the server then turns passkeys off). |
 | `server.oidc.*` | none | `issuer`, `clientID`, `clientSecret.existingSecret`/`key`, `scopes`, `redirects`, `adminGroup`, `groupsClaim`, `autoProvision`. |
+| object store | `fs` at `/data/store` | The chart runs `MEDIAVAULT_STORE=fs` on the data claim, beside the data directory; S3 is not wired in the chart yet. |
 | `server.keyFile.existingSecret` | none (required) | The key file (`MEDIAVAULT_KEY_FILE`, made by `mediavault keys init`) from a Secret; every server secret is derived from it. |
 | `server.caBundle.configMap` | none | Extra CA certificates (PEM) for outbound TLS, e.g. a private issuer's or the database's. |
 | `server.hostAliases` | none | Extra `/etc/hosts` entries (`ip`, `hostnames`) for the server, for an issuer or database the cluster's DNS does not know. |
@@ -646,6 +647,10 @@ the file named by its `_FILE` variable.
 | `MEDIAVAULT_OIDC_GROUPS_CLAIM` | `groups` | ID token claim holding the groups. |
 | `MEDIAVAULT_OIDC_AUTO_PROVISION` | `true` | Create a user (with no library access) on first sign-in. |
 | `MEDIAVAULT_KEY_FILE` | none (required by `serve`) | The key file `mediavault keys init --out PATH` writes, outside the data directory and every media root, mode 0640 or tighter. Every server secret is derived from its server line: the HMAC key of email and pairing codes, the key that signs play and download URLs, and the key of sync cursors; its root keys wrap the library keys. Another server line voids outstanding codes, URLs and cursors. |
+| `MEDIAVAULT_STORE` | none (required by `serve`) | The object store: `fs` (a directory) or `s3` (a bucket, e.g. Garage's). At start-up the server puts, reads and deletes a canary object under `health/` and writes `health/ready`, which the readiness check heads; on S3 it also sets the bucket's lifecycle rule that drops multipart uploads unfinished after a day (replacing any other rule). A failure stops start-up with one line naming the setting at fault. |
+| `MEDIAVAULT_STORE_DIR` | none | With `fs`: an absolute path, not writable by group or others, neither the data directory nor inside it; made 0700 if missing. |
+| `MEDIAVAULT_S3_ENDPOINT`, `MEDIAVAULT_S3_REGION`, `MEDIAVAULT_S3_BUCKET` | none | With `s3`: the store's http(s) base URL (no credentials or query; plain http is fine on a private network, since only ciphertext crosses it and SigV4 never sends the secret), its region (Garage's `s3_region`), and the bucket, addressed path-style. Neither the endpoint nor the bucket is logged. SigV4 needs the clocks within 15 minutes: a refused clock is logged with the skew read from the store's `Date`. |
+| `MEDIAVAULT_S3_ACCESS_KEY_FILE`, `MEDIAVAULT_S3_SECRET_KEY_FILE` | none | With `s3`: files holding the access key id and the secret key. |
 | `MEDIAVAULT_TRUSTED_PROXIES` | none | Addresses or CIDR prefixes (at least /8 IPv4, /16 IPv6) whose `X-Forwarded-For` is honoured. |
 | `MEDIAVAULT_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. |
 | `MEDIAVAULT_LOG_FORMAT` | `json` | `json` or `text`. |

@@ -12,6 +12,7 @@ type S3 struct {
 	c      *Client
 	bucket string
 	prefix string
+	ready  *readiness
 }
 
 var _ Store = (*S3)(nil)
@@ -25,7 +26,7 @@ func NewS3(c *Client, bucket, prefix string) (*S3, error) {
 	if prefix != "" && (!strings.HasSuffix(prefix, "/") || !validPrefix(prefix)) {
 		return nil, ErrInvalidKey
 	}
-	return &S3{c: c, bucket: bucket, prefix: prefix}, nil
+	return &S3{c: c, bucket: bucket, prefix: prefix, ready: &readiness{}}, nil
 }
 
 // Put streams r to the store (see Client.PutStream).

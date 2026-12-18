@@ -1,0 +1,191 @@
+package objectstore
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+)
+
+func newFakeS3Store(t *testing.T, c *Client, bucket string) *S3 {
+	t.Helper()
+	s, err := NewS3(c, bucket, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// TestCheckLeavesOnlyReadyKey: the canary is gone after the check, and
+// ReadyKey is what remains, on both adapters.
+func TestCheckLeavesOnlyReadyKey(t *testing.T) {
+	ctx := context.Background()
+	fs, err := NewFS(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fs.Close()
+	f := newFakeS3(t)
+	for name, s := range map[string]Backend{"fs": fs, "s3": newFakeS3Store(t, f.client(t), fakeBucket)} {
+		if err := s.Ready(ctx); err == nil {
+			t.Fatalf("%s: ready before the check", name)
+		}
+		if err := Check(ctx, s); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		entries, _, err := s.List(ctx, "health/", "", 0)
+		if err != nil || len(entries) != 1 || entries[0].Key != ReadyKey {
+			t.Fatalf("%s: health/ holds %v (%v)", name, entries, err)
+		}
+	}
+}
+
+func TestSetAbortIncompleteUploads(t *testing.T) {
+	f := newFakeS3(t)
+	s := newFakeS3Store(t, f.client(t), fakeBucket)
+	if err := s.SetAbortIncompleteUploads(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if b := string(f.lifecycle); !strings.Contains(b, "<AbortIncompleteMultipartUpload><DaysAfterInitiation>1</DaysAfterInitiation>") {
+		t.Fatalf("lifecycle %q", b)
+	}
+}
+
+// TestCheckFaults: each wrong setting fails the check with the fault
+// that names it.
+func TestCheckFaults(t *testing.T) {
+	ctx := context.Background()
+	f := newFakeS3(t)
+	client := func(access, secret, region string) *Client {
+		c, err := New(Config{Endpoint: f.srv.URL, Region: region, AccessKey: testSecret(access), SecretKey: testSecret(secret), RequestTimeout: 2 * time.Second})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.retry.base, c.retry.max = time.Millisecond, 5*time.Millisecond
+		return c
+	}
+	dead := newFakeS3(t)
+	dead.srv.Close()
+	deadClient, err := New(Config{Endpoint: dead.srv.URL, Region: fakeRegion, AccessKey: testSecret(fakeAccessKey), SecretKey: testSecret(fakeSecretKey), RequestTimeout: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadClient.retry.base, deadClient.retry.max = time.Millisecond, 5*time.Millisecond
+	cases := []struct {
+		name string
+		s    *S3
+		want Fault
+		code string
+	}{
+		{"wrong secret", newFakeS3Store(t, client(fakeAccessKey, "wrong-secret", fakeRegion), fakeBucket), FaultSecretKey, "SignatureDoesNotMatch"},
+		{"unknown access key", newFakeS3Store(t, client("GKnobody", fakeSecretKey, fakeRegion), fakeBucket), FaultAccessKey, "InvalidAccessKeyId"},
+		{"unknown bucket", newFakeS3Store(t, client(fakeAccessKey, fakeSecretKey, fakeRegion), "no-such-bucket"), FaultBucket, "NoSuchBucket"},
+		{"store down", newFakeS3Store(t, deadClient, fakeBucket), FaultEndpoint, ""},
+	}
+	for _, c := range cases {
+		err := Check(ctx, c.s)
+		if err == nil {
+			t.Fatalf("%s: the check passed", c.name)
+		}
+		if got, code := FaultOf(err); got != c.want || code != c.code {
+			t.Fatalf("%s: fault %d %q, want %d %q (%v)", c.name, got, code, c.want, c.code, err)
+		}
+		if strings.Contains(Cause(err), "health/") {
+			t.Fatalf("%s: the cause names the key: %v", c.name, Cause(err))
+		}
+	}
+}
+
+// TestCheckClockSkew: a store that finds the request's time too far from
+// its own is FaultClock, and its Date says by how much.
+func TestCheckClockSkew(t *testing.T) {
+	f := newFakeS3(t)
+	c, err := New(Config{Endpoint: f.srv.URL, Region: fakeRegion, AccessKey: testSecret(fakeAccessKey), SecretKey: testSecret(fakeSecretKey),
+		Now: func() time.Time { return time.Now().Add(-time.Hour) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = Check(context.Background(), newFakeS3Store(t, c, fakeBucket))
+	if got, _ := FaultOf(err); got != FaultClock {
+		t.Fatalf("fault %d (%v)", got, err)
+	}
+	skew, ok := ClockSkew(err, time.Now().Add(-time.Hour))
+	if !ok || skew > -59*time.Minute || skew < -61*time.Minute {
+		t.Fatalf("skew %v %t", skew, ok)
+	}
+}
+
+// TestReadyFollowsTheStore: Ready fails within a few seconds of the store
+// going away and passes again once it is back.
+func TestReadyFollowsTheStore(t *testing.T) {
+	ctx := context.Background()
+	f := newFakeS3(t)
+	s := newFakeS3Store(t, f.client(t), fakeBucket)
+	if err := Check(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Ready(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// A cached answer costs no request.
+	f.mu.Lock()
+	before := f.requests
+	f.mu.Unlock()
+	if err := s.Ready(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	if f.requests != before {
+		t.Fatalf("a second Ready within the cache sent %d requests", f.requests-before)
+	}
+	f.mu.Unlock()
+
+	f.setHook(func(w http.ResponseWriter, r *http.Request, _ []byte) bool {
+		s3Error(w, http.StatusServiceUnavailable, "ServiceUnavailable", "down")
+		return true
+	})
+	waitReady(t, s, false)
+	f.setHook(nil)
+	waitReady(t, s, true)
+}
+
+func waitReady(t *testing.T, s Backend, want bool) {
+	t.Helper()
+	start := time.Now()
+	for {
+		err := s.Ready(context.Background())
+		if (err == nil) == want {
+			if el := time.Since(start); el > 5*time.Second {
+				t.Fatalf("Ready took %v to become %t", el, want)
+			}
+			return
+		}
+		if time.Since(start) > 10*time.Second {
+			t.Fatalf("Ready still %v", err)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// TestReadyWithoutReadyKey: a bucket that lost its objects is not ready,
+// even though it answers.
+func TestReadyWithoutReadyKey(t *testing.T) {
+	ctx := context.Background()
+	fs, err := NewFS(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fs.Close()
+	if err := Check(ctx, fs); err != nil {
+		t.Fatal(err)
+	}
+	if err := fs.Delete(ctx, ReadyKey); err != nil {
+		t.Fatal(err)
+	}
+	fs.ready.at = time.Time{}
+	if err := fs.Ready(ctx); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("Ready without %s: %v", ReadyKey, err)
+	}
+}

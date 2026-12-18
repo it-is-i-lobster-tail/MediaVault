@@ -44,6 +44,7 @@ frontdoor | grep tls_refused` says what a refused client offered).
 | What | Setting | Belongs on |
 | --- | --- | --- |
 | Data: the database (with SQLite), artwork, subtitle caches | `MEDIAVAULT_DATA_DIR` (default: the Docker volume `data`) | fast storage (NVMe) |
+| Object store: encrypted objects and the library keys' copies (`MEDIAVAULT_STORE=fs`) | `MEDIAVAULT_STORE_DIR` (default: the Docker volume `store`) | the large disks; back it up with the database |
 | Worker scratch: transcoding segments, emptied at every start | `MEDIAVAULT_SCRATCH_DIR` (default: the Docker volume `scratch`) | fast storage |
 | Media, read-only | `MEDIAVAULT_MEDIA_DIR` | the large disks |
 

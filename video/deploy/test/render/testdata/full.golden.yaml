@@ -223,6 +223,8 @@ metadata:
 data:
   MEDIAVAULT_LISTEN: ":8080"
   MEDIAVAULT_DATA_DIR: "/data/mediavault"
+  MEDIAVAULT_STORE: "fs"
+  MEDIAVAULT_STORE_DIR: "/data/store"
   MEDIAVAULT_DATABASE: "sqlite"
   MEDIAVAULT_POSTGRES_URL_FILE: ""
   MEDIAVAULT_POSTGRES_PQC: ""
@@ -593,7 +595,7 @@ spec:
         team: media
         tier: app
       annotations:
-        checksum/config: e81d62b9fd9da266e2a627ecf8bab8422ab444d9c780222901e383e65b750d77
+        checksum/config: 4e348a8b54f59527e97f9fa405a6bd64143cd2726e00510fa628eb7e48e5ceaf
         mediavault/rollout-token: "2026-12-13"
         example.com/owner: media
     spec:

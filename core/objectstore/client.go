@@ -159,6 +159,9 @@ type Error struct {
 	// missing marks an answer that says the key or upload does not exist
 	// (see readError); only such an Error matches ErrNotFound.
 	missing bool
+	// date is the answer's Date header, zero when absent: the store's
+	// clock, for telling an operator how far theirs is off.
+	date time.Time
 }
 
 const (
@@ -223,8 +226,11 @@ func Retryable(err error) bool {
 
 var bucketRE = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
 
+// ValidBucket reports whether name is a bucket name the client accepts.
+func ValidBucket(name string) bool { return bucketRE.MatchString(name) }
+
 func checkBucket(bucket string) error {
-	if !bucketRE.MatchString(bucket) {
+	if !ValidBucket(bucket) {
 		return fmt.Errorf("objectstore: bad bucket name %q", bucket)
 	}
 	return nil
@@ -486,6 +492,9 @@ func (b *downloadBody) Close() error {
 // answers: whether the answer means a missing key depends on the call.
 func (c *Client) readError(resp *http.Response, r request) error {
 	e := &Error{Status: resp.StatusCode, Code: http.StatusText(resp.StatusCode)}
+	if d, err := http.ParseTime(resp.Header.Get("Date")); err == nil {
+		e.date = d
+	}
 	var x struct {
 		Code      string
 		Message   string

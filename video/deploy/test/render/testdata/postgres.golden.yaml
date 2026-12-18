@@ -194,6 +194,8 @@ metadata:
 data:
   MEDIAVAULT_LISTEN: ":8080"
   MEDIAVAULT_DATA_DIR: "/data/mediavault"
+  MEDIAVAULT_STORE: "fs"
+  MEDIAVAULT_STORE_DIR: "/data/store"
   MEDIAVAULT_DATABASE: "postgres"
   MEDIAVAULT_POSTGRES_URL_FILE: "/run/secrets/mediavault/postgres/postgres-url"
   MEDIAVAULT_POSTGRES_PQC: "require"
@@ -401,7 +403,7 @@ spec:
         app.kubernetes.io/managed-by: "Helm"
         helm.sh/chart: "mediavault-0.1.0"
       annotations:
-        checksum/config: 022dbc54be57429f408b0a079811df18aeff134c5446da0406dfd3e3bf8bd432
+        checksum/config: d6f8d927b420b3b33fd3e0a5246c4c7565f1d0de24f7264852c1c5b01889f8a1
     spec:
       serviceAccountName: "cm-mediavault"
       automountServiceAccountToken: false

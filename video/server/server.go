@@ -8,14 +8,18 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/core/blobs"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore"
+	"github.com/it-is-i-lobster-tail/mediavault/core/librarykeys"
+	"github.com/it-is-i-lobster-tail/mediavault/core/objectstore"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	scanfw "github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/search/feed"
@@ -33,11 +37,15 @@ type Config = config.Server
 // LoadConfig reads the configuration from getenv and checks that the
 // key file is set and the media roots exist, reporting every problem at
 // once. The admin subcommands read config.LoadServer, which leaves the
-// key file optional: they make no codes, URLs or cursors.
+// key file and the store optional: they make no codes, URLs or cursors
+// and write no objects.
 func LoadConfig(getenv func(string) string) (Config, error) {
 	cfg, err := config.LoadServer(getenv)
 	if cfg.KeyFile == "" {
 		err = errors.Join(err, &config.Error{Var: "MEDIAVAULT_KEY_FILE", Msg: "required: every server secret comes from it (make one with `mediavault keys init --out PATH`)"})
+	}
+	if cfg.Store.Kind == "" {
+		err = errors.Join(err, &config.Error{Var: "MEDIAVAULT_STORE", Msg: "required: fs (with MEDIAVAULT_STORE_DIR) or s3 (with MEDIAVAULT_S3_*)"})
 	}
 	if rerr := config.CheckRoots("MEDIAVAULT_MEDIA_ROOTS", cfg.Roots); rerr != nil {
 		err = errors.Join(err, rerr)
@@ -60,6 +68,10 @@ type Server struct {
 	search  *library.SearchIndex
 	waitBg  func()
 	log     *slog.Logger
+
+	objects objectstore.Backend
+	keys    *librarykeys.Keys
+	blobs   *blobs.Service
 }
 
 // Edges builds the core's half of the edge link on the server's database
@@ -86,6 +98,26 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, ed
 	if err != nil {
 		return nil, fmt.Errorf("read schema version: %w", err)
 	}
+	objects, err := OpenStore(cfg.Store)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			closeStore(objects)
+		}
+	}()
+	if err := CheckStore(ctx, cfg.Store, objects, log); err != nil {
+		return nil, err
+	}
+	// Before anything can make a library: a key file missing a root that
+	// wraps a library's key stops here, and k/ objects a crash left
+	// unwritten are written.
+	keys := librarykeys.New(d, cfg.Keyring, objects)
+	if err := keys.Sync(ctx); err != nil {
+		return nil, err
+	}
+	blobSvc := blobs.New(d, keys, objects)
 	store := library.New(d, nil)
 	if n, err := store.FailInterruptedScans(ctx); err != nil {
 		return nil, fmt.Errorf("fail interrupted scans: %w", err)
@@ -230,7 +262,8 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, ed
 	}()
 
 	return &Server{db: d, auth: authSvc, handler: srv.Handler(), hub: hub, scans: scans, pb: pb, search: searchIx, log: log,
-		waitBg: func() { waitWatch(); waitWarm(); <-bg; <-bg }}, nil
+		waitBg:  func() { waitWatch(); waitWarm(); <-bg; <-bg },
+		objects: objects, keys: keys, blobs: blobSvc}, nil
 }
 
 // Handler serves the video API (/api/v1/...), its signed media routes and
@@ -243,6 +276,16 @@ func (s *Server) Auth() *auth.Service { return s.auth }
 // DB is the server's database: the products that run beside video in the
 // one server use the same handle. It closes with the server.
 func (s *Server) DB() *sql.DB { return s.db }
+
+// Store is the object store, checked at start-up; its Ready is the
+// readiness probe's answer for it.
+func (s *Server) Store() objectstore.Backend { return s.objects }
+
+// LibraryKeys holds the libraries' key encryption keys.
+func (s *Server) LibraryKeys() *librarykeys.Keys { return s.keys }
+
+// Blobs is the catalog of encrypted objects in the store.
+func (s *Server) Blobs() *blobs.Service { return s.blobs }
 
 // EndStreams ends the event streams, which never finish on their own, so
 // that a listener's graceful shutdown does not wait out its timeout.
@@ -267,6 +310,14 @@ func (s *Server) Close(ctx context.Context) {
 		s.log.Warn("stop the search index", "err", err)
 	}
 	s.db.Close()
+	closeStore(s.objects)
+}
+
+// closeStore releases an FS store's directory; S3 holds nothing to close.
+func closeStore(s objectstore.Backend) {
+	if c, ok := s.(io.Closer); ok {
+		_ = c.Close()
+	}
 }
 
 func AuthConfig(cfg config.Server) auth.Config {
