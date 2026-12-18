@@ -92,3 +92,31 @@ func TestDecodeB64Bounds(t *testing.T) {
 		}
 	}
 }
+
+// TestPassWhitespaceRefused: CR or LF anywhere in a valid pass is refused
+// (the independent cases' base pass, as the tester found it accepted).
+func TestPassWhitespaceRefused(t *testing.T) {
+	c, keys := loadIndep(t)
+	seen := false
+	for _, v := range c.Passes {
+		if v.Name != "base" {
+			continue
+		}
+		seen = true
+		now := time.UnixMilli(v.Now)
+		if _, err := VerifyPass(v.Pass, keys[v.Key], v.EdgeID, Service(v.Service), v.Rev, now); err != nil {
+			t.Fatalf("base pass refused: %v", err)
+		}
+		for _, ws := range []string{"\n", "\r", "\r\n"} {
+			for _, pos := range []int{0, 10, len(v.Pass)} {
+				s := v.Pass[:pos] + ws + v.Pass[pos:]
+				if _, err := VerifyPass(s, keys[v.Key], v.EdgeID, Service(v.Service), v.Rev, now); err != ErrInvalid {
+					t.Errorf("pass with %q at %d: %v", ws, pos, err)
+				}
+			}
+		}
+	}
+	if !seen {
+		t.Fatal("no base pass in the independent cases")
+	}
+}

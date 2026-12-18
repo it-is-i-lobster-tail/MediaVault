@@ -45,6 +45,11 @@ failure is the one error `ErrInvalid`.
 82 bytes, sent as 110 characters of unpadded base64url (RFC 4648 section
 5, strict: no padding, no other alphabet). Integers are big-endian.
 
+The text form of a ticket and of a search pass is exactly the base64url
+alphabet (`A-Z a-z 0-9 - _`): no padding and no whitespace, CR and LF
+included (Go's decoder skips those, so `decodeB64` refuses them first),
+and unused trailing bits zero, so each value has one spelling.
+
 | Offset | Size | Field |
 | --- | --- | --- |
 | 0 | 1 | format version, `0x01` |
