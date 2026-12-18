@@ -16,6 +16,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
+	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	scanfw "github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/search/feed"
@@ -57,10 +58,14 @@ type Server struct {
 	log     *slog.Logger
 }
 
+// Edges builds the core's half of the edge link on the server's database
+// (core/cmd/mediavault); nil, or a nil answer, leaves the link off.
+type Edges func(d *sql.DB) (*edgecore.Service, error)
+
 // Start opens the database and starts every service and background job;
 // they run until ctx ends. The caller serves Handler and, on shutdown,
 // calls EndStreams before stopping its listener and Close after.
-func Start(ctx context.Context, cfg Config, version string, log *slog.Logger) (s *Server, err error) {
+func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, edges Edges) (s *Server, err error) {
 	d, err := OpenDB(ctx, cfg, log)
 	if err != nil {
 		return nil, err
@@ -149,13 +154,19 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger) (s
 		return nil, fmt.Errorf("playback service: %w", err)
 	}
 	hub := events.New(events.Options{})
+	var edgeSvc *edgecore.Service
+	if edges != nil {
+		if edgeSvc, err = edges(d); err != nil {
+			return nil, err
+		}
+	}
 
 	srv, err := api.New(api.Deps{
 		Auth: authSvc, Access: access.New(d, noLibraryKeys{}, nil), Library: store, Scans: scans, Worker: wc, Playback: pb, Events: hub,
 		Roots: cfg.Roots, DataDir: cfg.DataDir, ServerName: cfg.ServerName, Version: version,
 		OIDCEnabled: cfg.OIDC.Issuer != "", TrustedProxies: cfg.TrustedProxies,
 		AppleAppIDs:   cfg.SignIn.AppleAppIDs,
-		SchemaVersion: sv, Logger: log,
+		SchemaVersion: sv, Edges: edgeSvc, Logger: log,
 	})
 	if err != nil {
 		return nil, err

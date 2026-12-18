@@ -20,6 +20,8 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth/oidctest"
 	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
+	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore"
+	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api"
@@ -194,8 +196,14 @@ func newEnv(t *testing.T, o envOpts) *env {
 	e.noDownloads, e.maxDownloads, e.downloadHold = o.noDownloads, o.maxDownloads, o.downloadHold
 	e.playbackDeps(roots)
 	e.pw.KeyframesGate = o.keyframesGate
+	// The edge link rides on the same host, so the access matrix walks
+	// its routes too.
+	edges, err := edgecore.New(edgecore.Deps{DB: f.DB, Keys: testTicketKeys{}, Access: access.New(f.DB, testKeys{}, nil)})
+	if err != nil {
+		t.Fatal(err)
+	}
 	e.srv, err = api.New(api.Deps{
-		Auth: e.auth, Access: access.New(f.DB, testKeys{}, nil), Library: f.Store, Scans: e.scans, Worker: fakeWorker{}, Playback: e.pb, Events: e.hub,
+		Edges: edges, Auth: e.auth, Access: access.New(f.DB, testKeys{}, nil), Library: f.Store, Scans: e.scans, Worker: fakeWorker{}, Playback: e.pb, Events: e.hub,
 		Roots: roots, DataDir: e.dataDir,
 		Version: "test", OIDCEnabled: true, SchemaVersion: 1, Limits: o.limits, DirectPlay: o.directPlay,
 		AppleAppIDs: o.appleAppIDs, DownloadHold: o.downloadHold,
@@ -205,6 +213,13 @@ func newEnv(t *testing.T, o envOpts) *env {
 	}
 	h = e.srv.Handler()
 	return e
+}
+
+// testTicketKeys gives every edge one fixed ticket key.
+type testTicketKeys struct{}
+
+func (testTicketKeys) EdgeTicketKey(string) (vault.Key, error) {
+	return vault.KeyFromBytes(bytes.Repeat([]byte{0x42}, 32))
 }
 
 // tokens is a signed-in session.

@@ -1,5 +1,8 @@
-// Package edgenode is the edge node's half of the edge: the stores it
-// serves ciphertext from. The hot cache (hot.go) is a local directory
+// Package edgenode is the edge node's half of the edge: `mediavault
+// edge`, the same binary in its own mode, which reads only its own
+// settings, enrols with the core and keeps its credential and ticket key
+// in edge.json (node.go, state.go, link.go), and the stores it serves
+// ciphertext from. The hot cache (hot.go) is a local directory
 // evicted by bytes; the cold store (cold.go) is the edge's own bucket,
 // filled only by placements. Both hold whole blobs addressed by service
 // and blob id, write them only through a Store.Put that checks the

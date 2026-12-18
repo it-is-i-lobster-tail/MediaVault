@@ -567,8 +567,8 @@ type EnrolResponse struct {
 
 	// TicketKey The edge's ticket key (base64url of 32 bytes): it checks the edge
 	// MAC of tickets and search passes made for this edge. Derived on
-	// the core from the key file for this edge and its enrolment
-	// generation; never stored in the database.
+	// the core from the key file for this edge's id; never stored in
+	// the database.
 	TicketKey string `json:"ticket_key"`
 }
 
@@ -861,9 +861,19 @@ type ClientInterface interface {
 
 	// RotateEdgeCredential Replace the edge's credential.
 	//
-	// The edge rotates its credential daily. The previous credential stays
-	// known: presenting it again after a rotation revokes the edge (as a
-	// reused refresh token ends a session). The ticket key does not change.
+	// The edge rotates its credential daily, in two steps, so an answer
+	// lost on the way does not strand it. This call answers a new
+	// credential, pending until the edge first uses it; the credential
+	// used for the call stays current. Calling again with the current
+	// credential replaces the pending one, which is then refused with 401
+	// `unauthenticated`. The first call with the pending credential (this
+	// one included) makes it current and the one before it previous. For
+	// 60 seconds after that a call with the previous credential is
+	// refused with 401 `unauthenticated` (a request already in flight);
+	// after them it revokes the edge (401 `edge_revoked`, as a reused
+	// refresh token ends a session), since one of its two holders is not
+	// the edge. An older credential is unknown: 401 `unauthenticated`.
+	// The ticket key does not change.
 	//
 	// Corresponds with POST /credential (the `RotateEdgeCredential` operationId).
 	RotateEdgeCredential(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -872,8 +882,10 @@ type ClientInterface interface {
 	//
 	// The edge's first start. The code (32 random bytes, base64url) was
 	// made by an admin, is valid 24 hours and is consumed here. The answer
-	// holds the only copy of the credential and of the ticket key the
-	// edge will ever get; a new code revokes them. Limited per client IP.
+	// holds the only copy of the credential and of the ticket key. The
+	// ticket key follows from the edge's id; a new enrolment code gives
+	// the edge a new id and with it a new ticket key, and revokes the
+	// credential. Limited per client IP.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -884,8 +896,10 @@ type ClientInterface interface {
 	//
 	// The edge's first start. The code (32 random bytes, base64url) was
 	// made by an admin, is valid 24 hours and is consumed here. The answer
-	// holds the only copy of the credential and of the ticket key the
-	// edge will ever get; a new code revokes them. Limited per client IP.
+	// holds the only copy of the credential and of the ticket key. The
+	// ticket key follows from the edge's id; a new enrolment code gives
+	// the edge a new id and with it a new ticket key, and revokes the
+	// credential. Limited per client IP.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -1017,9 +1031,19 @@ type ClientInterface interface {
 
 // RotateEdgeCredential Replace the edge's credential.
 //
-// The edge rotates its credential daily. The previous credential stays
-// known: presenting it again after a rotation revokes the edge (as a
-// reused refresh token ends a session). The ticket key does not change.
+// The edge rotates its credential daily, in two steps, so an answer
+// lost on the way does not strand it. This call answers a new
+// credential, pending until the edge first uses it; the credential
+// used for the call stays current. Calling again with the current
+// credential replaces the pending one, which is then refused with 401
+// `unauthenticated`. The first call with the pending credential (this
+// one included) makes it current and the one before it previous. For
+// 60 seconds after that a call with the previous credential is
+// refused with 401 `unauthenticated` (a request already in flight);
+// after them it revokes the edge (401 `edge_revoked`, as a reused
+// refresh token ends a session), since one of its two holders is not
+// the edge. An older credential is unknown: 401 `unauthenticated`.
+// The ticket key does not change.
 //
 // Corresponds with POST /credential (the `RotateEdgeCredential` operationId).
 func (c *Client) RotateEdgeCredential(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -1038,8 +1062,10 @@ func (c *Client) RotateEdgeCredential(ctx context.Context, reqEditors ...Request
 //
 // The edge's first start. The code (32 random bytes, base64url) was
 // made by an admin, is valid 24 hours and is consumed here. The answer
-// holds the only copy of the credential and of the ticket key the
-// edge will ever get; a new code revokes them. Limited per client IP.
+// holds the only copy of the credential and of the ticket key. The
+// ticket key follows from the edge's id; a new enrolment code gives
+// the edge a new id and with it a new ticket key, and revokes the
+// credential. Limited per client IP.
 //
 // Takes any type of body and a specified content type.
 //
@@ -1060,8 +1086,10 @@ func (c *Client) EnrolEdgeWithBody(ctx context.Context, contentType string, body
 //
 // The edge's first start. The code (32 random bytes, base64url) was
 // made by an admin, is valid 24 hours and is consumed here. The answer
-// holds the only copy of the credential and of the ticket key the
-// edge will ever get; a new code revokes them. Limited per client IP.
+// holds the only copy of the credential and of the ticket key. The
+// ticket key follows from the edge's id; a new enrolment code gives
+// the edge a new id and with it a new ticket key, and revokes the
+// credential. Limited per client IP.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -1879,9 +1907,19 @@ type ClientWithResponsesInterface interface {
 
 	// RotateEdgeCredentialWithResponse Replace the edge's credential.
 	//
-	// The edge rotates its credential daily. The previous credential stays
-	// known: presenting it again after a rotation revokes the edge (as a
-	// reused refresh token ends a session). The ticket key does not change.
+	// The edge rotates its credential daily, in two steps, so an answer
+	// lost on the way does not strand it. This call answers a new
+	// credential, pending until the edge first uses it; the credential
+	// used for the call stays current. Calling again with the current
+	// credential replaces the pending one, which is then refused with 401
+	// `unauthenticated`. The first call with the pending credential (this
+	// one included) makes it current and the one before it previous. For
+	// 60 seconds after that a call with the previous credential is
+	// refused with 401 `unauthenticated` (a request already in flight);
+	// after them it revokes the edge (401 `edge_revoked`, as a reused
+	// refresh token ends a session), since one of its two holders is not
+	// the edge. An older credential is unknown: 401 `unauthenticated`.
+	// The ticket key does not change.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -1892,8 +1930,10 @@ type ClientWithResponsesInterface interface {
 	//
 	// The edge's first start. The code (32 random bytes, base64url) was
 	// made by an admin, is valid 24 hours and is consumed here. The answer
-	// holds the only copy of the credential and of the ticket key the
-	// edge will ever get; a new code revokes them. Limited per client IP.
+	// holds the only copy of the credential and of the ticket key. The
+	// ticket key follows from the edge's id; a new enrolment code gives
+	// the edge a new id and with it a new ticket key, and revokes the
+	// credential. Limited per client IP.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -1904,8 +1944,10 @@ type ClientWithResponsesInterface interface {
 	//
 	// The edge's first start. The code (32 random bytes, base64url) was
 	// made by an admin, is valid 24 hours and is consumed here. The answer
-	// holds the only copy of the credential and of the ticket key the
-	// edge will ever get; a new code revokes them. Limited per client IP.
+	// holds the only copy of the credential and of the ticket key. The
+	// ticket key follows from the edge's id; a new enrolment code gives
+	// the edge a new id and with it a new ticket key, and revokes the
+	// credential. Limited per client IP.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -2679,9 +2721,19 @@ func (r CheckEdgeSessionsResponse) ContentType() string {
 
 // RotateEdgeCredentialWithResponse Replace the edge's credential.
 //
-// The edge rotates its credential daily. The previous credential stays
-// known: presenting it again after a rotation revokes the edge (as a
-// reused refresh token ends a session). The ticket key does not change.
+// The edge rotates its credential daily, in two steps, so an answer
+// lost on the way does not strand it. This call answers a new
+// credential, pending until the edge first uses it; the credential
+// used for the call stays current. Calling again with the current
+// credential replaces the pending one, which is then refused with 401
+// `unauthenticated`. The first call with the pending credential (this
+// one included) makes it current and the one before it previous. For
+// 60 seconds after that a call with the previous credential is
+// refused with 401 `unauthenticated` (a request already in flight);
+// after them it revokes the edge (401 `edge_revoked`, as a reused
+// refresh token ends a session), since one of its two holders is not
+// the edge. An older credential is unknown: 401 `unauthenticated`.
+// The ticket key does not change.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -2698,8 +2750,10 @@ func (c *ClientWithResponses) RotateEdgeCredentialWithResponse(ctx context.Conte
 //
 // The edge's first start. The code (32 random bytes, base64url) was
 // made by an admin, is valid 24 hours and is consumed here. The answer
-// holds the only copy of the credential and of the ticket key the
-// edge will ever get; a new code revokes them. Limited per client IP.
+// holds the only copy of the credential and of the ticket key. The
+// ticket key follows from the edge's id; a new enrolment code gives
+// the edge a new id and with it a new ticket key, and revokes the
+// credential. Limited per client IP.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -2716,8 +2770,10 @@ func (c *ClientWithResponses) EnrolEdgeWithBodyWithResponse(ctx context.Context,
 //
 // The edge's first start. The code (32 random bytes, base64url) was
 // made by an admin, is valid 24 hours and is consumed here. The answer
-// holds the only copy of the credential and of the ticket key the
-// edge will ever get; a new code revokes them. Limited per client IP.
+// holds the only copy of the credential and of the ticket key. The
+// ticket key follows from the edge's id; a new enrolment code gives
+// the edge a new id and with it a new ticket key, and revokes the
+// credential. Limited per client IP.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

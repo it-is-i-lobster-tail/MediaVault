@@ -1,7 +1,6 @@
 package edgecore
 
 import (
-	"context"
 	"net/http"
 	"regexp"
 	"strings"
@@ -12,8 +11,7 @@ import (
 )
 
 // linkRoutes derives the link's routes and who may call them from the
-// generated code. ClassUser stands for "needs the edge credential" until
-// the host has a class of its own for it.
+// generated code.
 func linkRoutes(t *testing.T) httpapi.RouteTable {
 	t.Helper()
 	table, err := httpapi.BuildRouteTable(httpapi.API{
@@ -23,12 +21,7 @@ func linkRoutes(t *testing.T) httpapi.RouteTable {
 				Middlewares: []edgegen.MiddlewareFunc{edgegen.MiddlewareFunc(mw)},
 			})
 		},
-		Scope: func(ctx context.Context) httpapi.Class {
-			if ctx.Value(edgegen.EdgeAuthScopes) != nil {
-				return httpapi.ClassUser
-			}
-			return httpapi.ClassPublic
-		},
+		Scope: Scope,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -62,7 +55,7 @@ func TestLinkRoutesCannotChangeTheOrigin(t *testing.T) {
 // credential.
 func TestOnlyEnrolmentIsPublic(t *testing.T) {
 	for pat, c := range linkRoutes(t) {
-		want := httpapi.ClassUser
+		want := httpapi.ClassEdge
 		if pat == "POST /edge/v1/enrol" {
 			want = httpapi.ClassPublic
 		}

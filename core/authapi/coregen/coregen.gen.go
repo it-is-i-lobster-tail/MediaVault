@@ -845,11 +845,15 @@ type EdgeState string
 
 // EdgeStatus The edge's last report. Absent until the first one.
 type EdgeStatus struct {
-	Errors     []EdgeErrorStatus     `json:"errors"`
-	Indexes    []EdgeIndexStatus     `json:"indexes"`
-	Placements []EdgePlacementStatus `json:"placements"`
-	ReportedAt int64                 `json:"reported_at"`
-	Services   []EdgeServiceStatus   `json:"services"`
+	// ClockOffsetMs The edge's clock minus the core's, in milliseconds, as the edge
+	// last measured it; null until it has. Positive: the edge is
+	// ahead. Tickets and passes allow 60 seconds; warn above 30.
+	ClockOffsetMs *int64                `json:"clock_offset_ms"`
+	Errors        []EdgeErrorStatus     `json:"errors"`
+	Indexes       []EdgeIndexStatus     `json:"indexes"`
+	Placements    []EdgePlacementStatus `json:"placements"`
+	ReportedAt    int64                 `json:"reported_at"`
+	Services      []EdgeServiceStatus   `json:"services"`
 }
 
 // EdgeTier `cold` (the edge's own bucket) or `hot` (pinned in the hot cache).
@@ -916,7 +920,10 @@ type EmailVerifyRequest struct {
 // EnrolmentCode defines model for EnrolmentCode.
 type EnrolmentCode struct {
 	// Code The enrolment code; shown once.
-	Code      string `json:"code"`
+	Code string `json:"code"`
+
+	// EdgeID The edge's new id.
+	EdgeID    string `json:"edge_id"`
 	ExpiresAt int64  `json:"expires_at"`
 }
 
@@ -1298,6 +1305,9 @@ type Problem struct {
 	//   native folder, or one above or below it, is bound already.
 	// - 412 `revision_mismatch`: `If-Match` does not name the current
 	//   revision.
+	// - 422 `placement_scope_unsupported`: an edge placement names a
+	//   single collection or item; this version places whole
+	//   libraries only.
 	// - 428 `revision_required`: a change that needs `If-Match` came
 	//   without it.
 	// - 413 `body_too_large`: the request body is over 1 MiB.
@@ -1981,8 +1991,10 @@ type ClientInterface interface {
 
 	// CreateEdgeEnrolmentCode A new enrolment code, for an edge re-enrolling after a wipe.
 	//
-	// Revokes the edge's current credential and ticket key: the edge must
-	// enrol again with this code (valid 24 hours, shown once).
+	// Gives the edge a new id and with it a new ticket key, so every
+	// ticket made for it before stops working, and revokes its current
+	// credential: the edge must enrol again with this code (valid 24
+	// hours, shown once). Its name, objects URL and policy are kept.
 	//
 	// Corresponds with POST /admin/edges/{edge_id}/enrolment-code (the `CreateEdgeEnrolmentCode` operationId).
 	CreateEdgeEnrolmentCode(ctx context.Context, edgeID EdgeIDPath, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -1999,7 +2011,9 @@ type ClientInterface interface {
 	// A stale revision is 412 `revision_mismatch`; a request without
 	// `If-Match` is 428 `revision_required`. An invalid policy is
 	// 400 `invalid_request` whose `detail` has one line per problem, each
-	// naming its field.
+	// naming its field. A placement of a single collection or item is
+	// 422 `placement_scope_unsupported` in this version (whole libraries
+	// only).
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -2013,7 +2027,9 @@ type ClientInterface interface {
 	// A stale revision is 412 `revision_mismatch`; a request without
 	// `If-Match` is 428 `revision_required`. An invalid policy is
 	// 400 `invalid_request` whose `detail` has one line per problem, each
-	// naming its field.
+	// naming its field. A placement of a single collection or item is
+	// 422 `placement_scope_unsupported` in this version (whole libraries
+	// only).
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -2897,8 +2913,10 @@ func (c *Client) UpdateEdge(ctx context.Context, edgeID EdgeIDPath, body UpdateE
 
 // CreateEdgeEnrolmentCode A new enrolment code, for an edge re-enrolling after a wipe.
 //
-// Revokes the edge's current credential and ticket key: the edge must
-// enrol again with this code (valid 24 hours, shown once).
+// Gives the edge a new id and with it a new ticket key, so every
+// ticket made for it before stops working, and revokes its current
+// credential: the edge must enrol again with this code (valid 24
+// hours, shown once). Its name, objects URL and policy are kept.
 //
 // Corresponds with POST /admin/edges/{edge_id}/enrolment-code (the `CreateEdgeEnrolmentCode` operationId).
 func (c *Client) CreateEdgeEnrolmentCode(ctx context.Context, edgeID EdgeIDPath, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -2935,7 +2953,9 @@ func (c *Client) GetEdgePolicyAdmin(ctx context.Context, edgeID EdgeIDPath, reqE
 // A stale revision is 412 `revision_mismatch`; a request without
 // `If-Match` is 428 `revision_required`. An invalid policy is
 // 400 `invalid_request` whose `detail` has one line per problem, each
-// naming its field.
+// naming its field. A placement of a single collection or item is
+// 422 `placement_scope_unsupported` in this version (whole libraries
+// only).
 //
 // Takes any type of body and a specified content type.
 //
@@ -2959,7 +2979,9 @@ func (c *Client) PutEdgePolicyWithBody(ctx context.Context, edgeID EdgeIDPath, p
 // A stale revision is 412 `revision_mismatch`; a request without
 // `If-Match` is 428 `revision_required`. An invalid policy is
 // 400 `invalid_request` whose `detail` has one line per problem, each
-// naming its field.
+// naming its field. A placement of a single collection or item is
+// 422 `placement_scope_unsupported` in this version (whole libraries
+// only).
 //
 // Takes a body of the `application/json` content type.
 //
@@ -6789,8 +6811,10 @@ type ClientWithResponsesInterface interface {
 
 	// CreateEdgeEnrolmentCodeWithResponse A new enrolment code, for an edge re-enrolling after a wipe.
 	//
-	// Revokes the edge's current credential and ticket key: the edge must
-	// enrol again with this code (valid 24 hours, shown once).
+	// Gives the edge a new id and with it a new ticket key, so every
+	// ticket made for it before stops working, and revokes its current
+	// credential: the edge must enrol again with this code (valid 24
+	// hours, shown once). Its name, objects URL and policy are kept.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -6811,7 +6835,9 @@ type ClientWithResponsesInterface interface {
 	// A stale revision is 412 `revision_mismatch`; a request without
 	// `If-Match` is 428 `revision_required`. An invalid policy is
 	// 400 `invalid_request` whose `detail` has one line per problem, each
-	// naming its field.
+	// naming its field. A placement of a single collection or item is
+	// 422 `placement_scope_unsupported` in this version (whole libraries
+	// only).
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -6825,7 +6851,9 @@ type ClientWithResponsesInterface interface {
 	// A stale revision is 412 `revision_mismatch`; a request without
 	// `If-Match` is 428 `revision_required`. An invalid policy is
 	// 400 `invalid_request` whose `detail` has one line per problem, each
-	// naming its field.
+	// naming its field. A placement of a single collection or item is
+	// 422 `placement_scope_unsupported` in this version (whole libraries
+	// only).
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -8147,6 +8175,8 @@ type PutEdgePolicyResponse struct {
 	ApplicationProblemJSON404 *NotFound
 	// ApplicationProblemJSON412 the response for an HTTP 412 `application/problem+json` response
 	ApplicationProblemJSON412 *Problem
+	// ApplicationProblemJSON422 the response for an HTTP 422 `application/problem+json` response
+	ApplicationProblemJSON422 *Problem
 	// ApplicationProblemJSON428 the response for an HTTP 428 `application/problem+json` response
 	ApplicationProblemJSON428 *Problem
 	// ApplicationProblemJSON501 the response for an HTTP 501 `application/problem+json` response
@@ -8183,6 +8213,11 @@ func (r PutEdgePolicyResponse) GetApplicationProblemJSON404() *NotFound {
 // GetApplicationProblemJSON412 returns the response for an HTTP 412 `application/problem+json` response
 func (r PutEdgePolicyResponse) GetApplicationProblemJSON412() *Problem {
 	return r.ApplicationProblemJSON412
+}
+
+// GetApplicationProblemJSON422 returns the response for an HTTP 422 `application/problem+json` response
+func (r PutEdgePolicyResponse) GetApplicationProblemJSON422() *Problem {
+	return r.ApplicationProblemJSON422
 }
 
 // GetApplicationProblemJSON428 returns the response for an HTTP 428 `application/problem+json` response
@@ -11105,8 +11140,10 @@ func (c *ClientWithResponses) UpdateEdgeWithResponse(ctx context.Context, edgeID
 
 // CreateEdgeEnrolmentCodeWithResponse A new enrolment code, for an edge re-enrolling after a wipe.
 //
-// Revokes the edge's current credential and ticket key: the edge must
-// enrol again with this code (valid 24 hours, shown once).
+// Gives the edge a new id and with it a new ticket key, so every
+// ticket made for it before stops working, and revokes its current
+// credential: the edge must enrol again with this code (valid 24
+// hours, shown once). Its name, objects URL and policy are kept.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -11139,7 +11176,9 @@ func (c *ClientWithResponses) GetEdgePolicyAdminWithResponse(ctx context.Context
 // A stale revision is 412 `revision_mismatch`; a request without
 // `If-Match` is 428 `revision_required`. An invalid policy is
 // 400 `invalid_request` whose `detail` has one line per problem, each
-// naming its field.
+// naming its field. A placement of a single collection or item is
+// 422 `placement_scope_unsupported` in this version (whole libraries
+// only).
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -11159,7 +11198,9 @@ func (c *ClientWithResponses) PutEdgePolicyWithBodyWithResponse(ctx context.Cont
 // A stale revision is 412 `revision_mismatch`; a request without
 // `If-Match` is 428 `revision_required`. An invalid policy is
 // 400 `invalid_request` whose `detail` has one line per problem, each
-// naming its field.
+// naming its field. A placement of a single collection or item is
+// 422 `placement_scope_unsupported` in this version (whole libraries
+// only).
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -12809,6 +12850,13 @@ func ParsePutEdgePolicyResponse(rsp *http.Response) (*PutEdgePolicyResponse, err
 			return nil, err
 		}
 		response.ApplicationProblemJSON412 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON422 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 428:
 		var dest Problem
@@ -17930,6 +17978,20 @@ func (response PutEdgePolicy412ApplicationProblemPlusJSONResponse) VisitPutEdgeP
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(412)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutEdgePolicy422ApplicationProblemPlusJSONResponse Problem
+
+func (response PutEdgePolicy422ApplicationProblemPlusJSONResponse) VisitPutEdgePolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
 	_, err := buf.WriteTo(w)
 	return err
 }

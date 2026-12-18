@@ -11,6 +11,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -24,7 +25,11 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/core/edge"
+	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore"
+	"github.com/it-is-i-lobster-tail/mediavault/core/edgenode"
 	"github.com/it-is-i-lobster-tail/mediavault/core/websession"
 	audiocore "github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audioserver"
@@ -36,9 +41,17 @@ import (
 
 // The command line is the video server's (video/servercmd): the same
 // database and settings, so `mediavault user` and `healthcheck` are its
-// subcommands unchanged; only serve differs.
+// subcommands unchanged; only serve differs. `mediavault edge` is the edge node: the same binary in its own mode,
+// reading only its own settings (core/edgenode).
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "edge" {
+		os.Exit(runEdge(os.Args[2:], os.Environ(), os.Stderr))
+	}
 	os.Exit(servercmd.RunAs("mediavault", run, os.Args[1:], os.Getenv, os.Stdout, os.Stderr))
+}
+
+func runEdge(args, environ []string, stderr io.Writer) int {
+	return edgenode.Main(args, environ, servercmd.BuildVersion(), stderr)
 }
 
 func run(args []string, getenv func(string) string, stderr io.Writer) error {
@@ -88,7 +101,7 @@ func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audios
 
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	vs, err := video.Start(ctx, vcfg, servercmd.BuildVersion(), log)
+	vs, err := video.Start(ctx, vcfg, servercmd.BuildVersion(), log, edges(vcfg, log))
 	if err != nil {
 		return err
 	}
@@ -151,6 +164,57 @@ func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audios
 	return result
 }
 
+// edges builds the core's half of the edge link. Ticket keys come from
+// the key file, so without one there is no link.
+func edges(vcfg video.Config, log *slog.Logger) video.Edges {
+	if vcfg.Keyring == nil {
+		log.Info("MEDIAVAULT_KEY_FILE is not set: the edge link is off")
+		return nil
+	}
+	return func(d *sql.DB) (*edgecore.Service, error) {
+		a := access.New(d, nil, nil)
+		// No audit log yet: the core's (MV-221) becomes Audit here.
+		return edgecore.New(edgecore.Deps{DB: d, Keys: vcfg.Keyring, Access: a, Placements: libraryPlacements{a}, Logger: log})
+	}
+}
+
+// libraryPlacements checks edge placements against the libraries table.
+// Only whole libraries reach it: edgecore refuses collections and items
+// until the products can check that one exists.
+type libraryPlacements struct{ a *access.Service }
+
+func (l libraryPlacements) CheckPlacement(ctx context.Context, p edge.Placement) (string, error) {
+	if p.Scope != edge.ScopeLibrary {
+		return "only whole libraries can be placed", nil
+	}
+	kind, err := l.a.LibraryKind(ctx, p.RefID)
+	if errors.Is(err, access.ErrNotFound) {
+		return "no such library", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if serviceOfKind(kind) != p.Service {
+		return "the library is not one of this service's", nil
+	}
+	return "", nil
+}
+
+// serviceOfKind is the edge service a library kind belongs to.
+func serviceOfKind(kind string) edge.Service {
+	switch kind {
+	case "movies", "shows", "youtube":
+		return edge.Video
+	case "music":
+		return edge.Music
+	case "audiobooks":
+		return edge.Audiobooks
+	case "podcasts":
+		return edge.Podcasts
+	}
+	return ""
+}
+
 // routes sends /v1/ to the audio API, the rest of the API paths to the
 // HTTP host that serves the core and video APIs (core/httpapi), and, when
 // the web app is on, every other path to its pages. Browser sessions
@@ -188,7 +252,7 @@ func routes(videoH, audioH, web http.Handler, trusted []netip.Prefix) http.Handl
 
 // apiPath reports the paths the APIs own; the web app has the rest.
 func apiPath(p string) bool {
-	for _, prefix := range []string{"/core/v1/", "/api/v1/", "/v1/", "/.well-known/"} {
+	for _, prefix := range []string{"/core/v1/", "/api/v1/", "/v1/", "/edge/v1/", "/.well-known/"} {
 		if strings.HasPrefix(p, prefix) {
 			return true
 		}

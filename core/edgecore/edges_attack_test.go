@@ -154,7 +154,7 @@ func TestRevokedEdgeStaysDead(t *testing.T) {
 	}
 	for name, fn := range map[string]func(q *edgedb.Queries) (int64, error){
 		"new code": func(q *edgedb.Queries) (int64, error) {
-			return q.SetEdgeEnrolmentCode(ctx, edgedb.SetEdgeEnrolmentCodeParams{CodeHash: bytes.Repeat([]byte{9}, 32), CodeExpiresAt: at, ID: edgeA})
+			return q.SetEdgeEnrolmentCode(ctx, edgedb.SetEdgeEnrolmentCodeParams{NewID: edgeB, CodeHash: bytes.Repeat([]byte{9}, 32), CodeExpiresAt: at, ID: edgeA})
 		},
 		"policy": func(q *edgedb.Queries) (int64, error) {
 			return q.UpdateEdgePolicy(ctx, edgedb.UpdateEdgePolicyParams{Policy: `{}`, NextRevision: 1, ID: edgeA, Revision: 0})
