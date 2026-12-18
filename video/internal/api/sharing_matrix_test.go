@@ -28,6 +28,8 @@ type shareWorld struct {
 	e      *env
 	logs   *xSyncBuf
 	offset atomic.Int64 // added to the access service's clock, in ms
+	// fixed, when not 0, is the access clock in unix ms.
+	fixed atomic.Int64
 
 	owner, vlib, vdl, vtitle, stranger, admin, disabled, target tokens
 
@@ -43,7 +45,12 @@ func newShareWorld(t *testing.T) *shareWorld {
 	w := &shareWorld{titles: map[string]string{}, logs: &xSyncBuf{}}
 	w.e = newAdvEnv(t, advOpts{
 		limits: noLimits(), logger: slog.New(slog.NewJSONHandler(w.logs, nil)),
-		clock: func() time.Time { return time.Now().Add(time.Duration(w.offset.Load()) * time.Millisecond) },
+		clock: func() time.Time {
+			if f := w.fixed.Load(); f != 0 {
+				return time.UnixMilli(f)
+			}
+			return time.Now().Add(time.Duration(w.offset.Load()) * time.Millisecond)
+		},
 		wire: func(a *access.Service) {
 			a.RegisterTitles([]string{"movies", "shows", "youtube"}, func(_ context.Context, id string) (string, error) {
 				w.mu.Lock()
