@@ -2,12 +2,15 @@ package auth_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 )
 
 func TestSecRefreshRotatesBothTokens(t *testing.T) {
@@ -396,4 +399,43 @@ func sameEvents(got, want []revokedEv) bool {
 		}
 	}
 	return true
+}
+
+// TestRefreshUnknownTokenSkipsWriteGate: a malformed or unknown refresh token
+// is answered from a plain read while a writer holds the write gate, so a
+// flood of guesses does not queue behind writers; a live token still waits
+// for its turn and rotates.
+func TestRefreshUnknownTokenSkipsWriteGate(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t, envOpts{file: true}) // a file, so reads have connections of their own
+	live := e.login("u1", nil, "")
+	held, release, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		done <- db.Tx(ctx, e.db, func(*sql.Tx) error {
+			close(held)
+			<-release
+			return nil
+		})
+	}()
+	<-held
+	for _, tok := range []string{strings.Repeat("A", 43), "short"} {
+		c, cancel := context.WithTimeout(ctx, 2*time.Second)
+		_, err := e.s.Refresh(c, tok, "198.51.100.1")
+		cancel()
+		if !errors.Is(err, auth.ErrUnauthenticated) {
+			t.Errorf("refresh with %q while the gate is held: %v, want ErrUnauthenticated at once", tok, err)
+		}
+	}
+	got := make(chan error, 1)
+	go func() {
+		_, err := e.s.Refresh(ctx, live.RefreshToken, "198.51.100.1")
+		got <- err
+	}()
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-got; err != nil {
+		t.Fatalf("live token after the writer finished: %v", err)
+	}
 }

@@ -39,7 +39,27 @@ info:
       element) may use the `app` session's cookie. Apps keep using the
       `Authorization` header and are not affected.
     - Every operation needs a bearer access token unless it declares
-      `security: []`.
+      `security: []`. Operations tagged `admin` use the `adminAuth`
+      scheme: the same access token, but the user must be an admin. Admin
+      operations are never reachable through an edge.
+
+    Entry points and services:
+    - A client reaches the server directly or through its edge node, under
+      the same name. `getServerInfo` lists the services available at the
+      entry point the request came through (`services`) and, per service,
+      where its search lives there (`search`). A client uses only those,
+      and searches where it is told and nowhere else.
+    - Every API route of a service that is off at this entry point
+      answers 404 with code `service_unavailable_here`. The byte routes
+      (signed play, download and artwork routes, `getObject`) and the
+      search route (`searchOnEdge`) answer such a request with their
+      uniform 404, which never says why.
+    - Operations tagged `edge` are not under `/core/v1`: their paths are
+      relative to the origin of a base URL the server hands out (an
+      object reference's `url`, `ServiceSearch.url`, `SearchPass.url`),
+      which is the edge's objects name or the server's own origin. They
+      are public: the ticket or search pass in the request is the
+      credential.
     - Outside `/core/v1`, `GET /.well-known/apple-app-site-association`
       (public, `application/json`) lists the apps allowed to use this
       server's passkeys (`{"webcredentials": {"apps": [...]}}`); it is 404
@@ -63,6 +83,15 @@ tags:
     description: The signed-in user and their devices.
   - name: setup
     description: First-admin setup.
+  - name: search
+    description: Search passes for searching on the edge.
+  - name: edge
+    description: |
+      Served on the edge's objects name, at the root of its origin, not
+      under `/core/v1`. `getObject` is also served on the server's own
+      origin.
+  - name: admin
+    description: Administration of the edge node.
 
 paths:
   # ------------------------------------------------------------------ system
@@ -409,7 +438,7 @@ paths:
       summary: Start registering a passkey for the signed-in user.
       description: |
         Returns WebAuthn creation options (a discoverable credential is
-        required, user verification preferred, no attestation, the user's
+        required, user verification required, no attestation, the user's
         existing passkeys excluded) and a ceremony id, valid 5 minutes, used
         once by `finishPasskeyRegistration` by the same user. An account
         holds at most 20 passkeys (409 `passkey_limit`). A session that was
@@ -785,6 +814,478 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
+  # ------------------------------------------------------------------ search
+  /search-passes:
+    post:
+      operationId: createSearchPass
+      tags: [search]
+      summary: A search pass for searching a service on the edge.
+      description: |
+        Ask for a pass when `getServerInfo` says the service's search is at
+        `edge`. The answer says where this user's search lives: `edge`,
+        with a pass to post to `searchOnEdge` at `url`, valid until
+        `expires_at` (5 minutes; ask for a new one after); or `core`, when
+        the user's view scope is too large for a pass, and the user then
+        searches at the core like any client told `core`. A service whose
+        search is `off` here, or that is not available here, is 404
+        `service_unavailable_here`. Passes are never logged.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SearchPassRequest'
+      responses:
+        '200':
+          description: Where to search, with the pass when it is the edge.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchPass'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+
+  # ------------------------------------------------------------------ edge
+  /o/v1/{ticket}:
+    get:
+      operationId: getObject
+      tags: [edge]
+      summary: The ciphertext of a stored object, by ticket.
+      description: |
+        Path relative to the origin of the object reference's `url`, which
+        already holds the whole URL. Serves the object's raw ciphertext
+        (decrypted on the device with the reference's `key`) with a strong
+        ETag and single ranges. No header but `Range` and `If-Range` is
+        read; no token is sent. Every failure (malformed, forged, expired
+        or another audience's ticket, an ended session, a service that is
+        not available here) is the same 404 with no body.
+      security: []
+      parameters:
+        - name: ticket
+          in: path
+          required: true
+          description: Opaque. Its format is in `core/edge`; clients never parse it.
+          schema:
+            type: string
+        - name: Range
+          in: header
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The whole ciphertext.
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '206':
+          description: One range of the ciphertext.
+          headers:
+            ETag:
+              schema:
+                type: string
+            Content-Range:
+              schema:
+                type: string
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '404':
+          description: The uniform answer to every failure, with no body.
+        '416':
+          description: The range lies outside the object.
+
+  /s/v1/{service}/search:
+    post:
+      operationId: searchOnEdge
+      tags: [edge]
+      summary: Search a service on the edge with a search pass.
+      description: |
+        Path relative to the origin of the pass's `url`. The edge checks the
+        pass (made for this edge, this service, not expired) and answers from
+        its in-memory index, only within the pass's scope. Hits carry ids and
+        the index's text; details, artwork and playback come from the core.
+        Every refusal of the pass, and a service whose search is not on the
+        edge, is the same 404 with no body. The edge answers CORS for the
+        server's own public origin only, without credentials.
+      security: []
+      parameters:
+        - name: service
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/EdgeService'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EdgeSearchRequest'
+      responses:
+        '200':
+          description: The best hits, best first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EdgeSearchResults'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          description: The uniform answer to every refusal, with no body.
+        '503':
+          description: |
+            The edge's index is not ready (`index_not_ready`): retry after
+            `Retry-After`, at the edge.
+          headers:
+            Retry-After:
+              description: Seconds to wait.
+              schema:
+                type: integer
+                format: int32
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
+  # ------------------------------------------------------------------ admin
+  /admin/edges:
+    get:
+      operationId: listEdges
+      tags: [admin]
+      summary: The edges (at most one in this version).
+      security:
+        - adminAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of edges.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EdgePage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+    post:
+      operationId: createEdge
+      tags: [admin]
+      summary: Create an edge and its first enrolment code.
+      description: |
+        The edge starts `pending` with a policy that has every service
+        `off`. The code is shown once and is valid 24 hours. While an edge
+        that is not revoked exists, another is 409 `edge_limit`.
+      security:
+        - adminAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EdgeCreate'
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EdgeCreated'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+
+  /admin/edges/{edge_id}:
+    parameters:
+      - $ref: '#/components/parameters/EdgeIdPath'
+    get:
+      operationId: getEdge
+      tags: [admin]
+      summary: One edge, with its last report.
+      security:
+        - adminAuth: []
+      responses:
+        '200':
+          description: The edge.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Edge'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+    patch:
+      operationId: updateEdge
+      tags: [admin]
+      summary: Rename an edge or change its objects URL.
+      security:
+        - adminAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EdgeUpdate'
+      responses:
+        '200':
+          description: The edge.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Edge'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+    delete:
+      operationId: deleteEdge
+      tags: [admin]
+      summary: Revoke and delete an edge.
+      description: |
+        At once the core refuses the edge's credential and every request
+        that came through it, and mints no ticket for it. Nothing on the
+        origin is deleted or changed.
+      security:
+        - adminAuth: []
+      responses:
+        '204':
+          description: Deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+
+  /admin/edges/{edge_id}/enrolment-code:
+    parameters:
+      - $ref: '#/components/parameters/EdgeIdPath'
+    post:
+      operationId: createEdgeEnrolmentCode
+      tags: [admin]
+      summary: A new enrolment code, for an edge re-enrolling after a wipe.
+      description: |
+        Revokes the edge's current credential and ticket key: the edge must
+        enrol again with this code (valid 24 hours, shown once).
+      security:
+        - adminAuth: []
+      responses:
+        '200':
+          description: The code.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnrolmentCode'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+
+  /admin/edges/{edge_id}/policy:
+    parameters:
+      - $ref: '#/components/parameters/EdgeIdPath'
+    get:
+      operationId: getEdgePolicyAdmin
+      tags: [admin]
+      summary: The edge's policy.
+      security:
+        - adminAuth: []
+      responses:
+        '200':
+          description: The policy; the ETag is its revision in quotes.
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EdgePolicy'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+    put:
+      operationId: putEdgePolicy
+      tags: [admin]
+      summary: Replace the edge's policy.
+      description: |
+        `If-Match` must name the current revision (`"7"`) and the body's
+        `revision` must equal it; the stored policy gets the next revision.
+        A stale revision is 412 `revision_mismatch`; a request without
+        `If-Match` is 428 `revision_required`. An invalid policy is
+        400 `invalid_request` whose `detail` has one line per problem, each
+        naming its field.
+      security:
+        - adminAuth: []
+      parameters:
+        - name: If-Match
+          in: header
+          description: The current revision, quoted. Required by the server (428 without it).
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EdgePolicy'
+      responses:
+        '200':
+          description: The stored policy.
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EdgePolicy'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '412':
+          description: The revision is not the current one (`revision_mismatch`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '428':
+          description: No `If-Match` (`revision_required`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+
+  /admin/edges/{edge_id}/purge:
+    parameters:
+      - $ref: '#/components/parameters/EdgeIdPath'
+    post:
+      operationId: purgeEdge
+      tags: [admin]
+      summary: Drop every unpinned object from the edge's hot cache.
+      description: Raises the policy's `purge_seq` (a new revision); the edge purges on its next poll.
+      security:
+        - adminAuth: []
+      responses:
+        '202':
+          description: Accepted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+
+  /admin/edges/{edge_id}/search/{service}/rebuild:
+    parameters:
+      - $ref: '#/components/parameters/EdgeIdPath'
+      - $ref: '#/components/parameters/EdgeServicePath'
+    post:
+      operationId: rebuildEdgeSearch
+      tags: [admin]
+      summary: Rebuild the edge's search index of a service.
+      description: |
+        Raises the service's `index_seq` (a new revision); the edge pulls a
+        fresh snapshot on its next poll. The service's search must be
+        `edge` (else 409 `conflict`).
+      security:
+        - adminAuth: []
+      responses:
+        '202':
+          description: Accepted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+
+  /admin/edges/{edge_id}/search/{service}:
+    parameters:
+      - $ref: '#/components/parameters/EdgeIdPath'
+      - $ref: '#/components/parameters/EdgeServicePath'
+    delete:
+      operationId: dropEdgeSearch
+      tags: [admin]
+      summary: Drop the edge's search index of a service.
+      description: |
+        Sets the service's search to `core` (a new revision); the edge
+        frees the index on its next poll and apps are told to search at
+        the core. Setting `search: edge` again or a rebuild builds it anew.
+      security:
+        - adminAuth: []
+      responses:
+        '204':
+          description: Dropped.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -794,6 +1295,10 @@ components:
         An access token from any sign-in (`exchangeOidcCode`,
         `verifyEmailSignIn`, `finishPasskeySignIn`, `pollPairing`) or
         `refreshTokens`.
+    adminAuth:
+      type: http
+      scheme: bearer
+      description: The same access token as `bearerAuth`; the user must be an admin.
 
   parameters:
     Cursor:
@@ -826,6 +1331,19 @@ components:
       schema:
         type: string
         format: uuid
+    EdgeIdPath:
+      name: edge_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    EdgeServicePath:
+      name: service
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/EdgeService'
 
   responses:
     BadRequest:
@@ -862,6 +1380,14 @@ components:
             $ref: '#/components/schemas/Problem'
     ServiceUnavailable:
       description: A dependency is unavailable (`issuer_unavailable`, `unavailable`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotImplemented:
+      description: |
+        Specified but not built in this version yet (`not_implemented`).
+        Access is checked first, as for any operation.
       content:
         application/problem+json:
           schema:
@@ -927,23 +1453,34 @@ components:
               `email_disabled`: email sign-in is not configured;
               `passkeys_disabled`: passkeys are not available (no public
               https URL); `invalid_pairing_code`: the pairing code is unknown,
-              expired or already decided.
+              expired or already decided; `service_unavailable_here`: the
+              request belongs to a service that is off at the entry point
+              it came through (any API route of any MediaVault API).
             - 409 `conflict`: the change clashes with current state;
               `admin_exists`: setup was already claimed;
-              `passkey_limit`: the account already has 20 passkeys.
+              `passkey_limit`: the account already has 20 passkeys;
+              `edge_limit`: an edge that is not revoked already exists
+              (one edge in this version).
+            - 412 `revision_mismatch`: `If-Match` does not name the current
+              revision.
+            - 428 `revision_required`: a change that needs `If-Match` came
+              without it.
             - 413 `body_too_large`: the request body is over 1 MiB.
             - 429 `rate_limited`: see `Retry-After`.
             - 500 `internal_error`: see `request_id` in the server log.
+            - 501 `not_implemented`: the operation is specified but not
+              built yet.
             - 503 `issuer_unavailable`: the OIDC issuer cannot be reached;
               `unavailable`: the server is shutting down or the request
-              timed out.
+              timed out; `index_not_ready`: the edge's search index is not
+              built yet (see `Retry-After`).
         request_id:
           type: string
           description: The request's id, also sent as `X-Request-Id`; quote it when reporting a problem.
 
     ServerInfo:
       type: object
-      required: [name, version, api_version, sign_in, setup_required]
+      required: [name, version, api_version, sign_in, setup_required, services, search]
       properties:
         name:
           type: string
@@ -961,6 +1498,48 @@ components:
           description: |
             True while no enabled admin exists. The server then logs a one-time
             setup code at start-up; a signed-in user redeems it at `claimSetup`.
+        services:
+          type: array
+          description: |
+            The services available at the entry point this request came
+            through: directly, every service the server runs; through the
+            edge, those its policy does not switch off. A client offers only
+            these.
+          items:
+            $ref: '#/components/schemas/ServiceName'
+        search:
+          $ref: '#/components/schemas/ServerSearch'
+
+    ServiceName:
+      type: string
+      enum: [video, music, audiobooks, podcasts, web]
+
+    ServerSearch:
+      type: object
+      description: |
+        Where each listed service's search lives at this entry point; a
+        member for every service in `services` but `web`.
+      properties:
+        video:
+          $ref: '#/components/schemas/ServiceSearch'
+        music:
+          $ref: '#/components/schemas/ServiceSearch'
+        audiobooks:
+          $ref: '#/components/schemas/ServiceSearch'
+        podcasts:
+          $ref: '#/components/schemas/ServiceSearch'
+
+    ServiceSearch:
+      type: object
+      required: [at]
+      properties:
+        at:
+          $ref: '#/components/schemas/EdgeSearchAt'
+        url:
+          type: string
+          description: |
+            With `at: edge`, the edge's base URL (its objects name's origin)
+            for `searchOnEdge`; ask `createSearchPass` for a pass first.
 
     SignInMethods:
       type: object
@@ -1179,7 +1758,7 @@ components:
           description: Always `required`.
         user_verification:
           type: string
-          description: Always `preferred`.
+          description: Always `required`.
         attestation:
           type: string
           description: Always `none`.
@@ -1243,7 +1822,7 @@ components:
           format: int64
         user_verification:
           type: string
-          description: Always `preferred`.
+          description: Always `required`.
 
     PasskeySignInStartResponse:
       type: object
@@ -1513,3 +2092,484 @@ components:
         next_cursor:
           type: string
           nullable: true
+
+    # -------------------------------------------------------------- search
+    SearchPassRequest:
+      type: object
+      required: [service]
+      properties:
+        service:
+          $ref: '#/components/schemas/EdgeService'
+
+    SearchPassAt:
+      type: string
+      enum: [edge, core]
+
+    SearchPass:
+      type: object
+      required: [at]
+      properties:
+        at:
+          $ref: '#/components/schemas/SearchPassAt'
+        pass:
+          type: string
+          description: |
+            With `at: edge`: the pass, opaque to clients (base64url; its
+            format is in `core/edge`). Send it only in `searchOnEdge`'s body.
+        expires_at:
+          type: integer
+          format: int64
+          description: 'With `at: edge`, when the pass stops working.'
+        url:
+          type: string
+          description: 'With `at: edge`, the edge''s base URL for `searchOnEdge`.'
+
+    EdgeSearchRequest:
+      type: object
+      required: [pass, query]
+      properties:
+        pass:
+          type: string
+          maxLength: 11000
+        query:
+          type: string
+          minLength: 1
+          maxLength: 200
+        limit:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 200
+          default: 20
+
+    EdgeSearchResults:
+      type: object
+      description: The best hits within the pass's scope; one page, no cursor.
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/EdgeSearchHit'
+
+    EdgeSearchHit:
+      type: object
+      required: [kind, id, library_id, fields, score]
+      properties:
+        kind:
+          type: string
+          description: The index's document kind (as the service's own search names it).
+        id:
+          type: string
+        library_id:
+          type: string
+          format: uuid
+        fields:
+          type: array
+          description: The index's text fields (title first), in the service's index order.
+          items:
+            type: string
+        score:
+          type: number
+          format: double
+          description: In (0, 1]; higher is better.
+
+    # -------------------------------------------------------------- admin
+    EdgeState:
+      type: string
+      description: '`pending` until it enrols, `active`, `revoked`.'
+      enum: [pending, active, revoked]
+
+    Edge:
+      type: object
+      required: [id, name, object_url, state, created_at, enrolled_at, last_seen_at, version, policy_revision, applied_revision]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        object_url:
+          type: string
+          description: The https base URL of the edge's objects name.
+        state:
+          $ref: '#/components/schemas/EdgeState'
+        created_at:
+          type: integer
+          format: int64
+        enrolled_at:
+          type: integer
+          format: int64
+          nullable: true
+        last_seen_at:
+          type: integer
+          format: int64
+          nullable: true
+        version:
+          type: string
+          nullable: true
+          description: The edge's build version, as it last said.
+        policy_revision:
+          type: integer
+          format: int64
+        applied_revision:
+          type: integer
+          format: int64
+          nullable: true
+          description: The policy revision the edge last reported applying.
+        status:
+          $ref: '#/components/schemas/EdgeStatus'
+
+    EdgePage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Edge'
+        next_cursor:
+          type: string
+          nullable: true
+
+    EdgeCreate:
+      type: object
+      required: [name, object_url]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        object_url:
+          type: string
+          description: The https base URL of the edge's objects name (no path, query or fragment).
+          maxLength: 255
+
+    EdgeUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        object_url:
+          type: string
+          maxLength: 255
+
+    EdgeCreated:
+      type: object
+      required: [edge, code, expires_at]
+      properties:
+        edge:
+          $ref: '#/components/schemas/Edge'
+        code:
+          type: string
+          description: The enrolment code; shown once.
+        expires_at:
+          type: integer
+          format: int64
+
+    EnrolmentCode:
+      type: object
+      required: [code, expires_at]
+      properties:
+        code:
+          type: string
+          description: The enrolment code; shown once.
+        expires_at:
+          type: integer
+          format: int64
+
+    EdgeStatus:
+      type: object
+      description: The edge's last report. Absent until the first one.
+      required: [reported_at, services, placements, indexes, errors]
+      properties:
+        reported_at:
+          type: integer
+          format: int64
+        services:
+          type: array
+          items:
+            $ref: '#/components/schemas/EdgeServiceStatus'
+        placements:
+          type: array
+          items:
+            $ref: '#/components/schemas/EdgePlacementStatus'
+        indexes:
+          type: array
+          items:
+            $ref: '#/components/schemas/EdgeIndexStatus'
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/EdgeErrorStatus'
+
+    EdgeServiceStatus:
+      type: object
+      description: One service's objects in one tier.
+      required: [service, tier, bytes, objects, hits, misses, evictions]
+      properties:
+        service:
+          $ref: '#/components/schemas/EdgeService'
+        tier:
+          $ref: '#/components/schemas/EdgeTier'
+        bytes:
+          type: integer
+          format: int64
+        objects:
+          type: integer
+          format: int64
+        hits:
+          type: integer
+          format: int64
+        misses:
+          type: integer
+          format: int64
+        evictions:
+          type: integer
+          format: int64
+
+    EdgePlacementStatus:
+      type: object
+      required: [id, desired, held, failed]
+      properties:
+        id:
+          type: string
+          format: uuid
+        desired:
+          type: integer
+          format: int64
+        held:
+          type: integer
+          format: int64
+        failed:
+          type: integer
+          format: int64
+
+    EdgeIndexStatus:
+      type: object
+      required: [index, documents, applied_seq, lag, queries]
+      properties:
+        index:
+          $ref: '#/components/schemas/EdgeService'
+        documents:
+          type: integer
+          format: int64
+        applied_seq:
+          type: integer
+          format: int64
+        lag:
+          type: integer
+          format: int64
+          description: Changes the edge has not applied yet.
+        queries:
+          type: integer
+          format: int64
+          description: Searches the edge answered in the last report's minute.
+
+    EdgeErrorStatus:
+      type: object
+      required: [at, code]
+      properties:
+        at:
+          type: integer
+          format: int64
+        code:
+          type: string
+
+    # ---------------------------------------------- edge policy (shared)
+    # From here to "end of edge policy" this file and core/api/core.yaml
+    # hold the same text, compared by core/edgecore's tests.
+    EdgeService:
+      type: string
+      description: A service that has objects and a search index.
+      enum: [video, music, audiobooks, podcasts]
+
+    EdgePolicy:
+      type: object
+      description: |
+        The edge's policy: one document per edge, edited by an admin, with
+        a new `revision` on every change. Decoding is strict (a member not
+        defined here is refused) and every problem is reported at once,
+        each naming its field. An edge without a policy treats every
+        service as `off`. Admin routes and the admin console are never
+        reachable through the edge, whatever the policy says.
+      required: [revision, services, hot, cold, placements, purge_seq]
+      properties:
+        revision:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Goes up by one on every change.
+        services:
+          $ref: '#/components/schemas/EdgeServices'
+        hot:
+          $ref: '#/components/schemas/EdgeTierLimit'
+        cold:
+          $ref: '#/components/schemas/EdgeTierLimit'
+        placements:
+          type: array
+          maxItems: 1000
+          items:
+            $ref: '#/components/schemas/EdgePlacement'
+        purge_seq:
+          type: integer
+          format: int64
+          minimum: 0
+          description: An admin's purge raises it; the edge then drops every hot object no hot placement pins.
+
+    EdgeServices:
+      type: object
+      description: One member per service; a missing member is `off`.
+      properties:
+        video:
+          $ref: '#/components/schemas/EdgeServicePolicy'
+        music:
+          $ref: '#/components/schemas/EdgeServicePolicy'
+        audiobooks:
+          $ref: '#/components/schemas/EdgeServicePolicy'
+        podcasts:
+          $ref: '#/components/schemas/EdgeServicePolicy'
+        web:
+          $ref: '#/components/schemas/EdgeWebPolicy'
+
+    EdgeServicePolicy:
+      type: object
+      description: |
+        How one service behaves through the edge. Under `off` only `mode`
+        may be set; `on_miss`, `artwork` and `hot_max_bytes` only under
+        `serve`; `index` only with `search: edge`; `upload` not for
+        podcasts (they are feeds). A missing member takes its default.
+      required: [mode]
+      properties:
+        mode:
+          $ref: '#/components/schemas/EdgeMode'
+        on_miss:
+          $ref: '#/components/schemas/EdgeOnMiss'
+        search:
+          $ref: '#/components/schemas/EdgeSearchAt'
+        index:
+          $ref: '#/components/schemas/EdgeIndexScope'
+        index_seq:
+          type: integer
+          format: int64
+          minimum: 0
+          description: An admin's rebuild raises it; the edge then pulls a fresh snapshot of the service's index.
+        upload:
+          $ref: '#/components/schemas/EdgeUpload'
+        artwork:
+          $ref: '#/components/schemas/EdgeArtwork'
+        hot_max_bytes:
+          type: integer
+          format: int64
+          minimum: 0
+          description: The service's share of the hot cache; missing or 0 means only `hot.max_bytes` applies. At most `hot.max_bytes`.
+
+    EdgeWebPolicy:
+      type: object
+      description: The web pages pass through the edge or are off there; nothing else applies.
+      required: [mode]
+      properties:
+        mode:
+          $ref: '#/components/schemas/EdgeWebMode'
+
+    EdgeMode:
+      type: string
+      description: |
+        `off`: the core refuses the service's requests that came through the
+        edge (404 `service_unavailable_here` on API routes, the uniform 404
+        on byte and search routes) and `getServerInfo` there omits it.
+        `pass`: requests pass through the edge to the core, which also
+        serves the bytes. `serve`: the edge serves the service's objects.
+      enum: ['off', pass, serve]
+
+    EdgeWebMode:
+      type: string
+      enum: ['off', pass]
+
+    EdgeOnMiss:
+      type: string
+      description: |
+        Under `serve`, what the edge does for an object it does not hold:
+        `fetch` (the default) streams it from the core and keeps it in the
+        hot cache; `deny` serves only what is placed or cached.
+      enum: [fetch, deny]
+
+    EdgeSearchAt:
+      type: string
+      description: |
+        Where the service's search lives at this entry point: `edge` (the
+        edge holds the index and answers with a search pass), `core` (the
+        default: search passes through to the core) or `off` (refused
+        through the edge).
+      enum: [edge, core, 'off']
+
+    EdgeIndexScope:
+      type: string
+      description: |
+        With `search: edge`, the libraries the edge indexes: `all` (the
+        default) or `placed` (libraries with a placement).
+      enum: [all, placed]
+
+    EdgeUpload:
+      type: string
+      description: Uploads through the edge pass to the core (`pass`, the default) or are refused (`off`).
+      enum: [pass, 'off']
+
+    EdgeArtwork:
+      type: string
+      description: |
+        Under `serve`: `all` (every artwork object of the service is held
+        in the cold store), `placed` (the default: artwork of placed items),
+        `on_demand` (hot cache on request) or `off` (artwork tickets name
+        the core).
+      enum: [all, placed, on_demand, 'off']
+
+    EdgeTierLimit:
+      type: object
+      required: [max_bytes]
+      properties:
+        max_bytes:
+          type: integer
+          format: int64
+          minimum: 0
+          description: The tier's size limit; 0 holds nothing in it. The edge's own ceiling may be lower.
+
+    EdgePlacementScope:
+      type: string
+      enum: [library, collection, item]
+
+    EdgeTier:
+      type: string
+      description: '`cold` (the edge''s own bucket) or `hot` (pinned in the hot cache).'
+      enum: [cold, hot]
+
+    EdgePlacementObjects:
+      type: string
+      description: '`originals`, or `all` (originals, kept renditions and subtitles).'
+      enum: [originals, all]
+
+    EdgePlacement:
+      type: object
+      description: |
+        Objects the edge holds ahead of requests. A placement of a service
+        that is not `serve` is kept but holds nothing.
+      required: [id, service, scope, ref_id, tier, objects]
+      properties:
+        id:
+          type: string
+          format: uuid
+        service:
+          $ref: '#/components/schemas/EdgeService'
+        scope:
+          $ref: '#/components/schemas/EdgePlacementScope'
+        ref_id:
+          type: string
+          format: uuid
+          description: The library, collection or item placed.
+        tier:
+          $ref: '#/components/schemas/EdgeTier'
+        objects:
+          $ref: '#/components/schemas/EdgePlacementObjects'
+    # ---------------------------------------------- end of edge policy

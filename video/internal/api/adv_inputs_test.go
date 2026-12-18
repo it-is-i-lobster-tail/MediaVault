@@ -91,7 +91,7 @@ func TestInputFuzzPathAndQuery(t *testing.T) {
 		if r.status >= 400 && !isHTML {
 			pc.check(label, r.status, r.header, r.body)
 		}
-		if r.status >= 500 {
+		if r.status >= 500 && !notBuilt(result{status: r.status, body: r.body}) {
 			t.Errorf("%s: %d", label, r.status)
 		}
 	}

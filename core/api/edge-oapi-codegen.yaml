@@ -1,0 +1,22 @@
+# Run from core/edgecore via `go generate ./core/edgecore/...`.
+package: edgegen
+output: edgegen/edgegen.gen.go
+generate:
+  models: true
+  std-http-server: true
+  strict-server: true
+  client: true
+  # embedded-spec is off: it imports kin-openapi at runtime.
+compatibility:
+  # Puts EdgeAuthScopes on the request context of every operation that
+  # needs the edge credential, so the host can tell the one public route
+  # (enrolEdge) from the rest straight from the spec.
+  enable-auth-scopes-on-context: true
+  always-prefix-enum-values: true
+output-options:
+  name-normalizer: ToCamelCaseWithInitialisms
+  type-mapping:
+    string:
+      formats:
+        uuid:
+          type: string

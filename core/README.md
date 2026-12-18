@@ -5,7 +5,7 @@ What every MediaVault product runs on.
 | Package | What it holds |
 | --- | --- |
 | `auth` | Accounts, sign-in (OIDC through Keycloak or any issuer, email codes, passkeys, TV pairing), devices, sessions and rotating tokens, setup code, rate limits, library-access grants. Exposes `Principal`. |
-| `passkey` | The only importer of the WebAuthn library; `passkeytest` is a software authenticator for tests and the CLI. |
+| `passkey` | The only importer of the WebAuthn library; `passkeytest` is a software authenticator for tests and the CLI. User verification is required at registration and sign-in: a passkey registered without it is refused at sign-in and has to be registered again (nothing migrates it). |
 | `mail` | The SMTP sender of sign-in codes; `mailtest` is a fake relay. |
 | `db` | Opens SQLite or PostgreSQL 18, migrations, the Postgres query rewriter, the single-writer gate (`db.Tx`), the search change feed's writes (`db.RecordSearchChange`: a write that changes searchable text records a change in the same transaction), copy between the databases, post-quantum TLS to Postgres. |
 | `vault` | The encrypted object format (MVOB v1: 128-byte preamble, AES-256-GCM chunks of 64 KiB under HKDF-SHA384 window keys) and the MVWK v1 wraps of DEKs under library KEKs and of KEKs under the root wrapping key. Standard library only; `README.md` there is the byte-level specification, `testdata/vectors` its shared test vectors. |

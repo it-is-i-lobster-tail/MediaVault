@@ -248,7 +248,7 @@ export interface paths {
         /**
          * Start registering a passkey for the signed-in user.
          * @description Returns WebAuthn creation options (a discoverable credential is
-         *     required, user verification preferred, no attestation, the user's
+         *     required, user verification required, no attestation, the user's
          *     existing passkeys excluded) and a ceremony id, valid 5 minutes, used
          *     once by `finishPasskeyRegistration` by the same user. An account
          *     holds at most 20 passkeys (409 `passkey_limit`). A session that was
@@ -519,6 +519,257 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/search-passes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A search pass for searching a service on the edge.
+         * @description Ask for a pass when `getServerInfo` says the service's search is at
+         *     `edge`. The answer says where this user's search lives: `edge`,
+         *     with a pass to post to `searchOnEdge` at `url`, valid until
+         *     `expires_at` (5 minutes; ask for a new one after); or `core`, when
+         *     the user's view scope is too large for a pass, and the user then
+         *     searches at the core like any client told `core`. A service whose
+         *     search is `off` here, or that is not available here, is 404
+         *     `service_unavailable_here`. Passes are never logged.
+         */
+        post: operations["createSearchPass"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/o/v1/{ticket}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The ciphertext of a stored object, by ticket.
+         * @description Path relative to the origin of the object reference's `url`, which
+         *     already holds the whole URL. Serves the object's raw ciphertext
+         *     (decrypted on the device with the reference's `key`) with a strong
+         *     ETag and single ranges. No header but `Range` and `If-Range` is
+         *     read; no token is sent. Every failure (malformed, forged, expired
+         *     or another audience's ticket, an ended session, a service that is
+         *     not available here) is the same 404 with no body.
+         */
+        get: operations["getObject"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/s/v1/{service}/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Search a service on the edge with a search pass.
+         * @description Path relative to the origin of the pass's `url`. The edge checks the
+         *     pass (made for this edge, this service, not expired) and answers from
+         *     its in-memory index, only within the pass's scope. Hits carry ids and
+         *     the index's text; details, artwork and playback come from the core.
+         *     Every refusal of the pass, and a service whose search is not on the
+         *     edge, is the same 404 with no body. The edge answers CORS for the
+         *     server's own public origin only, without credentials.
+         */
+        post: operations["searchOnEdge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/edges": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The edges (at most one in this version). */
+        get: operations["listEdges"];
+        put?: never;
+        /**
+         * Create an edge and its first enrolment code.
+         * @description The edge starts `pending` with a policy that has every service
+         *     `off`. The code is shown once and is valid 24 hours. While an edge
+         *     that is not revoked exists, another is 409 `edge_limit`.
+         */
+        post: operations["createEdge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/edges/{edge_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                edge_id: components["parameters"]["EdgeIdPath"];
+            };
+            cookie?: never;
+        };
+        /** One edge, with its last report. */
+        get: operations["getEdge"];
+        put?: never;
+        post?: never;
+        /**
+         * Revoke and delete an edge.
+         * @description At once the core refuses the edge's credential and every request
+         *     that came through it, and mints no ticket for it. Nothing on the
+         *     origin is deleted or changed.
+         */
+        delete: operations["deleteEdge"];
+        options?: never;
+        head?: never;
+        /** Rename an edge or change its objects URL. */
+        patch: operations["updateEdge"];
+        trace?: never;
+    };
+    "/admin/edges/{edge_id}/enrolment-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                edge_id: components["parameters"]["EdgeIdPath"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A new enrolment code, for an edge re-enrolling after a wipe.
+         * @description Revokes the edge's current credential and ticket key: the edge must
+         *     enrol again with this code (valid 24 hours, shown once).
+         */
+        post: operations["createEdgeEnrolmentCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/edges/{edge_id}/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                edge_id: components["parameters"]["EdgeIdPath"];
+            };
+            cookie?: never;
+        };
+        /** The edge's policy. */
+        get: operations["getEdgePolicyAdmin"];
+        /**
+         * Replace the edge's policy.
+         * @description `If-Match` must name the current revision (`"7"`) and the body's
+         *     `revision` must equal it; the stored policy gets the next revision.
+         *     A stale revision is 412 `revision_mismatch`; a request without
+         *     `If-Match` is 428 `revision_required`. An invalid policy is
+         *     400 `invalid_request` whose `detail` has one line per problem, each
+         *     naming its field.
+         */
+        put: operations["putEdgePolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/edges/{edge_id}/purge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                edge_id: components["parameters"]["EdgeIdPath"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Drop every unpinned object from the edge's hot cache.
+         * @description Raises the policy's `purge_seq` (a new revision); the edge purges on its next poll.
+         */
+        post: operations["purgeEdge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/edges/{edge_id}/search/{service}/rebuild": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                edge_id: components["parameters"]["EdgeIdPath"];
+                service: components["parameters"]["EdgeServicePath"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rebuild the edge's search index of a service.
+         * @description Raises the service's `index_seq` (a new revision); the edge pulls a
+         *     fresh snapshot on its next poll. The service's search must be
+         *     `edge` (else 409 `conflict`).
+         */
+        post: operations["rebuildEdgeSearch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/edges/{edge_id}/search/{service}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                edge_id: components["parameters"]["EdgeIdPath"];
+                service: components["parameters"]["EdgeServicePath"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Drop the edge's search index of a service.
+         * @description Sets the service's search to `core` (a new revision); the edge
+         *     frees the index on its next poll and apps are told to search at
+         *     the core. Setting `search: edge` again or a rebuild builds it anew.
+         */
+        delete: operations["dropEdgeSearch"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -564,16 +815,27 @@ export interface components {
              *       `email_disabled`: email sign-in is not configured;
              *       `passkeys_disabled`: passkeys are not available (no public
              *       https URL); `invalid_pairing_code`: the pairing code is unknown,
-             *       expired or already decided.
+             *       expired or already decided; `service_unavailable_here`: the
+             *       request belongs to a service that is off at the entry point
+             *       it came through (any API route of any MediaVault API).
              *     - 409 `conflict`: the change clashes with current state;
              *       `admin_exists`: setup was already claimed;
-             *       `passkey_limit`: the account already has 20 passkeys.
+             *       `passkey_limit`: the account already has 20 passkeys;
+             *       `edge_limit`: an edge that is not revoked already exists
+             *       (one edge in this version).
+             *     - 412 `revision_mismatch`: `If-Match` does not name the current
+             *       revision.
+             *     - 428 `revision_required`: a change that needs `If-Match` came
+             *       without it.
              *     - 413 `body_too_large`: the request body is over 1 MiB.
              *     - 429 `rate_limited`: see `Retry-After`.
              *     - 500 `internal_error`: see `request_id` in the server log.
+             *     - 501 `not_implemented`: the operation is specified but not
+             *       built yet.
              *     - 503 `issuer_unavailable`: the OIDC issuer cannot be reached;
              *       `unavailable`: the server is shutting down or the request
-             *       timed out.
+             *       timed out; `index_not_ready`: the edge's search index is not
+             *       built yet (see `Retry-After`).
              */
             code: string;
             /** @description The request's id, also sent as `X-Request-Id`; quote it when reporting a problem. */
@@ -592,6 +854,34 @@ export interface components {
              *     setup code at start-up; a signed-in user redeems it at `claimSetup`.
              */
             setup_required: boolean;
+            /**
+             * @description The services available at the entry point this request came
+             *     through: directly, every service the server runs; through the
+             *     edge, those its policy does not switch off. A client offers only
+             *     these.
+             */
+            services: components["schemas"]["ServiceName"][];
+            search: components["schemas"]["ServerSearch"];
+        };
+        /** @enum {string} */
+        ServiceName: "video" | "music" | "audiobooks" | "podcasts" | "web";
+        /**
+         * @description Where each listed service's search lives at this entry point; a
+         *     member for every service in `services` but `web`.
+         */
+        ServerSearch: {
+            video?: components["schemas"]["ServiceSearch"];
+            music?: components["schemas"]["ServiceSearch"];
+            audiobooks?: components["schemas"]["ServiceSearch"];
+            podcasts?: components["schemas"]["ServiceSearch"];
+        };
+        ServiceSearch: {
+            at: components["schemas"]["EdgeSearchAt"];
+            /**
+             * @description With `at: edge`, the edge's base URL (its objects name's origin)
+             *     for `searchOnEdge`; ask `createSearchPass` for a pass first.
+             */
+            url?: string;
         };
         /**
          * @description Which sign-in methods are enabled. Device pairing (`startPairing`)
@@ -718,7 +1008,7 @@ export interface components {
             exclude_credentials: components["schemas"]["PasskeyDescriptor"][];
             /** @description Always `required`. */
             resident_key: string;
-            /** @description Always `preferred`. */
+            /** @description Always `required`. */
             user_verification: string;
             /** @description Always `none`. */
             attestation: string;
@@ -752,7 +1042,7 @@ export interface components {
             rp_id: string;
             /** Format: int64 */
             timeout_ms: number;
-            /** @description Always `preferred`. */
+            /** @description Always `required`. */
             user_verification: string;
         };
         PasskeySignInStartResponse: {
@@ -900,6 +1190,310 @@ export interface components {
             items: components["schemas"]["Device"][];
             next_cursor: string | null;
         };
+        SearchPassRequest: {
+            service: components["schemas"]["EdgeService"];
+        };
+        /** @enum {string} */
+        SearchPassAt: "edge" | "core";
+        SearchPass: {
+            at: components["schemas"]["SearchPassAt"];
+            /**
+             * @description With `at: edge`: the pass, opaque to clients (base64url; its
+             *     format is in `core/edge`). Send it only in `searchOnEdge`'s body.
+             */
+            pass?: string;
+            /**
+             * Format: int64
+             * @description With `at: edge`, when the pass stops working.
+             */
+            expires_at?: number;
+            /** @description With `at: edge`, the edge's base URL for `searchOnEdge`. */
+            url?: string;
+        };
+        EdgeSearchRequest: {
+            pass: string;
+            query: string;
+            /**
+             * Format: int32
+             * @default 20
+             */
+            limit: number;
+        };
+        /** @description The best hits within the pass's scope; one page, no cursor. */
+        EdgeSearchResults: {
+            items: components["schemas"]["EdgeSearchHit"][];
+        };
+        EdgeSearchHit: {
+            /** @description The index's document kind (as the service's own search names it). */
+            kind: string;
+            id: string;
+            /** Format: uuid */
+            library_id: string;
+            /** @description The index's text fields (title first), in the service's index order. */
+            fields: string[];
+            /**
+             * Format: double
+             * @description In (0, 1]; higher is better.
+             */
+            score: number;
+        };
+        /**
+         * @description `pending` until it enrols, `active`, `revoked`.
+         * @enum {string}
+         */
+        EdgeState: "pending" | "active" | "revoked";
+        Edge: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description The https base URL of the edge's objects name. */
+            object_url: string;
+            state: components["schemas"]["EdgeState"];
+            /** Format: int64 */
+            created_at: number;
+            /** Format: int64 */
+            enrolled_at: number | null;
+            /** Format: int64 */
+            last_seen_at: number | null;
+            /** @description The edge's build version, as it last said. */
+            version: string | null;
+            /** Format: int64 */
+            policy_revision: number;
+            /**
+             * Format: int64
+             * @description The policy revision the edge last reported applying.
+             */
+            applied_revision: number | null;
+            status?: components["schemas"]["EdgeStatus"];
+        };
+        EdgePage: {
+            items: components["schemas"]["Edge"][];
+            next_cursor: string | null;
+        };
+        EdgeCreate: {
+            name: string;
+            /** @description The https base URL of the edge's objects name (no path, query or fragment). */
+            object_url: string;
+        };
+        EdgeUpdate: {
+            name?: string;
+            object_url?: string;
+        };
+        EdgeCreated: {
+            edge: components["schemas"]["Edge"];
+            /** @description The enrolment code; shown once. */
+            code: string;
+            /** Format: int64 */
+            expires_at: number;
+        };
+        EnrolmentCode: {
+            /** @description The enrolment code; shown once. */
+            code: string;
+            /** Format: int64 */
+            expires_at: number;
+        };
+        /** @description The edge's last report. Absent until the first one. */
+        EdgeStatus: {
+            /** Format: int64 */
+            reported_at: number;
+            services: components["schemas"]["EdgeServiceStatus"][];
+            placements: components["schemas"]["EdgePlacementStatus"][];
+            indexes: components["schemas"]["EdgeIndexStatus"][];
+            errors: components["schemas"]["EdgeErrorStatus"][];
+        };
+        /** @description One service's objects in one tier. */
+        EdgeServiceStatus: {
+            service: components["schemas"]["EdgeService"];
+            tier: components["schemas"]["EdgeTier"];
+            /** Format: int64 */
+            bytes: number;
+            /** Format: int64 */
+            objects: number;
+            /** Format: int64 */
+            hits: number;
+            /** Format: int64 */
+            misses: number;
+            /** Format: int64 */
+            evictions: number;
+        };
+        EdgePlacementStatus: {
+            /** Format: uuid */
+            id: string;
+            /** Format: int64 */
+            desired: number;
+            /** Format: int64 */
+            held: number;
+            /** Format: int64 */
+            failed: number;
+        };
+        EdgeIndexStatus: {
+            index: components["schemas"]["EdgeService"];
+            /** Format: int64 */
+            documents: number;
+            /** Format: int64 */
+            applied_seq: number;
+            /**
+             * Format: int64
+             * @description Changes the edge has not applied yet.
+             */
+            lag: number;
+            /**
+             * Format: int64
+             * @description Searches the edge answered in the last report's minute.
+             */
+            queries: number;
+        };
+        EdgeErrorStatus: {
+            /** Format: int64 */
+            at: number;
+            code: string;
+        };
+        /**
+         * @description A service that has objects and a search index.
+         * @enum {string}
+         */
+        EdgeService: "video" | "music" | "audiobooks" | "podcasts";
+        /**
+         * @description The edge's policy: one document per edge, edited by an admin, with
+         *     a new `revision` on every change. Decoding is strict (a member not
+         *     defined here is refused) and every problem is reported at once,
+         *     each naming its field. An edge without a policy treats every
+         *     service as `off`. Admin routes and the admin console are never
+         *     reachable through the edge, whatever the policy says.
+         */
+        EdgePolicy: {
+            /**
+             * Format: int64
+             * @description Goes up by one on every change.
+             */
+            revision: number;
+            services: components["schemas"]["EdgeServices"];
+            hot: components["schemas"]["EdgeTierLimit"];
+            cold: components["schemas"]["EdgeTierLimit"];
+            placements: components["schemas"]["EdgePlacement"][];
+            /**
+             * Format: int64
+             * @description An admin's purge raises it; the edge then drops every hot object no hot placement pins.
+             */
+            purge_seq: number;
+        };
+        /** @description One member per service; a missing member is `off`. */
+        EdgeServices: {
+            video?: components["schemas"]["EdgeServicePolicy"];
+            music?: components["schemas"]["EdgeServicePolicy"];
+            audiobooks?: components["schemas"]["EdgeServicePolicy"];
+            podcasts?: components["schemas"]["EdgeServicePolicy"];
+            web?: components["schemas"]["EdgeWebPolicy"];
+        };
+        /**
+         * @description How one service behaves through the edge. Under `off` only `mode`
+         *     may be set; `on_miss`, `artwork` and `hot_max_bytes` only under
+         *     `serve`; `index` only with `search: edge`; `upload` not for
+         *     podcasts (they are feeds). A missing member takes its default.
+         */
+        EdgeServicePolicy: {
+            mode: components["schemas"]["EdgeMode"];
+            on_miss?: components["schemas"]["EdgeOnMiss"];
+            search?: components["schemas"]["EdgeSearchAt"];
+            index?: components["schemas"]["EdgeIndexScope"];
+            /**
+             * Format: int64
+             * @description An admin's rebuild raises it; the edge then pulls a fresh snapshot of the service's index.
+             */
+            index_seq?: number;
+            upload?: components["schemas"]["EdgeUpload"];
+            artwork?: components["schemas"]["EdgeArtwork"];
+            /**
+             * Format: int64
+             * @description The service's share of the hot cache; missing or 0 means only `hot.max_bytes` applies. At most `hot.max_bytes`.
+             */
+            hot_max_bytes?: number;
+        };
+        /** @description The web pages pass through the edge or are off there; nothing else applies. */
+        EdgeWebPolicy: {
+            mode: components["schemas"]["EdgeWebMode"];
+        };
+        /**
+         * @description `off`: the core refuses the service's requests that came through the
+         *     edge (404 `service_unavailable_here` on API routes, the uniform 404
+         *     on byte and search routes) and `getServerInfo` there omits it.
+         *     `pass`: requests pass through the edge to the core, which also
+         *     serves the bytes. `serve`: the edge serves the service's objects.
+         * @enum {string}
+         */
+        EdgeMode: "off" | "pass" | "serve";
+        /** @enum {string} */
+        EdgeWebMode: "off" | "pass";
+        /**
+         * @description Under `serve`, what the edge does for an object it does not hold:
+         *     `fetch` (the default) streams it from the core and keeps it in the
+         *     hot cache; `deny` serves only what is placed or cached.
+         * @enum {string}
+         */
+        EdgeOnMiss: "fetch" | "deny";
+        /**
+         * @description Where the service's search lives at this entry point: `edge` (the
+         *     edge holds the index and answers with a search pass), `core` (the
+         *     default: search passes through to the core) or `off` (refused
+         *     through the edge).
+         * @enum {string}
+         */
+        EdgeSearchAt: "edge" | "core" | "off";
+        /**
+         * @description With `search: edge`, the libraries the edge indexes: `all` (the
+         *     default) or `placed` (libraries with a placement).
+         * @enum {string}
+         */
+        EdgeIndexScope: "all" | "placed";
+        /**
+         * @description Uploads through the edge pass to the core (`pass`, the default) or are refused (`off`).
+         * @enum {string}
+         */
+        EdgeUpload: "pass" | "off";
+        /**
+         * @description Under `serve`: `all` (every artwork object of the service is held
+         *     in the cold store), `placed` (the default: artwork of placed items),
+         *     `on_demand` (hot cache on request) or `off` (artwork tickets name
+         *     the core).
+         * @enum {string}
+         */
+        EdgeArtwork: "all" | "placed" | "on_demand" | "off";
+        EdgeTierLimit: {
+            /**
+             * Format: int64
+             * @description The tier's size limit; 0 holds nothing in it. The edge's own ceiling may be lower.
+             */
+            max_bytes: number;
+        };
+        /** @enum {string} */
+        EdgePlacementScope: "library" | "collection" | "item";
+        /**
+         * @description `cold` (the edge's own bucket) or `hot` (pinned in the hot cache).
+         * @enum {string}
+         */
+        EdgeTier: "cold" | "hot";
+        /**
+         * @description `originals`, or `all` (originals, kept renditions and subtitles).
+         * @enum {string}
+         */
+        EdgePlacementObjects: "originals" | "all";
+        /**
+         * @description Objects the edge holds ahead of requests. A placement of a service
+         *     that is not `serve` is kept but holds nothing.
+         */
+        EdgePlacement: {
+            /** Format: uuid */
+            id: string;
+            service: components["schemas"]["EdgeService"];
+            scope: components["schemas"]["EdgePlacementScope"];
+            /**
+             * Format: uuid
+             * @description The library, collection or item placed.
+             */
+            ref_id: string;
+            tier: components["schemas"]["EdgeTier"];
+            objects: components["schemas"]["EdgePlacementObjects"];
+        };
     };
     responses: {
         /** @description The request is malformed or a value is invalid. */
@@ -959,6 +1553,18 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
+        /**
+         * @description Specified but not built in this version yet (`not_implemented`).
+         *     Access is checked first, as for any operation.
+         */
+        NotImplemented: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
         /** @description Rate limited. */
         TooManyRequests: {
             headers: {
@@ -978,6 +1584,8 @@ export interface components {
         Limit: number;
         DeviceIdPath: string;
         PasskeyIdPath: string;
+        EdgeIdPath: string;
+        EdgeServicePath: components["schemas"]["EdgeService"];
     };
     requestBodies: never;
     headers: never;
@@ -1716,6 +2324,453 @@ export interface operations {
             };
             409: components["responses"]["Conflict"];
             429: components["responses"]["TooManyRequests"];
+        };
+    };
+    createSearchPass: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SearchPassRequest"];
+            };
+        };
+        responses: {
+            /** @description Where to search, with the pass when it is the edge. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchPass"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            501: components["responses"]["NotImplemented"];
+        };
+    };
+    getObject: {
+        parameters: {
+            query?: never;
+            header?: {
+                Range?: string;
+            };
+            path: {
+                /** @description Opaque. Its format is in `core/edge`; clients never parse it. */
+                ticket: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The whole ciphertext. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description One range of the ciphertext. */
+            206: {
+                headers: {
+                    ETag?: string;
+                    "Content-Range"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description The uniform answer to every failure, with no body. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The range lies outside the object. */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    searchOnEdge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                service: components["schemas"]["EdgeService"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EdgeSearchRequest"];
+            };
+        };
+        responses: {
+            /** @description The best hits, best first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EdgeSearchResults"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            /** @description The uniform answer to every refusal, with no body. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /**
+             * @description The edge's index is not ready (`index_not_ready`): retry after
+             *     `Retry-After`, at the edge.
+             */
+            503: {
+                headers: {
+                    /** @description Seconds to wait. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listEdges: {
+        parameters: {
+            query?: {
+                /** @description The `next_cursor` of the previous page. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Page size. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of edges. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EdgePage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            501: components["responses"]["NotImplemented"];
+        };
+    };
+    createEdge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EdgeCreate"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EdgeCreated"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            501: components["responses"]["NotImplemented"];
+        };
+    };
+    getEdge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                edge_id: components["parameters"]["EdgeIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The edge. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Edge"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            501: components["responses"]["NotImplemented"];
+        };
+    };
+    deleteEdge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                edge_id: components["parameters"]["EdgeIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            501: components["responses"]["NotImplemented"];
+        };
+    };
+    updateEdge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                edge_id: components["parameters"]["EdgeIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EdgeUpdate"];
+            };
+        };
+        responses: {
+            /** @description The edge. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Edge"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            501: components["responses"]["NotImplemented"];
+        };
+    };
+    createEdgeEnrolmentCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                edge_id: components["parameters"]["EdgeIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The code. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnrolmentCode"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            501: components["responses"]["NotImplemented"];
+        };
+    };
+    getEdgePolicyAdmin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                edge_id: components["parameters"]["EdgeIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The policy; the ETag is its revision in quotes. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EdgePolicy"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            501: components["responses"]["NotImplemented"];
+        };
+    };
+    putEdgePolicy: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The current revision, quoted. Required by the server (428 without it). */
+                "If-Match"?: string;
+            };
+            path: {
+                edge_id: components["parameters"]["EdgeIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EdgePolicy"];
+            };
+        };
+        responses: {
+            /** @description The stored policy. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EdgePolicy"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The revision is not the current one (`revision_mismatch`). */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No `If-Match` (`revision_required`). */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            501: components["responses"]["NotImplemented"];
+        };
+    };
+    purgeEdge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                edge_id: components["parameters"]["EdgeIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            501: components["responses"]["NotImplemented"];
+        };
+    };
+    rebuildEdgeSearch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                edge_id: components["parameters"]["EdgeIdPath"];
+                service: components["parameters"]["EdgeServicePath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            501: components["responses"]["NotImplemented"];
+        };
+    };
+    dropEdgeSearch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                edge_id: components["parameters"]["EdgeIdPath"];
+                service: components["parameters"]["EdgeServicePath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Dropped. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            501: components["responses"]["NotImplemented"];
         };
     };
 }

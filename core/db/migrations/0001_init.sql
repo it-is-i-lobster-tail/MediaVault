@@ -773,6 +773,39 @@ CREATE TABLE download_files(id TEXT PRIMARY KEY,download_id TEXT NOT NULL REFERE
 CREATE INDEX download_files_by_key ON download_files(cache_key);
 CREATE TABLE transcode_policy(id INTEGER PRIMARY KEY CHECK(id=1),revision TEXT NOT NULL,body TEXT NOT NULL);
 
+-- ----------------------------------------------------- edge node
+
+-- The one edge node (core/edgecore). Hashes are SHA-256 of 32-byte random
+-- values, as for sign-in tokens: the enrolment code (valid 24 hours, single
+-- use), the credential and the one before it (presenting that again
+-- revokes the edge). key_generation goes up with every enrolment code; the
+-- edge's ticket key is derived from the key file for (id, generation) and
+-- never stored. policy is the EdgePolicy document (core/edge), whose own
+-- revision equals policy_revision, the column an admin's If-Match is
+-- checked against in the UPDATE itself. report is the edge's last report
+-- (counts and ids, never a title). At most one edge that is not revoked.
+CREATE TABLE edges (
+    id                   TEXT PRIMARY KEY,
+    name                 TEXT NOT NULL,
+    object_url           TEXT NOT NULL,
+    state                TEXT NOT NULL CHECK (state IN ('pending', 'active', 'revoked')),
+    code_hash            BLOB UNIQUE,
+    code_expires_at      INTEGER,
+    key_generation       INTEGER NOT NULL,
+    credential_hash      BLOB UNIQUE,
+    prev_credential_hash BLOB UNIQUE,
+    policy               TEXT NOT NULL,
+    policy_revision      INTEGER NOT NULL,
+    applied_revision     INTEGER,
+    report               TEXT,
+    reported_at          INTEGER,
+    version              TEXT,
+    created_at           INTEGER NOT NULL,
+    enrolled_at          INTEGER,
+    last_seen_at         INTEGER
+) STRICT;
+CREATE UNIQUE INDEX edges_one_live ON edges((state <> 'revoked')) WHERE state <> 'revoked';
+
 -- ----------------------------------------------------- search change feed
 
 -- One row per committed change to a document of an in-memory search index

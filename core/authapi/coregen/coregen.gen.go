@@ -19,6 +19,7 @@ import (
 )
 
 const (
+	AdminAuthScopes  adminAuthContextKey  = "adminAuth.Scopes"
 	BearerAuthScopes bearerAuthContextKey = "bearerAuth.Scopes"
 )
 
@@ -52,6 +53,246 @@ func (e DevicePlatform) Valid() bool {
 	}
 }
 
+// Defines values for EdgeArtwork.
+const (
+	EdgeArtworkAll      EdgeArtwork = "all"
+	EdgeArtworkOff      EdgeArtwork = "off"
+	EdgeArtworkOnDemand EdgeArtwork = "on_demand"
+	EdgeArtworkPlaced   EdgeArtwork = "placed"
+)
+
+// Valid indicates whether the value is a known member of the EdgeArtwork enum.
+func (e EdgeArtwork) Valid() bool {
+	switch e {
+	case EdgeArtworkAll:
+		return true
+	case EdgeArtworkOff:
+		return true
+	case EdgeArtworkOnDemand:
+		return true
+	case EdgeArtworkPlaced:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EdgeIndexScope.
+const (
+	EdgeIndexScopeAll    EdgeIndexScope = "all"
+	EdgeIndexScopePlaced EdgeIndexScope = "placed"
+)
+
+// Valid indicates whether the value is a known member of the EdgeIndexScope enum.
+func (e EdgeIndexScope) Valid() bool {
+	switch e {
+	case EdgeIndexScopeAll:
+		return true
+	case EdgeIndexScopePlaced:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EdgeMode.
+const (
+	EdgeModeOff   EdgeMode = "off"
+	EdgeModePass  EdgeMode = "pass"
+	EdgeModeServe EdgeMode = "serve"
+)
+
+// Valid indicates whether the value is a known member of the EdgeMode enum.
+func (e EdgeMode) Valid() bool {
+	switch e {
+	case EdgeModeOff:
+		return true
+	case EdgeModePass:
+		return true
+	case EdgeModeServe:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EdgeOnMiss.
+const (
+	EdgeOnMissDeny  EdgeOnMiss = "deny"
+	EdgeOnMissFetch EdgeOnMiss = "fetch"
+)
+
+// Valid indicates whether the value is a known member of the EdgeOnMiss enum.
+func (e EdgeOnMiss) Valid() bool {
+	switch e {
+	case EdgeOnMissDeny:
+		return true
+	case EdgeOnMissFetch:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EdgePlacementObjects.
+const (
+	EdgePlacementObjectsAll       EdgePlacementObjects = "all"
+	EdgePlacementObjectsOriginals EdgePlacementObjects = "originals"
+)
+
+// Valid indicates whether the value is a known member of the EdgePlacementObjects enum.
+func (e EdgePlacementObjects) Valid() bool {
+	switch e {
+	case EdgePlacementObjectsAll:
+		return true
+	case EdgePlacementObjectsOriginals:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EdgePlacementScope.
+const (
+	EdgePlacementScopeCollection EdgePlacementScope = "collection"
+	EdgePlacementScopeItem       EdgePlacementScope = "item"
+	EdgePlacementScopeLibrary    EdgePlacementScope = "library"
+)
+
+// Valid indicates whether the value is a known member of the EdgePlacementScope enum.
+func (e EdgePlacementScope) Valid() bool {
+	switch e {
+	case EdgePlacementScopeCollection:
+		return true
+	case EdgePlacementScopeItem:
+		return true
+	case EdgePlacementScopeLibrary:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EdgeSearchAt.
+const (
+	EdgeSearchAtCore EdgeSearchAt = "core"
+	EdgeSearchAtEdge EdgeSearchAt = "edge"
+	EdgeSearchAtOff  EdgeSearchAt = "off"
+)
+
+// Valid indicates whether the value is a known member of the EdgeSearchAt enum.
+func (e EdgeSearchAt) Valid() bool {
+	switch e {
+	case EdgeSearchAtCore:
+		return true
+	case EdgeSearchAtEdge:
+		return true
+	case EdgeSearchAtOff:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EdgeService.
+const (
+	EdgeServiceAudiobooks EdgeService = "audiobooks"
+	EdgeServiceMusic      EdgeService = "music"
+	EdgeServicePodcasts   EdgeService = "podcasts"
+	EdgeServiceVideo      EdgeService = "video"
+)
+
+// Valid indicates whether the value is a known member of the EdgeService enum.
+func (e EdgeService) Valid() bool {
+	switch e {
+	case EdgeServiceAudiobooks:
+		return true
+	case EdgeServiceMusic:
+		return true
+	case EdgeServicePodcasts:
+		return true
+	case EdgeServiceVideo:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EdgeState.
+const (
+	EdgeStateActive  EdgeState = "active"
+	EdgeStatePending EdgeState = "pending"
+	EdgeStateRevoked EdgeState = "revoked"
+)
+
+// Valid indicates whether the value is a known member of the EdgeState enum.
+func (e EdgeState) Valid() bool {
+	switch e {
+	case EdgeStateActive:
+		return true
+	case EdgeStatePending:
+		return true
+	case EdgeStateRevoked:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EdgeTier.
+const (
+	EdgeTierCold EdgeTier = "cold"
+	EdgeTierHot  EdgeTier = "hot"
+)
+
+// Valid indicates whether the value is a known member of the EdgeTier enum.
+func (e EdgeTier) Valid() bool {
+	switch e {
+	case EdgeTierCold:
+		return true
+	case EdgeTierHot:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EdgeUpload.
+const (
+	EdgeUploadOff  EdgeUpload = "off"
+	EdgeUploadPass EdgeUpload = "pass"
+)
+
+// Valid indicates whether the value is a known member of the EdgeUpload enum.
+func (e EdgeUpload) Valid() bool {
+	switch e {
+	case EdgeUploadOff:
+		return true
+	case EdgeUploadPass:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EdgeWebMode.
+const (
+	EdgeWebModeOff  EdgeWebMode = "off"
+	EdgeWebModePass EdgeWebMode = "pass"
+)
+
+// Valid indicates whether the value is a known member of the EdgeWebMode enum.
+func (e EdgeWebMode) Valid() bool {
+	switch e {
+	case EdgeWebModeOff:
+		return true
+	case EdgeWebModePass:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PairingStatus.
 const (
 	PairingStatusApproved PairingStatus = "approved"
@@ -70,6 +311,51 @@ func (e PairingStatus) Valid() bool {
 	case PairingStatusExpired:
 		return true
 	case PairingStatusPending:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SearchPassAt.
+const (
+	SearchPassAtCore SearchPassAt = "core"
+	SearchPassAtEdge SearchPassAt = "edge"
+)
+
+// Valid indicates whether the value is a known member of the SearchPassAt enum.
+func (e SearchPassAt) Valid() bool {
+	switch e {
+	case SearchPassAtCore:
+		return true
+	case SearchPassAtEdge:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ServiceName.
+const (
+	ServiceNameAudiobooks ServiceName = "audiobooks"
+	ServiceNameMusic      ServiceName = "music"
+	ServiceNamePodcasts   ServiceName = "podcasts"
+	ServiceNameVideo      ServiceName = "video"
+	ServiceNameWeb        ServiceName = "web"
+)
+
+// Valid indicates whether the value is a known member of the ServiceName enum.
+func (e ServiceName) Valid() bool {
+	switch e {
+	case ServiceNameAudiobooks:
+		return true
+	case ServiceNameMusic:
+		return true
+	case ServiceNamePodcasts:
+		return true
+	case ServiceNameVideo:
+		return true
+	case ServiceNameWeb:
 		return true
 	default:
 		return false
@@ -132,6 +418,284 @@ type DevicePage struct {
 // DevicePlatform defines model for DevicePlatform.
 type DevicePlatform string
 
+// Edge defines model for Edge.
+type Edge struct {
+	// AppliedRevision The policy revision the edge last reported applying.
+	AppliedRevision *int64 `json:"applied_revision"`
+	CreatedAt       int64  `json:"created_at"`
+	EnrolledAt      *int64 `json:"enrolled_at"`
+	ID              string `json:"id"`
+	LastSeenAt      *int64 `json:"last_seen_at"`
+	Name            string `json:"name"`
+
+	// ObjectURL The https base URL of the edge's objects name.
+	ObjectURL      string `json:"object_url"`
+	PolicyRevision int64  `json:"policy_revision"`
+
+	// State `pending` until it enrols, `active`, `revoked`.
+	State EdgeState `json:"state"`
+
+	// Status The edge's last report. Absent until the first one.
+	Status *EdgeStatus `json:"status,omitempty"`
+
+	// Version The edge's build version, as it last said.
+	Version *string `json:"version"`
+}
+
+// EdgeArtwork Under `serve`: `all` (every artwork object of the service is held
+// in the cold store), `placed` (the default: artwork of placed items),
+// `on_demand` (hot cache on request) or `off` (artwork tickets name
+// the core).
+type EdgeArtwork string
+
+// EdgeCreate defines model for EdgeCreate.
+type EdgeCreate struct {
+	Name string `json:"name"`
+
+	// ObjectURL The https base URL of the edge's objects name (no path, query or fragment).
+	ObjectURL string `json:"object_url"`
+}
+
+// EdgeCreated defines model for EdgeCreated.
+type EdgeCreated struct {
+	// Code The enrolment code; shown once.
+	Code      string `json:"code"`
+	Edge      Edge   `json:"edge"`
+	ExpiresAt int64  `json:"expires_at"`
+}
+
+// EdgeErrorStatus defines model for EdgeErrorStatus.
+type EdgeErrorStatus struct {
+	At   int64  `json:"at"`
+	Code string `json:"code"`
+}
+
+// EdgeIndexScope With `search: edge`, the libraries the edge indexes: `all` (the
+// default) or `placed` (libraries with a placement).
+type EdgeIndexScope string
+
+// EdgeIndexStatus defines model for EdgeIndexStatus.
+type EdgeIndexStatus struct {
+	AppliedSeq int64 `json:"applied_seq"`
+	Documents  int64 `json:"documents"`
+
+	// Index A service that has objects and a search index.
+	Index EdgeService `json:"index"`
+
+	// Lag Changes the edge has not applied yet.
+	Lag int64 `json:"lag"`
+
+	// Queries Searches the edge answered in the last report's minute.
+	Queries int64 `json:"queries"`
+}
+
+// EdgeMode `off`: the core refuses the service's requests that came through the
+// edge (404 `service_unavailable_here` on API routes, the uniform 404
+// on byte and search routes) and `getServerInfo` there omits it.
+// `pass`: requests pass through the edge to the core, which also
+// serves the bytes. `serve`: the edge serves the service's objects.
+type EdgeMode string
+
+// EdgeOnMiss Under `serve`, what the edge does for an object it does not hold:
+// `fetch` (the default) streams it from the core and keeps it in the
+// hot cache; `deny` serves only what is placed or cached.
+type EdgeOnMiss string
+
+// EdgePage defines model for EdgePage.
+type EdgePage struct {
+	Items      []Edge  `json:"items"`
+	NextCursor *string `json:"next_cursor"`
+}
+
+// EdgePlacement Objects the edge holds ahead of requests. A placement of a service
+// that is not `serve` is kept but holds nothing.
+type EdgePlacement struct {
+	ID string `json:"id"`
+
+	// Objects `originals`, or `all` (originals, kept renditions and subtitles).
+	Objects EdgePlacementObjects `json:"objects"`
+
+	// RefID The library, collection or item placed.
+	RefID string             `json:"ref_id"`
+	Scope EdgePlacementScope `json:"scope"`
+
+	// Service A service that has objects and a search index.
+	Service EdgeService `json:"service"`
+
+	// Tier `cold` (the edge's own bucket) or `hot` (pinned in the hot cache).
+	Tier EdgeTier `json:"tier"`
+}
+
+// EdgePlacementObjects `originals`, or `all` (originals, kept renditions and subtitles).
+type EdgePlacementObjects string
+
+// EdgePlacementScope defines model for EdgePlacementScope.
+type EdgePlacementScope string
+
+// EdgePlacementStatus defines model for EdgePlacementStatus.
+type EdgePlacementStatus struct {
+	Desired int64  `json:"desired"`
+	Failed  int64  `json:"failed"`
+	Held    int64  `json:"held"`
+	ID      string `json:"id"`
+}
+
+// EdgePolicy The edge's policy: one document per edge, edited by an admin, with
+// a new `revision` on every change. Decoding is strict (a member not
+// defined here is refused) and every problem is reported at once,
+// each naming its field. An edge without a policy treats every
+// service as `off`. Admin routes and the admin console are never
+// reachable through the edge, whatever the policy says.
+type EdgePolicy struct {
+	Cold       EdgeTierLimit   `json:"cold"`
+	Hot        EdgeTierLimit   `json:"hot"`
+	Placements []EdgePlacement `json:"placements"`
+
+	// PurgeSeq An admin's purge raises it; the edge then drops every hot object no hot placement pins.
+	PurgeSeq int64 `json:"purge_seq"`
+
+	// Revision Goes up by one on every change.
+	Revision int64 `json:"revision"`
+
+	// Services One member per service; a missing member is `off`.
+	Services EdgeServices `json:"services"`
+}
+
+// EdgeSearchAt Where the service's search lives at this entry point: `edge` (the
+// edge holds the index and answers with a search pass), `core` (the
+// default: search passes through to the core) or `off` (refused
+// through the edge).
+type EdgeSearchAt string
+
+// EdgeService A service that has objects and a search index.
+type EdgeService string
+
+// EdgeServicePolicy How one service behaves through the edge. Under `off` only `mode`
+// may be set; `on_miss`, `artwork` and `hot_max_bytes` only under
+// `serve`; `index` only with `search: edge`; `upload` not for
+// podcasts (they are feeds). A missing member takes its default.
+type EdgeServicePolicy struct {
+	// Artwork Under `serve`: `all` (every artwork object of the service is held
+	// in the cold store), `placed` (the default: artwork of placed items),
+	// `on_demand` (hot cache on request) or `off` (artwork tickets name
+	// the core).
+	Artwork *EdgeArtwork `json:"artwork,omitempty"`
+
+	// HotMaxBytes The service's share of the hot cache; missing or 0 means only `hot.max_bytes` applies. At most `hot.max_bytes`.
+	HotMaxBytes *int64 `json:"hot_max_bytes,omitempty"`
+
+	// Index With `search: edge`, the libraries the edge indexes: `all` (the
+	// default) or `placed` (libraries with a placement).
+	Index *EdgeIndexScope `json:"index,omitempty"`
+
+	// IndexSeq An admin's rebuild raises it; the edge then pulls a fresh snapshot of the service's index.
+	IndexSeq *int64 `json:"index_seq,omitempty"`
+
+	// Mode `off`: the core refuses the service's requests that came through the
+	// edge (404 `service_unavailable_here` on API routes, the uniform 404
+	// on byte and search routes) and `getServerInfo` there omits it.
+	// `pass`: requests pass through the edge to the core, which also
+	// serves the bytes. `serve`: the edge serves the service's objects.
+	Mode EdgeMode `json:"mode"`
+
+	// OnMiss Under `serve`, what the edge does for an object it does not hold:
+	// `fetch` (the default) streams it from the core and keeps it in the
+	// hot cache; `deny` serves only what is placed or cached.
+	OnMiss *EdgeOnMiss `json:"on_miss,omitempty"`
+
+	// Search Where the service's search lives at this entry point: `edge` (the
+	// edge holds the index and answers with a search pass), `core` (the
+	// default: search passes through to the core) or `off` (refused
+	// through the edge).
+	Search *EdgeSearchAt `json:"search,omitempty"`
+
+	// Upload Uploads through the edge pass to the core (`pass`, the default) or are refused (`off`).
+	Upload *EdgeUpload `json:"upload,omitempty"`
+}
+
+// EdgeServiceStatus One service's objects in one tier.
+type EdgeServiceStatus struct {
+	Bytes     int64 `json:"bytes"`
+	Evictions int64 `json:"evictions"`
+	Hits      int64 `json:"hits"`
+	Misses    int64 `json:"misses"`
+	Objects   int64 `json:"objects"`
+
+	// Service A service that has objects and a search index.
+	Service EdgeService `json:"service"`
+
+	// Tier `cold` (the edge's own bucket) or `hot` (pinned in the hot cache).
+	Tier EdgeTier `json:"tier"`
+}
+
+// EdgeServices One member per service; a missing member is `off`.
+type EdgeServices struct {
+	// Audiobooks How one service behaves through the edge. Under `off` only `mode`
+	// may be set; `on_miss`, `artwork` and `hot_max_bytes` only under
+	// `serve`; `index` only with `search: edge`; `upload` not for
+	// podcasts (they are feeds). A missing member takes its default.
+	Audiobooks *EdgeServicePolicy `json:"audiobooks,omitempty"`
+
+	// Music How one service behaves through the edge. Under `off` only `mode`
+	// may be set; `on_miss`, `artwork` and `hot_max_bytes` only under
+	// `serve`; `index` only with `search: edge`; `upload` not for
+	// podcasts (they are feeds). A missing member takes its default.
+	Music *EdgeServicePolicy `json:"music,omitempty"`
+
+	// Podcasts How one service behaves through the edge. Under `off` only `mode`
+	// may be set; `on_miss`, `artwork` and `hot_max_bytes` only under
+	// `serve`; `index` only with `search: edge`; `upload` not for
+	// podcasts (they are feeds). A missing member takes its default.
+	Podcasts *EdgeServicePolicy `json:"podcasts,omitempty"`
+
+	// Video How one service behaves through the edge. Under `off` only `mode`
+	// may be set; `on_miss`, `artwork` and `hot_max_bytes` only under
+	// `serve`; `index` only with `search: edge`; `upload` not for
+	// podcasts (they are feeds). A missing member takes its default.
+	Video *EdgeServicePolicy `json:"video,omitempty"`
+
+	// Web The web pages pass through the edge or are off there; nothing else applies.
+	Web *EdgeWebPolicy `json:"web,omitempty"`
+}
+
+// EdgeState `pending` until it enrols, `active`, `revoked`.
+type EdgeState string
+
+// EdgeStatus The edge's last report. Absent until the first one.
+type EdgeStatus struct {
+	Errors     []EdgeErrorStatus     `json:"errors"`
+	Indexes    []EdgeIndexStatus     `json:"indexes"`
+	Placements []EdgePlacementStatus `json:"placements"`
+	ReportedAt int64                 `json:"reported_at"`
+	Services   []EdgeServiceStatus   `json:"services"`
+}
+
+// EdgeTier `cold` (the edge's own bucket) or `hot` (pinned in the hot cache).
+type EdgeTier string
+
+// EdgeTierLimit defines model for EdgeTierLimit.
+type EdgeTierLimit struct {
+	// MaxBytes The tier's size limit; 0 holds nothing in it. The edge's own ceiling may be lower.
+	MaxBytes int64 `json:"max_bytes"`
+}
+
+// EdgeUpdate defines model for EdgeUpdate.
+type EdgeUpdate struct {
+	Name      *string `json:"name,omitempty"`
+	ObjectURL *string `json:"object_url,omitempty"`
+}
+
+// EdgeUpload Uploads through the edge pass to the core (`pass`, the default) or are refused (`off`).
+type EdgeUpload string
+
+// EdgeWebMode defines model for EdgeWebMode.
+type EdgeWebMode string
+
+// EdgeWebPolicy The web pages pass through the edge or are off there; nothing else applies.
+type EdgeWebPolicy struct {
+	Mode EdgeWebMode `json:"mode"`
+}
+
 // EmailStartRequest defines model for EmailStartRequest.
 type EmailStartRequest struct {
 	Email string `json:"email"`
@@ -165,6 +729,13 @@ type EmailVerifyRequest struct {
 
 	// RequestID The `request_id` the start answered.
 	RequestID string `json:"request_id"`
+}
+
+// EnrolmentCode defines model for EnrolmentCode.
+type EnrolmentCode struct {
+	// Code The enrolment code; shown once.
+	Code      string `json:"code"`
+	ExpiresAt int64  `json:"expires_at"`
 }
 
 // OIDCExchangeRequest defines model for OidcExchangeRequest.
@@ -310,7 +881,7 @@ type PasskeyCreationOptions struct {
 	UserID          string `json:"user_id"`
 	UserName        string `json:"user_name"`
 
-	// UserVerification Always `preferred`.
+	// UserVerification Always `required`.
 	UserVerification string `json:"user_verification"`
 }
 
@@ -369,7 +940,7 @@ type PasskeyRequestOptions struct {
 	RpID      string `json:"rp_id"`
 	TimeoutMs int64  `json:"timeout_ms"`
 
-	// UserVerification Always `preferred`.
+	// UserVerification Always `required`.
 	UserVerification string `json:"user_verification"`
 }
 
@@ -422,16 +993,27 @@ type Problem struct {
 	//   `email_disabled`: email sign-in is not configured;
 	//   `passkeys_disabled`: passkeys are not available (no public
 	//   https URL); `invalid_pairing_code`: the pairing code is unknown,
-	//   expired or already decided.
+	//   expired or already decided; `service_unavailable_here`: the
+	//   request belongs to a service that is off at the entry point
+	//   it came through (any API route of any MediaVault API).
 	// - 409 `conflict`: the change clashes with current state;
 	//   `admin_exists`: setup was already claimed;
-	//   `passkey_limit`: the account already has 20 passkeys.
+	//   `passkey_limit`: the account already has 20 passkeys;
+	//   `edge_limit`: an edge that is not revoked already exists
+	//   (one edge in this version).
+	// - 412 `revision_mismatch`: `If-Match` does not name the current
+	//   revision.
+	// - 428 `revision_required`: a change that needs `If-Match` came
+	//   without it.
 	// - 413 `body_too_large`: the request body is over 1 MiB.
 	// - 429 `rate_limited`: see `Retry-After`.
 	// - 500 `internal_error`: see `request_id` in the server log.
+	// - 501 `not_implemented`: the operation is specified but not
+	//   built yet.
 	// - 503 `issuer_unavailable`: the OIDC issuer cannot be reached;
 	//   `unavailable`: the server is shutting down or the request
-	//   timed out.
+	//   timed out; `index_not_ready`: the edge's search index is not
+	//   built yet (see `Retry-After`).
 	Code string `json:"code"`
 
 	// Detail Human-readable explanation of this occurrence.
@@ -457,6 +1039,30 @@ type RefreshRequest struct {
 	RefreshToken string `json:"refresh_token"`
 }
 
+// SearchPass defines model for SearchPass.
+type SearchPass struct {
+	At SearchPassAt `json:"at"`
+
+	// ExpiresAt With `at: edge`, when the pass stops working.
+	ExpiresAt *int64 `json:"expires_at,omitempty"`
+
+	// Pass With `at: edge`: the pass, opaque to clients (base64url; its
+	// format is in `core/edge`). Send it only in `searchOnEdge`'s body.
+	Pass *string `json:"pass,omitempty"`
+
+	// URL With `at: edge`, the edge's base URL for `searchOnEdge`.
+	URL *string `json:"url,omitempty"`
+}
+
+// SearchPassAt defines model for SearchPassAt.
+type SearchPassAt string
+
+// SearchPassRequest defines model for SearchPassRequest.
+type SearchPassRequest struct {
+	// Service A service that has objects and a search index.
+	Service EdgeService `json:"service"`
+}
+
 // ServerInfo defines model for ServerInfo.
 type ServerInfo struct {
 	// APIVersion The API version (the spec's `info.version`).
@@ -464,6 +1070,16 @@ type ServerInfo struct {
 
 	// Name The server's display name.
 	Name string `json:"name"`
+
+	// Search Where each listed service's search lives at this entry point; a
+	// member for every service in `services` but `web`.
+	Search ServerSearch `json:"search"`
+
+	// Services The services available at the entry point this request came
+	// through: directly, every service the server runs; through the
+	// edge, those its policy does not switch off. A client offers only
+	// these.
+	Services []ServiceName `json:"services"`
 
 	// SetupRequired True while no enabled admin exists. The server then logs a one-time
 	// setup code at start-up; a signed-in user redeems it at `claimSetup`.
@@ -476,6 +1092,31 @@ type ServerInfo struct {
 
 	// Version The server's build version.
 	Version string `json:"version"`
+}
+
+// ServerSearch Where each listed service's search lives at this entry point; a
+// member for every service in `services` but `web`.
+type ServerSearch struct {
+	Audiobooks *ServiceSearch `json:"audiobooks,omitempty"`
+	Music      *ServiceSearch `json:"music,omitempty"`
+	Podcasts   *ServiceSearch `json:"podcasts,omitempty"`
+	Video      *ServiceSearch `json:"video,omitempty"`
+}
+
+// ServiceName defines model for ServiceName.
+type ServiceName string
+
+// ServiceSearch defines model for ServiceSearch.
+type ServiceSearch struct {
+	// At Where the service's search lives at this entry point: `edge` (the
+	// edge holds the index and answers with a search pass), `core` (the
+	// default: search passes through to the core) or `off` (refused
+	// through the edge).
+	At EdgeSearchAt `json:"at"`
+
+	// URL With `at: edge`, the edge's base URL (its objects name's origin)
+	// for `searchOnEdge`; ask `createSearchPass` for a pass first.
+	URL *string `json:"url,omitempty"`
 }
 
 // SetupClaimRequest defines model for SetupClaimRequest.
@@ -543,6 +1184,12 @@ type Cursor = string
 // DeviceIDPath defines model for DeviceIdPath.
 type DeviceIDPath = string
 
+// EdgeIDPath defines model for EdgeIdPath.
+type EdgeIDPath = string
+
+// EdgeServicePath A service that has objects and a search index.
+type EdgeServicePath = EdgeService
+
 // Limit defines model for Limit.
 type Limit = int32
 
@@ -561,6 +1208,9 @@ type Forbidden = Problem
 // NotFound An RFC 9457 problem. Switch on `code`, not on `title`.
 type NotFound = Problem
 
+// NotImplemented An RFC 9457 problem. Switch on `code`, not on `title`.
+type NotImplemented = Problem
+
 // ServiceUnavailable An RFC 9457 problem. Switch on `code`, not on `title`.
 type ServiceUnavailable = Problem
 
@@ -570,8 +1220,26 @@ type TooManyRequests = Problem
 // Unauthorized An RFC 9457 problem. Switch on `code`, not on `title`.
 type Unauthorized = Problem
 
+// adminAuthContextKey is the context key for adminAuth security scheme
+type adminAuthContextKey string
+
 // bearerAuthContextKey is the context key for bearerAuth security scheme
 type bearerAuthContextKey string
+
+// ListEdgesParams defines parameters for ListEdges.
+type ListEdgesParams struct {
+	// Cursor The `next_cursor` of the previous page.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Page size.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// PutEdgePolicyParams defines parameters for PutEdgePolicy.
+type PutEdgePolicyParams struct {
+	// IfMatch The current revision, quoted. Required by the server (428 without it).
+	IfMatch *string `json:"If-Match,omitempty"`
+}
 
 // OIDCCallbackParams defines parameters for OIDCCallback.
 type OIDCCallbackParams struct {
@@ -598,6 +1266,15 @@ type ListMyDevicesParams struct {
 	// Limit Page size.
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 }
+
+// CreateEdgeJSONRequestBody defines body for CreateEdge for application/json ContentType.
+type CreateEdgeJSONRequestBody = EdgeCreate
+
+// UpdateEdgeJSONRequestBody defines body for UpdateEdge for application/json ContentType.
+type UpdateEdgeJSONRequestBody = EdgeUpdate
+
+// PutEdgePolicyJSONRequestBody defines body for PutEdgePolicy for application/json ContentType.
+type PutEdgePolicyJSONRequestBody = EdgePolicy
 
 // StartEmailSignInJSONRequestBody defines body for StartEmailSignIn for application/json ContentType.
 type StartEmailSignInJSONRequestBody = EmailStartRequest
@@ -637,6 +1314,9 @@ type UpdateMyPasskeyJSONRequestBody = UpdatePasskeyRequest
 
 // RefreshTokensJSONRequestBody defines body for RefreshTokens for application/json ContentType.
 type RefreshTokensJSONRequestBody = RefreshRequest
+
+// CreateSearchPassJSONRequestBody defines body for CreateSearchPass for application/json ContentType.
+type CreateSearchPassJSONRequestBody = SearchPassRequest
 
 // ClaimSetupJSONRequestBody defines body for ClaimSetup for application/json ContentType.
 type ClaimSetupJSONRequestBody = SetupClaimRequest
@@ -714,6 +1394,127 @@ func WithRequestEditorFn(fn RequestEditorFn) ClientOption {
 
 // The interface specification for the client above.
 type ClientInterface interface {
+
+	// ListEdges The edges (at most one in this version).
+	//
+	// Corresponds with GET /admin/edges (the `ListEdges` operationId).
+	ListEdges(ctx context.Context, params *ListEdgesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateEdgeWithBody Create an edge and its first enrolment code.
+	//
+	// The edge starts `pending` with a policy that has every service
+	// `off`. The code is shown once and is valid 24 hours. While an edge
+	// that is not revoked exists, another is 409 `edge_limit`.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /admin/edges (the `CreateEdge` operationId).
+	CreateEdgeWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateEdge Create an edge and its first enrolment code.
+	//
+	// The edge starts `pending` with a policy that has every service
+	// `off`. The code is shown once and is valid 24 hours. While an edge
+	// that is not revoked exists, another is 409 `edge_limit`.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /admin/edges (the `CreateEdge` operationId).
+	CreateEdge(ctx context.Context, body CreateEdgeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteEdge Revoke and delete an edge.
+	//
+	// At once the core refuses the edge's credential and every request
+	// that came through it, and mints no ticket for it. Nothing on the
+	// origin is deleted or changed.
+	//
+	// Corresponds with DELETE /admin/edges/{edge_id} (the `DeleteEdge` operationId).
+	DeleteEdge(ctx context.Context, edgeID EdgeIDPath, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetEdge One edge, with its last report.
+	//
+	// Corresponds with GET /admin/edges/{edge_id} (the `GetEdge` operationId).
+	GetEdge(ctx context.Context, edgeID EdgeIDPath, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateEdgeWithBody Rename an edge or change its objects URL.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with PATCH /admin/edges/{edge_id} (the `UpdateEdge` operationId).
+	UpdateEdgeWithBody(ctx context.Context, edgeID EdgeIDPath, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateEdge Rename an edge or change its objects URL.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with PATCH /admin/edges/{edge_id} (the `UpdateEdge` operationId).
+	UpdateEdge(ctx context.Context, edgeID EdgeIDPath, body UpdateEdgeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateEdgeEnrolmentCode A new enrolment code, for an edge re-enrolling after a wipe.
+	//
+	// Revokes the edge's current credential and ticket key: the edge must
+	// enrol again with this code (valid 24 hours, shown once).
+	//
+	// Corresponds with POST /admin/edges/{edge_id}/enrolment-code (the `CreateEdgeEnrolmentCode` operationId).
+	CreateEdgeEnrolmentCode(ctx context.Context, edgeID EdgeIDPath, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetEdgePolicyAdmin The edge's policy.
+	//
+	// Corresponds with GET /admin/edges/{edge_id}/policy (the `GetEdgePolicyAdmin` operationId).
+	GetEdgePolicyAdmin(ctx context.Context, edgeID EdgeIDPath, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PutEdgePolicyWithBody Replace the edge's policy.
+	//
+	// `If-Match` must name the current revision (`"7"`) and the body's
+	// `revision` must equal it; the stored policy gets the next revision.
+	// A stale revision is 412 `revision_mismatch`; a request without
+	// `If-Match` is 428 `revision_required`. An invalid policy is
+	// 400 `invalid_request` whose `detail` has one line per problem, each
+	// naming its field.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with PUT /admin/edges/{edge_id}/policy (the `PutEdgePolicy` operationId).
+	PutEdgePolicyWithBody(ctx context.Context, edgeID EdgeIDPath, params *PutEdgePolicyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PutEdgePolicy Replace the edge's policy.
+	//
+	// `If-Match` must name the current revision (`"7"`) and the body's
+	// `revision` must equal it; the stored policy gets the next revision.
+	// A stale revision is 412 `revision_mismatch`; a request without
+	// `If-Match` is 428 `revision_required`. An invalid policy is
+	// 400 `invalid_request` whose `detail` has one line per problem, each
+	// naming its field.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with PUT /admin/edges/{edge_id}/policy (the `PutEdgePolicy` operationId).
+	PutEdgePolicy(ctx context.Context, edgeID EdgeIDPath, params *PutEdgePolicyParams, body PutEdgePolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PurgeEdge Drop every unpinned object from the edge's hot cache.
+	//
+	// Raises the policy's `purge_seq` (a new revision); the edge purges on its next poll.
+	//
+	// Corresponds with POST /admin/edges/{edge_id}/purge (the `PurgeEdge` operationId).
+	PurgeEdge(ctx context.Context, edgeID EdgeIDPath, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DropEdgeSearch Drop the edge's search index of a service.
+	//
+	// Sets the service's search to `core` (a new revision); the edge
+	// frees the index on its next poll and apps are told to search at
+	// the core. Setting `search: edge` again or a rebuild builds it anew.
+	//
+	// Corresponds with DELETE /admin/edges/{edge_id}/search/{service} (the `DropEdgeSearch` operationId).
+	DropEdgeSearch(ctx context.Context, edgeID EdgeIDPath, service EdgeServicePath, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RebuildEdgeSearch Rebuild the edge's search index of a service.
+	//
+	// Raises the service's `index_seq` (a new revision); the edge pulls a
+	// fresh snapshot on its next poll. The service's search must be
+	// `edge` (else 409 `conflict`).
+	//
+	// Corresponds with POST /admin/edges/{edge_id}/search/{service}/rebuild (the `RebuildEdgeSearch` operationId).
+	RebuildEdgeSearch(ctx context.Context, edgeID EdgeIDPath, service EdgeServicePath, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// StartEmailSignInWithBody Send a sign-in code by email.
 	//
@@ -1050,7 +1851,7 @@ type ClientInterface interface {
 	// StartPasskeyRegistration Start registering a passkey for the signed-in user.
 	//
 	// Returns WebAuthn creation options (a discoverable credential is
-	// required, user verification preferred, no attestation, the user's
+	// required, user verification required, no attestation, the user's
 	// existing passkeys excluded) and a ceremony id, valid 5 minutes, used
 	// once by `finishPasskeyRegistration` by the same user. An account
 	// holds at most 20 passkeys (409 `passkey_limit`). A session that was
@@ -1126,6 +1927,38 @@ type ClientInterface interface {
 	// Corresponds with DELETE /me/devices/{device_id} (the `DeleteMyDevice` operationId).
 	DeleteMyDevice(ctx context.Context, deviceID DeviceIDPath, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// CreateSearchPassWithBody A search pass for searching a service on the edge.
+	//
+	// Ask for a pass when `getServerInfo` says the service's search is at
+	// `edge`. The answer says where this user's search lives: `edge`,
+	// with a pass to post to `searchOnEdge` at `url`, valid until
+	// `expires_at` (5 minutes; ask for a new one after); or `core`, when
+	// the user's view scope is too large for a pass, and the user then
+	// searches at the core like any client told `core`. A service whose
+	// search is `off` here, or that is not available here, is 404
+	// `service_unavailable_here`. Passes are never logged.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /search-passes (the `CreateSearchPass` operationId).
+	CreateSearchPassWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateSearchPass A search pass for searching a service on the edge.
+	//
+	// Ask for a pass when `getServerInfo` says the service's search is at
+	// `edge`. The answer says where this user's search lives: `edge`,
+	// with a pass to post to `searchOnEdge` at `url`, valid until
+	// `expires_at` (5 minutes; ask for a new one after); or `core`, when
+	// the user's view scope is too large for a pass, and the user then
+	// searches at the core like any client told `core`. A service whose
+	// search is `off` here, or that is not available here, is 404
+	// `service_unavailable_here`. Passes are never logged.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /search-passes (the `CreateSearchPass` operationId).
+	CreateSearchPass(ctx context.Context, body CreateSearchPassJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetServerInfo Server identity and the sign-in methods it offers.
 	//
 	// Corresponds with GET /server (the `GetServerInfo` operationId).
@@ -1144,6 +1977,267 @@ type ClientInterface interface {
 	//
 	// Corresponds with POST /setup/claim (the `ClaimSetup` operationId).
 	ClaimSetup(ctx context.Context, body ClaimSetupJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+}
+
+// ListEdges The edges (at most one in this version).
+//
+// Corresponds with GET /admin/edges (the `ListEdges` operationId).
+func (c *Client) ListEdges(ctx context.Context, params *ListEdgesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListEdgesRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateEdgeWithBody Create an edge and its first enrolment code.
+//
+// The edge starts `pending` with a policy that has every service
+// `off`. The code is shown once and is valid 24 hours. While an edge
+// that is not revoked exists, another is 409 `edge_limit`.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /admin/edges (the `CreateEdge` operationId).
+func (c *Client) CreateEdgeWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateEdgeRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateEdge Create an edge and its first enrolment code.
+//
+// The edge starts `pending` with a policy that has every service
+// `off`. The code is shown once and is valid 24 hours. While an edge
+// that is not revoked exists, another is 409 `edge_limit`.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /admin/edges (the `CreateEdge` operationId).
+func (c *Client) CreateEdge(ctx context.Context, body CreateEdgeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateEdgeRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteEdge Revoke and delete an edge.
+//
+// At once the core refuses the edge's credential and every request
+// that came through it, and mints no ticket for it. Nothing on the
+// origin is deleted or changed.
+//
+// Corresponds with DELETE /admin/edges/{edge_id} (the `DeleteEdge` operationId).
+func (c *Client) DeleteEdge(ctx context.Context, edgeID EdgeIDPath, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteEdgeRequest(c.Server, edgeID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetEdge One edge, with its last report.
+//
+// Corresponds with GET /admin/edges/{edge_id} (the `GetEdge` operationId).
+func (c *Client) GetEdge(ctx context.Context, edgeID EdgeIDPath, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetEdgeRequest(c.Server, edgeID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateEdgeWithBody Rename an edge or change its objects URL.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with PATCH /admin/edges/{edge_id} (the `UpdateEdge` operationId).
+func (c *Client) UpdateEdgeWithBody(ctx context.Context, edgeID EdgeIDPath, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateEdgeRequestWithBody(c.Server, edgeID, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateEdge Rename an edge or change its objects URL.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with PATCH /admin/edges/{edge_id} (the `UpdateEdge` operationId).
+func (c *Client) UpdateEdge(ctx context.Context, edgeID EdgeIDPath, body UpdateEdgeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateEdgeRequest(c.Server, edgeID, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateEdgeEnrolmentCode A new enrolment code, for an edge re-enrolling after a wipe.
+//
+// Revokes the edge's current credential and ticket key: the edge must
+// enrol again with this code (valid 24 hours, shown once).
+//
+// Corresponds with POST /admin/edges/{edge_id}/enrolment-code (the `CreateEdgeEnrolmentCode` operationId).
+func (c *Client) CreateEdgeEnrolmentCode(ctx context.Context, edgeID EdgeIDPath, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateEdgeEnrolmentCodeRequest(c.Server, edgeID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetEdgePolicyAdmin The edge's policy.
+//
+// Corresponds with GET /admin/edges/{edge_id}/policy (the `GetEdgePolicyAdmin` operationId).
+func (c *Client) GetEdgePolicyAdmin(ctx context.Context, edgeID EdgeIDPath, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetEdgePolicyAdminRequest(c.Server, edgeID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PutEdgePolicyWithBody Replace the edge's policy.
+//
+// `If-Match` must name the current revision (`"7"`) and the body's
+// `revision` must equal it; the stored policy gets the next revision.
+// A stale revision is 412 `revision_mismatch`; a request without
+// `If-Match` is 428 `revision_required`. An invalid policy is
+// 400 `invalid_request` whose `detail` has one line per problem, each
+// naming its field.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with PUT /admin/edges/{edge_id}/policy (the `PutEdgePolicy` operationId).
+func (c *Client) PutEdgePolicyWithBody(ctx context.Context, edgeID EdgeIDPath, params *PutEdgePolicyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPutEdgePolicyRequestWithBody(c.Server, edgeID, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PutEdgePolicy Replace the edge's policy.
+//
+// `If-Match` must name the current revision (`"7"`) and the body's
+// `revision` must equal it; the stored policy gets the next revision.
+// A stale revision is 412 `revision_mismatch`; a request without
+// `If-Match` is 428 `revision_required`. An invalid policy is
+// 400 `invalid_request` whose `detail` has one line per problem, each
+// naming its field.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with PUT /admin/edges/{edge_id}/policy (the `PutEdgePolicy` operationId).
+func (c *Client) PutEdgePolicy(ctx context.Context, edgeID EdgeIDPath, params *PutEdgePolicyParams, body PutEdgePolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPutEdgePolicyRequest(c.Server, edgeID, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PurgeEdge Drop every unpinned object from the edge's hot cache.
+//
+// Raises the policy's `purge_seq` (a new revision); the edge purges on its next poll.
+//
+// Corresponds with POST /admin/edges/{edge_id}/purge (the `PurgeEdge` operationId).
+func (c *Client) PurgeEdge(ctx context.Context, edgeID EdgeIDPath, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPurgeEdgeRequest(c.Server, edgeID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DropEdgeSearch Drop the edge's search index of a service.
+//
+// Sets the service's search to `core` (a new revision); the edge
+// frees the index on its next poll and apps are told to search at
+// the core. Setting `search: edge` again or a rebuild builds it anew.
+//
+// Corresponds with DELETE /admin/edges/{edge_id}/search/{service} (the `DropEdgeSearch` operationId).
+func (c *Client) DropEdgeSearch(ctx context.Context, edgeID EdgeIDPath, service EdgeServicePath, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDropEdgeSearchRequest(c.Server, edgeID, service)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RebuildEdgeSearch Rebuild the edge's search index of a service.
+//
+// Raises the service's `index_seq` (a new revision); the edge pulls a
+// fresh snapshot on its next poll. The service's search must be
+// `edge` (else 409 `conflict`).
+//
+// Corresponds with POST /admin/edges/{edge_id}/search/{service}/rebuild (the `RebuildEdgeSearch` operationId).
+func (c *Client) RebuildEdgeSearch(ctx context.Context, edgeID EdgeIDPath, service EdgeServicePath, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRebuildEdgeSearchRequest(c.Server, edgeID, service)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
 }
 
 // StartEmailSignInWithBody Send a sign-in code by email.
@@ -1731,7 +2825,7 @@ func (c *Client) FinishPasskeyRegistration(ctx context.Context, body FinishPassk
 // StartPasskeyRegistration Start registering a passkey for the signed-in user.
 //
 // Returns WebAuthn creation options (a discoverable credential is
-// required, user verification preferred, no attestation, the user's
+// required, user verification required, no attestation, the user's
 // existing passkeys excluded) and a ceremony id, valid 5 minutes, used
 // once by `finishPasskeyRegistration` by the same user. An account
 // holds at most 20 passkeys (409 `passkey_limit`). A session that was
@@ -1907,6 +3001,58 @@ func (c *Client) DeleteMyDevice(ctx context.Context, deviceID DeviceIDPath, reqE
 	return c.Client.Do(req)
 }
 
+// CreateSearchPassWithBody A search pass for searching a service on the edge.
+//
+// Ask for a pass when `getServerInfo` says the service's search is at
+// `edge`. The answer says where this user's search lives: `edge`,
+// with a pass to post to `searchOnEdge` at `url`, valid until
+// `expires_at` (5 minutes; ask for a new one after); or `core`, when
+// the user's view scope is too large for a pass, and the user then
+// searches at the core like any client told `core`. A service whose
+// search is `off` here, or that is not available here, is 404
+// `service_unavailable_here`. Passes are never logged.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /search-passes (the `CreateSearchPass` operationId).
+func (c *Client) CreateSearchPassWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateSearchPassRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateSearchPass A search pass for searching a service on the edge.
+//
+// Ask for a pass when `getServerInfo` says the service's search is at
+// `edge`. The answer says where this user's search lives: `edge`,
+// with a pass to post to `searchOnEdge` at `url`, valid until
+// `expires_at` (5 minutes; ask for a new one after); or `core`, when
+// the user's view scope is too large for a pass, and the user then
+// searches at the core like any client told `core`. A service whose
+// search is `off` here, or that is not available here, is 404
+// `service_unavailable_here`. Passes are never logged.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /search-passes (the `CreateSearchPass` operationId).
+func (c *Client) CreateSearchPass(ctx context.Context, body CreateSearchPassJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateSearchPassRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // GetServerInfo Server identity and the sign-in methods it offers.
 //
 // Corresponds with GET /server (the `GetServerInfo` operationId).
@@ -1954,6 +3100,473 @@ func (c *Client) ClaimSetup(ctx context.Context, body ClaimSetupJSONRequestBody,
 		return nil, err
 	}
 	return c.Client.Do(req)
+}
+
+// NewListEdgesRequest constructs an http.Request for the ListEdges method
+func NewListEdgesRequest(server string, params *ListEdgesParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/admin/edges"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateEdgeRequest calls the generic CreateEdge builder with application/json body
+func NewCreateEdgeRequest(server string, body CreateEdgeJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateEdgeRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewCreateEdgeRequestWithBody constructs an http.Request for the CreateEdge method, with any body, and a specified content type
+func NewCreateEdgeRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/admin/edges"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteEdgeRequest constructs an http.Request for the DeleteEdge method
+func NewDeleteEdgeRequest(server string, edgeID EdgeIDPath) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "edge_id", edgeID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/admin/edges/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetEdgeRequest constructs an http.Request for the GetEdge method
+func NewGetEdgeRequest(server string, edgeID EdgeIDPath) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "edge_id", edgeID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/admin/edges/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUpdateEdgeRequest calls the generic UpdateEdge builder with application/json body
+func NewUpdateEdgeRequest(server string, edgeID EdgeIDPath, body UpdateEdgeJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateEdgeRequestWithBody(server, edgeID, "application/json", bodyReader)
+}
+
+// NewUpdateEdgeRequestWithBody constructs an http.Request for the UpdateEdge method, with any body, and a specified content type
+func NewUpdateEdgeRequestWithBody(server string, edgeID EdgeIDPath, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "edge_id", edgeID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/admin/edges/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPatch, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewCreateEdgeEnrolmentCodeRequest constructs an http.Request for the CreateEdgeEnrolmentCode method
+func NewCreateEdgeEnrolmentCodeRequest(server string, edgeID EdgeIDPath) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "edge_id", edgeID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/admin/edges/" + pathParam0 + "/enrolment-code"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetEdgePolicyAdminRequest constructs an http.Request for the GetEdgePolicyAdmin method
+func NewGetEdgePolicyAdminRequest(server string, edgeID EdgeIDPath) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "edge_id", edgeID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/admin/edges/" + pathParam0 + "/policy"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewPutEdgePolicyRequest calls the generic PutEdgePolicy builder with application/json body
+func NewPutEdgePolicyRequest(server string, edgeID EdgeIDPath, params *PutEdgePolicyParams, body PutEdgePolicyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPutEdgePolicyRequestWithBody(server, edgeID, params, "application/json", bodyReader)
+}
+
+// NewPutEdgePolicyRequestWithBody constructs an http.Request for the PutEdgePolicy method, with any body, and a specified content type
+func NewPutEdgePolicyRequestWithBody(server string, edgeID EdgeIDPath, params *PutEdgePolicyParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "edge_id", edgeID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/admin/edges/" + pathParam0 + "/policy"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.IfMatch != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", *params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-Match", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewPurgeEdgeRequest constructs an http.Request for the PurgeEdge method
+func NewPurgeEdgeRequest(server string, edgeID EdgeIDPath) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "edge_id", edgeID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/admin/edges/" + pathParam0 + "/purge"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewDropEdgeSearchRequest constructs an http.Request for the DropEdgeSearch method
+func NewDropEdgeSearchRequest(server string, edgeID EdgeIDPath, service EdgeServicePath) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "edge_id", edgeID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "service", service, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/admin/edges/" + pathParam0 + "/search/" + pathParam1
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewRebuildEdgeSearchRequest constructs an http.Request for the RebuildEdgeSearch method
+func NewRebuildEdgeSearchRequest(server string, edgeID EdgeIDPath, service EdgeServicePath) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "edge_id", edgeID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "service", service, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/admin/edges/" + pathParam0 + "/search/" + pathParam1 + "/rebuild"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
 }
 
 // NewStartEmailSignInRequest calls the generic StartEmailSignIn builder with application/json body
@@ -2881,6 +4494,46 @@ func NewDeleteMyDeviceRequest(server string, deviceID DeviceIDPath) (*http.Reque
 	return req, nil
 }
 
+// NewCreateSearchPassRequest calls the generic CreateSearchPass builder with application/json body
+func NewCreateSearchPassRequest(server string, body CreateSearchPassJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateSearchPassRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewCreateSearchPassRequestWithBody constructs an http.Request for the CreateSearchPass method, with any body, and a specified content type
+func NewCreateSearchPassRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/search-passes"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewGetServerInfoRequest constructs an http.Request for the GetServerInfo method
 func NewGetServerInfoRequest(server string) (*http.Request, error) {
 	var err error
@@ -2991,6 +4644,143 @@ func WithBaseURL(baseURL string) ClientOption {
 
 // ClientWithResponsesInterface is the interface specification for the client with responses above.
 type ClientWithResponsesInterface interface {
+
+	// ListEdgesWithResponse The edges (at most one in this version).
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /admin/edges (the `ListEdges` operationId).
+	ListEdgesWithResponse(ctx context.Context, params *ListEdgesParams, reqEditors ...RequestEditorFn) (*ListEdgesResponse, error)
+
+	// CreateEdgeWithBodyWithResponse Create an edge and its first enrolment code.
+	//
+	// The edge starts `pending` with a policy that has every service
+	// `off`. The code is shown once and is valid 24 hours. While an edge
+	// that is not revoked exists, another is 409 `edge_limit`.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /admin/edges (the `CreateEdge` operationId).
+	CreateEdgeWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateEdgeResponse, error)
+
+	// CreateEdgeWithResponse Create an edge and its first enrolment code.
+	//
+	// The edge starts `pending` with a policy that has every service
+	// `off`. The code is shown once and is valid 24 hours. While an edge
+	// that is not revoked exists, another is 409 `edge_limit`.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /admin/edges (the `CreateEdge` operationId).
+	CreateEdgeWithResponse(ctx context.Context, body CreateEdgeJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateEdgeResponse, error)
+
+	// DeleteEdgeWithResponse Revoke and delete an edge.
+	//
+	// At once the core refuses the edge's credential and every request
+	// that came through it, and mints no ticket for it. Nothing on the
+	// origin is deleted or changed.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /admin/edges/{edge_id} (the `DeleteEdge` operationId).
+	DeleteEdgeWithResponse(ctx context.Context, edgeID EdgeIDPath, reqEditors ...RequestEditorFn) (*DeleteEdgeResponse, error)
+
+	// GetEdgeWithResponse One edge, with its last report.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /admin/edges/{edge_id} (the `GetEdge` operationId).
+	GetEdgeWithResponse(ctx context.Context, edgeID EdgeIDPath, reqEditors ...RequestEditorFn) (*GetEdgeResponse, error)
+
+	// UpdateEdgeWithBodyWithResponse Rename an edge or change its objects URL.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PATCH /admin/edges/{edge_id} (the `UpdateEdge` operationId).
+	UpdateEdgeWithBodyWithResponse(ctx context.Context, edgeID EdgeIDPath, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateEdgeResponse, error)
+
+	// UpdateEdgeWithResponse Rename an edge or change its objects URL.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PATCH /admin/edges/{edge_id} (the `UpdateEdge` operationId).
+	UpdateEdgeWithResponse(ctx context.Context, edgeID EdgeIDPath, body UpdateEdgeJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateEdgeResponse, error)
+
+	// CreateEdgeEnrolmentCodeWithResponse A new enrolment code, for an edge re-enrolling after a wipe.
+	//
+	// Revokes the edge's current credential and ticket key: the edge must
+	// enrol again with this code (valid 24 hours, shown once).
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /admin/edges/{edge_id}/enrolment-code (the `CreateEdgeEnrolmentCode` operationId).
+	CreateEdgeEnrolmentCodeWithResponse(ctx context.Context, edgeID EdgeIDPath, reqEditors ...RequestEditorFn) (*CreateEdgeEnrolmentCodeResponse, error)
+
+	// GetEdgePolicyAdminWithResponse The edge's policy.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /admin/edges/{edge_id}/policy (the `GetEdgePolicyAdmin` operationId).
+	GetEdgePolicyAdminWithResponse(ctx context.Context, edgeID EdgeIDPath, reqEditors ...RequestEditorFn) (*GetEdgePolicyAdminResponse, error)
+
+	// PutEdgePolicyWithBodyWithResponse Replace the edge's policy.
+	//
+	// `If-Match` must name the current revision (`"7"`) and the body's
+	// `revision` must equal it; the stored policy gets the next revision.
+	// A stale revision is 412 `revision_mismatch`; a request without
+	// `If-Match` is 428 `revision_required`. An invalid policy is
+	// 400 `invalid_request` whose `detail` has one line per problem, each
+	// naming its field.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /admin/edges/{edge_id}/policy (the `PutEdgePolicy` operationId).
+	PutEdgePolicyWithBodyWithResponse(ctx context.Context, edgeID EdgeIDPath, params *PutEdgePolicyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PutEdgePolicyResponse, error)
+
+	// PutEdgePolicyWithResponse Replace the edge's policy.
+	//
+	// `If-Match` must name the current revision (`"7"`) and the body's
+	// `revision` must equal it; the stored policy gets the next revision.
+	// A stale revision is 412 `revision_mismatch`; a request without
+	// `If-Match` is 428 `revision_required`. An invalid policy is
+	// 400 `invalid_request` whose `detail` has one line per problem, each
+	// naming its field.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /admin/edges/{edge_id}/policy (the `PutEdgePolicy` operationId).
+	PutEdgePolicyWithResponse(ctx context.Context, edgeID EdgeIDPath, params *PutEdgePolicyParams, body PutEdgePolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*PutEdgePolicyResponse, error)
+
+	// PurgeEdgeWithResponse Drop every unpinned object from the edge's hot cache.
+	//
+	// Raises the policy's `purge_seq` (a new revision); the edge purges on its next poll.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /admin/edges/{edge_id}/purge (the `PurgeEdge` operationId).
+	PurgeEdgeWithResponse(ctx context.Context, edgeID EdgeIDPath, reqEditors ...RequestEditorFn) (*PurgeEdgeResponse, error)
+
+	// DropEdgeSearchWithResponse Drop the edge's search index of a service.
+	//
+	// Sets the service's search to `core` (a new revision); the edge
+	// frees the index on its next poll and apps are told to search at
+	// the core. Setting `search: edge` again or a rebuild builds it anew.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /admin/edges/{edge_id}/search/{service} (the `DropEdgeSearch` operationId).
+	DropEdgeSearchWithResponse(ctx context.Context, edgeID EdgeIDPath, service EdgeServicePath, reqEditors ...RequestEditorFn) (*DropEdgeSearchResponse, error)
+
+	// RebuildEdgeSearchWithResponse Rebuild the edge's search index of a service.
+	//
+	// Raises the service's `index_seq` (a new revision); the edge pulls a
+	// fresh snapshot on its next poll. The service's search must be
+	// `edge` (else 409 `conflict`).
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /admin/edges/{edge_id}/search/{service}/rebuild (the `RebuildEdgeSearch` operationId).
+	RebuildEdgeSearchWithResponse(ctx context.Context, edgeID EdgeIDPath, service EdgeServicePath, reqEditors ...RequestEditorFn) (*RebuildEdgeSearchResponse, error)
 
 	// StartEmailSignInWithBodyWithResponse Send a sign-in code by email.
 	//
@@ -3333,7 +5123,7 @@ type ClientWithResponsesInterface interface {
 	// StartPasskeyRegistrationWithResponse Start registering a passkey for the signed-in user.
 	//
 	// Returns WebAuthn creation options (a discoverable credential is
-	// required, user verification preferred, no attestation, the user's
+	// required, user verification required, no attestation, the user's
 	// existing passkeys excluded) and a ceremony id, valid 5 minutes, used
 	// once by `finishPasskeyRegistration` by the same user. An account
 	// holds at most 20 passkeys (409 `passkey_limit`). A session that was
@@ -3421,6 +5211,38 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with DELETE /me/devices/{device_id} (the `DeleteMyDevice` operationId).
 	DeleteMyDeviceWithResponse(ctx context.Context, deviceID DeviceIDPath, reqEditors ...RequestEditorFn) (*DeleteMyDeviceResponse, error)
 
+	// CreateSearchPassWithBodyWithResponse A search pass for searching a service on the edge.
+	//
+	// Ask for a pass when `getServerInfo` says the service's search is at
+	// `edge`. The answer says where this user's search lives: `edge`,
+	// with a pass to post to `searchOnEdge` at `url`, valid until
+	// `expires_at` (5 minutes; ask for a new one after); or `core`, when
+	// the user's view scope is too large for a pass, and the user then
+	// searches at the core like any client told `core`. A service whose
+	// search is `off` here, or that is not available here, is 404
+	// `service_unavailable_here`. Passes are never logged.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /search-passes (the `CreateSearchPass` operationId).
+	CreateSearchPassWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateSearchPassResponse, error)
+
+	// CreateSearchPassWithResponse A search pass for searching a service on the edge.
+	//
+	// Ask for a pass when `getServerInfo` says the service's search is at
+	// `edge`. The answer says where this user's search lives: `edge`,
+	// with a pass to post to `searchOnEdge` at `url`, valid until
+	// `expires_at` (5 minutes; ask for a new one after); or `core`, when
+	// the user's view scope is too large for a pass, and the user then
+	// searches at the core like any client told `core`. A service whose
+	// search is `off` here, or that is not available here, is 404
+	// `service_unavailable_here`. Passes are never logged.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /search-passes (the `CreateSearchPass` operationId).
+	CreateSearchPassWithResponse(ctx context.Context, body CreateSearchPassJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateSearchPassResponse, error)
+
 	// GetServerInfoWithResponse Server identity and the sign-in methods it offers.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -3441,6 +5263,793 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with POST /setup/claim (the `ClaimSetup` operationId).
 	ClaimSetupWithResponse(ctx context.Context, body ClaimSetupJSONRequestBody, reqEditors ...RequestEditorFn) (*ClaimSetupResponse, error)
+}
+
+type ListEdgesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *EdgePage
+	// ApplicationProblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationProblemJSON400 *BadRequest
+	// ApplicationProblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationProblemJSON401 *Unauthorized
+	// ApplicationProblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationProblemJSON403 *Forbidden
+	// ApplicationProblemJSON501 the response for an HTTP 501 `application/problem+json` response
+	ApplicationProblemJSON501 *NotImplemented
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListEdgesResponse) GetJSON200() *EdgePage {
+	return r.JSON200
+}
+
+// GetApplicationProblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r ListEdgesResponse) GetApplicationProblemJSON400() *BadRequest {
+	return r.ApplicationProblemJSON400
+}
+
+// GetApplicationProblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r ListEdgesResponse) GetApplicationProblemJSON401() *Unauthorized {
+	return r.ApplicationProblemJSON401
+}
+
+// GetApplicationProblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r ListEdgesResponse) GetApplicationProblemJSON403() *Forbidden {
+	return r.ApplicationProblemJSON403
+}
+
+// GetApplicationProblemJSON501 returns the response for an HTTP 501 `application/problem+json` response
+func (r ListEdgesResponse) GetApplicationProblemJSON501() *NotImplemented {
+	return r.ApplicationProblemJSON501
+}
+
+// GetBody returns the raw response body bytes
+func (r ListEdgesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListEdgesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListEdgesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListEdgesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CreateEdgeResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *EdgeCreated
+	// ApplicationProblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationProblemJSON400 *BadRequest
+	// ApplicationProblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationProblemJSON401 *Unauthorized
+	// ApplicationProblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationProblemJSON403 *Forbidden
+	// ApplicationProblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationProblemJSON409 *Conflict
+	// ApplicationProblemJSON501 the response for an HTTP 501 `application/problem+json` response
+	ApplicationProblemJSON501 *NotImplemented
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateEdgeResponse) GetJSON201() *EdgeCreated {
+	return r.JSON201
+}
+
+// GetApplicationProblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r CreateEdgeResponse) GetApplicationProblemJSON400() *BadRequest {
+	return r.ApplicationProblemJSON400
+}
+
+// GetApplicationProblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r CreateEdgeResponse) GetApplicationProblemJSON401() *Unauthorized {
+	return r.ApplicationProblemJSON401
+}
+
+// GetApplicationProblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r CreateEdgeResponse) GetApplicationProblemJSON403() *Forbidden {
+	return r.ApplicationProblemJSON403
+}
+
+// GetApplicationProblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r CreateEdgeResponse) GetApplicationProblemJSON409() *Conflict {
+	return r.ApplicationProblemJSON409
+}
+
+// GetApplicationProblemJSON501 returns the response for an HTTP 501 `application/problem+json` response
+func (r CreateEdgeResponse) GetApplicationProblemJSON501() *NotImplemented {
+	return r.ApplicationProblemJSON501
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateEdgeResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateEdgeResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateEdgeResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateEdgeResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DeleteEdgeResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationProblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationProblemJSON401 *Unauthorized
+	// ApplicationProblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationProblemJSON403 *Forbidden
+	// ApplicationProblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationProblemJSON404 *NotFound
+	// ApplicationProblemJSON501 the response for an HTTP 501 `application/problem+json` response
+	ApplicationProblemJSON501 *NotImplemented
+}
+
+// GetApplicationProblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r DeleteEdgeResponse) GetApplicationProblemJSON401() *Unauthorized {
+	return r.ApplicationProblemJSON401
+}
+
+// GetApplicationProblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r DeleteEdgeResponse) GetApplicationProblemJSON403() *Forbidden {
+	return r.ApplicationProblemJSON403
+}
+
+// GetApplicationProblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r DeleteEdgeResponse) GetApplicationProblemJSON404() *NotFound {
+	return r.ApplicationProblemJSON404
+}
+
+// GetApplicationProblemJSON501 returns the response for an HTTP 501 `application/problem+json` response
+func (r DeleteEdgeResponse) GetApplicationProblemJSON501() *NotImplemented {
+	return r.ApplicationProblemJSON501
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteEdgeResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteEdgeResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteEdgeResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteEdgeResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetEdgeResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Edge
+	// ApplicationProblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationProblemJSON401 *Unauthorized
+	// ApplicationProblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationProblemJSON403 *Forbidden
+	// ApplicationProblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationProblemJSON404 *NotFound
+	// ApplicationProblemJSON501 the response for an HTTP 501 `application/problem+json` response
+	ApplicationProblemJSON501 *NotImplemented
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetEdgeResponse) GetJSON200() *Edge {
+	return r.JSON200
+}
+
+// GetApplicationProblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r GetEdgeResponse) GetApplicationProblemJSON401() *Unauthorized {
+	return r.ApplicationProblemJSON401
+}
+
+// GetApplicationProblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r GetEdgeResponse) GetApplicationProblemJSON403() *Forbidden {
+	return r.ApplicationProblemJSON403
+}
+
+// GetApplicationProblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r GetEdgeResponse) GetApplicationProblemJSON404() *NotFound {
+	return r.ApplicationProblemJSON404
+}
+
+// GetApplicationProblemJSON501 returns the response for an HTTP 501 `application/problem+json` response
+func (r GetEdgeResponse) GetApplicationProblemJSON501() *NotImplemented {
+	return r.ApplicationProblemJSON501
+}
+
+// GetBody returns the raw response body bytes
+func (r GetEdgeResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetEdgeResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetEdgeResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetEdgeResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type UpdateEdgeResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Edge
+	// ApplicationProblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationProblemJSON400 *BadRequest
+	// ApplicationProblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationProblemJSON401 *Unauthorized
+	// ApplicationProblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationProblemJSON403 *Forbidden
+	// ApplicationProblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationProblemJSON404 *NotFound
+	// ApplicationProblemJSON501 the response for an HTTP 501 `application/problem+json` response
+	ApplicationProblemJSON501 *NotImplemented
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r UpdateEdgeResponse) GetJSON200() *Edge {
+	return r.JSON200
+}
+
+// GetApplicationProblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r UpdateEdgeResponse) GetApplicationProblemJSON400() *BadRequest {
+	return r.ApplicationProblemJSON400
+}
+
+// GetApplicationProblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r UpdateEdgeResponse) GetApplicationProblemJSON401() *Unauthorized {
+	return r.ApplicationProblemJSON401
+}
+
+// GetApplicationProblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r UpdateEdgeResponse) GetApplicationProblemJSON403() *Forbidden {
+	return r.ApplicationProblemJSON403
+}
+
+// GetApplicationProblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r UpdateEdgeResponse) GetApplicationProblemJSON404() *NotFound {
+	return r.ApplicationProblemJSON404
+}
+
+// GetApplicationProblemJSON501 returns the response for an HTTP 501 `application/problem+json` response
+func (r UpdateEdgeResponse) GetApplicationProblemJSON501() *NotImplemented {
+	return r.ApplicationProblemJSON501
+}
+
+// GetBody returns the raw response body bytes
+func (r UpdateEdgeResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateEdgeResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateEdgeResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r UpdateEdgeResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CreateEdgeEnrolmentCodeResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *EnrolmentCode
+	// ApplicationProblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationProblemJSON401 *Unauthorized
+	// ApplicationProblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationProblemJSON403 *Forbidden
+	// ApplicationProblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationProblemJSON404 *NotFound
+	// ApplicationProblemJSON501 the response for an HTTP 501 `application/problem+json` response
+	ApplicationProblemJSON501 *NotImplemented
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r CreateEdgeEnrolmentCodeResponse) GetJSON200() *EnrolmentCode {
+	return r.JSON200
+}
+
+// GetApplicationProblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r CreateEdgeEnrolmentCodeResponse) GetApplicationProblemJSON401() *Unauthorized {
+	return r.ApplicationProblemJSON401
+}
+
+// GetApplicationProblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r CreateEdgeEnrolmentCodeResponse) GetApplicationProblemJSON403() *Forbidden {
+	return r.ApplicationProblemJSON403
+}
+
+// GetApplicationProblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r CreateEdgeEnrolmentCodeResponse) GetApplicationProblemJSON404() *NotFound {
+	return r.ApplicationProblemJSON404
+}
+
+// GetApplicationProblemJSON501 returns the response for an HTTP 501 `application/problem+json` response
+func (r CreateEdgeEnrolmentCodeResponse) GetApplicationProblemJSON501() *NotImplemented {
+	return r.ApplicationProblemJSON501
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateEdgeEnrolmentCodeResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateEdgeEnrolmentCodeResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateEdgeEnrolmentCodeResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateEdgeEnrolmentCodeResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// GetEdgePolicyAdminResponse200Headers the declared response headers of an HTTP 200 response for GetEdgePolicyAdmin
+type GetEdgePolicyAdminResponse200Headers struct {
+	ETag *string
+}
+
+type GetEdgePolicyAdminResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *EdgePolicy
+	// ApplicationProblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationProblemJSON401 *Unauthorized
+	// ApplicationProblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationProblemJSON403 *Forbidden
+	// ApplicationProblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationProblemJSON404 *NotFound
+	// ApplicationProblemJSON501 the response for an HTTP 501 `application/problem+json` response
+	ApplicationProblemJSON501 *NotImplemented
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *GetEdgePolicyAdminResponse200Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetEdgePolicyAdminResponse) GetJSON200() *EdgePolicy {
+	return r.JSON200
+}
+
+// GetApplicationProblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r GetEdgePolicyAdminResponse) GetApplicationProblemJSON401() *Unauthorized {
+	return r.ApplicationProblemJSON401
+}
+
+// GetApplicationProblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r GetEdgePolicyAdminResponse) GetApplicationProblemJSON403() *Forbidden {
+	return r.ApplicationProblemJSON403
+}
+
+// GetApplicationProblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r GetEdgePolicyAdminResponse) GetApplicationProblemJSON404() *NotFound {
+	return r.ApplicationProblemJSON404
+}
+
+// GetApplicationProblemJSON501 returns the response for an HTTP 501 `application/problem+json` response
+func (r GetEdgePolicyAdminResponse) GetApplicationProblemJSON501() *NotImplemented {
+	return r.ApplicationProblemJSON501
+}
+
+// GetBody returns the raw response body bytes
+func (r GetEdgePolicyAdminResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetEdgePolicyAdminResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetEdgePolicyAdminResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetEdgePolicyAdminResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// PutEdgePolicyResponse200Headers the declared response headers of an HTTP 200 response for PutEdgePolicy
+type PutEdgePolicyResponse200Headers struct {
+	ETag *string
+}
+
+type PutEdgePolicyResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *EdgePolicy
+	// ApplicationProblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationProblemJSON400 *BadRequest
+	// ApplicationProblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationProblemJSON401 *Unauthorized
+	// ApplicationProblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationProblemJSON403 *Forbidden
+	// ApplicationProblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationProblemJSON404 *NotFound
+	// ApplicationProblemJSON412 the response for an HTTP 412 `application/problem+json` response
+	ApplicationProblemJSON412 *Problem
+	// ApplicationProblemJSON428 the response for an HTTP 428 `application/problem+json` response
+	ApplicationProblemJSON428 *Problem
+	// ApplicationProblemJSON501 the response for an HTTP 501 `application/problem+json` response
+	ApplicationProblemJSON501 *NotImplemented
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *PutEdgePolicyResponse200Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PutEdgePolicyResponse) GetJSON200() *EdgePolicy {
+	return r.JSON200
+}
+
+// GetApplicationProblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r PutEdgePolicyResponse) GetApplicationProblemJSON400() *BadRequest {
+	return r.ApplicationProblemJSON400
+}
+
+// GetApplicationProblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r PutEdgePolicyResponse) GetApplicationProblemJSON401() *Unauthorized {
+	return r.ApplicationProblemJSON401
+}
+
+// GetApplicationProblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r PutEdgePolicyResponse) GetApplicationProblemJSON403() *Forbidden {
+	return r.ApplicationProblemJSON403
+}
+
+// GetApplicationProblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r PutEdgePolicyResponse) GetApplicationProblemJSON404() *NotFound {
+	return r.ApplicationProblemJSON404
+}
+
+// GetApplicationProblemJSON412 returns the response for an HTTP 412 `application/problem+json` response
+func (r PutEdgePolicyResponse) GetApplicationProblemJSON412() *Problem {
+	return r.ApplicationProblemJSON412
+}
+
+// GetApplicationProblemJSON428 returns the response for an HTTP 428 `application/problem+json` response
+func (r PutEdgePolicyResponse) GetApplicationProblemJSON428() *Problem {
+	return r.ApplicationProblemJSON428
+}
+
+// GetApplicationProblemJSON501 returns the response for an HTTP 501 `application/problem+json` response
+func (r PutEdgePolicyResponse) GetApplicationProblemJSON501() *NotImplemented {
+	return r.ApplicationProblemJSON501
+}
+
+// GetBody returns the raw response body bytes
+func (r PutEdgePolicyResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PutEdgePolicyResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PutEdgePolicyResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PutEdgePolicyResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PurgeEdgeResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationProblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationProblemJSON401 *Unauthorized
+	// ApplicationProblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationProblemJSON403 *Forbidden
+	// ApplicationProblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationProblemJSON404 *NotFound
+	// ApplicationProblemJSON501 the response for an HTTP 501 `application/problem+json` response
+	ApplicationProblemJSON501 *NotImplemented
+}
+
+// GetApplicationProblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r PurgeEdgeResponse) GetApplicationProblemJSON401() *Unauthorized {
+	return r.ApplicationProblemJSON401
+}
+
+// GetApplicationProblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r PurgeEdgeResponse) GetApplicationProblemJSON403() *Forbidden {
+	return r.ApplicationProblemJSON403
+}
+
+// GetApplicationProblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r PurgeEdgeResponse) GetApplicationProblemJSON404() *NotFound {
+	return r.ApplicationProblemJSON404
+}
+
+// GetApplicationProblemJSON501 returns the response for an HTTP 501 `application/problem+json` response
+func (r PurgeEdgeResponse) GetApplicationProblemJSON501() *NotImplemented {
+	return r.ApplicationProblemJSON501
+}
+
+// GetBody returns the raw response body bytes
+func (r PurgeEdgeResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PurgeEdgeResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PurgeEdgeResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PurgeEdgeResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DropEdgeSearchResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationProblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationProblemJSON401 *Unauthorized
+	// ApplicationProblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationProblemJSON403 *Forbidden
+	// ApplicationProblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationProblemJSON404 *NotFound
+	// ApplicationProblemJSON501 the response for an HTTP 501 `application/problem+json` response
+	ApplicationProblemJSON501 *NotImplemented
+}
+
+// GetApplicationProblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r DropEdgeSearchResponse) GetApplicationProblemJSON401() *Unauthorized {
+	return r.ApplicationProblemJSON401
+}
+
+// GetApplicationProblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r DropEdgeSearchResponse) GetApplicationProblemJSON403() *Forbidden {
+	return r.ApplicationProblemJSON403
+}
+
+// GetApplicationProblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r DropEdgeSearchResponse) GetApplicationProblemJSON404() *NotFound {
+	return r.ApplicationProblemJSON404
+}
+
+// GetApplicationProblemJSON501 returns the response for an HTTP 501 `application/problem+json` response
+func (r DropEdgeSearchResponse) GetApplicationProblemJSON501() *NotImplemented {
+	return r.ApplicationProblemJSON501
+}
+
+// GetBody returns the raw response body bytes
+func (r DropEdgeSearchResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DropEdgeSearchResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DropEdgeSearchResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DropEdgeSearchResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type RebuildEdgeSearchResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationProblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationProblemJSON401 *Unauthorized
+	// ApplicationProblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationProblemJSON403 *Forbidden
+	// ApplicationProblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationProblemJSON404 *NotFound
+	// ApplicationProblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationProblemJSON409 *Conflict
+	// ApplicationProblemJSON501 the response for an HTTP 501 `application/problem+json` response
+	ApplicationProblemJSON501 *NotImplemented
+}
+
+// GetApplicationProblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r RebuildEdgeSearchResponse) GetApplicationProblemJSON401() *Unauthorized {
+	return r.ApplicationProblemJSON401
+}
+
+// GetApplicationProblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r RebuildEdgeSearchResponse) GetApplicationProblemJSON403() *Forbidden {
+	return r.ApplicationProblemJSON403
+}
+
+// GetApplicationProblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r RebuildEdgeSearchResponse) GetApplicationProblemJSON404() *NotFound {
+	return r.ApplicationProblemJSON404
+}
+
+// GetApplicationProblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r RebuildEdgeSearchResponse) GetApplicationProblemJSON409() *Conflict {
+	return r.ApplicationProblemJSON409
+}
+
+// GetApplicationProblemJSON501 returns the response for an HTTP 501 `application/problem+json` response
+func (r RebuildEdgeSearchResponse) GetApplicationProblemJSON501() *NotImplemented {
+	return r.ApplicationProblemJSON501
+}
+
+// GetBody returns the raw response body bytes
+func (r RebuildEdgeSearchResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RebuildEdgeSearchResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RebuildEdgeSearchResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RebuildEdgeSearchResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
 }
 
 // StartEmailSignInResponse429Headers the declared response headers of an HTTP 429 response for StartEmailSignIn
@@ -4849,6 +7458,75 @@ func (r DeleteMyDeviceResponse) ContentType() string {
 	return ""
 }
 
+type CreateSearchPassResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *SearchPass
+	// ApplicationProblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationProblemJSON400 *BadRequest
+	// ApplicationProblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationProblemJSON401 *Unauthorized
+	// ApplicationProblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationProblemJSON404 *NotFound
+	// ApplicationProblemJSON501 the response for an HTTP 501 `application/problem+json` response
+	ApplicationProblemJSON501 *NotImplemented
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r CreateSearchPassResponse) GetJSON200() *SearchPass {
+	return r.JSON200
+}
+
+// GetApplicationProblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r CreateSearchPassResponse) GetApplicationProblemJSON400() *BadRequest {
+	return r.ApplicationProblemJSON400
+}
+
+// GetApplicationProblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r CreateSearchPassResponse) GetApplicationProblemJSON401() *Unauthorized {
+	return r.ApplicationProblemJSON401
+}
+
+// GetApplicationProblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r CreateSearchPassResponse) GetApplicationProblemJSON404() *NotFound {
+	return r.ApplicationProblemJSON404
+}
+
+// GetApplicationProblemJSON501 returns the response for an HTTP 501 `application/problem+json` response
+func (r CreateSearchPassResponse) GetApplicationProblemJSON501() *NotImplemented {
+	return r.ApplicationProblemJSON501
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateSearchPassResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateSearchPassResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateSearchPassResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateSearchPassResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetServerInfoResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -4971,6 +7649,227 @@ func (r ClaimSetupResponse) ContentType() string {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
 	return ""
+}
+
+// ListEdgesWithResponse The edges (at most one in this version).
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /admin/edges (the `ListEdges` operationId).
+func (c *ClientWithResponses) ListEdgesWithResponse(ctx context.Context, params *ListEdgesParams, reqEditors ...RequestEditorFn) (*ListEdgesResponse, error) {
+	rsp, err := c.ListEdges(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListEdgesResponse(rsp)
+}
+
+// CreateEdgeWithBodyWithResponse Create an edge and its first enrolment code.
+//
+// The edge starts `pending` with a policy that has every service
+// `off`. The code is shown once and is valid 24 hours. While an edge
+// that is not revoked exists, another is 409 `edge_limit`.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /admin/edges (the `CreateEdge` operationId).
+func (c *ClientWithResponses) CreateEdgeWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateEdgeResponse, error) {
+	rsp, err := c.CreateEdgeWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateEdgeResponse(rsp)
+}
+
+// CreateEdgeWithResponse Create an edge and its first enrolment code.
+//
+// The edge starts `pending` with a policy that has every service
+// `off`. The code is shown once and is valid 24 hours. While an edge
+// that is not revoked exists, another is 409 `edge_limit`.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /admin/edges (the `CreateEdge` operationId).
+func (c *ClientWithResponses) CreateEdgeWithResponse(ctx context.Context, body CreateEdgeJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateEdgeResponse, error) {
+	rsp, err := c.CreateEdge(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateEdgeResponse(rsp)
+}
+
+// DeleteEdgeWithResponse Revoke and delete an edge.
+//
+// At once the core refuses the edge's credential and every request
+// that came through it, and mints no ticket for it. Nothing on the
+// origin is deleted or changed.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /admin/edges/{edge_id} (the `DeleteEdge` operationId).
+func (c *ClientWithResponses) DeleteEdgeWithResponse(ctx context.Context, edgeID EdgeIDPath, reqEditors ...RequestEditorFn) (*DeleteEdgeResponse, error) {
+	rsp, err := c.DeleteEdge(ctx, edgeID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteEdgeResponse(rsp)
+}
+
+// GetEdgeWithResponse One edge, with its last report.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /admin/edges/{edge_id} (the `GetEdge` operationId).
+func (c *ClientWithResponses) GetEdgeWithResponse(ctx context.Context, edgeID EdgeIDPath, reqEditors ...RequestEditorFn) (*GetEdgeResponse, error) {
+	rsp, err := c.GetEdge(ctx, edgeID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetEdgeResponse(rsp)
+}
+
+// UpdateEdgeWithBodyWithResponse Rename an edge or change its objects URL.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PATCH /admin/edges/{edge_id} (the `UpdateEdge` operationId).
+func (c *ClientWithResponses) UpdateEdgeWithBodyWithResponse(ctx context.Context, edgeID EdgeIDPath, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateEdgeResponse, error) {
+	rsp, err := c.UpdateEdgeWithBody(ctx, edgeID, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateEdgeResponse(rsp)
+}
+
+// UpdateEdgeWithResponse Rename an edge or change its objects URL.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PATCH /admin/edges/{edge_id} (the `UpdateEdge` operationId).
+func (c *ClientWithResponses) UpdateEdgeWithResponse(ctx context.Context, edgeID EdgeIDPath, body UpdateEdgeJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateEdgeResponse, error) {
+	rsp, err := c.UpdateEdge(ctx, edgeID, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateEdgeResponse(rsp)
+}
+
+// CreateEdgeEnrolmentCodeWithResponse A new enrolment code, for an edge re-enrolling after a wipe.
+//
+// Revokes the edge's current credential and ticket key: the edge must
+// enrol again with this code (valid 24 hours, shown once).
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /admin/edges/{edge_id}/enrolment-code (the `CreateEdgeEnrolmentCode` operationId).
+func (c *ClientWithResponses) CreateEdgeEnrolmentCodeWithResponse(ctx context.Context, edgeID EdgeIDPath, reqEditors ...RequestEditorFn) (*CreateEdgeEnrolmentCodeResponse, error) {
+	rsp, err := c.CreateEdgeEnrolmentCode(ctx, edgeID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateEdgeEnrolmentCodeResponse(rsp)
+}
+
+// GetEdgePolicyAdminWithResponse The edge's policy.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /admin/edges/{edge_id}/policy (the `GetEdgePolicyAdmin` operationId).
+func (c *ClientWithResponses) GetEdgePolicyAdminWithResponse(ctx context.Context, edgeID EdgeIDPath, reqEditors ...RequestEditorFn) (*GetEdgePolicyAdminResponse, error) {
+	rsp, err := c.GetEdgePolicyAdmin(ctx, edgeID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetEdgePolicyAdminResponse(rsp)
+}
+
+// PutEdgePolicyWithBodyWithResponse Replace the edge's policy.
+//
+// `If-Match` must name the current revision (`"7"`) and the body's
+// `revision` must equal it; the stored policy gets the next revision.
+// A stale revision is 412 `revision_mismatch`; a request without
+// `If-Match` is 428 `revision_required`. An invalid policy is
+// 400 `invalid_request` whose `detail` has one line per problem, each
+// naming its field.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /admin/edges/{edge_id}/policy (the `PutEdgePolicy` operationId).
+func (c *ClientWithResponses) PutEdgePolicyWithBodyWithResponse(ctx context.Context, edgeID EdgeIDPath, params *PutEdgePolicyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PutEdgePolicyResponse, error) {
+	rsp, err := c.PutEdgePolicyWithBody(ctx, edgeID, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePutEdgePolicyResponse(rsp)
+}
+
+// PutEdgePolicyWithResponse Replace the edge's policy.
+//
+// `If-Match` must name the current revision (`"7"`) and the body's
+// `revision` must equal it; the stored policy gets the next revision.
+// A stale revision is 412 `revision_mismatch`; a request without
+// `If-Match` is 428 `revision_required`. An invalid policy is
+// 400 `invalid_request` whose `detail` has one line per problem, each
+// naming its field.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /admin/edges/{edge_id}/policy (the `PutEdgePolicy` operationId).
+func (c *ClientWithResponses) PutEdgePolicyWithResponse(ctx context.Context, edgeID EdgeIDPath, params *PutEdgePolicyParams, body PutEdgePolicyJSONRequestBody, reqEditors ...RequestEditorFn) (*PutEdgePolicyResponse, error) {
+	rsp, err := c.PutEdgePolicy(ctx, edgeID, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePutEdgePolicyResponse(rsp)
+}
+
+// PurgeEdgeWithResponse Drop every unpinned object from the edge's hot cache.
+//
+// Raises the policy's `purge_seq` (a new revision); the edge purges on its next poll.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /admin/edges/{edge_id}/purge (the `PurgeEdge` operationId).
+func (c *ClientWithResponses) PurgeEdgeWithResponse(ctx context.Context, edgeID EdgeIDPath, reqEditors ...RequestEditorFn) (*PurgeEdgeResponse, error) {
+	rsp, err := c.PurgeEdge(ctx, edgeID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePurgeEdgeResponse(rsp)
+}
+
+// DropEdgeSearchWithResponse Drop the edge's search index of a service.
+//
+// Sets the service's search to `core` (a new revision); the edge
+// frees the index on its next poll and apps are told to search at
+// the core. Setting `search: edge` again or a rebuild builds it anew.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /admin/edges/{edge_id}/search/{service} (the `DropEdgeSearch` operationId).
+func (c *ClientWithResponses) DropEdgeSearchWithResponse(ctx context.Context, edgeID EdgeIDPath, service EdgeServicePath, reqEditors ...RequestEditorFn) (*DropEdgeSearchResponse, error) {
+	rsp, err := c.DropEdgeSearch(ctx, edgeID, service, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDropEdgeSearchResponse(rsp)
+}
+
+// RebuildEdgeSearchWithResponse Rebuild the edge's search index of a service.
+//
+// Raises the service's `index_seq` (a new revision); the edge pulls a
+// fresh snapshot on its next poll. The service's search must be
+// `edge` (else 409 `conflict`).
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /admin/edges/{edge_id}/search/{service}/rebuild (the `RebuildEdgeSearch` operationId).
+func (c *ClientWithResponses) RebuildEdgeSearchWithResponse(ctx context.Context, edgeID EdgeIDPath, service EdgeServicePath, reqEditors ...RequestEditorFn) (*RebuildEdgeSearchResponse, error) {
+	rsp, err := c.RebuildEdgeSearch(ctx, edgeID, service, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRebuildEdgeSearchResponse(rsp)
 }
 
 // StartEmailSignInWithBodyWithResponse Send a sign-in code by email.
@@ -5464,7 +8363,7 @@ func (c *ClientWithResponses) FinishPasskeyRegistrationWithResponse(ctx context.
 // StartPasskeyRegistrationWithResponse Start registering a passkey for the signed-in user.
 //
 // Returns WebAuthn creation options (a discoverable credential is
-// required, user verification preferred, no attestation, the user's
+// required, user verification required, no attestation, the user's
 // existing passkeys excluded) and a ceremony id, valid 5 minutes, used
 // once by `finishPasskeyRegistration` by the same user. An account
 // holds at most 20 passkeys (409 `passkey_limit`). A session that was
@@ -5612,6 +8511,50 @@ func (c *ClientWithResponses) DeleteMyDeviceWithResponse(ctx context.Context, de
 	return ParseDeleteMyDeviceResponse(rsp)
 }
 
+// CreateSearchPassWithBodyWithResponse A search pass for searching a service on the edge.
+//
+// Ask for a pass when `getServerInfo` says the service's search is at
+// `edge`. The answer says where this user's search lives: `edge`,
+// with a pass to post to `searchOnEdge` at `url`, valid until
+// `expires_at` (5 minutes; ask for a new one after); or `core`, when
+// the user's view scope is too large for a pass, and the user then
+// searches at the core like any client told `core`. A service whose
+// search is `off` here, or that is not available here, is 404
+// `service_unavailable_here`. Passes are never logged.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /search-passes (the `CreateSearchPass` operationId).
+func (c *ClientWithResponses) CreateSearchPassWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateSearchPassResponse, error) {
+	rsp, err := c.CreateSearchPassWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateSearchPassResponse(rsp)
+}
+
+// CreateSearchPassWithResponse A search pass for searching a service on the edge.
+//
+// Ask for a pass when `getServerInfo` says the service's search is at
+// `edge`. The answer says where this user's search lives: `edge`,
+// with a pass to post to `searchOnEdge` at `url`, valid until
+// `expires_at` (5 minutes; ask for a new one after); or `core`, when
+// the user's view scope is too large for a pass, and the user then
+// searches at the core like any client told `core`. A service whose
+// search is `off` here, or that is not available here, is 404
+// `service_unavailable_here`. Passes are never logged.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /search-passes (the `CreateSearchPass` operationId).
+func (c *ClientWithResponses) CreateSearchPassWithResponse(ctx context.Context, body CreateSearchPassJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateSearchPassResponse, error) {
+	rsp, err := c.CreateSearchPass(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateSearchPassResponse(rsp)
+}
+
 // GetServerInfoWithResponse Server identity and the sign-in methods it offers.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -5649,6 +8592,652 @@ func (c *ClientWithResponses) ClaimSetupWithResponse(ctx context.Context, body C
 		return nil, err
 	}
 	return ParseClaimSetupResponse(rsp)
+}
+
+// ParseListEdgesResponse parses an HTTP response from a ListEdgesWithResponse call
+func ParseListEdgesResponse(rsp *http.Response) (*ListEdgesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListEdgesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest EdgePage
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest NotImplemented
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateEdgeResponse parses an HTTP response from a CreateEdgeWithResponse call
+func ParseCreateEdgeResponse(rsp *http.Response) (*CreateEdgeResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateEdgeResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest EdgeCreated
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest NotImplemented
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteEdgeResponse parses an HTTP response from a DeleteEdgeWithResponse call
+func ParseDeleteEdgeResponse(rsp *http.Response) (*DeleteEdgeResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteEdgeResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest NotImplemented
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetEdgeResponse parses an HTTP response from a GetEdgeWithResponse call
+func ParseGetEdgeResponse(rsp *http.Response) (*GetEdgeResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetEdgeResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Edge
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest NotImplemented
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpdateEdgeResponse parses an HTTP response from a UpdateEdgeWithResponse call
+func ParseUpdateEdgeResponse(rsp *http.Response) (*UpdateEdgeResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateEdgeResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Edge
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest NotImplemented
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateEdgeEnrolmentCodeResponse parses an HTTP response from a CreateEdgeEnrolmentCodeWithResponse call
+func ParseCreateEdgeEnrolmentCodeResponse(rsp *http.Response) (*CreateEdgeEnrolmentCodeResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateEdgeEnrolmentCodeResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest EnrolmentCode
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest NotImplemented
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetEdgePolicyAdminResponse parses an HTTP response from a GetEdgePolicyAdminWithResponse call
+func ParseGetEdgePolicyAdminResponse(rsp *http.Response) (*GetEdgePolicyAdminResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetEdgePolicyAdminResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest EdgePolicy
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest NotImplemented
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON501 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers GetEdgePolicyAdminResponse200Headers
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = &value
+		}
+		response.Headers200 = &headers
+	}
+
+	return response, nil
+}
+
+// ParsePutEdgePolicyResponse parses an HTTP response from a PutEdgePolicyWithResponse call
+func ParsePutEdgePolicyResponse(rsp *http.Response) (*PutEdgePolicyResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PutEdgePolicyResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest EdgePolicy
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON412 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 428:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON428 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest NotImplemented
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON501 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers PutEdgePolicyResponse200Headers
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = &value
+		}
+		response.Headers200 = &headers
+	}
+
+	return response, nil
+}
+
+// ParsePurgeEdgeResponse parses an HTTP response from a PurgeEdgeWithResponse call
+func ParsePurgeEdgeResponse(rsp *http.Response) (*PurgeEdgeResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PurgeEdgeResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 202:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest NotImplemented
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDropEdgeSearchResponse parses an HTTP response from a DropEdgeSearchWithResponse call
+func ParseDropEdgeSearchResponse(rsp *http.Response) (*DropEdgeSearchResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DropEdgeSearchResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest NotImplemented
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRebuildEdgeSearchResponse parses an HTTP response from a RebuildEdgeSearchWithResponse call
+func ParseRebuildEdgeSearchResponse(rsp *http.Response) (*RebuildEdgeSearchResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RebuildEdgeSearchResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 202:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest NotImplemented
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON501 = &dest
+
+	}
+
+	return response, nil
 }
 
 // ParseStartEmailSignInResponse parses an HTTP response from a StartEmailSignInWithResponse call
@@ -6832,6 +10421,60 @@ func ParseDeleteMyDeviceResponse(rsp *http.Response) (*DeleteMyDeviceResponse, e
 	return response, nil
 }
 
+// ParseCreateSearchPassResponse parses an HTTP response from a CreateSearchPassWithResponse call
+func ParseCreateSearchPassResponse(rsp *http.Response) (*CreateSearchPassResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateSearchPassResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest SearchPass
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest NotImplemented
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseGetServerInfoResponse parses an HTTP response from a GetServerInfoWithResponse call
 func ParseGetServerInfoResponse(rsp *http.Response) (*GetServerInfoResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -6934,6 +10577,39 @@ func ParseClaimSetupResponse(rsp *http.Response) (*ClaimSetupResponse, error) {
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// ListEdges The edges (at most one in this version).
+	// (GET /admin/edges)
+	ListEdges(w http.ResponseWriter, r *http.Request, params ListEdgesParams)
+	// CreateEdge Create an edge and its first enrolment code.
+	// (POST /admin/edges)
+	CreateEdge(w http.ResponseWriter, r *http.Request)
+	// DeleteEdge Revoke and delete an edge.
+	// (DELETE /admin/edges/{edge_id})
+	DeleteEdge(w http.ResponseWriter, r *http.Request, edgeID EdgeIDPath)
+	// GetEdge One edge, with its last report.
+	// (GET /admin/edges/{edge_id})
+	GetEdge(w http.ResponseWriter, r *http.Request, edgeID EdgeIDPath)
+	// UpdateEdge Rename an edge or change its objects URL.
+	// (PATCH /admin/edges/{edge_id})
+	UpdateEdge(w http.ResponseWriter, r *http.Request, edgeID EdgeIDPath)
+	// CreateEdgeEnrolmentCode A new enrolment code, for an edge re-enrolling after a wipe.
+	// (POST /admin/edges/{edge_id}/enrolment-code)
+	CreateEdgeEnrolmentCode(w http.ResponseWriter, r *http.Request, edgeID EdgeIDPath)
+	// GetEdgePolicyAdmin The edge's policy.
+	// (GET /admin/edges/{edge_id}/policy)
+	GetEdgePolicyAdmin(w http.ResponseWriter, r *http.Request, edgeID EdgeIDPath)
+	// PutEdgePolicy Replace the edge's policy.
+	// (PUT /admin/edges/{edge_id}/policy)
+	PutEdgePolicy(w http.ResponseWriter, r *http.Request, edgeID EdgeIDPath, params PutEdgePolicyParams)
+	// PurgeEdge Drop every unpinned object from the edge's hot cache.
+	// (POST /admin/edges/{edge_id}/purge)
+	PurgeEdge(w http.ResponseWriter, r *http.Request, edgeID EdgeIDPath)
+	// DropEdgeSearch Drop the edge's search index of a service.
+	// (DELETE /admin/edges/{edge_id}/search/{service})
+	DropEdgeSearch(w http.ResponseWriter, r *http.Request, edgeID EdgeIDPath, service EdgeServicePath)
+	// RebuildEdgeSearch Rebuild the edge's search index of a service.
+	// (POST /admin/edges/{edge_id}/search/{service}/rebuild)
+	RebuildEdgeSearch(w http.ResponseWriter, r *http.Request, edgeID EdgeIDPath, service EdgeServicePath)
 	// StartEmailSignIn Send a sign-in code by email.
 	// (POST /auth/email/start)
 	StartEmailSignIn(w http.ResponseWriter, r *http.Request)
@@ -7000,6 +10676,9 @@ type ServerInterface interface {
 	// DeleteMyDevice Remove one of the user's devices and end its session.
 	// (DELETE /me/devices/{device_id})
 	DeleteMyDevice(w http.ResponseWriter, r *http.Request, deviceID DeviceIDPath)
+	// CreateSearchPass A search pass for searching a service on the edge.
+	// (POST /search-passes)
+	CreateSearchPass(w http.ResponseWriter, r *http.Request)
 	// GetServerInfo Server identity and the sign-in methods it offers.
 	// (GET /server)
 	GetServerInfo(w http.ResponseWriter, r *http.Request)
@@ -7016,6 +10695,408 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// ListEdges operation middleware
+func (siw *ServerInterfaceWrapper) ListEdges(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, AdminAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListEdgesParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListEdges(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateEdge operation middleware
+func (siw *ServerInterfaceWrapper) CreateEdge(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, AdminAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateEdge(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteEdge operation middleware
+func (siw *ServerInterfaceWrapper) DeleteEdge(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "edge_id" -------------
+	var edgeID EdgeIDPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "edge_id", r.PathValue("edge_id"), &edgeID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "edge_id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, AdminAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteEdge(w, r, edgeID)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetEdge operation middleware
+func (siw *ServerInterfaceWrapper) GetEdge(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "edge_id" -------------
+	var edgeID EdgeIDPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "edge_id", r.PathValue("edge_id"), &edgeID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "edge_id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, AdminAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetEdge(w, r, edgeID)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateEdge operation middleware
+func (siw *ServerInterfaceWrapper) UpdateEdge(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "edge_id" -------------
+	var edgeID EdgeIDPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "edge_id", r.PathValue("edge_id"), &edgeID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "edge_id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, AdminAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateEdge(w, r, edgeID)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateEdgeEnrolmentCode operation middleware
+func (siw *ServerInterfaceWrapper) CreateEdgeEnrolmentCode(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "edge_id" -------------
+	var edgeID EdgeIDPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "edge_id", r.PathValue("edge_id"), &edgeID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "edge_id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, AdminAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateEdgeEnrolmentCode(w, r, edgeID)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetEdgePolicyAdmin operation middleware
+func (siw *ServerInterfaceWrapper) GetEdgePolicyAdmin(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "edge_id" -------------
+	var edgeID EdgeIDPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "edge_id", r.PathValue("edge_id"), &edgeID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "edge_id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, AdminAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetEdgePolicyAdmin(w, r, edgeID)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutEdgePolicy operation middleware
+func (siw *ServerInterfaceWrapper) PutEdgePolicy(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "edge_id" -------------
+	var edgeID EdgeIDPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "edge_id", r.PathValue("edge_id"), &edgeID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "edge_id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, AdminAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PutEdgePolicyParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = &IfMatch
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutEdgePolicy(w, r, edgeID, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PurgeEdge operation middleware
+func (siw *ServerInterfaceWrapper) PurgeEdge(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "edge_id" -------------
+	var edgeID EdgeIDPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "edge_id", r.PathValue("edge_id"), &edgeID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "edge_id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, AdminAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PurgeEdge(w, r, edgeID)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DropEdgeSearch operation middleware
+func (siw *ServerInterfaceWrapper) DropEdgeSearch(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "edge_id" -------------
+	var edgeID EdgeIDPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "edge_id", r.PathValue("edge_id"), &edgeID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "edge_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "service" -------------
+	var service EdgeServicePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "service", r.PathValue("service"), &service, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "service", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, AdminAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DropEdgeSearch(w, r, edgeID, service)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RebuildEdgeSearch operation middleware
+func (siw *ServerInterfaceWrapper) RebuildEdgeSearch(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "edge_id" -------------
+	var edgeID EdgeIDPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "edge_id", r.PathValue("edge_id"), &edgeID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "edge_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "service" -------------
+	var service EdgeServicePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "service", r.PathValue("service"), &service, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "service", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, AdminAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RebuildEdgeSearch(w, r, edgeID, service)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // StartEmailSignIn operation middleware
 func (siw *ServerInterfaceWrapper) StartEmailSignIn(w http.ResponseWriter, r *http.Request) {
@@ -7555,6 +11636,26 @@ func (siw *ServerInterfaceWrapper) DeleteMyDevice(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// CreateSearchPass operation middleware
+func (siw *ServerInterfaceWrapper) CreateSearchPass(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateSearchPass(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetServerInfo operation middleware
 func (siw *ServerInterfaceWrapper) GetServerInfo(w http.ResponseWriter, r *http.Request) {
 
@@ -7733,6 +11834,18 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/devices", wrapper.ListMyDevices)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/me/devices/{device_id}", wrapper.DeleteMyDevice)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/setup/claim", wrapper.ClaimSetup)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/search-passes", wrapper.CreateSearchPass)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/admin/edges", wrapper.ListEdges)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/admin/edges", wrapper.CreateEdge)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/admin/edges/{edge_id}", wrapper.DeleteEdge)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/admin/edges/{edge_id}", wrapper.GetEdge)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/admin/edges/{edge_id}", wrapper.UpdateEdge)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/admin/edges/{edge_id}/enrolment-code", wrapper.CreateEdgeEnrolmentCode)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/admin/edges/{edge_id}/policy", wrapper.GetEdgePolicyAdmin)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/admin/edges/{edge_id}/policy", wrapper.PutEdgePolicy)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/admin/edges/{edge_id}/purge", wrapper.PurgeEdge)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/admin/edges/{edge_id}/search/{service}/rebuild", wrapper.RebuildEdgeSearch)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/admin/edges/{edge_id}/search/{service}", wrapper.DropEdgeSearch)
 
 	return m
 }
@@ -7744,6 +11857,8 @@ type ConflictApplicationProblemPlusJSONResponse Problem
 type ForbiddenApplicationProblemPlusJSONResponse Problem
 
 type NotFoundApplicationProblemPlusJSONResponse Problem
+
+type NotImplementedApplicationProblemPlusJSONResponse Problem
 
 type ServiceUnavailableApplicationProblemPlusJSONResponse Problem
 
@@ -7757,6 +11872,1057 @@ type TooManyRequestsApplicationProblemPlusJSONResponse struct {
 }
 
 type UnauthorizedApplicationProblemPlusJSONResponse Problem
+
+type ListEdgesRequestObject struct {
+	Params ListEdgesParams
+}
+
+type ListEdgesResponseObject interface {
+	VisitListEdgesResponse(w http.ResponseWriter) error
+}
+
+type ListEdges200JSONResponse EdgePage
+
+func (response ListEdges200JSONResponse) VisitListEdgesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListEdges400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ListEdges400ApplicationProblemPlusJSONResponse) VisitListEdgesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListEdges401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListEdges401ApplicationProblemPlusJSONResponse) VisitListEdgesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListEdges403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response ListEdges403ApplicationProblemPlusJSONResponse) VisitListEdgesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListEdges501ApplicationProblemPlusJSONResponse struct {
+	NotImplementedApplicationProblemPlusJSONResponse
+}
+
+func (response ListEdges501ApplicationProblemPlusJSONResponse) VisitListEdgesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotImplementedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(501)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateEdgeRequestObject struct {
+	Body *CreateEdgeJSONRequestBody
+}
+
+type CreateEdgeResponseObject interface {
+	VisitCreateEdgeResponse(w http.ResponseWriter) error
+}
+
+type CreateEdge201JSONResponse EdgeCreated
+
+func (response CreateEdge201JSONResponse) VisitCreateEdgeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateEdge400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response CreateEdge400ApplicationProblemPlusJSONResponse) VisitCreateEdgeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateEdge401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response CreateEdge401ApplicationProblemPlusJSONResponse) VisitCreateEdgeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateEdge403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response CreateEdge403ApplicationProblemPlusJSONResponse) VisitCreateEdgeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateEdge409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response CreateEdge409ApplicationProblemPlusJSONResponse) VisitCreateEdgeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateEdge501ApplicationProblemPlusJSONResponse struct {
+	NotImplementedApplicationProblemPlusJSONResponse
+}
+
+func (response CreateEdge501ApplicationProblemPlusJSONResponse) VisitCreateEdgeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotImplementedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(501)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteEdgeRequestObject struct {
+	EdgeID EdgeIDPath `json:"edge_id"`
+}
+
+type DeleteEdgeResponseObject interface {
+	VisitDeleteEdgeResponse(w http.ResponseWriter) error
+}
+
+type DeleteEdge204Response struct {
+}
+
+func (response DeleteEdge204Response) VisitDeleteEdgeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteEdge401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteEdge401ApplicationProblemPlusJSONResponse) VisitDeleteEdgeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteEdge403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteEdge403ApplicationProblemPlusJSONResponse) VisitDeleteEdgeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteEdge404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteEdge404ApplicationProblemPlusJSONResponse) VisitDeleteEdgeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteEdge501ApplicationProblemPlusJSONResponse struct {
+	NotImplementedApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteEdge501ApplicationProblemPlusJSONResponse) VisitDeleteEdgeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotImplementedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(501)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetEdgeRequestObject struct {
+	EdgeID EdgeIDPath `json:"edge_id"`
+}
+
+type GetEdgeResponseObject interface {
+	VisitGetEdgeResponse(w http.ResponseWriter) error
+}
+
+type GetEdge200JSONResponse Edge
+
+func (response GetEdge200JSONResponse) VisitGetEdgeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetEdge401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetEdge401ApplicationProblemPlusJSONResponse) VisitGetEdgeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetEdge403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetEdge403ApplicationProblemPlusJSONResponse) VisitGetEdgeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetEdge404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetEdge404ApplicationProblemPlusJSONResponse) VisitGetEdgeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetEdge501ApplicationProblemPlusJSONResponse struct {
+	NotImplementedApplicationProblemPlusJSONResponse
+}
+
+func (response GetEdge501ApplicationProblemPlusJSONResponse) VisitGetEdgeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotImplementedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(501)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateEdgeRequestObject struct {
+	EdgeID EdgeIDPath `json:"edge_id"`
+	Body   *UpdateEdgeJSONRequestBody
+}
+
+type UpdateEdgeResponseObject interface {
+	VisitUpdateEdgeResponse(w http.ResponseWriter) error
+}
+
+type UpdateEdge200JSONResponse Edge
+
+func (response UpdateEdge200JSONResponse) VisitUpdateEdgeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateEdge400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response UpdateEdge400ApplicationProblemPlusJSONResponse) VisitUpdateEdgeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateEdge401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response UpdateEdge401ApplicationProblemPlusJSONResponse) VisitUpdateEdgeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateEdge403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response UpdateEdge403ApplicationProblemPlusJSONResponse) VisitUpdateEdgeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateEdge404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response UpdateEdge404ApplicationProblemPlusJSONResponse) VisitUpdateEdgeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateEdge501ApplicationProblemPlusJSONResponse struct {
+	NotImplementedApplicationProblemPlusJSONResponse
+}
+
+func (response UpdateEdge501ApplicationProblemPlusJSONResponse) VisitUpdateEdgeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotImplementedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(501)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateEdgeEnrolmentCodeRequestObject struct {
+	EdgeID EdgeIDPath `json:"edge_id"`
+}
+
+type CreateEdgeEnrolmentCodeResponseObject interface {
+	VisitCreateEdgeEnrolmentCodeResponse(w http.ResponseWriter) error
+}
+
+type CreateEdgeEnrolmentCode200JSONResponse EnrolmentCode
+
+func (response CreateEdgeEnrolmentCode200JSONResponse) VisitCreateEdgeEnrolmentCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateEdgeEnrolmentCode401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response CreateEdgeEnrolmentCode401ApplicationProblemPlusJSONResponse) VisitCreateEdgeEnrolmentCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateEdgeEnrolmentCode403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response CreateEdgeEnrolmentCode403ApplicationProblemPlusJSONResponse) VisitCreateEdgeEnrolmentCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateEdgeEnrolmentCode404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response CreateEdgeEnrolmentCode404ApplicationProblemPlusJSONResponse) VisitCreateEdgeEnrolmentCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateEdgeEnrolmentCode501ApplicationProblemPlusJSONResponse struct {
+	NotImplementedApplicationProblemPlusJSONResponse
+}
+
+func (response CreateEdgeEnrolmentCode501ApplicationProblemPlusJSONResponse) VisitCreateEdgeEnrolmentCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotImplementedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(501)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetEdgePolicyAdminRequestObject struct {
+	EdgeID EdgeIDPath `json:"edge_id"`
+}
+
+type GetEdgePolicyAdminResponseObject interface {
+	VisitGetEdgePolicyAdminResponse(w http.ResponseWriter) error
+}
+
+type GetEdgePolicyAdmin200ResponseHeaders struct {
+	ETag *string
+}
+
+type GetEdgePolicyAdmin200JSONResponse struct {
+	Body    EdgePolicy
+	Headers GetEdgePolicyAdmin200ResponseHeaders
+}
+
+func (response GetEdgePolicyAdmin200JSONResponse) VisitGetEdgePolicyAdminResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetEdgePolicyAdmin401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetEdgePolicyAdmin401ApplicationProblemPlusJSONResponse) VisitGetEdgePolicyAdminResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetEdgePolicyAdmin403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetEdgePolicyAdmin403ApplicationProblemPlusJSONResponse) VisitGetEdgePolicyAdminResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetEdgePolicyAdmin404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetEdgePolicyAdmin404ApplicationProblemPlusJSONResponse) VisitGetEdgePolicyAdminResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetEdgePolicyAdmin501ApplicationProblemPlusJSONResponse struct {
+	NotImplementedApplicationProblemPlusJSONResponse
+}
+
+func (response GetEdgePolicyAdmin501ApplicationProblemPlusJSONResponse) VisitGetEdgePolicyAdminResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotImplementedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(501)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutEdgePolicyRequestObject struct {
+	EdgeID EdgeIDPath `json:"edge_id"`
+	Params PutEdgePolicyParams
+	Body   *PutEdgePolicyJSONRequestBody
+}
+
+type PutEdgePolicyResponseObject interface {
+	VisitPutEdgePolicyResponse(w http.ResponseWriter) error
+}
+
+type PutEdgePolicy200ResponseHeaders struct {
+	ETag *string
+}
+
+type PutEdgePolicy200JSONResponse struct {
+	Body    EdgePolicy
+	Headers PutEdgePolicy200ResponseHeaders
+}
+
+func (response PutEdgePolicy200JSONResponse) VisitPutEdgePolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutEdgePolicy400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PutEdgePolicy400ApplicationProblemPlusJSONResponse) VisitPutEdgePolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutEdgePolicy401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response PutEdgePolicy401ApplicationProblemPlusJSONResponse) VisitPutEdgePolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutEdgePolicy403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response PutEdgePolicy403ApplicationProblemPlusJSONResponse) VisitPutEdgePolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutEdgePolicy404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response PutEdgePolicy404ApplicationProblemPlusJSONResponse) VisitPutEdgePolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutEdgePolicy412ApplicationProblemPlusJSONResponse Problem
+
+func (response PutEdgePolicy412ApplicationProblemPlusJSONResponse) VisitPutEdgePolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(412)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutEdgePolicy428ApplicationProblemPlusJSONResponse Problem
+
+func (response PutEdgePolicy428ApplicationProblemPlusJSONResponse) VisitPutEdgePolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(428)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutEdgePolicy501ApplicationProblemPlusJSONResponse struct {
+	NotImplementedApplicationProblemPlusJSONResponse
+}
+
+func (response PutEdgePolicy501ApplicationProblemPlusJSONResponse) VisitPutEdgePolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotImplementedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(501)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PurgeEdgeRequestObject struct {
+	EdgeID EdgeIDPath `json:"edge_id"`
+}
+
+type PurgeEdgeResponseObject interface {
+	VisitPurgeEdgeResponse(w http.ResponseWriter) error
+}
+
+type PurgeEdge202Response struct {
+}
+
+func (response PurgeEdge202Response) VisitPurgeEdgeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(202)
+	return nil
+}
+
+type PurgeEdge401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response PurgeEdge401ApplicationProblemPlusJSONResponse) VisitPurgeEdgeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PurgeEdge403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response PurgeEdge403ApplicationProblemPlusJSONResponse) VisitPurgeEdgeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PurgeEdge404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response PurgeEdge404ApplicationProblemPlusJSONResponse) VisitPurgeEdgeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PurgeEdge501ApplicationProblemPlusJSONResponse struct {
+	NotImplementedApplicationProblemPlusJSONResponse
+}
+
+func (response PurgeEdge501ApplicationProblemPlusJSONResponse) VisitPurgeEdgeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotImplementedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(501)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DropEdgeSearchRequestObject struct {
+	EdgeID  EdgeIDPath      `json:"edge_id"`
+	Service EdgeServicePath `json:"service"`
+}
+
+type DropEdgeSearchResponseObject interface {
+	VisitDropEdgeSearchResponse(w http.ResponseWriter) error
+}
+
+type DropEdgeSearch204Response struct {
+}
+
+func (response DropEdgeSearch204Response) VisitDropEdgeSearchResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DropEdgeSearch401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response DropEdgeSearch401ApplicationProblemPlusJSONResponse) VisitDropEdgeSearchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DropEdgeSearch403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response DropEdgeSearch403ApplicationProblemPlusJSONResponse) VisitDropEdgeSearchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DropEdgeSearch404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response DropEdgeSearch404ApplicationProblemPlusJSONResponse) VisitDropEdgeSearchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DropEdgeSearch501ApplicationProblemPlusJSONResponse struct {
+	NotImplementedApplicationProblemPlusJSONResponse
+}
+
+func (response DropEdgeSearch501ApplicationProblemPlusJSONResponse) VisitDropEdgeSearchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotImplementedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(501)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RebuildEdgeSearchRequestObject struct {
+	EdgeID  EdgeIDPath      `json:"edge_id"`
+	Service EdgeServicePath `json:"service"`
+}
+
+type RebuildEdgeSearchResponseObject interface {
+	VisitRebuildEdgeSearchResponse(w http.ResponseWriter) error
+}
+
+type RebuildEdgeSearch202Response struct {
+}
+
+func (response RebuildEdgeSearch202Response) VisitRebuildEdgeSearchResponse(w http.ResponseWriter) error {
+	w.WriteHeader(202)
+	return nil
+}
+
+type RebuildEdgeSearch401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response RebuildEdgeSearch401ApplicationProblemPlusJSONResponse) VisitRebuildEdgeSearchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RebuildEdgeSearch403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response RebuildEdgeSearch403ApplicationProblemPlusJSONResponse) VisitRebuildEdgeSearchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RebuildEdgeSearch404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response RebuildEdgeSearch404ApplicationProblemPlusJSONResponse) VisitRebuildEdgeSearchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RebuildEdgeSearch409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response RebuildEdgeSearch409ApplicationProblemPlusJSONResponse) VisitRebuildEdgeSearchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RebuildEdgeSearch501ApplicationProblemPlusJSONResponse struct {
+	NotImplementedApplicationProblemPlusJSONResponse
+}
+
+func (response RebuildEdgeSearch501ApplicationProblemPlusJSONResponse) VisitRebuildEdgeSearchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotImplementedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(501)
+	_, err := buf.WriteTo(w)
+	return err
+}
 
 type StartEmailSignInRequestObject struct {
 	Body *StartEmailSignInJSONRequestBody
@@ -9347,6 +14513,92 @@ func (response DeleteMyDevice404ApplicationProblemPlusJSONResponse) VisitDeleteM
 	return err
 }
 
+type CreateSearchPassRequestObject struct {
+	Body *CreateSearchPassJSONRequestBody
+}
+
+type CreateSearchPassResponseObject interface {
+	VisitCreateSearchPassResponse(w http.ResponseWriter) error
+}
+
+type CreateSearchPass200JSONResponse SearchPass
+
+func (response CreateSearchPass200JSONResponse) VisitCreateSearchPassResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSearchPass400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response CreateSearchPass400ApplicationProblemPlusJSONResponse) VisitCreateSearchPassResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSearchPass401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response CreateSearchPass401ApplicationProblemPlusJSONResponse) VisitCreateSearchPassResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSearchPass404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response CreateSearchPass404ApplicationProblemPlusJSONResponse) VisitCreateSearchPassResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSearchPass501ApplicationProblemPlusJSONResponse struct {
+	NotImplementedApplicationProblemPlusJSONResponse
+}
+
+func (response CreateSearchPass501ApplicationProblemPlusJSONResponse) VisitCreateSearchPassResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotImplementedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(501)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetServerInfoRequestObject struct {
 }
 
@@ -9479,6 +14731,39 @@ func (response ClaimSetup429ApplicationProblemPlusJSONResponse) VisitClaimSetupR
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// ListEdges The edges (at most one in this version).
+	// (GET /admin/edges)
+	ListEdges(ctx context.Context, request ListEdgesRequestObject) (ListEdgesResponseObject, error)
+	// CreateEdge Create an edge and its first enrolment code.
+	// (POST /admin/edges)
+	CreateEdge(ctx context.Context, request CreateEdgeRequestObject) (CreateEdgeResponseObject, error)
+	// DeleteEdge Revoke and delete an edge.
+	// (DELETE /admin/edges/{edge_id})
+	DeleteEdge(ctx context.Context, request DeleteEdgeRequestObject) (DeleteEdgeResponseObject, error)
+	// GetEdge One edge, with its last report.
+	// (GET /admin/edges/{edge_id})
+	GetEdge(ctx context.Context, request GetEdgeRequestObject) (GetEdgeResponseObject, error)
+	// UpdateEdge Rename an edge or change its objects URL.
+	// (PATCH /admin/edges/{edge_id})
+	UpdateEdge(ctx context.Context, request UpdateEdgeRequestObject) (UpdateEdgeResponseObject, error)
+	// CreateEdgeEnrolmentCode A new enrolment code, for an edge re-enrolling after a wipe.
+	// (POST /admin/edges/{edge_id}/enrolment-code)
+	CreateEdgeEnrolmentCode(ctx context.Context, request CreateEdgeEnrolmentCodeRequestObject) (CreateEdgeEnrolmentCodeResponseObject, error)
+	// GetEdgePolicyAdmin The edge's policy.
+	// (GET /admin/edges/{edge_id}/policy)
+	GetEdgePolicyAdmin(ctx context.Context, request GetEdgePolicyAdminRequestObject) (GetEdgePolicyAdminResponseObject, error)
+	// PutEdgePolicy Replace the edge's policy.
+	// (PUT /admin/edges/{edge_id}/policy)
+	PutEdgePolicy(ctx context.Context, request PutEdgePolicyRequestObject) (PutEdgePolicyResponseObject, error)
+	// PurgeEdge Drop every unpinned object from the edge's hot cache.
+	// (POST /admin/edges/{edge_id}/purge)
+	PurgeEdge(ctx context.Context, request PurgeEdgeRequestObject) (PurgeEdgeResponseObject, error)
+	// DropEdgeSearch Drop the edge's search index of a service.
+	// (DELETE /admin/edges/{edge_id}/search/{service})
+	DropEdgeSearch(ctx context.Context, request DropEdgeSearchRequestObject) (DropEdgeSearchResponseObject, error)
+	// RebuildEdgeSearch Rebuild the edge's search index of a service.
+	// (POST /admin/edges/{edge_id}/search/{service}/rebuild)
+	RebuildEdgeSearch(ctx context.Context, request RebuildEdgeSearchRequestObject) (RebuildEdgeSearchResponseObject, error)
 	// StartEmailSignIn Send a sign-in code by email.
 	// (POST /auth/email/start)
 	StartEmailSignIn(ctx context.Context, request StartEmailSignInRequestObject) (StartEmailSignInResponseObject, error)
@@ -9545,6 +14830,9 @@ type StrictServerInterface interface {
 	// DeleteMyDevice Remove one of the user's devices and end its session.
 	// (DELETE /me/devices/{device_id})
 	DeleteMyDevice(ctx context.Context, request DeleteMyDeviceRequestObject) (DeleteMyDeviceResponseObject, error)
+	// CreateSearchPass A search pass for searching a service on the edge.
+	// (POST /search-passes)
+	CreateSearchPass(ctx context.Context, request CreateSearchPassRequestObject) (CreateSearchPassResponseObject, error)
 	// GetServerInfo Server identity and the sign-in methods it offers.
 	// (GET /server)
 	GetServerInfo(ctx context.Context, request GetServerInfoRequestObject) (GetServerInfoResponseObject, error)
@@ -9593,6 +14881,314 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
+}
+
+// ListEdges operation middleware
+func (sh *strictHandler) ListEdges(w http.ResponseWriter, r *http.Request, params ListEdgesParams) {
+	var request ListEdgesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListEdges(ctx, request.(ListEdgesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListEdges")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListEdgesResponseObject); ok {
+		if err := validResponse.VisitListEdgesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateEdge operation middleware
+func (sh *strictHandler) CreateEdge(w http.ResponseWriter, r *http.Request) {
+	var request CreateEdgeRequestObject
+
+	var body CreateEdgeJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateEdge(ctx, request.(CreateEdgeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateEdge")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateEdgeResponseObject); ok {
+		if err := validResponse.VisitCreateEdgeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteEdge operation middleware
+func (sh *strictHandler) DeleteEdge(w http.ResponseWriter, r *http.Request, edgeID EdgeIDPath) {
+	var request DeleteEdgeRequestObject
+
+	request.EdgeID = edgeID
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteEdge(ctx, request.(DeleteEdgeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteEdge")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteEdgeResponseObject); ok {
+		if err := validResponse.VisitDeleteEdgeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetEdge operation middleware
+func (sh *strictHandler) GetEdge(w http.ResponseWriter, r *http.Request, edgeID EdgeIDPath) {
+	var request GetEdgeRequestObject
+
+	request.EdgeID = edgeID
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetEdge(ctx, request.(GetEdgeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetEdge")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetEdgeResponseObject); ok {
+		if err := validResponse.VisitGetEdgeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateEdge operation middleware
+func (sh *strictHandler) UpdateEdge(w http.ResponseWriter, r *http.Request, edgeID EdgeIDPath) {
+	var request UpdateEdgeRequestObject
+
+	request.EdgeID = edgeID
+
+	var body UpdateEdgeJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateEdge(ctx, request.(UpdateEdgeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateEdge")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateEdgeResponseObject); ok {
+		if err := validResponse.VisitUpdateEdgeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateEdgeEnrolmentCode operation middleware
+func (sh *strictHandler) CreateEdgeEnrolmentCode(w http.ResponseWriter, r *http.Request, edgeID EdgeIDPath) {
+	var request CreateEdgeEnrolmentCodeRequestObject
+
+	request.EdgeID = edgeID
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateEdgeEnrolmentCode(ctx, request.(CreateEdgeEnrolmentCodeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateEdgeEnrolmentCode")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateEdgeEnrolmentCodeResponseObject); ok {
+		if err := validResponse.VisitCreateEdgeEnrolmentCodeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetEdgePolicyAdmin operation middleware
+func (sh *strictHandler) GetEdgePolicyAdmin(w http.ResponseWriter, r *http.Request, edgeID EdgeIDPath) {
+	var request GetEdgePolicyAdminRequestObject
+
+	request.EdgeID = edgeID
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetEdgePolicyAdmin(ctx, request.(GetEdgePolicyAdminRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetEdgePolicyAdmin")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetEdgePolicyAdminResponseObject); ok {
+		if err := validResponse.VisitGetEdgePolicyAdminResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutEdgePolicy operation middleware
+func (sh *strictHandler) PutEdgePolicy(w http.ResponseWriter, r *http.Request, edgeID EdgeIDPath, params PutEdgePolicyParams) {
+	var request PutEdgePolicyRequestObject
+
+	request.EdgeID = edgeID
+	request.Params = params
+
+	var body PutEdgePolicyJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutEdgePolicy(ctx, request.(PutEdgePolicyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutEdgePolicy")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutEdgePolicyResponseObject); ok {
+		if err := validResponse.VisitPutEdgePolicyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PurgeEdge operation middleware
+func (sh *strictHandler) PurgeEdge(w http.ResponseWriter, r *http.Request, edgeID EdgeIDPath) {
+	var request PurgeEdgeRequestObject
+
+	request.EdgeID = edgeID
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PurgeEdge(ctx, request.(PurgeEdgeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PurgeEdge")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PurgeEdgeResponseObject); ok {
+		if err := validResponse.VisitPurgeEdgeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DropEdgeSearch operation middleware
+func (sh *strictHandler) DropEdgeSearch(w http.ResponseWriter, r *http.Request, edgeID EdgeIDPath, service EdgeServicePath) {
+	var request DropEdgeSearchRequestObject
+
+	request.EdgeID = edgeID
+	request.Service = service
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DropEdgeSearch(ctx, request.(DropEdgeSearchRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DropEdgeSearch")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DropEdgeSearchResponseObject); ok {
+		if err := validResponse.VisitDropEdgeSearchResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RebuildEdgeSearch operation middleware
+func (sh *strictHandler) RebuildEdgeSearch(w http.ResponseWriter, r *http.Request, edgeID EdgeIDPath, service EdgeServicePath) {
+	var request RebuildEdgeSearchRequestObject
+
+	request.EdgeID = edgeID
+	request.Service = service
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RebuildEdgeSearch(ctx, request.(RebuildEdgeSearchRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RebuildEdgeSearch")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RebuildEdgeSearchResponseObject); ok {
+		if err := validResponse.VisitRebuildEdgeSearchResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
 }
 
 // StartEmailSignIn operation middleware
@@ -10219,6 +15815,37 @@ func (sh *strictHandler) DeleteMyDevice(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DeleteMyDeviceResponseObject); ok {
 		if err := validResponse.VisitDeleteMyDeviceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateSearchPass operation middleware
+func (sh *strictHandler) CreateSearchPass(w http.ResponseWriter, r *http.Request) {
+	var request CreateSearchPassRequestObject
+
+	var body CreateSearchPassJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateSearchPass(ctx, request.(CreateSearchPassRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateSearchPass")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateSearchPassResponseObject); ok {
+		if err := validResponse.VisitCreateSearchPassResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

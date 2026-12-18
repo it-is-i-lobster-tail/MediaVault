@@ -415,6 +415,8 @@ func opRequest(k *checker, op operation) (*http.Request, error) {
 			return "mediavaultctl-check"
 		case "{size}":
 			return "small"
+		case "{service}":
+			return "video"
 		}
 		return "00000000-0000-4000-8000-000000000000"
 	})

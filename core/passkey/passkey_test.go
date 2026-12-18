@@ -39,7 +39,7 @@ func register(t *testing.T, s *passkey.Service, a *passkeytest.Authenticator, h 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if opts.ResidentKey != "required" || opts.UserVerification != "preferred" || opts.Attestation != "none" || opts.RPID != rpID {
+	if opts.ResidentKey != "required" || opts.UserVerification != "required" || opts.Attestation != "none" || opts.RPID != rpID {
 		t.Fatalf("options %+v", opts)
 	}
 	reg, err := a.Create(opts.RPID, opts.Challenge, opts.UserHandle)

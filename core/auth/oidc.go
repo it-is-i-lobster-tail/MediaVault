@@ -301,7 +301,15 @@ type identity struct {
 	subject string
 	name    string
 	groups  []string
+	// hasGroups is whether the token carried a readable groups claim. An
+	// issuer that leaves the claim out (Keycloak without a groups mapper
+	// on the ID token) says nothing about membership.
+	hasGroups bool
 }
+
+// groupsClaimWarnInterval spaces the warning about ID tokens without the
+// groups claim: every OIDC sign-in would repeat it.
+const groupsClaimWarnInterval = time.Hour
 
 func parseIdentity(sub string, c map[string]json.RawMessage, groupsClaim string) identity {
 	id := identity{subject: sub}
@@ -322,12 +330,18 @@ func parseIdentity(sub string, c map[string]json.RawMessage, groupsClaim string)
 	if id.name == "" {
 		id.name = "User"
 	}
-	if raw, ok := c[groupsClaim]; ok {
-		var list []string
-		if json.Unmarshal(raw, &list) == nil {
-			id.groups = list
-		} else if one := str(groupsClaim); one != "" {
-			id.groups = []string{one}
+	// null says no more than a missing claim. Group names are compared
+	// exactly in both shapes, so a single string is not trimmed.
+	if raw, ok := c[groupsClaim]; ok && strings.TrimSpace(string(raw)) != "null" {
+		var (
+			list []string
+			one  string
+		)
+		switch {
+		case json.Unmarshal(raw, &list) == nil:
+			id.groups, id.hasGroups = list, true
+		case json.Unmarshal(raw, &one) == nil && one != "":
+			id.groups, id.hasGroups = []string{one}, true
 		}
 	}
 	return id
@@ -338,9 +352,19 @@ func parseIdentity(sub string, c map[string]json.RawMessage, groupsClaim string)
 func (s *Service) signInUser(ctx context.Context, issuer string, id identity) (string, error) {
 	isMember := false
 	for _, g := range id.groups {
-		if s.cfg.AdminGroup != "" && g == s.cfg.AdminGroup {
+		// Keycloak's group mapper writes the full path ("/admins") unless
+		// told otherwise; a top-level group matches either spelling.
+		if s.cfg.AdminGroup != "" && (g == s.cfg.AdminGroup || g == "/"+s.cfg.AdminGroup) {
 			isMember = true
 		}
+	}
+	// Without the claim the token says nothing about membership: admin
+	// status stays as it is (a new user starts without it).
+	syncAdmin := s.cfg.AdminGroup != "" && id.hasGroups
+	if s.cfg.AdminGroup != "" && !id.hasGroups && s.groupsWarn.Allow("groups") == nil {
+		s.log.WarnContext(ctx, "auth: an ID token has no groups claim, so admin status was left unchanged; "+
+			"check MEDIAVAULT_OIDC_GROUPS_CLAIM and that the issuer adds the claim to the ID token",
+			"groups_claim", s.cfg.GroupsClaim)
 	}
 	var userID string
 	err := s.tx(ctx, func(q *authdb.Queries) error {
@@ -356,7 +380,7 @@ func (s *Service) signInUser(ctx context.Context, issuer string, id identity) (s
 				return fmt.Errorf("%w: user disabled", ErrForbidden)
 			}
 			userID = uid
-			if s.cfg.AdminGroup == "" || (u.IsAdmin != 0) == isMember {
+			if !syncAdmin || (u.IsAdmin != 0) == isMember {
 				return nil
 			}
 			if !isMember {

@@ -300,8 +300,10 @@ never by email, and redirects to the client with a one-time code redeemed at
 `POST /auth/oidc/exchange`. New users have no library access and no email
 (the issuer's email claim is never copied). With an admin group configured
 (`MEDIAVAULT_OIDC_ADMIN_GROUP`), an OIDC user's admin status is whatever their
-last OIDC sign-in's groups claim said (never demoting the last admin): a
-group change or a user disabled at the issuer takes effect at their next
+last OIDC sign-in's groups claim said (never demoting the last admin; the
+group `name` also matches Keycloak's full path `/name`; an ID token without
+the claim, or with it null, changes nothing and warns, at most once an hour, naming
+`MEDIAVAULT_OIDC_GROUPS_CLAIM`): a group change or a user disabled at the issuer takes effect at their next
 OIDC sign-in, and until then their passkeys and paired devices keep
 working. An admin disables the user in MediaVault to cut access at once:
 that ends their sessions and refuses every sign-in method.
@@ -369,7 +371,8 @@ can quote the address). Passkeys: the relying party id is the host of `MEDIAVAUL
 and the only origin its origin, so they need https and a host name (an IP
 address is refused; `http://localhost:PORT` for development) and are off
 otherwise (`passkeys_disabled`). Discoverable credentials, user verification
-preferred, attestation none, at most 20 per account; ceremonies (5 minutes,
+required (a registration or assertion without the UV flag is refused),
+attestation none, at most 20 per account; ceremonies (5 minutes,
 single use: deleted before verification) live in `passkey_ceremonies`, never
 in a cookie, capped at 10000 live per kind (sign-in, registration), 20
 sign-in ceremonies per network (IPv4 address or IPv6 /56; behind a proxy

@@ -78,9 +78,13 @@ type Deps struct {
 	// AppleAppIDs ("TEAMID.bundle.id") are listed as webcredentials apps
 	// at /.well-known/apple-app-site-association; none means a 404 there.
 	AppleAppIDs []string
-	Limits      Limits
-	Now         func() time.Time
-	Logger      *slog.Logger
+	// Services are the services this server runs, as getServerInfo lists
+	// them to a request that reached it directly ("video", "music",
+	// "audiobooks", "podcasts", "web"). The composition root sets them.
+	Services []coregen.ServiceName
+	Limits   Limits
+	Now      func() time.Time
+	Logger   *slog.Logger
 }
 
 // Server implements coregen.StrictServerInterface.
@@ -99,6 +103,9 @@ var _ coregen.StrictServerInterface = (*Server)(nil)
 
 // Scope is the route class the generated wrapper marked on ctx.
 func Scope(ctx context.Context) httpapi.Class {
+	if ctx.Value(coregen.AdminAuthScopes) != nil {
+		return httpapi.ClassAdmin
+	}
 	if ctx.Value(coregen.BearerAuthScopes) != nil {
 		return httpapi.ClassUser
 	}
@@ -144,7 +151,6 @@ func Mount(h *httpapi.Host, d Deps) (*Server, error) {
 		"POST " + BaseURL + "/auth/oidc/start":     l.Start,
 		"GET " + BaseURL + "/auth/oidc/callback":   l.Callback,
 		"POST " + BaseURL + "/auth/oidc/exchange":  l.Exchange,
-		"POST " + BaseURL + "/auth/refresh":        l.Refresh,
 		"POST " + BaseURL + "/setup/claim":         l.SetupClaim,
 		"POST " + BaseURL + "/auth/email/start":    l.EmailStart,
 		"POST " + BaseURL + "/auth/email/verify":   l.EmailVerify,
@@ -156,6 +162,13 @@ func Mount(h *httpapi.Host, d Deps) (*Server, error) {
 		if err := h.Limit(pat, lim, true); err != nil {
 			return nil, fmt.Errorf("authapi: rate-limited route: %w", err)
 		}
+	}
+	// Refresh is not an auth route, so a flood of anonymous sign-in starts
+	// cannot stop signed-in apps from refreshing, and it keeps only its
+	// per-address limit because an unknown token costs two reads and no
+	// write.
+	if err := h.Limit("POST "+BaseURL+"/auth/refresh", l.Refresh, false); err != nil {
+		return nil, fmt.Errorf("authapi: rate-limited route: %w", err)
 	}
 	if len(d.AppleAppIDs) > 0 {
 		apps := append([]string(nil), d.AppleAppIDs...)

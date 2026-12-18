@@ -93,12 +93,23 @@ func (s *Service) Refresh(ctx context.Context, refreshToken, ip string) (TokenSe
 		return TokenSet{}, ErrUnauthenticated
 	}
 	h := hashToken(refreshToken)
+	// A plain read first, outside the write gate: a token no live session
+	// holds (a flood of guesses) is answered without queueing behind
+	// writers. The transaction below reads the row again before it rotates
+	// or revokes anything.
+	known, err := s.refreshKnown(ctx, h)
+	if err != nil {
+		return TokenSet{}, fmt.Errorf("auth: refresh: %w", err)
+	}
+	if !known {
+		return TokenSet{}, ErrUnauthenticated
+	}
 	var (
 		ts      TokenSet
 		revoked []ended
 		after   []func()
 	)
-	err := s.txq(ctx, func(q *authdb.Queries, tx *sql.Tx) error {
+	err = s.txq(ctx, func(q *authdb.Queries, tx *sql.Tx) error {
 		sess, err := q.GetSessionByRefresh(ctx, h)
 		if errors.Is(err, sql.ErrNoRows) {
 			prev, perr := q.GetSessionByPrevRefresh(ctx, h)
@@ -146,7 +157,10 @@ func (s *Service) Refresh(ctx context.Context, refreshToken, ip string) (TokenSe
 		if n != 1 {
 			return ErrUnauthenticated
 		}
-		return q.UpdateDeviceSeen(ctx, authdb.UpdateDeviceSeenParams{LastSeenAt: now, LastIp: ip, ID: sess.DeviceID})
+		if err := q.UpdateDeviceSeen(ctx, authdb.UpdateDeviceSeenParams{LastSeenAt: now, LastIp: ip, ID: sess.DeviceID}); err != nil {
+			return err
+		}
+		return describeSession(ctx, q, &ts, sess.SignInMethod)
 	})
 	if err != nil {
 		if errors.Is(err, ErrUnauthenticated) {
@@ -161,6 +175,23 @@ func (s *Service) Refresh(ctx context.Context, refreshToken, ip string) (TokenSe
 		return TokenSet{}, ErrTokenReused
 	}
 	return ts, nil
+}
+
+// refreshKnown reports whether h is the refresh hash of a live session, or
+// the previous one of any session (a replay the transaction must revoke).
+func (s *Service) refreshKnown(ctx context.Context, h []byte) (bool, error) {
+	sess, err := s.q.GetSessionByRefresh(ctx, h)
+	if err == nil {
+		return sess.RefreshExpiresAt > s.nowMS() && sess.Disabled == 0, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return false, err
+	}
+	_, err = s.q.GetSessionByPrevRefresh(ctx, h)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // SignOut ends the caller's session. The device stays listed. It is
@@ -336,7 +367,31 @@ func (s *Service) startSession(ctx context.Context, q *authdb.Queries, tx *sql.T
 	}); err != nil {
 		return TokenSet{}, nil, nil, err
 	}
+	if err := describeSession(ctx, q, &ts, method); err != nil {
+		return TokenSet{}, nil, nil, err
+	}
 	return ts, replaced, after, nil
+}
+
+// describeSession fills in ts's user and device inside the transaction
+// that issued its tokens. Once that commits, the device's previous session
+// (and its refresh token) is gone, so nothing may fail between the commit
+// and the client holding the new tokens.
+func describeSession(ctx context.Context, q *authdb.Queries, ts *TokenSet, method string) error {
+	u, err := q.GetUser(ctx, ts.UserID)
+	if err != nil {
+		return err
+	}
+	d, err := q.GetDevice(ctx, ts.DeviceID)
+	if err != nil {
+		return err
+	}
+	ts.User = toUser(u)
+	ts.Device = Device{
+		ID: d.ID, UserID: d.UserID, Name: d.Name, Platform: d.Platform, AppVersion: d.AppVersion,
+		CreatedAt: d.CreatedAt, LastSeenAt: d.LastSeenAt, LastIP: d.LastIp, SignedIn: true, SignInMethod: method,
+	}
+	return nil
 }
 
 // Purge deletes expired sign-in flows, sessions, passkey ceremonies and
