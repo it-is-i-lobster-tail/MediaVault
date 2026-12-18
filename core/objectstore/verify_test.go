@@ -139,10 +139,14 @@ func isComplete(r *http.Request) bool {
 
 // A put whose upload the store dropped is settled by reading the key back.
 func TestVerifyDroppedUploadSettlement(t *testing.T) {
-	for _, garage := range []bool{false, true} {
-		name := map[bool]string{false: "fake", true: "garage"}[garage]
-		t.Run(name, func(t *testing.T) {
+	for _, c := range []struct {
+		name          string
+		garage, early bool
+	}{{"fake", false, false}, {"garage", true, false}, {"garage-early-answers", true, true}, {"fake-early-answers", false, true}} {
+		garage := c.garage
+		t.Run(c.name, func(t *testing.T) {
 			b := newBackend(t, garage)
+			b.early = c.early
 			ctx := t.Context()
 			s, err := NewS3(b.front, b.bucket, b.prefix)
 			if err != nil {
@@ -224,11 +228,23 @@ func TestVerifyDroppedUploadSettlement(t *testing.T) {
 			reset("c")
 			b.direct.PutStream(ctx, b.bucket, b.prefix+"c", bytes.NewReader(other), int64(len(other)), nil)
 			dropAt(func(r *http.Request) bool { return isPart(r, "2") }, false)
-			errC := put("c", body, int64(len(body)), nil)
-			t.Logf("(c) dropped upload, key holds DIFFERENT bytes of the same size, no digest: Put = %v", errC)
-			if errC == nil {
-				got, _ := b.content(t, "c")
-				t.Logf("(c) the key holds the other bytes: %v", bytes.Equal(got, other))
+			for _, size := range []int64{int64(len(body)), -1} {
+				errC := put("c", body, size, nil)
+				if errC == nil || errors.Is(errC, ErrNotFound) || Retryable(errC) || !strings.Contains(errC.Error(), "outcome") {
+					t.Errorf("(c) size %d, no digest, other bytes of the same size: Put = %v", size, errC)
+				}
+				dropAt(func(r *http.Request) bool { return isPart(r, "2") }, false)
+			}
+			// (c+) the key holds this put's own bytes after a drop: success, with or without a digest.
+			for _, d := range [][]byte{nil, sum[:]} {
+				for _, size := range []int64{int64(len(body)), -1} {
+					reset("c2")
+					b.direct.PutStream(ctx, b.bucket, b.prefix+"c2", bytes.NewReader(body), int64(len(body)), nil)
+					dropAt(func(r *http.Request) bool { return isPart(r, "2") }, false)
+					if err := put("c2", body, size, d); err != nil {
+						t.Errorf("(c+) digest=%v size %d: own bytes present after a drop: %v", d != nil, size, err)
+					}
+				}
 			}
 			// (d) dropped, key absent.
 			for _, at := range []string{"part2", "complete"} {
@@ -511,15 +527,15 @@ func TestVerifyPutMemory(t *testing.T) {
 	runtime.GC()
 	var base runtime.MemStats
 	runtime.ReadMemStats(&base)
-	n := int64(100 << 20)
+	n := int64(300 << 20)
 	if err := c2.PutStream(t.Context(), fakeBucket, "k", io.LimitReader(zeros{}, n), n, nil); err != nil {
 		t.Fatal(err)
 	}
 	close(stop)
 	grown := (peak.Load() - base.HeapInuse) >> 20
-	t.Logf("100 MiB known-size Put: peak heap growth %d MiB (part %d MiB)", grown, minPartSize>>20)
+	t.Logf("300 MiB known-size Put: peak heap growth %d MiB (part %d MiB)", grown, minPartSize>>20)
 	if grown > 3*(minPartSize>>20) {
-		t.Errorf("peak heap grew %d MiB for a 100 MiB Put", grown)
+		t.Errorf("peak heap grew %d MiB for a 300 MiB Put", grown)
 	}
 }
 
