@@ -15,14 +15,15 @@ import (
 // that TestLabelsDistinct sees them all: two purposes sharing a label
 // would share a key. Each is HKDF-SHA384 with an empty salt.
 const (
-	labelRootID      = "MV root v1 id"           // 16 bytes from a root key
-	labelLibraryWrap = "MV root v1 library-wrap" // wraps library KEKs
-	labelAuthCodes   = "MV server v1 auth-codes"
-	labelURLSigning  = "MV server v1 url-signing"
-	labelSyncCursor  = "MV server v1 sync-cursor"
-	labelTicketCore  = "MV server v1 ticket-core"
-	labelTicketEdge  = "MV server v1 ticket-edge" // || 0x00 || lp(edge id)
-	rootKeyIDSize    = 16
+	labelRootID             = "MV root v1 id"           // 16 bytes from a root key
+	labelLibraryWrap        = "MV root v1 library-wrap" // wraps library KEKs
+	labelAuthCodes          = "MV server v1 auth-codes"
+	labelURLSigning         = "MV server v1 url-signing"
+	labelSyncCursor         = "MV server v1 sync-cursor"
+	labelTicketCore         = "MV server v1 ticket-core"
+	labelTicketCoreAudience = "MV server v1 ticket-core-audience"
+	labelTicketEdge         = "MV server v1 ticket-edge" // || 0x00 || lp(edge id)
+	rootKeyIDSize           = 16
 )
 
 // Keyring holds the keys of a key file: the wrapping key and id of each
@@ -49,7 +50,10 @@ type rootKey struct {
 var ErrUnknownRoot = errors.New("vault: no root key with this id in the key file")
 
 func derive(secret Key, info []byte, n int) ([]byte, error) {
-	b, err := hkdf.Key(sha512.New384, secret.b[:], nil, string(info), n)
+	if !secret.valid() {
+		return nil, errNoKey
+	}
+	b, err := hkdf.Key(sha512.New384, secret.raw()[:], nil, string(info), n)
 	if err != nil {
 		return nil, fmt.Errorf("vault: derive: %w", err)
 	}
@@ -65,22 +69,20 @@ func deriveKey(secret Key, info []byte) (Key, error) {
 	return KeyFromBytes(b)
 }
 
-func newKeyring(roots [][KeySize]byte, server [KeySize]byte) (*Keyring, error) {
-	kr := &Keyring{&keyMaterial{server: Key{b: server}}}
-	for _, r := range roots {
-		rk := Key{b: r}
+// newKeyring keeps server and what it derives from each root key; it does
+// not keep the root keys.
+func newKeyring(roots []Key, server Key) (*Keyring, error) {
+	kr := &Keyring{&keyMaterial{server: server}}
+	for _, rk := range roots {
 		id, err := derive(rk, []byte(labelRootID), rootKeyIDSize)
 		if err != nil {
 			return nil, err
 		}
 		wrap, err := deriveKey(rk, []byte(labelLibraryWrap))
-		rk.Zero()
 		if err != nil {
 			return nil, err
 		}
-		var e rootKey
-		copy(e.id[:], id)
-		e.wrap = wrap
+		e := rootKey{id: [rootKeyIDSize]byte(id), wrap: wrap}
 		if kr.HasRoot(e.id) {
 			return nil, keyFileErr(0, "the same root key twice")
 		}
@@ -133,11 +135,24 @@ func (k *Keyring) URLSigningKey() (Key, error) { return deriveKey(k.m.server, []
 // SyncCursorKey authenticates sync cursors.
 func (k *Keyring) SyncCursorKey() (Key, error) { return deriveKey(k.m.server, []byte(labelSyncCursor)) }
 
-// CoreTicketKey is the core's own ticket key.
+// A ticket carries two MACs. One is always under CoreTicketKey, which
+// never leaves the core. The other is under the audience's key: an edge's
+// EdgeTicketKey, which that edge holds, or, for a ticket the core itself
+// serves, CoreAudienceTicketKey, a second core-only key under its own
+// label so that the two MACs of a core ticket are never under one key.
+
+// CoreTicketKey is the key of the core-only MAC that every ticket has.
 func (k *Keyring) CoreTicketKey() (Key, error) { return deriveKey(k.m.server, []byte(labelTicketCore)) }
 
-// EdgeTicketKey is the ticket key of one edge, by its id (1 to 255
-// printable ASCII bytes, a UUID in its canonical form).
+// CoreAudienceTicketKey is the key of a core-audience ticket's other MAC,
+// the one an edge-audience ticket has under EdgeTicketKey. Core only.
+func (k *Keyring) CoreAudienceTicketKey() (Key, error) {
+	return deriveKey(k.m.server, []byte(labelTicketCoreAudience))
+}
+
+// EdgeTicketKey is the key of an edge-audience ticket's audience MAC,
+// shared with that edge, by its id (1 to 255 printable ASCII bytes, a
+// UUID in its canonical form).
 func (k *Keyring) EdgeTicketKey(edgeID string) (Key, error) {
 	info, err := edgeTicketInfo(edgeID)
 	if err != nil {
@@ -165,4 +180,9 @@ func (Keyring) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, "[redacted
 
 // HMAC returns an HMAC under the key with the given hash, so code outside
 // this package can MAC with a derived key without holding its bytes.
-func (k Key) HMAC(h func() hash.Hash) hash.Hash { return hmac.New(h, k.b[:]) }
+func (k Key) HMAC(h func() hash.Hash) (hash.Hash, error) {
+	if !k.valid() {
+		return nil, errNoKey
+	}
+	return hmac.New(h, k.raw()[:]), nil
+}

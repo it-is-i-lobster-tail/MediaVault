@@ -136,6 +136,16 @@
       "name": "the same root twice",
       "text": "mediavault-keyfile v1\nroot AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\nroot AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\nserver QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8\n",
       "expect": "refused"
+    },
+    {
+      "name": "a root of zero bytes",
+      "text": "mediavault-keyfile v1\nroot AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nserver QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8\n",
+      "expect": "refused"
+    },
+    {
+      "name": "a server secret of zero bytes",
+      "text": "mediavault-keyfile v1\nroot AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\nserver AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n",
+      "expect": "refused"
     }
   ]
 }

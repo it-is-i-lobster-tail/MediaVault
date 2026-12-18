@@ -75,15 +75,20 @@ func ParseKeyFile(b []byte) (*Keyring, error) {
 		return nil, keyFileErr(1, `want "`+keyFileHeader+`"`)
 	}
 	var (
-		roots  [][KeySize]byte
-		server [KeySize]byte
+		roots  []Key
+		server Key
 		nsrv   int
 	)
+	// The root keys are only inputs: newKeyring keeps what it derives
+	// from them. The server key is kept unless parsing fails.
+	kept := false
 	defer func() {
 		for i := range roots {
-			clear(roots[i][:])
+			roots[i].Zero()
 		}
-		clear(server[:])
+		if !kept {
+			server.Zero()
+		}
 	}()
 	for i, l := range lines[1:] {
 		n := i + 2
@@ -91,7 +96,6 @@ func ParseKeyFile(b []byte) (*Keyring, error) {
 		if !ok {
 			return nil, keyFileErr(n, "want a line type, one space and a key")
 		}
-		var k [KeySize]byte
 		switch string(typ) {
 		case "root", "server":
 		default:
@@ -100,16 +104,22 @@ func ParseKeyFile(b []byte) (*Keyring, error) {
 		if keyB64.DecodedLen(len(val)) != KeySize {
 			return nil, keyFileErr(n, "a key is 32 bytes in base64url without padding (43 characters)")
 		}
-		if _, err := keyB64.Decode(k[:], val); err != nil {
+		var b [KeySize]byte
+		if _, err := keyB64.Decode(b[:], val); err != nil {
 			return nil, keyFileErr(n, "not base64url without padding")
+		}
+		k, err := KeyFromBytes(b[:])
+		clear(b[:])
+		if err != nil {
+			return nil, keyFileErr(n, "a key of 32 zero bytes")
 		}
 		if string(typ) == "root" {
 			roots = append(roots, k)
 		} else {
+			server.Zero()
 			server = k
 			nsrv++
 		}
-		clear(k[:])
 	}
 	switch {
 	case len(roots) == 0:
@@ -117,12 +127,16 @@ func ParseKeyFile(b []byte) (*Keyring, error) {
 	case nsrv != 1:
 		return nil, keyFileErr(0, "want exactly one server line")
 	}
-	return newKeyring(roots, server)
+	kr, err := newKeyring(roots, server)
+	kept = err == nil
+	return kr, err
 }
 
 // LoadKeyFile reads and parses the key file at path. It refuses anything
-// but a regular file, a file any group or other user may read or write,
-// a file not owned by this process's user, and one over 64 KiB. A
+// but a regular file, a file its group may write or others may use at
+// all, a file owned by anyone but this process's user or root, and one
+// over 64 KiB. Group read is allowed: a Kubernetes Secret is mounted
+// 0440 root:fsGroup. A
 // symbolic link is followed (a mounted Secret is one); callers that must
 // keep the file out of some directories check the resolved path first.
 func LoadKeyFile(path string) (*Keyring, error) {
@@ -150,8 +164,8 @@ func checkKeyFileStat(st os.FileInfo) error {
 	switch {
 	case !st.Mode().IsRegular():
 		return keyFileErr(0, "not a regular file")
-	case st.Mode().Perm()&0o077 != 0:
-		return keyFileErr(0, fmt.Sprintf("mode %04o lets group or others in; want 0600 or 0400", st.Mode().Perm()))
+	case st.Mode().Perm()&0o027 != 0:
+		return keyFileErr(0, fmt.Sprintf("mode %04o lets the group write or others in; want 0600, 0400, 0640 or 0440", st.Mode().Perm()))
 	case st.Size() > MaxKeyFileSize:
 		return keyFileErr(0, "larger than 64 KiB")
 	}

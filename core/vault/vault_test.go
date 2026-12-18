@@ -119,14 +119,6 @@ type unexportedHolder struct{ k Key }
 func TestKeyNeverPrinted(t *testing.T) {
 	k := testKey(0xa0)
 	needles := keyNeedles(k)
-	check := func(what, out string) {
-		t.Helper()
-		for _, n := range needles {
-			if strings.Contains(out, n) {
-				t.Errorf("%s = %q contains %q", what, out, n)
-			}
-		}
-	}
 	// Control: the needles do find bytes printed the ways a leak would be.
 	for _, leak := range []string{fmt.Sprint(*k.raw()), fmt.Sprintf("%x", *k.raw()), fmt.Sprintf("%#v", *k.raw()),
 		base64.StdEncoding.EncodeToString(k.raw()[:]), fmt.Sprintf("%q", string(k.raw()[:]))} {
@@ -147,14 +139,32 @@ func TestKeyNeverPrinted(t *testing.T) {
 	}
 	r.ReadAt(make([]byte, 10), 0) // and the reader a cached window key
 	eh, uh := exportedHolder{k}, unexportedHolder{k}
-	values := map[string]any{
+	checkNeverPrinted(t, needles, map[string]any{
 		"Key": k, "*Key": &k, "*Writer": w, "Writer": *w, "*Reader": r,
 		"exported field": eh, "*exported field": &eh, "unexported field": uh, "*unexported field": &uh,
 		"slice": []Key{k}, "map": map[string]Key{"a": k}, "any field": struct{ K any }{k},
+	})
+	w.Close()
+}
+
+// neverPrintVerbs are the fmt verbs every holder of key material is
+// printed with.
+var neverPrintVerbs = []string{"%v", "%+v", "%#v", "%s", "%q", "%x", "%X", "% x", "%#x", "%d", "%o", "%b", "%c", "%U", "%e", "%t", "%p", "%T", "%10v"}
+
+// checkNeverPrinted prints each value with every verb, fmt.Sprint, slog
+// (text and JSON) and encoding/json, and fails on any needle.
+func checkNeverPrinted(t *testing.T, needles []string, values map[string]any) {
+	t.Helper()
+	check := func(what, out string) {
+		t.Helper()
+		for _, n := range needles {
+			if strings.Contains(out, n) {
+				t.Errorf("%s = %q contains %q", what, out, n)
+			}
+		}
 	}
-	verbs := []string{"%v", "%+v", "%#v", "%s", "%q", "%x", "%X", "% x", "%#x", "%d", "%o", "%b", "%c", "%U", "%e", "%t", "%p", "%T", "%10v"}
 	for name, v := range values {
-		for _, verb := range verbs {
+		for _, verb := range neverPrintVerbs {
 			check(name+" "+verb, fmt.Sprintf(verb, v))
 		}
 		check(name+" Sprint", fmt.Sprint(v))
@@ -167,7 +177,6 @@ func TestKeyNeverPrinted(t *testing.T) {
 			check(name+" json", string(j))
 		}
 	}
-	w.Close()
 }
 
 func TestZeroKeysRefused(t *testing.T) {

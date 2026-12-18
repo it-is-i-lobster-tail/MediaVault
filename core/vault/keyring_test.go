@@ -39,16 +39,18 @@ type edgeKeyVec struct {
 }
 
 type deriveVec struct {
-	Name           string       `json:"name"`
-	Root           string       `json:"root,omitempty"`
-	RootKeyID      string       `json:"root_key_id,omitempty"`
-	LibraryWrapKey string       `json:"library_wrap_key,omitempty"`
-	Server         string       `json:"server,omitempty"`
-	AuthCodes      string       `json:"auth_codes,omitempty"`
-	URLSigning     string       `json:"url_signing,omitempty"`
-	SyncCursor     string       `json:"sync_cursor,omitempty"`
-	TicketCore     string       `json:"ticket_core,omitempty"`
-	TicketEdge     []edgeKeyVec `json:"ticket_edge,omitempty"`
+	Name           string `json:"name"`
+	Root           string `json:"root,omitempty"`
+	RootKeyID      string `json:"root_key_id,omitempty"`
+	LibraryWrapKey string `json:"library_wrap_key,omitempty"`
+	Server         string `json:"server,omitempty"`
+	AuthCodes      string `json:"auth_codes,omitempty"`
+	URLSigning     string `json:"url_signing,omitempty"`
+	SyncCursor     string `json:"sync_cursor,omitempty"`
+	TicketCore     string `json:"ticket_core,omitempty"`
+	// TicketCoreAudience is the second core-only ticket key.
+	TicketCoreAudience string       `json:"ticket_core_audience,omitempty"`
+	TicketEdge         []edgeKeyVec `json:"ticket_edge,omitempty"`
 }
 
 func keyFileVecs() []keyFileVec {
@@ -89,6 +91,8 @@ func keyFileVecs() []keyFileVec {
 		bad("tab", h+"root\t"+b64(vecRootA)+"\n"+sv),
 		bad("upper-case type", h+"ROOT "+b64(vecRootA)+"\n"+sv),
 		bad("the same root twice", h+ra+ra+sv),
+		bad("a root of zero bytes", h+"root "+b64(make([]byte, 32))+"\n"+sv),
+		bad("a server secret of zero bytes", h+ra+"server "+b64(make([]byte, 32))+"\n"),
 	}
 }
 
@@ -122,7 +126,7 @@ func deriveVecs(t *testing.T) []deriveVec {
 	for _, p := range []struct {
 		dst *string
 		f   func() (Key, error)
-	}{{&sv.AuthCodes, kr.AuthCodeKey}, {&sv.URLSigning, kr.URLSigningKey}, {&sv.SyncCursor, kr.SyncCursorKey}, {&sv.TicketCore, kr.CoreTicketKey}} {
+	}{{&sv.AuthCodes, kr.AuthCodeKey}, {&sv.URLSigning, kr.URLSigningKey}, {&sv.SyncCursor, kr.SyncCursorKey}, {&sv.TicketCore, kr.CoreTicketKey}, {&sv.TicketCoreAudience, kr.CoreAudienceTicketKey}} {
 		k, err := p.f()
 		if err != nil {
 			t.Fatal(err)
@@ -166,7 +170,7 @@ func encodeVec(t *testing.T, v any) []byte {
 func TestVectorsKeys(t *testing.T) {
 	files := map[string][]byte{
 		"keyfile.json": encodeVec(t, vectorFile[keyFileVec]{"mediavault-keyfile v1", "ok: the text parses and its roots have root_key_ids, the first current. refused: the parser refuses the text.", keyFileVecs()}),
-		"derive.json":  encodeVec(t, vectorFile[deriveVec]{"mediavault-keyfile v1", "HKDF-SHA384, empty salt. From a root key: root_key_id (16 bytes, \"MV root v1 id\") and library_wrap_key (\"MV root v1 library-wrap\"). From the server secret: \"MV server v1 \" + auth-codes, url-signing, sync-cursor, ticket-core; ticket_edge is \"MV server v1 ticket-edge\" || 00 || lp(edge_id).", deriveVecs(t)}),
+		"derive.json":  encodeVec(t, vectorFile[deriveVec]{"mediavault-keyfile v1", "HKDF-SHA384, empty salt. From a root key: root_key_id (16 bytes, \"MV root v1 id\") and library_wrap_key (\"MV root v1 library-wrap\"). From the server secret: \"MV server v1 \" + auth-codes, url-signing, sync-cursor, ticket-core, ticket-core-audience; ticket_edge is \"MV server v1 ticket-edge\" || 00 || lp(edge_id).", deriveVecs(t)}),
 	}
 	for name, b := range files {
 		path := filepath.Join(vectorDir, name)
@@ -227,11 +231,11 @@ func TestVectorsKeys(t *testing.T) {
 		}
 		s, _ := hex.DecodeString(v.Server)
 		kr := keyringOf(t, s, vecRootA)
-		got := map[string]func() (Key, error){v.AuthCodes: kr.AuthCodeKey, v.URLSigning: kr.URLSigningKey, v.SyncCursor: kr.SyncCursorKey, v.TicketCore: kr.CoreTicketKey}
+		got := map[string]func() (Key, error){v.AuthCodes: kr.AuthCodeKey, v.URLSigning: kr.URLSigningKey, v.SyncCursor: kr.SyncCursorKey, v.TicketCore: kr.CoreTicketKey, v.TicketCoreAudience: kr.CoreAudienceTicketKey}
 		for _, e := range v.TicketEdge {
 			got[e.Key] = func() (Key, error) { return kr.EdgeTicketKey(e.EdgeID) }
 		}
-		if len(got) != 4+len(v.TicketEdge) {
+		if len(got) != 5+len(v.TicketEdge) {
 			t.Errorf("%s: two sub-keys are equal", v.Name)
 		}
 		for want, f := range got {
@@ -272,7 +276,7 @@ func TestLabelsDistinct(t *testing.T) {
 		}
 		infos[string(info)] = what
 	}
-	for _, l := range []string{labelRootID, labelLibraryWrap, labelAuthCodes, labelURLSigning, labelSyncCursor, labelTicketCore, labelTicketEdge} {
+	for _, l := range []string{labelRootID, labelLibraryWrap, labelAuthCodes, labelURLSigning, labelSyncCursor, labelTicketCore, labelTicketCoreAudience, labelTicketEdge} {
 		add(l, []byte(l))
 	}
 	for _, e := range append(vecEdges, "a", "edge") {
@@ -288,11 +292,12 @@ func TestLabelsDistinct(t *testing.T) {
 		}
 	}
 
-	// And the keys themselves, server and root alike, under one secret.
+	// And the keys themselves: every key derived from one secret, used as
+	// both the root and the server secret, differs from every other.
 	kr := keyringOf(t, vecServer, vecServer)
 	seen := map[string]string{hexKey(kr.m.roots[0].wrap): "library wrap"}
 	for name, f := range map[string]func() (Key, error){
-		"auth codes": kr.AuthCodeKey, "url signing": kr.URLSigningKey, "sync cursor": kr.SyncCursorKey, "core ticket": kr.CoreTicketKey,
+		"auth codes": kr.AuthCodeKey, "url signing": kr.URLSigningKey, "sync cursor": kr.SyncCursorKey, "core ticket": kr.CoreTicketKey, "core-audience ticket": kr.CoreAudienceTicketKey,
 		"edge 0": func() (Key, error) { return kr.EdgeTicketKey(vecEdges[0]) },
 		"edge 1": func() (Key, error) { return kr.EdgeTicketKey(vecEdges[1]) },
 	} {
@@ -343,7 +348,7 @@ func TestLibraryKeyAcrossRotation(t *testing.T) {
 	// wraps name the new root.
 	rotated := keyringOf(t, vecServer, vecRootB, vecRootA)
 	got, err := rotated.UnwrapLibraryKey(w[:], lib, 3, id)
-	if err != nil || got != kek {
+	if err != nil || !got.equal(kek) {
 		t.Fatalf("unwrap after rotation: %v", err)
 	}
 	if _, id2, _ := rotated.WrapLibraryKey(kek, lib, 3); id2 == id {
@@ -359,36 +364,39 @@ func TestLibraryKeyAcrossRotation(t *testing.T) {
 	}
 }
 
-// TestKeyringNeverPrints checks every fmt verb, JSON and errors for the
-// key file's bytes in any encoding.
-func TestKeyringNeverPrints(t *testing.T) {
-	kr := keyringOf(t, vecServer, vecRootA, vecRootB)
-	uk, _ := kr.URLSigningKey()
-	secrets := [][]byte{vecServer, vecRootA, vecRootB, kr.m.roots[0].wrap.b[:], kr.m.server.b[:], uk.b[:]}
-	var outs []string
+// TestKeyringNeverPrinted is TestKeyNeverPrinted for the keyring and the
+// keys it derives: the key file's keys and everything derived from them,
+// in every verb, slog and JSON, and in errors.
+func TestKeyringNeverPrinted(t *testing.T) {
+	rootA, rootB, server := seq(0xa0, 32), seq(0xc0, 32), seq(0xe0, 32)
+	kr := keyringOf(t, server, rootA, rootB)
+	var needles []string
+	var derived []Key
+	for _, f := range []func() (Key, error){kr.AuthCodeKey, kr.URLSigningKey, kr.SyncCursorKey, kr.CoreTicketKey, kr.CoreAudienceTicketKey,
+		func() (Key, error) { return kr.EdgeTicketKey(vecEdges[0]) }} {
+		k, err := f()
+		if err != nil {
+			t.Fatal(err)
+		}
+		derived = append(derived, k)
+	}
+	for _, k := range append([]Key{keyOf(hex.EncodeToString(rootA)), keyOf(hex.EncodeToString(rootB)), kr.m.server, kr.m.roots[0].wrap, kr.m.roots[1].wrap}, derived...) {
+		needles = append(needles, keyNeedles(k)...)
+		needles = append(needles, b64(k.raw()[:]))
+	}
 	type holder struct {
-		K  *Keyring
-		KV Keyring
-		k  *Keyring
+		K *Keyring
+		k *Keyring
+		v Keyring
 	}
-	for _, v := range []any{kr, *kr, holder{kr, *kr, kr}, uk, []*Keyring{kr}} {
-		for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x", "%X", "%d"} {
-			outs = append(outs, fmt.Sprintf(verb, v))
-		}
-		j, _ := json.Marshal(v)
-		outs = append(outs, string(j))
-	}
-	_, err := kr.UnwrapLibraryKey(make([]byte, 60), [16]byte{}, 1, [16]byte{9})
-	outs = append(outs, err.Error())
-	for _, o := range outs {
-		for _, s := range secrets {
-			for _, enc := range []string{string(s), hex.EncodeToString(s), strings.ToUpper(hex.EncodeToString(s)), b64(s), base64.StdEncoding.EncodeToString(s), fmt.Sprint(s)[1:20]} {
-				if strings.Contains(o, enc) {
-					t.Fatalf("output %q holds a key", o)
-				}
-			}
-		}
-	}
+	h := holder{kr, kr, *kr}
+	_, unwrapErr := kr.UnwrapLibraryKey(make([]byte, WrappedKeySize), [16]byte{}, 1, [16]byte{9})
+	text := keyFileHeader + "\nroot " + b64(rootA) + "\nserver " + b64(server) + "\nserver " + b64(server) + "\n"
+	_, parseErr := ParseKeyFile([]byte(text))
+	checkNeverPrinted(t, needles, map[string]any{
+		"*Keyring": kr, "Keyring": *kr, "holder": h, "*holder": &h, "slice": []*Keyring{kr}, "any field": struct{ K any }{kr},
+		"derived keys": derived, "unwrap error": unwrapErr, "parse error": parseErr,
+	})
 }
 
 func writeKeyFile(t *testing.T, dir string, mode os.FileMode, b []byte) string {
@@ -405,12 +413,12 @@ func writeKeyFile(t *testing.T, dir string, mode os.FileMode, b []byte) string {
 
 func TestLoadKeyFile(t *testing.T) {
 	good := GenerateKeyFile()
-	for _, mode := range []os.FileMode{0o600, 0o400} {
+	for _, mode := range []os.FileMode{0o600, 0o400, 0o640, 0o440} {
 		if _, err := LoadKeyFile(writeKeyFile(t, t.TempDir(), mode, good)); err != nil {
 			t.Errorf("mode %04o: %v", mode, err)
 		}
 	}
-	for _, mode := range []os.FileMode{0o640, 0o440, 0o604, 0o644, 0o620, 0o602, 0o660, 0o666, 0o610, 0o601} {
+	for _, mode := range []os.FileMode{0o620, 0o660, 0o604, 0o644, 0o602, 0o601, 0o606, 0o666, 0o642} {
 		_, err := LoadKeyFile(writeKeyFile(t, t.TempDir(), mode, good))
 		if !errors.Is(err, ErrKeyFile) {
 			t.Errorf("mode %04o: got %v, want a refusal", mode, err)
@@ -442,11 +450,11 @@ func TestLoadKeyFile(t *testing.T) {
 	if _, err := LoadKeyFile(link); err != nil {
 		t.Errorf("link: %v", err)
 	}
-	if err := os.Chmod(target, 0o644); err != nil {
+	if err := os.Chmod(target, 0o604); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := LoadKeyFile(link); !errors.Is(err, ErrKeyFile) {
-		t.Errorf("link to a 0644 file: %v", err)
+		t.Errorf("link to a 0604 file: %v", err)
 	}
 
 	// A bad file's error never holds its bytes.
@@ -458,11 +466,15 @@ func TestLoadKeyFile(t *testing.T) {
 	assertNoEcho(t, "load", err.Error(), string(bad))
 }
 
-func TestLoadKeyFileOtherOwner(t *testing.T) {
+func TestLoadKeyFileOwner(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("needs root to give the file to another user")
 	}
-	p := writeKeyFile(t, t.TempDir(), 0o600, GenerateKeyFile())
+	p := writeKeyFile(t, t.TempDir(), 0o440, GenerateKeyFile())
+	// Root's own file, as a mounted Secret is.
+	if _, err := LoadKeyFile(p); err != nil {
+		t.Fatalf("root's file: %v", err)
+	}
 	if err := os.Chown(p, 65534, 65534); err != nil {
 		t.Fatal(err)
 	}

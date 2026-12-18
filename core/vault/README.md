@@ -170,9 +170,11 @@ server <base64url without padding, 32 bytes>
 
 At least one `root` line, the first current; exactly one `server` line; no
 other line type, no empty line, one space after the type. The server
-refuses the file unless it is a regular file of its own user with no
-group or other bits (0600 or 0400), outside the data directory and every
-media root once symbolic links are resolved. No error repeats a line.
+refuses the file unless it is a regular file owned by the server's user
+or root, with no group write bit and no bit for others (0600, 0400, 0640
+or 0440: a Kubernetes Secret is mounted 0440 root:fsGroup), outside the
+data directory and every media root once symbolic links are resolved.
+A key of 32 zero bytes is refused. No error repeats a line.
 
 Every derivation is `HKDF(secret, salt = empty, info, length)`:
 
@@ -183,8 +185,9 @@ Every derivation is `HKDF(secret, salt = empty, info, length)`:
 | server `V` | `"MV server v1 auth-codes"` | 32 | email and pairing code HMAC |
 | server `V` | `"MV server v1 url-signing"` | 32 | play and download URLs |
 | server `V` | `"MV server v1 sync-cursor"` | 32 | sync cursors |
-| server `V` | `"MV server v1 ticket-core"` | 32 | the core's ticket key |
-| server `V` | `"MV server v1 ticket-edge" || 00 || lp(edge_id)` | 32 | one edge's ticket key |
+| server `V` | `"MV server v1 ticket-core"` | 32 | the core-only MAC every ticket has |
+| server `V` | `"MV server v1 ticket-core-audience"` | 32 | a core-audience ticket's other MAC (core only) |
+| server `V` | `"MV server v1 ticket-edge" || 00 || lp(edge_id)` | 32 | an edge-audience ticket's other MAC, shared with that edge |
 
 The labels live in `keyring.go` alone, with a test that no two are equal.
 
