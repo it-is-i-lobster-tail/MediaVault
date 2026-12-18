@@ -499,3 +499,23 @@ func TestWriteBase64URL(t *testing.T) {
 		t.Fatal("an unset key was written")
 	}
 }
+
+// TestWriteBase64URLNeverPrinted: what the method returns, and the key
+// after it wrote, print none of the key's bytes.
+func TestWriteBase64URLNeverPrinted(t *testing.T) {
+	raw := seq(0x71, 32)
+	k, err := KeyFromBytes(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	needles := keyBytesAndPads(k)
+	var b bytes.Buffer
+	secrettest.NeverPrinted(t, "WriteBase64URL result", k.WriteBase64URL(&b), needles...)
+	secrettest.NeverPrinted(t, "key after WriteBase64URL", k, needles...)
+	secrettest.NeverPrinted(t, "WriteBase64URL of an unset key", (Key{}).WriteBase64URL(&b), needles...)
+	secrettest.NeverPrinted(t, "WriteBase64URL to a failing writer", k.WriteBase64URL(failingWriter{}), needles...)
+}
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("write failed") }

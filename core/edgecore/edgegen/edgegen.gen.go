@@ -872,11 +872,10 @@ type ClientInterface interface {
 	//
 	// The edge's first start. The code (32 random bytes, base64url) was
 	// made by an admin, is valid 24 hours and is consumed here. The answer
-	// holds the only copy of the credential and of the ticket key; a new
-	// code revokes the credential. The ticket key follows from the edge's
-	// id alone, so the same edge enrolling again gets the same key; an
-	// edge that may be compromised is deleted and created anew (a new id,
-	// a new key). Limited per client IP.
+	// holds the only copy of the credential and of the ticket key. The
+	// ticket key follows from the edge's id; a new enrolment code gives
+	// the edge a new id and with it a new ticket key, and revokes the
+	// credential. Limited per client IP.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -887,11 +886,10 @@ type ClientInterface interface {
 	//
 	// The edge's first start. The code (32 random bytes, base64url) was
 	// made by an admin, is valid 24 hours and is consumed here. The answer
-	// holds the only copy of the credential and of the ticket key; a new
-	// code revokes the credential. The ticket key follows from the edge's
-	// id alone, so the same edge enrolling again gets the same key; an
-	// edge that may be compromised is deleted and created anew (a new id,
-	// a new key). Limited per client IP.
+	// holds the only copy of the credential and of the ticket key. The
+	// ticket key follows from the edge's id; a new enrolment code gives
+	// the edge a new id and with it a new ticket key, and revokes the
+	// credential. Limited per client IP.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -1044,11 +1042,10 @@ func (c *Client) RotateEdgeCredential(ctx context.Context, reqEditors ...Request
 //
 // The edge's first start. The code (32 random bytes, base64url) was
 // made by an admin, is valid 24 hours and is consumed here. The answer
-// holds the only copy of the credential and of the ticket key; a new
-// code revokes the credential. The ticket key follows from the edge's
-// id alone, so the same edge enrolling again gets the same key; an
-// edge that may be compromised is deleted and created anew (a new id,
-// a new key). Limited per client IP.
+// holds the only copy of the credential and of the ticket key. The
+// ticket key follows from the edge's id; a new enrolment code gives
+// the edge a new id and with it a new ticket key, and revokes the
+// credential. Limited per client IP.
 //
 // Takes any type of body and a specified content type.
 //
@@ -1069,11 +1066,10 @@ func (c *Client) EnrolEdgeWithBody(ctx context.Context, contentType string, body
 //
 // The edge's first start. The code (32 random bytes, base64url) was
 // made by an admin, is valid 24 hours and is consumed here. The answer
-// holds the only copy of the credential and of the ticket key; a new
-// code revokes the credential. The ticket key follows from the edge's
-// id alone, so the same edge enrolling again gets the same key; an
-// edge that may be compromised is deleted and created anew (a new id,
-// a new key). Limited per client IP.
+// holds the only copy of the credential and of the ticket key. The
+// ticket key follows from the edge's id; a new enrolment code gives
+// the edge a new id and with it a new ticket key, and revokes the
+// credential. Limited per client IP.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -1904,11 +1900,10 @@ type ClientWithResponsesInterface interface {
 	//
 	// The edge's first start. The code (32 random bytes, base64url) was
 	// made by an admin, is valid 24 hours and is consumed here. The answer
-	// holds the only copy of the credential and of the ticket key; a new
-	// code revokes the credential. The ticket key follows from the edge's
-	// id alone, so the same edge enrolling again gets the same key; an
-	// edge that may be compromised is deleted and created anew (a new id,
-	// a new key). Limited per client IP.
+	// holds the only copy of the credential and of the ticket key. The
+	// ticket key follows from the edge's id; a new enrolment code gives
+	// the edge a new id and with it a new ticket key, and revokes the
+	// credential. Limited per client IP.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -1919,11 +1914,10 @@ type ClientWithResponsesInterface interface {
 	//
 	// The edge's first start. The code (32 random bytes, base64url) was
 	// made by an admin, is valid 24 hours and is consumed here. The answer
-	// holds the only copy of the credential and of the ticket key; a new
-	// code revokes the credential. The ticket key follows from the edge's
-	// id alone, so the same edge enrolling again gets the same key; an
-	// edge that may be compromised is deleted and created anew (a new id,
-	// a new key). Limited per client IP.
+	// holds the only copy of the credential and of the ticket key. The
+	// ticket key follows from the edge's id; a new enrolment code gives
+	// the edge a new id and with it a new ticket key, and revokes the
+	// credential. Limited per client IP.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -2716,11 +2710,10 @@ func (c *ClientWithResponses) RotateEdgeCredentialWithResponse(ctx context.Conte
 //
 // The edge's first start. The code (32 random bytes, base64url) was
 // made by an admin, is valid 24 hours and is consumed here. The answer
-// holds the only copy of the credential and of the ticket key; a new
-// code revokes the credential. The ticket key follows from the edge's
-// id alone, so the same edge enrolling again gets the same key; an
-// edge that may be compromised is deleted and created anew (a new id,
-// a new key). Limited per client IP.
+// holds the only copy of the credential and of the ticket key. The
+// ticket key follows from the edge's id; a new enrolment code gives
+// the edge a new id and with it a new ticket key, and revokes the
+// credential. Limited per client IP.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -2737,11 +2730,10 @@ func (c *ClientWithResponses) EnrolEdgeWithBodyWithResponse(ctx context.Context,
 //
 // The edge's first start. The code (32 random bytes, base64url) was
 // made by an admin, is valid 24 hours and is consumed here. The answer
-// holds the only copy of the credential and of the ticket key; a new
-// code revokes the credential. The ticket key follows from the edge's
-// id alone, so the same edge enrolling again gets the same key; an
-// edge that may be compromised is deleted and created anew (a new id,
-// a new key). Limited per client IP.
+// holds the only copy of the credential and of the ticket key. The
+// ticket key follows from the edge's id; a new enrolment code gives
+// the edge a new id and with it a new ticket key, and revokes the
+// credential. Limited per client IP.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

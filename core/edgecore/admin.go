@@ -44,8 +44,12 @@ var (
 )
 
 func (s *Service) record(ctx context.Context, action, edgeID string) {
+	s.recordMove(ctx, action, edgeID, "")
+}
+
+func (s *Service) recordMove(ctx context.Context, action, edgeID, previousID string) {
 	if s.audit != nil {
-		s.audit(ctx, action, edgeID)
+		s.audit(ctx, action, edgeID, previousID)
 	}
 }
 
@@ -234,8 +238,9 @@ func (a codeAnswer) VisitCreateEdgeEnrolmentCodeResponse(w http.ResponseWriter) 
 }
 
 // CreateEdgeEnrolmentCode makes a new code and, in the same statement,
-// ends the edge's credential: it must enrol again. Its ticket key is the
-// same (it follows from the id).
+// gives the edge a new id and ends its credential. The ticket key follows
+// the id (ruling 18.11), so the key changes too and every ticket made for
+// the old id stops verifying; the edge must enrol again.
 func (s *Service) CreateEdgeEnrolmentCode(ctx context.Context, r coregen.CreateEdgeEnrolmentCodeRequestObject) (coregen.CreateEdgeEnrolmentCodeResponseObject, error) {
 	e, err := s.find(ctx, r.EdgeID)
 	if err != nil {
@@ -247,10 +252,11 @@ func (s *Service) CreateEdgeEnrolmentCode(ctx context.Context, r coregen.CreateE
 	code, codeHash := newToken()
 	defer code.zero()
 	expires := s.now().UnixMilli() + CodeTTL.Milliseconds()
+	newID := db.NewID()
 	var n int64
 	err = db.Tx(ctx, s.db, func(tx *sql.Tx) (err error) {
 		n, err = s.q.WithTx(tx).SetEdgeEnrolmentCode(ctx, edgedb.SetEdgeEnrolmentCodeParams{
-			CodeHash: codeHash, CodeExpiresAt: sql.NullInt64{Int64: expires, Valid: true}, ID: e.ID,
+			NewID: newID, CodeHash: codeHash, CodeExpiresAt: sql.NullInt64{Int64: expires, Valid: true}, ID: e.ID,
 		})
 		return err
 	})
@@ -260,11 +266,13 @@ func (s *Service) CreateEdgeEnrolmentCode(ctx context.Context, r coregen.CreateE
 	if n != 1 {
 		return nil, errRevoked // revoked between the read and the write
 	}
-	s.record(ctx, AuditEnrolCode, e.ID)
-	s.log.InfoContext(ctx, "new edge enrolment code: the edge's credential is revoked", "edge_id", e.ID)
+	s.recordMove(ctx, AuditEnrolCode, newID, e.ID)
+	s.log.InfoContext(ctx, "new edge enrolment code: the edge has a new id and ticket key, its credential is revoked",
+		"edge_id", newID, "previous_edge_id", e.ID)
 	return codeAnswer{secretJSON(struct {
-		ExpiresAt int64 `json:"expires_at"`
-	}{expires}, code)}, nil
+		EdgeID    string `json:"edge_id"`
+		ExpiresAt int64  `json:"expires_at"`
+	}{newID, expires}, code)}, nil
 }
 
 // GetEdgePolicyAdmin answers the stored policy; its ETag is the revision.
@@ -307,6 +315,9 @@ func (s *Service) PutEdgePolicy(ctx context.Context, r coregen.PutEdgePolicyRequ
 	}
 	if err != nil {
 		return nil, httpapi.BadRequest("the policy could not be read")
+	}
+	if err := placeableScopes(p.Placements); err != nil {
+		return nil, err
 	}
 	if problems, err := s.placementProblems(ctx, p.Placements); err != nil {
 		return nil, err
@@ -429,6 +440,22 @@ func (s *Service) RebuildEdgeSearch(context.Context, coregen.RebuildEdgeSearchRe
 // DropEdgeSearch is not built yet (the edge's search index item).
 func (s *Service) DropEdgeSearch(context.Context, coregen.DropEdgeSearchRequestObject) (coregen.DropEdgeSearchResponseObject, error) {
 	return nil, errNotBuilt
+}
+
+// placeableScopes refuses placements of a single collection or item: the
+// policy can name them, but no product can check that one exists yet, and
+// a placement the core cannot check is not stored.
+func placeableScopes(ps []edge.Placement) error {
+	var bad []string
+	for i, p := range ps {
+		if p.Scope != edge.ScopeLibrary {
+			bad = append(bad, fmt.Sprintf("placements[%d].scope: only whole libraries can be placed in this version", i))
+		}
+	}
+	if len(bad) == 0 {
+		return nil
+	}
+	return &httpapi.Error{Status: http.StatusUnprocessableEntity, Code: "placement_scope_unsupported", Detail: strings.Join(bad, "\n")}
 }
 
 // placementProblems asks the products whether each placement names

@@ -15,7 +15,6 @@ type Edge struct {
 	State              string
 	CodeHash           []byte
 	CodeExpiresAt      sql.NullInt64
-	KeyGeneration      int64
 	CredentialHash     []byte
 	PrevCredentialHash []byte
 	Policy             string

@@ -778,7 +778,6 @@ CREATE TABLE edges (
     state                TEXT COLLATE "C" NOT NULL CHECK (state IN ('pending', 'active', 'revoked')),
     code_hash            BYTEA UNIQUE,
     code_expires_at      BIGINT,
-    key_generation       BIGINT NOT NULL,
     credential_hash      BYTEA UNIQUE,
     prev_credential_hash BYTEA UNIQUE,
     policy               TEXT COLLATE "C" NOT NULL,

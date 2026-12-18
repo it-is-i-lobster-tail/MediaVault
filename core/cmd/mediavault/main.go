@@ -170,13 +170,13 @@ func edges(vcfg video.Config, log *slog.Logger) video.Edges {
 }
 
 // libraryPlacements checks edge placements against the libraries table.
-// Collections and items have no existence check every product offers
-// yet, so only whole libraries can be placed.
+// Only whole libraries reach it: edgecore refuses collections and items
+// until the products can check that one exists.
 type libraryPlacements struct{ a *access.Service }
 
 func (l libraryPlacements) CheckPlacement(ctx context.Context, p edge.Placement) (string, error) {
 	if p.Scope != edge.ScopeLibrary {
-		return "placing a single collection or item is not available yet; place its library", nil
+		return "only whole libraries can be placed", nil
 	}
 	kind, err := l.a.LibraryKind(ctx, p.RefID)
 	if errors.Is(err, access.ErrNotFound) {

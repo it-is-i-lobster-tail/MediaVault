@@ -1,6 +1,6 @@
 -- name: CreateEdge :exec
-INSERT INTO edges (id, name, object_url, state, code_hash, code_expires_at, key_generation, policy, policy_revision, created_at)
-VALUES (@id, @name, @object_url, 'pending', @code_hash, @code_expires_at, 1, @policy, @policy_revision, @created_at);
+INSERT INTO edges (id, name, object_url, state, code_hash, code_expires_at, policy, policy_revision, created_at)
+VALUES (@id, @name, @object_url, 'pending', @code_hash, @code_expires_at, @policy, @policy_revision, @created_at);
 
 -- name: CountLiveEdges :one
 SELECT COUNT(id) FROM edges WHERE state <> 'revoked';
@@ -19,10 +19,12 @@ UPDATE edges SET name = @name, object_url = @object_url WHERE id = @id;
 UPDATE edges SET policy = @policy, policy_revision = @next_revision
 WHERE id = @id AND policy_revision = @revision AND state <> 'revoked';
 
--- A new code ends the current credential: the edge enrols again.
+-- A new code gives the edge a new id, and with it a new ticket key, and
+-- ends the current credential: the edge enrols again. No table references
+-- edges.id; one that comes to must move in the same transaction.
 -- name: SetEdgeEnrolmentCode :execrows
-UPDATE edges SET code_hash = @code_hash, code_expires_at = @code_expires_at,
-    key_generation = key_generation + 1, credential_hash = NULL, prev_credential_hash = NULL, state = 'pending'
+UPDATE edges SET id = @new_id, code_hash = @code_hash, code_expires_at = @code_expires_at,
+    credential_hash = NULL, prev_credential_hash = NULL, state = 'pending'
 WHERE id = @id AND state <> 'revoked';
 
 -- name: GetEdgeByCode :one

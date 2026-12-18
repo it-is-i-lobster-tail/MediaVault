@@ -3,6 +3,7 @@ package edgecore
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
@@ -24,12 +25,18 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 )
 
-// testTicketKey is the fixed ticket key every test edge gets.
-var testTicketKey = bytes.Repeat([]byte{0x5a, 0xc3}, 16)
+// testTicketKey is a fixed ticket key per edge id, so a new id has a new
+// key as with the real keyring.
+func testTicketKey(edgeID string) []byte {
+	h := sha256.Sum256([]byte("test ticket key " + edgeID))
+	return h[:]
+}
 
 type fixedKeys struct{}
 
-func (fixedKeys) EdgeTicketKey(string) (vault.Key, error) { return vault.KeyFromBytes(testTicketKey) }
+func (fixedKeys) EdgeTicketKey(id string) (vault.Key, error) {
+	return vault.KeyFromBytes(testTicketKey(id))
+}
 
 type fixedRevision int64
 
@@ -213,7 +220,7 @@ func TestEnrolOnce(t *testing.T) {
 	if r.EdgeID != edgeA || r.ObjectURL != "https://objects.example" || r.AccessRevision != 7 || len(r.Credential) != 43 {
 		t.Fatalf("enrolment answer: %+v", r)
 	}
-	if r.TicketKey != base64.RawURLEncoding.EncodeToString(testTicketKey) {
+	if r.TicketKey != base64.RawURLEncoding.EncodeToString(testTicketKey(edgeA)) {
 		t.Fatal("the ticket key is not the edge's derived key")
 	}
 	p, err := edge.DecodePolicy(r.Policy)

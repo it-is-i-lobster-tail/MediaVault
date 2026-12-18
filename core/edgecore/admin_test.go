@@ -1,6 +1,7 @@
 package edgecore
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -11,12 +12,14 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edge"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore/edgedb"
 	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
 	"github.com/it-is-i-lobster-tail/mediavault/core/secrettest"
+	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 )
 
 // videoLibrary is the one library knownLibraries knows.
@@ -36,10 +39,14 @@ type auditLog struct {
 	entries []string
 }
 
-func (a *auditLog) record(_ context.Context, action, edgeID string) {
+func (a *auditLog) record(_ context.Context, action, edgeID, previousID string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.entries = append(a.entries, action+" "+edgeID)
+	e := action + " " + edgeID
+	if previousID != "" {
+		e += " from " + previousID
+	}
+	a.entries = append(a.entries, e)
 }
 
 func (a *auditLog) all() []string {
@@ -138,33 +145,143 @@ func TestCreateOneEdge(t *testing.T) {
 	e.noSecretLogged(code)
 }
 
-// TestNewCodeRevokesCredential: a new code ends the credential at once and
-// enrolment with it gives the same ticket key.
-func TestNewCodeRevokesCredential(t *testing.T) {
+// TestNewCodeMovesTheEdge: a new code gives the edge a new id and so a
+// new ticket key, in one transaction that keeps its policy bytes and
+// revision; the old credential and the old id are gone everywhere, and a
+// ticket made for the old id does not verify for the new one.
+func TestNewCodeMovesTheEdge(t *testing.T) {
 	e := newLinkEnv(t)
 	ctx := context.Background()
+	kr, err := vault.ParseKeyFile(vault.GenerateKeyFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.svc.keys = kr
 	ed, code := e.createEdge()
+	p := edge.Default()
+	p.Services.Video = &edge.ServicePolicy{Mode: edge.ModeServe}
+	p.Placements = []edge.Placement{{ID: edgeB, Service: edge.Video, Scope: edge.ScopeLibrary, RefID: videoLibrary, Tier: edge.TierHot, Objects: "originals"}}
+	if _, err := putPolicy(e, ed.ID, quoted(`"0"`), p); err != nil {
+		t.Fatal(err)
+	}
 	first := e.enrol(code)
+	before, err := e.svc.q.GetEdge(ctx, ed.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	r, err := e.svc.CreateEdgeEnrolmentCode(ctx, coregen.CreateEdgeEnrolmentCodeRequestObject{EdgeID: ed.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
 	w := recorded(t, r.(codeAnswer).VisitCreateEdgeEnrolmentCodeResponse)
 	var nc coregen.EnrolmentCode
-	if w.Header().Get("Cache-Control") != "no-store" || json.Unmarshal(w.Body.Bytes(), &nc) != nil || len(nc.Code) != 43 {
+	if w.Header().Get("Cache-Control") != "no-store" || json.Unmarshal(w.Body.Bytes(), &nc) != nil || len(nc.Code) != 43 || nc.EdgeID == ed.ID || nc.EdgeID == "" {
 		t.Fatalf("new code: %v %s", w.Header(), w.Body)
 	}
-	e.problem(e.do("GET", "/edge/v1/policy", first.Credential, nil), 401, "unauthenticated")
-	second := e.enrol(nc.Code)
-	if second.EdgeID != ed.ID || second.TicketKey != first.TicketKey || second.Credential == first.Credential {
-		t.Fatal("re-enrolment: not the same edge and key with a new credential")
+	after, err := e.svc.q.GetEdge(ctx, nc.EdgeID)
+	if err != nil {
+		t.Fatal(err)
 	}
-	_, err = e.svc.CreateEdgeEnrolmentCode(ctx, coregen.CreateEdgeEnrolmentCodeRequestObject{EdgeID: edgeB})
-	wantProblem(t, err, 404, "not_found")
-	if got := e.audit.all(); !slices.Contains(got, AuditEnrolCode+" "+ed.ID) {
+	if after.Policy != before.Policy || after.PolicyRevision != before.PolicyRevision || after.Name != before.Name || after.ObjectUrl != before.ObjectUrl {
+		t.Fatalf("the move changed the edge: %+v -> %+v", before, after)
+	}
+
+	// The old credential gets the same refusal as one never issued.
+	unknown, _ := newToken()
+	want := e.problem(e.do("GET", "/edge/v1/policy", string(unknown.bytes()), nil), 401, "unauthenticated")
+	if got := e.problem(e.do("GET", "/edge/v1/policy", first.Credential, nil), 401, "unauthenticated"); got != want {
+		t.Errorf("old credential: %s, unknown: %s", got, want)
+	}
+	second := e.enrol(nc.Code)
+	if second.EdgeID != nc.EdgeID || second.TicketKey == first.TicketKey || second.Credential == first.Credential {
+		t.Fatal("re-enrolment: want the new id, a new ticket key and a new credential")
+	}
+	if got := e.problem(e.do("GET", "/edge/v1/policy", first.Credential, nil), 401, "unauthenticated"); got != want {
+		t.Errorf("old credential after re-enrolment: %s", got)
+	}
+
+	// Every admin route answers 404 for the old id.
+	old := ed.ID
+	name := "x"
+	for label, call := range map[string]func() error{
+		"get": func() error { _, err := e.svc.GetEdge(ctx, coregen.GetEdgeRequestObject{EdgeID: old}); return err },
+		"update": func() error {
+			_, err := e.svc.UpdateEdge(ctx, coregen.UpdateEdgeRequestObject{EdgeID: old, Body: &coregen.EdgeUpdate{Name: &name}})
+			return err
+		},
+		"code": func() error {
+			_, err := e.svc.CreateEdgeEnrolmentCode(ctx, coregen.CreateEdgeEnrolmentCodeRequestObject{EdgeID: old})
+			return err
+		},
+		"policy": func() error {
+			_, err := e.svc.GetEdgePolicyAdmin(ctx, coregen.GetEdgePolicyAdminRequestObject{EdgeID: old})
+			return err
+		},
+		"put policy": func() error {
+			pp := p
+			pp.Revision = before.PolicyRevision
+			_, err := putPolicy(e, old, quoted(etag(before.PolicyRevision)), pp)
+			return err
+		},
+		"purge": func() error { _, err := e.svc.PurgeEdge(ctx, coregen.PurgeEdgeRequestObject{EdgeID: old}); return err },
+		"delete": func() error {
+			_, err := e.svc.DeleteEdge(ctx, coregen.DeleteEdgeRequestObject{EdgeID: old})
+			return err
+		},
+	} {
+		var ae *httpapi.Error
+		if err := call(); !errors.As(err, &ae) || ae.Status != 404 {
+			t.Errorf("%s on the old id: %v", label, err)
+		}
+	}
+
+	// A ticket made for the old id does not verify for the new one.
+	now := e.now
+	oldKey, _ := kr.EdgeTicketKey(old)
+	newKey, _ := kr.EdgeTicketKey(nc.EdgeID)
+	coreKey, _ := kr.CoreTicketKey()
+	tk, err := edge.EncodeTicket(edge.Ticket{Service: edge.Video, Blob: edgeA, Session: edgeB, Edge: old, Expires: now.Add(time.Hour).UnixMilli(), AccessRevision: 7}, oldKey, coreKey, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := edge.VerifyEdge(tk, oldKey, old, 7, now); err != nil {
+		t.Fatalf("the ticket does not verify even for its own edge: %v", err)
+	}
+	if _, err := edge.VerifyEdge(tk, newKey, nc.EdgeID, 7, now); err == nil {
+		t.Error("an old id's ticket verifies with the new key")
+	}
+	if _, err := edge.VerifyEdge(tk, newKey, old, 7, now); err == nil {
+		t.Error("an old id's ticket verifies with the new key under the old id")
+	}
+	if _, err := edge.VerifyCore(tk, newKey, coreKey, nc.EdgeID, 7, now); err == nil {
+		t.Error("the core accepts an old id's ticket for the new edge")
+	}
+	var nb bytes.Buffer
+	if err := newKey.WriteBase64URL(&nb); err != nil || nb.String() != second.TicketKey {
+		t.Error("the enrolment's ticket key is not the new id's key")
+	}
+
+	if got := e.audit.all(); !slices.Contains(got, AuditEnrolCode+" "+nc.EdgeID+" from "+old) {
 		t.Errorf("audit: %v", got)
 	}
-	e.noSecretLogged(code, nc.Code, first.Credential, second.Credential)
+	e.noSecretLogged(code, nc.Code, first.Credential, second.Credential, first.TicketKey, second.TicketKey)
+}
+
+// TestCollectionAndItemPlacementsRefused: the policy can name them, but
+// this version stores only whole-library placements.
+func TestCollectionAndItemPlacementsRefused(t *testing.T) {
+	e := newLinkEnv(t)
+	ed, _ := e.createEdge()
+	for _, scope := range []string{edge.ScopeCollection, edge.ScopeItem} {
+		p := edge.Default()
+		p.Placements = []edge.Placement{{ID: edgeB, Service: edge.Video, Scope: scope, RefID: videoLibrary, Tier: edge.TierHot, Objects: "originals"}}
+		_, err := putPolicy(e, ed.ID, quoted(`"0"`), p)
+		ae := wantProblem(t, err, 422, "placement_scope_unsupported")
+		if !strings.Contains(ae.Detail, "placements[0].scope") {
+			t.Errorf("%s: %q", scope, ae.Detail)
+		}
+	}
 }
 
 func putPolicy(e *linkEnv, id string, ifMatch *string, p edge.Policy) (coregen.PutEdgePolicyResponseObject, error) {

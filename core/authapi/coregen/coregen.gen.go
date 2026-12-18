@@ -738,7 +738,10 @@ type EmailVerifyRequest struct {
 // EnrolmentCode defines model for EnrolmentCode.
 type EnrolmentCode struct {
 	// Code The enrolment code; shown once.
-	Code      string `json:"code"`
+	Code string `json:"code"`
+
+	// EdgeID The edge's new id.
+	EdgeID    string `json:"edge_id"`
 	ExpiresAt int64  `json:"expires_at"`
 }
 
@@ -1456,10 +1459,10 @@ type ClientInterface interface {
 
 	// CreateEdgeEnrolmentCode A new enrolment code, for an edge re-enrolling after a wipe.
 	//
-	// Revokes the edge's current credential: the edge must enrol again
-	// with this code (valid 24 hours, shown once). Its ticket key follows
-	// from its id and stays the same; for an edge that may be compromised,
-	// delete it and create a new one, which has a new key.
+	// Gives the edge a new id and with it a new ticket key, so every
+	// ticket made for it before stops working, and revokes its current
+	// credential: the edge must enrol again with this code (valid 24
+	// hours, shown once). Its name, objects URL and policy are kept.
 	//
 	// Corresponds with POST /admin/edges/{edge_id}/enrolment-code (the `CreateEdgeEnrolmentCode` operationId).
 	CreateEdgeEnrolmentCode(ctx context.Context, edgeID EdgeIDPath, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2112,10 +2115,10 @@ func (c *Client) UpdateEdge(ctx context.Context, edgeID EdgeIDPath, body UpdateE
 
 // CreateEdgeEnrolmentCode A new enrolment code, for an edge re-enrolling after a wipe.
 //
-// Revokes the edge's current credential: the edge must enrol again
-// with this code (valid 24 hours, shown once). Its ticket key follows
-// from its id and stays the same; for an edge that may be compromised,
-// delete it and create a new one, which has a new key.
+// Gives the edge a new id and with it a new ticket key, so every
+// ticket made for it before stops working, and revokes its current
+// credential: the edge must enrol again with this code (valid 24
+// hours, shown once). Its name, objects URL and policy are kept.
 //
 // Corresponds with POST /admin/edges/{edge_id}/enrolment-code (the `CreateEdgeEnrolmentCode` operationId).
 func (c *Client) CreateEdgeEnrolmentCode(ctx context.Context, edgeID EdgeIDPath, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -4716,10 +4719,10 @@ type ClientWithResponsesInterface interface {
 
 	// CreateEdgeEnrolmentCodeWithResponse A new enrolment code, for an edge re-enrolling after a wipe.
 	//
-	// Revokes the edge's current credential: the edge must enrol again
-	// with this code (valid 24 hours, shown once). Its ticket key follows
-	// from its id and stays the same; for an edge that may be compromised,
-	// delete it and create a new one, which has a new key.
+	// Gives the edge a new id and with it a new ticket key, so every
+	// ticket made for it before stops working, and revokes its current
+	// credential: the edge must enrol again with this code (valid 24
+	// hours, shown once). Its name, objects URL and policy are kept.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -7766,10 +7769,10 @@ func (c *ClientWithResponses) UpdateEdgeWithResponse(ctx context.Context, edgeID
 
 // CreateEdgeEnrolmentCodeWithResponse A new enrolment code, for an edge re-enrolling after a wipe.
 //
-// Revokes the edge's current credential: the edge must enrol again
-// with this code (valid 24 hours, shown once). Its ticket key follows
-// from its id and stays the same; for an edge that may be compromised,
-// delete it and create a new one, which has a new key.
+// Gives the edge a new id and with it a new ticket key, so every
+// ticket made for it before stops working, and revokes its current
+// credential: the edge must enrol again with this code (valid 24
+// hours, shown once). Its name, objects URL and policy are kept.
 //
 // Returns a wrapper object for the known response body format(s).
 //

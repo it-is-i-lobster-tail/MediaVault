@@ -114,14 +114,17 @@ func TestEdgeLifecycle(t *testing.T) {
 		}
 	}
 
-	// A new code ends the credential and raises the key generation.
+	// A new code moves the edge to a new id and ends the credential.
 	if n := rows(t, d, func(q *edgedb.Queries) (int64, error) {
-		return q.SetEdgeEnrolmentCode(ctx, edgedb.SetEdgeEnrolmentCodeParams{CodeHash: bytes.Repeat([]byte{3}, 32), CodeExpiresAt: at(9000), ID: edgeA})
+		return q.SetEdgeEnrolmentCode(ctx, edgedb.SetEdgeEnrolmentCodeParams{NewID: edgeB, CodeHash: bytes.Repeat([]byte{3}, 32), CodeExpiresAt: at(9000), ID: edgeA})
 	}); n != 1 {
 		t.Fatal("new code refused")
 	}
-	e, err := edgedb.New(d).GetEdge(ctx, edgeA)
-	if err != nil || e.State != "pending" || e.CredentialHash != nil || e.PrevCredentialHash != nil || e.KeyGeneration != 2 {
+	if _, err := edgedb.New(d).GetEdge(ctx, edgeA); err != sql.ErrNoRows {
+		t.Fatalf("the old id still names the edge: %v", err)
+	}
+	e, err := edgedb.New(d).GetEdge(ctx, edgeB)
+	if err != nil || e.State != "pending" || e.CredentialHash != nil || e.PrevCredentialHash != nil || e.Policy != `{}` {
 		t.Fatalf("after a new code: %+v %v", e, err)
 	}
 	if _, err := edgedb.New(d).GetEdgeByCredential(ctx, cred2); err != sql.ErrNoRows {

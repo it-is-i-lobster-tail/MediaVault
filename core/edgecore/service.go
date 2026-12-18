@@ -28,9 +28,9 @@ const BaseURL = "/edge/v1"
 const CodeTTL = 24 * time.Hour
 
 // TicketKeys derives an edge's ticket key (vault.Keyring). There is no
-// generation: the key follows from the edge id alone (ruling 18.11), so
-// an edge re-enrolling under its id gets the same key, and only a new edge
-// (a new id) gets a new one.
+// generation: the key follows from the edge id alone (ruling 18.11), and
+// a new enrolment code gives the edge a new id, so the key changes with
+// it.
 type TicketKeys interface {
 	EdgeTicketKey(edgeID string) (vault.Key, error)
 }
@@ -41,8 +41,9 @@ type Revisions interface {
 }
 
 // Placements checks that what a placement names exists and belongs to its
-// service. The products know their libraries, collections and items; the
-// core imports none of them, so the composition root fills this in.
+// service. The products know their libraries; the core imports none of
+// them, so the composition root fills this in. Only whole-library
+// placements reach it (the others are 422 until products can check them).
 // problem is empty when the placement is fine, else one line naming
 // what is wrong, without quoting the id.
 type Placements interface {
@@ -50,10 +51,12 @@ type Placements interface {
 }
 
 // Audit records one admin change of an edge: an action name
-// ("edge.create", "edge.policy", ...) and the edge id, nothing else. It is
-// called after the change committed. The core audit log (MV-221) plugs in
-// here; nil records nothing.
-type Audit func(ctx context.Context, action, edgeID string)
+// ("edge.create", "edge.policy", ...) and the edge id, nothing else.
+// previousID is the edge's id before the change when the change gave it
+// a new one (a new enrolment code), else empty. It is called after the
+// change committed. The core audit log (MV-221) plugs in here; nil
+// records nothing.
+type Audit func(ctx context.Context, action, edgeID, previousID string)
 
 // Deps is what the core half of the link needs.
 type Deps struct {
