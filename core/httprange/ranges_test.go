@@ -335,17 +335,31 @@ func TestETagLists(t *testing.T) {
 		{`"a"`, true, true}, {`"b", "a"`, true, true}, {`"b","a"`, true, true}, {`*`, true, true},
 		{`W/"a"`, false, true}, {`"b"`, false, false}, {`a`, false, false}, {`"a`, false, false},
 		{`"b" junk, "a"`, false, false}, {`, ,"a"`, true, true}, {`"a,b", "a"`, true, true},
+		// After "*" or a tag only whitespace, then a comma or the end; a
+		// malformed list names nothing from the fault on.
+		{`*abc`, false, false}, {`* , "x"`, true, true}, {`"a"junk`, false, false}, {`"a" "b"`, false, false},
+		{`"a",,"b"`, true, true}, {`W/"a"x`, false, false}, {`W/`, false, false}, {`"x", *abc`, false, false},
 	} {
 		h := http.Header{"X": {c.list}}
-		if got := listNames(h, "X", `"a"`, false); got != c.strong {
+		if got := listNames(h, "X", `"a"`, false, true); got != c.strong {
 			t.Errorf("%s strong: %t", c.list, got)
 		}
-		if got := listNames(h, "X", `"a"`, true); got != c.weak {
+		if got := listNames(h, "X", `"a"`, true, true); got != c.weak {
 			t.Errorf("%s weak: %t", c.list, got)
 		}
 	}
-	if listNames(http.Header{"X": {`""`}}, "X", "", true) {
+	if listNames(http.Header{"X": {`""`}}, "X", "", true, true) {
 		t.Error("an empty validator matched")
+	}
+	// NamesTag: the wildcard names no revision; a named tag still counts.
+	for list, want := range map[string]bool{`*`: false, `* , "x"`: false, `*, W/"a"`: true, `"x", "a"`: true, `"x"`: false} {
+		h := http.Header{"If-None-Match": {list}}
+		if got := NamesTag(h, `"a"`); got != want {
+			t.Errorf("NamesTag %s: %t", list, got)
+		}
+		if got := NoneMatch(h, `"a"`); got != (want || strings.HasPrefix(list, "*")) {
+			t.Errorf("NoneMatch %s: %t", list, got)
+		}
 	}
 }
 

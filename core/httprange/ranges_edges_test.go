@@ -452,7 +452,7 @@ func TestListEdges(t *testing.T) {
 		want bool
 	}{
 		{tag, true}, {"W/" + tag, true}, {`"b","a"`, true}, {`"b",` + tag, true}, {`,,` + tag, true},
-		{`"b" ` + tag, true}, // space instead of a comma: lenient, documented here
+		{`"b" ` + tag, false}, // space instead of a comma: malformed from "b" on
 		{`"unterminated`, false}, {`"b", "unterminated, ` + tag, false}, {"", false}, {"a", false},
 		{"*", true}, {" * ", true}, {`"b", *`, true},
 		{"W/", false}, {`W/"a`, false}, {"\"a\x00\"", false},

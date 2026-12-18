@@ -149,32 +149,51 @@ func (b ByteRange) ContentRange(size int64) string {
 // NoneMatch reports whether h's If-None-Match names etag (weak
 // comparison) or is "*": the client already holds this representation.
 func NoneMatch(h http.Header, etag string) bool {
-	return listNames(h, "If-None-Match", etag, true)
+	return listNames(h, "If-None-Match", etag, true, true)
+}
+
+// NamesTag is NoneMatch with the wildcard naming nothing. A caller wants
+// it when the answer is keyed to a revision the client holds, as a long
+// poll that waits for a change to it is: "*" names no revision.
+func NamesTag(h http.Header, etag string) bool {
+	return listNames(h, "If-None-Match", etag, true, false)
 }
 
 // listNames reports whether the field's entity-tag list (over all its
-// lines) is "*" or names etag. A malformed list names nothing past the
-// fault. Weak comparison ignores W/ on both sides; strong comparison
-// needs two equal strong tags.
-func listNames(h http.Header, field, etag string, weak bool) bool {
+// lines) names etag, or, with wildcard, is "*". Each element is "*" or
+// one entity-tag, followed only by optional whitespace and then a comma
+// or the end; empty elements are skipped. A malformed list names nothing
+// from the fault on, the faulty element included. Weak comparison
+// ignores W/ on both sides; strong comparison needs two equal strong
+// tags.
+func listNames(h http.Header, field, etag string, weak, wildcard bool) bool {
 	list := strings.Join(h.Values(field), ",")
 	for {
 		list = strings.TrimLeft(list, " \t,")
 		if list == "" {
 			return false
 		}
+		var t string
 		if list[0] == '*' {
-			return true
+			t, list = "*", list[1:]
+		} else {
+			var ok bool
+			if t, list, ok = scanETag(list); !ok {
+				return false
+			}
 		}
-		t, rest, ok := scanETag(list)
-		if !ok {
+		if list = strings.TrimLeft(list, " \t"); list != "" && list[0] != ',' {
 			return false
 		}
-		if weak && strings.TrimPrefix(t, "W/") == strings.TrimPrefix(etag, "W/") && etag != "" ||
-			!weak && t == etag && strongTag(etag) {
+		switch {
+		case t == "*":
+			if wildcard {
+				return true
+			}
+		case weak && strings.TrimPrefix(t, "W/") == strings.TrimPrefix(etag, "W/") && etag != "",
+			!weak && t == etag && strongTag(etag):
 			return true
 		}
-		list = rest
 	}
 }
 
@@ -230,8 +249,11 @@ type RangeOptions struct {
 // ErrPreconditionFailed, ErrMultiRange and ErrRangeUnsatisfiable return
 // with nothing written; for the last, Content-Range "bytes */<size>" is
 // set, and the caller writes the 416 in its own style. An empty
-// representation is answered whole with a 200 whatever the range, as
-// clients that put a Range on every request expect.
+// representation is answered whole with a 200 for any well-formed single
+// range, as clients that put a Range on every request expect; an empty
+// suffix ("bytes=-0") is still ErrRangeUnsatisfiable, and a malformed
+// range (ErrRangeUnsatisfiable) or several ranges (ErrMultiRange) still
+// fail as for any size, unless IgnoreBadRange answers those two whole.
 //
 // open is called only when bytes will be sent (a GET with a non-empty
 // answer), before the status line: an error from it returns unchanged with
@@ -245,7 +267,7 @@ func ServeRange(w http.ResponseWriter, r *http.Request, size int64, etag string,
 	if etag != "" {
 		h.Set("ETag", etag)
 	}
-	if len(r.Header.Values("If-Match")) > 0 && !listNames(r.Header, "If-Match", etag, false) {
+	if len(r.Header.Values("If-Match")) > 0 && !listNames(r.Header, "If-Match", etag, false, true) {
 		return ErrPreconditionFailed
 	}
 	if len(r.Header.Values("If-None-Match")) > 0 && NoneMatch(r.Header, etag) {
