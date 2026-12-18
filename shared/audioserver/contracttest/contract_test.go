@@ -295,6 +295,13 @@ func TestContractDocument(t *testing.T) {
 	if c.doc.Info.Version != audiocore.Version {
 		t.Errorf("info.version %q differs from audiocore.Version %q (GET /v1/admin/system)", c.doc.Info.Version, audiocore.Version)
 	}
+	// A path item without an operation is served by nothing, yet client
+	// generators and the console's walk of admin routes still see it.
+	for path, item := range c.doc.Paths.Map() {
+		if len(item.Operations()) == 0 {
+			t.Errorf("%s: path item without an operation", path)
+		}
+	}
 	ids := map[string]bool{}
 	for _, o := range c.ops {
 		label := o.method + " " + o.path
@@ -410,6 +417,14 @@ func TestContract(t *testing.T) {
 
 	// --- admin: grants
 	listener := f.x.SignIn(t, "listener", "listener")
+
+	// --- operations specified ahead of their handlers: 401, then 501
+	for _, target := range []string{"/v1/music/tracks/" + hexA + "/delivery", "/v1/tracks/" + hexA + "/delivery", "/v1/episodes/" + hexA + "/delivery?profile=original"} {
+		s.do(call{method: "GET", target: target}, 401)
+		s.do(call{cert: listener, method: "GET", target: target}, 501)
+	}
+	s.do(call{method: "POST", target: "/v1/artwork/objects", body: `{"images":[{"hash":"` + strings.Repeat("0", 64) + `","size":300}]}`}, 401)
+	s.do(call{cert: listener, method: "POST", target: "/v1/artwork/objects", body: `{"images":[{"hash":"` + strings.Repeat("0", 64) + `","size":300}]}`}, 501)
 	for _, acct := range []string{"listener", "admin"} {
 		s.do(call{cert: op, method: "PUT", target: "/v1/admin/accounts/" + acct + "/grants", body: `{"libraries":["demo"]}`}, 200)
 	}
@@ -754,6 +769,10 @@ func TestContract(t *testing.T) {
 			bad = bad || code >= 400
 		}
 		sort.Ints(got)
+		// An operation specified ahead of its handler has no success yet.
+		if _, notBuilt := o.op.Responses.Map()["501"]; notBuilt && seen[501] {
+			ok = true
+		}
 		if !ok || !bad {
 			t.Errorf("operation %s not covered on both success and error paths (saw %v)", o.id(), got)
 		}

@@ -19,6 +19,7 @@ describe('the session', () => {
   it('refreshes once and repeats the calls that found the access token expired', async () => {
     let fresh = false;
     const m = mockApi({
+      'GET /core/v1/me': () => (fresh ? { body: {} } : { status: 401, body: { code: 'unauthenticated' } }),
       'GET /api/v1/admin/status': () => (fresh ? { body: {} } : { status: 401, body: { code: 'unauthenticated' } }),
       'POST /core/v1/auth/refresh': () => {
         fresh = true;
@@ -34,7 +35,7 @@ describe('the session', () => {
   it('signs the page out when the refresh is refused', async () => {
     signedIn();
     const no = { status: 401, body: { code: 'unauthenticated' } };
-    mockApi({ 'GET /api/v1/admin/status': no, 'POST /core/v1/auth/refresh': no });
+    mockApi({ 'GET /core/v1/me': no, 'GET /api/v1/admin/status': no, 'POST /core/v1/auth/refresh': no });
     const r = await video.GET('/admin/status');
     expect(r.response.status).toBe(401);
     expect(getSession()).toMatchObject({ status: 'signed-out', reason: 'expired' });
@@ -68,5 +69,16 @@ describe('the session', () => {
     await signOut();
     expect(m.find('POST', '/core/v1/auth/sign-out')).toHaveLength(1);
     expect(getSession()).toMatchObject({ status: 'signed-out', reason: 'signed-out' });
+  });
+
+  it('rotates nothing when another tab renewed the cookies meanwhile', async () => {
+    let calls = 0;
+    // The first try went out with the old access cookie; by the time this
+    // page holds the lock another tab has refreshed, and the probe works.
+    const m = mockApi({ 'GET /api/v1/admin/status': () => (++calls === 1 ? { status: 401, body: { code: 'unauthenticated' } } : { body: {} }) });
+    const r = await video.GET('/admin/status');
+    expect(r.response.status).toBe(200);
+    expect(m.find('GET', '/core/v1/me')).toHaveLength(1);
+    expect(m.find('POST', '/core/v1/auth/refresh')).toHaveLength(0);
   });
 });

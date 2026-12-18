@@ -33,6 +33,7 @@ func (m *Module) Register(r *audiocore.Router) {
 	r.Handle("GET", "/books", audiocore.Listener, m.books)
 	r.Handle("GET", "/books/{id}", audiocore.Listener, m.book)
 	r.Handle("GET", "/tracks/{id}/audio", audiocore.Listener, m.audio)
+	r.Handle("GET", "/tracks/{id}/delivery", audiocore.Listener, audiocore.NotBuilt)
 	r.Handle("GET", "/me/progress/{id}", audiocore.Listener, m.progress)
 	r.Handle("PUT", "/me/progress/{id}", audiocore.Listener, m.app.Idempotent(m.putProgress))
 }

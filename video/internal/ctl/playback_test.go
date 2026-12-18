@@ -1198,3 +1198,47 @@ func TestFLACDeliveryAccepted(t *testing.T) {
 		t.Fatalf("parse: %v %+v", err, m)
 	}
 }
+
+// TestCheckAccessTicketRoutes: check access sends a ticket route a made-up
+// ticket of a ticket's shape and wants the uniform 404 with no body; a 200,
+// or a 404 that carries a problem document, fails.
+func TestCheckAccessTicketRoutes(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		answer func(http.ResponseWriter)
+		want   string
+	}{
+		{"uniform", func(w http.ResponseWriter) { w.WriteHeader(http.StatusNotFound) }, "PASS anonymous getCoreStream GET /streams/{ticket}: uniform 404"},
+		{"ok", func(w http.ResponseWriter) { w.WriteHeader(http.StatusOK) }, "FAIL anonymous getCoreStream GET /streams/{ticket}: got 200, want the uniform 404"},
+		{"problem", func(w http.ResponseWriter) {
+			w.Header().Set("Content-Type", "application/problem+json")
+			w.WriteHeader(http.StatusNotFound)
+			w.Write([]byte(`{"code":"not_found"}`))
+		}, "FAIL anonymous getCoreStream GET /streams/{ticket}: 404 with 20 body bytes"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newSignedPlayFake(t)
+			var got []string
+			var mu sync.Mutex
+			p.mux.HandleFunc("GET /core/v1/streams/{ticket}", func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				got = append(got, r.PathValue("ticket"))
+				mu.Unlock()
+				tc.answer(w)
+			})
+			r := p.run("check", "access")
+			if !strings.Contains(r.stdout, tc.want) {
+				t.Errorf("no %q in:\n%s", tc.want, r.stdout)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if len(got) != 1 {
+				t.Fatalf("%d stream requests, want 1", len(got))
+			}
+			b, err := base64.RawURLEncoding.DecodeString(got[0])
+			if err != nil || len(got[0]) != 110 || len(b) != 82 || b[0] != 1 {
+				t.Errorf("ticket %q is not shaped like one (%v)", got[0], err)
+			}
+		})
+	}
+}

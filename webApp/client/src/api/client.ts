@@ -58,32 +58,129 @@ function withSession(req: Request): Request {
   return out;
 }
 
-let refreshing: Promise<boolean> | undefined;
+/**
+ * How a refresh ended: refused is the server's 401 (the session is over);
+ * failed is anything else (network, 429, 5xx), after which it still is.
+ */
+type Refreshed = 'ok' | 'refused' | 'failed';
+
+let refreshing: Promise<Refreshed> | undefined;
+/**
+ * When the access token expires by this browser's clock: undefined until a
+ * refresh on this page says, null when the last one did not say usably.
+ */
+let accessExpiresAt: number | null | undefined;
+
+/** The lock every tab of this origin takes around a refresh. */
+export const refreshLock = 'mediavault-refresh';
+
+/**
+ * Why a refresh is made: the server answered 401 (expired), or a playing
+ * element renews the token before it runs out (ahead).
+ */
+export type RefreshReason = 'expired' | 'ahead';
+
+/**
+ * Sends the refresh and reads its answer. Every tab of the origin shares the
+ * cookies, and a rotated refresh token presented again is a reuse that
+ * ends the session, so tabs take turns: the lock is held until the answer
+ * (and the cookies it sets) is in, and the next tab then sends the new
+ * token. A rotation also replaces the access token every tab is using, so
+ * a tab that met a 401 first asks whether another tab has renewed the
+ * cookies meanwhile, and rotates only if not.
+ */
+async function refreshOnce(reason: RefreshReason): Promise<Refreshed> {
+  return await navigator.locks.request(refreshLock, async (): Promise<Refreshed> => {
+    if (reason === 'expired') {
+      const probe = await doFetch(withSession(new Request(new URL('/core/v1/me', window.location.origin), { credentials: 'same-origin' })));
+      await probe.text().catch(() => '');
+      if (probe.ok) return 'ok';
+    }
+    const r = await doFetch(withSession(new Request(new URL('/core/v1/auth/refresh', window.location.origin), { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' })));
+    if (!r.ok) {
+      await r.text().catch(() => '');
+      return r.status === 401 ? 'refused' : 'failed';
+    }
+    // The server's clock may differ from ours: keep only the lifetime.
+    const t = (await r.json().catch(() => ({}))) as Partial<Core['TokenSet']>;
+    const lifetime = typeof t.access_expires_at === 'number' && typeof t.server_time === 'number' ? t.access_expires_at - t.server_time : NaN;
+    accessExpiresAt = lifetime > 0 ? Date.now() + lifetime : null;
+    return 'ok';
+  });
+}
 
 /** Rotates the tokens once, however many calls found theirs expired. */
-function refresh(): Promise<boolean> {
-  refreshing ??= doFetch(withSession(new Request(new URL('/core/v1/auth/refresh', window.location.origin), { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' })))
-    .then((r) => r.ok)
-    .catch(() => false)
+function refresh(reason: RefreshReason): Promise<Refreshed> {
+  refreshing ??= refreshOnce(reason)
+    .catch(() => 'failed' as const)
     .finally(() => {
       refreshing = undefined;
     });
   return refreshing;
 }
 
+/**
+ * Refreshes the session, signing the page out only when the server refuses
+ * the refresh: a server or network that could not answer ends nothing.
+ */
+export async function refreshSession(reason: RefreshReason = 'expired'): Promise<Refreshed> {
+  const r = await refresh(reason);
+  if (r === 'refused' && state.status === 'signed-in') setSession({ status: 'signed-out', user: undefined, reason: 'expired' });
+  return r;
+}
+
+/** Waits before retrying a refresh that could not be answered. */
+const retryWaits = [5_000, 15_000, 60_000];
+
+/** How long before the access token expires a playing element refreshes it. */
+const refreshAhead = 60_000;
+/** The least time between two refreshes a playing element makes. */
+const refreshFloor = 30_000;
+
+/**
+ * Keeps the access cookie valid while a media element plays: nothing else
+ * refreshes it while only the element fetches. Without a known expiry (the
+ * page was loaded with a session) it refreshes at once to learn one; when
+ * the server gives none it can use, it stops and leaves the refresh on a
+ * 401 to do the work. Returns the function that stops it.
+ */
+export function keepSessionFresh(): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let stopped = false;
+  const schedule = () => {
+    if (stopped || !accessExpiresAt) return;
+    timer = setTimeout(run, Math.max(refreshFloor, accessExpiresAt - refreshAhead - Date.now()));
+  };
+  let failures = 0;
+  const run = () =>
+    void refreshSession('ahead').then((r) => {
+      if (r === 'ok') {
+        failures = 0;
+        schedule();
+      } else if (r === 'failed' && !stopped) {
+        timer = setTimeout(run, retryWaits[Math.min(failures++, retryWaits.length - 1)]);
+      }
+    });
+  if (accessExpiresAt === undefined) timer = setTimeout(run, 0);
+  else schedule();
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+  };
+}
+
 const signInPath = /\/core\/v1\/auth\/(oidc|email|passkey|refresh|pair\/(start|poll))/;
 
 /**
  * Sends one API request with the session. An expired access token is
- * refreshed and the request repeated once; when that fails too, the page is
- * signed out.
+ * refreshed and the request repeated once; when the server refuses the
+ * refresh, the page is signed out.
  */
 export async function sessionFetch(input: Request): Promise<Response> {
   const again = input.clone();
   const res = await doFetch(withSession(input));
   if (res.status !== 401 || signInPath.test(new URL(input.url).pathname)) return res;
-  if (await refresh()) return doFetch(withSession(again));
-  if (state.status === 'signed-in') setSession({ status: 'signed-out', user: undefined, reason: 'expired' });
+  if ((await refreshSession()) === 'ok') return doFetch(withSession(again));
   return res;
 }
 

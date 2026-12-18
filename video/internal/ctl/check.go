@@ -2,6 +2,7 @@ package ctl
 
 import (
 	"bytes"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"net/http"
@@ -27,7 +28,7 @@ func registerFlow(name, help string, run func(k *checker, args []string) error) 
 
 func init() {
 	registerFlow("browse", "page, detail, artwork, filter and search over every visible library", checkBrowse)
-	registerFlow("access", "non-admin gets 403 on /admin, anonymous gets 401 on every non-public route", checkAccess)
+	registerFlow("access", "non-admin gets 403 on /admin, anonymous gets 401 on every non-public route, 200 on public GETs and the uniform 404 on ticket routes", checkAccess)
 }
 
 // checker collects PASS/FAIL results of a flow.
@@ -407,6 +408,20 @@ func (k *checker) checkFilters(n int) {
 
 var pathParam = regexp.MustCompile(`\{([a-z_]+)\}`)
 
+// fakeTicket has a ticket's shape (core/edge: 82 bytes, unpadded base64url;
+// version 1, the music service, the core's audience) with zero ids and
+// MACs, so a ticket route gets past its parser and refuses the MACs. Built
+// here because mediavaultctl talks only to the public API.
+var fakeTicket = func() string {
+	b := make([]byte, 82)
+	b[0], b[1] = 1, 2
+	return base64.RawURLEncoding.EncodeToString(b)
+}()
+
+// ticketRoute reports whether an operation is authorised by a ticket in its
+// path rather than a token: every failure there is one uniform 404.
+func ticketRoute(op operation) bool { return strings.Contains(op.path, "{ticket}") }
+
 // opRequest builds a request for an operation with placeholder parameters.
 func opRequest(k *checker, op operation) (*http.Request, error) {
 	path := pathParam.ReplaceAllStringFunc(op.path, func(m string) string {
@@ -417,6 +432,8 @@ func opRequest(k *checker, op operation) (*http.Request, error) {
 			return "small"
 		case "{service}":
 			return "video"
+		case "{ticket}":
+			return fakeTicket
 		}
 		return "00000000-0000-4000-8000-000000000000"
 	})
@@ -463,6 +480,32 @@ func (k *checker) expect(op operation, who string, doer apigen.HttpRequestDoer, 
 	}
 }
 
+// expectUniform404 checks a ticket route's answer to a made-up ticket: the
+// spec promises one 404 with no body (so no problem document and no
+// Content-Type) for every failure, which never says why.
+func (k *checker) expectUniform404(op operation, who string, doer apigen.HttpRequestDoer) {
+	req, err := opRequest(k, op)
+	if err != nil {
+		k.fail("%s %s: %v", who, op.id, err)
+		return
+	}
+	resp, err := doer.Do(req)
+	if err != nil {
+		k.fail("%s %s %s %s: %v", who, op.id, op.method, op.path, err)
+		return
+	}
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
+	resp.Body.Close()
+	switch ct := resp.Header.Get("Content-Type"); {
+	case resp.StatusCode != http.StatusNotFound:
+		k.fail("%s %s %s %s: got %d, want the uniform 404", who, op.id, op.method, op.path, resp.StatusCode)
+	case len(body) != 0 || ct != "":
+		k.fail("%s %s %s %s: 404 with %d body bytes and Content-Type %q, want no body", who, op.id, op.method, op.path, len(body), ct)
+	default:
+		k.pass("%s %s %s %s: uniform 404", who, op.id, op.method, op.path)
+	}
+}
+
 func checkAccess(k *checker, args []string) error {
 	if _, err := parse(k.flags("check access"), args, 0, 0); err != nil {
 		return err
@@ -489,7 +532,9 @@ func checkAccess(k *checker, args []string) error {
 		case classUser:
 			k.expect(op, "anonymous", anon, http.StatusUnauthorized)
 		case classPublic:
-			if op.method == "GET" && op.id != "oidcCallback" {
+			if ticketRoute(op) {
+				k.expectUniform404(op, "anonymous", anon)
+			} else if op.method == "GET" && op.id != "oidcCallback" {
 				k.expect(op, "anonymous", anon, http.StatusOK)
 			}
 		}
