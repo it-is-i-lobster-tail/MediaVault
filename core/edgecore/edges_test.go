@@ -107,9 +107,22 @@ func TestEdgeLifecycle(t *testing.T) {
 	}); n != 1 {
 		t.Fatal("rotation refused")
 	}
+	e, err := edgedb.New(d).GetEdgeByCredential(ctx, cred2)
+	if err != nil || !bytes.Equal(e.CredentialHash, cred1) || !bytes.Equal(e.PendingCredentialHash, cred2) || e.PrevCredentialHash != nil {
+		t.Fatalf("a rotation is pending until used: %+v %v", e, err)
+	}
+	promote := func() int64 {
+		return rows(t, d, func(q *edgedb.Queries) (int64, error) {
+			return q.PromoteEdgeCredential(ctx, edgedb.PromoteEdgeCredentialParams{Now: at(1700), ID: edgeA, Hash: cred2})
+		})
+	}
+	if promote() != 1 || promote() != 0 {
+		t.Fatal("promotion does not consume the pending credential")
+	}
 	for _, h := range [][]byte{cred1, cred2} {
 		e, err := edgedb.New(d).GetEdgeByCredential(ctx, h)
-		if err != nil || e.ID != edgeA || !bytes.Equal(e.CredentialHash, cred2) || !bytes.Equal(e.PrevCredentialHash, cred1) {
+		if err != nil || e.ID != edgeA || !bytes.Equal(e.CredentialHash, cred2) || !bytes.Equal(e.PrevCredentialHash, cred1) ||
+			e.PendingCredentialHash != nil || e.PromotedAt.Int64 != 1700 {
 			t.Fatalf("lookup by credential: %+v %v", e, err)
 		}
 	}
@@ -123,8 +136,8 @@ func TestEdgeLifecycle(t *testing.T) {
 	if _, err := edgedb.New(d).GetEdge(ctx, edgeA); err != sql.ErrNoRows {
 		t.Fatalf("the old id still names the edge: %v", err)
 	}
-	e, err := edgedb.New(d).GetEdge(ctx, edgeB)
-	if err != nil || e.State != "pending" || e.CredentialHash != nil || e.PrevCredentialHash != nil || e.Policy != `{}` {
+	e, err = edgedb.New(d).GetEdge(ctx, edgeB)
+	if err != nil || e.State != "pending" || e.CredentialHash != nil || e.PrevCredentialHash != nil || e.PromotedAt.Valid || e.Policy != `{}` {
 		t.Fatalf("after a new code: %+v %v", e, err)
 	}
 	if _, err := edgedb.New(d).GetEdgeByCredential(ctx, cred2); err != sql.ErrNoRows {

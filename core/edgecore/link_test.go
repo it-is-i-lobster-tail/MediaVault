@@ -249,15 +249,17 @@ func TestEnrolOnce(t *testing.T) {
 	e.noSecretLogged(code, expired, r.Credential, r.TicketKey)
 }
 
-// TestRotationReuseRevokes: rotation answers a new credential; the old one
-// presented again revokes the edge and every later call fails.
+// TestRotationReuseRevokes: a rotated credential is current once used;
+// the one before it presented after the grace period revokes the edge and
+// every later call fails; an older one is just unknown.
 func TestRotationReuseRevokes(t *testing.T) {
 	e := newLinkEnv(t)
 	r := e.enrol(e.addEdge(edgeA))
 	cred2 := e.rotate(r.Credential)
+	e.use(cred2)
 	cred3 := e.rotate(cred2)
-	// Only the previous credential is remembered: an older one is just
-	// unknown.
+	e.use(cred3)
+	e.now = e.now.Add(previousCredentialGrace)
 	e.problem(e.do("POST", "/edge/v1/credential", r.Credential, nil), 401, "unauthenticated")
 	e.problem(e.do("POST", "/edge/v1/credential", cred2, nil), 401, "edge_revoked")
 	for _, c := range []string{r.Credential, cred2, cred3} {
@@ -265,13 +267,31 @@ func TestRotationReuseRevokes(t *testing.T) {
 		e.problem(e.do("GET", "/edge/v1/policy", c, nil), 401, "unauthenticated")
 	}
 	got, err := e.svc.q.GetEdge(context.Background(), edgeA)
-	if err != nil || got.State != "revoked" {
+	if err != nil || got.State != "revoked" || got.PendingCredentialHash != nil || got.PromotedAt.Valid {
 		t.Fatalf("after reuse: %+v %v", got, err)
 	}
 	if !strings.Contains(e.logs.String(), "the edge is revoked") {
 		t.Error("the reuse was not logged")
 	}
 	e.noSecretLogged(r.Credential, cred2, cred3, r.TicketKey)
+}
+
+// use makes a link call the gate lets through (a route not built yet).
+func (e *linkEnv) use(cred string) {
+	e.t.Helper()
+	if a := e.do("GET", "/edge/v1/policy", cred, nil); a.status != http.StatusNotImplemented {
+		e.t.Fatalf("the credential is refused: %d %s", a.status, a.body)
+	}
+}
+
+// state is the edge's state.
+func (e *linkEnv) state(id string) string {
+	e.t.Helper()
+	row, err := e.svc.q.GetEdge(context.Background(), id)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return row.State
 }
 
 // TestCredentialsStayInTheirClass: link routes refuse sign-in tokens, user

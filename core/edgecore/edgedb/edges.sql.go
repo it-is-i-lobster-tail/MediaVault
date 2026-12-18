@@ -82,7 +82,7 @@ func (q *Queries) EnrolEdge(ctx context.Context, arg EnrolEdgeParams) (int64, er
 }
 
 const getEdge = `-- name: GetEdge :one
-SELECT id, name, object_url, state, code_hash, code_expires_at, credential_hash, prev_credential_hash, policy, policy_revision, applied_revision, report, reported_at, version, created_at, enrolled_at, last_seen_at FROM edges WHERE id = ?
+SELECT id, name, object_url, state, code_hash, code_expires_at, credential_hash, prev_credential_hash, pending_credential_hash, promoted_at, policy, policy_revision, applied_revision, report, reported_at, version, created_at, enrolled_at, last_seen_at FROM edges WHERE id = ?
 `
 
 func (q *Queries) GetEdge(ctx context.Context, id string) (Edge, error) {
@@ -97,6 +97,8 @@ func (q *Queries) GetEdge(ctx context.Context, id string) (Edge, error) {
 		&i.CodeExpiresAt,
 		&i.CredentialHash,
 		&i.PrevCredentialHash,
+		&i.PendingCredentialHash,
+		&i.PromotedAt,
 		&i.Policy,
 		&i.PolicyRevision,
 		&i.AppliedRevision,
@@ -111,7 +113,7 @@ func (q *Queries) GetEdge(ctx context.Context, id string) (Edge, error) {
 }
 
 const getEdgeByCode = `-- name: GetEdgeByCode :one
-SELECT id, name, object_url, state, code_hash, code_expires_at, credential_hash, prev_credential_hash, policy, policy_revision, applied_revision, report, reported_at, version, created_at, enrolled_at, last_seen_at FROM edges WHERE code_hash = ? AND state = 'pending'
+SELECT id, name, object_url, state, code_hash, code_expires_at, credential_hash, prev_credential_hash, pending_credential_hash, promoted_at, policy, policy_revision, applied_revision, report, reported_at, version, created_at, enrolled_at, last_seen_at FROM edges WHERE code_hash = ? AND state = 'pending'
 `
 
 func (q *Queries) GetEdgeByCode(ctx context.Context, codeHash []byte) (Edge, error) {
@@ -126,6 +128,8 @@ func (q *Queries) GetEdgeByCode(ctx context.Context, codeHash []byte) (Edge, err
 		&i.CodeExpiresAt,
 		&i.CredentialHash,
 		&i.PrevCredentialHash,
+		&i.PendingCredentialHash,
+		&i.PromotedAt,
 		&i.Policy,
 		&i.PolicyRevision,
 		&i.AppliedRevision,
@@ -140,11 +144,12 @@ func (q *Queries) GetEdgeByCode(ctx context.Context, codeHash []byte) (Edge, err
 }
 
 const getEdgeByCredential = `-- name: GetEdgeByCredential :one
-SELECT id, name, object_url, state, code_hash, code_expires_at, credential_hash, prev_credential_hash, policy, policy_revision, applied_revision, report, reported_at, version, created_at, enrolled_at, last_seen_at FROM edges WHERE (credential_hash = ?1 OR prev_credential_hash = ?1) AND state = 'active'
+SELECT id, name, object_url, state, code_hash, code_expires_at, credential_hash, prev_credential_hash, pending_credential_hash, promoted_at, policy, policy_revision, applied_revision, report, reported_at, version, created_at, enrolled_at, last_seen_at FROM edges
+WHERE (credential_hash = ?1 OR pending_credential_hash = ?1 OR prev_credential_hash = ?1) AND state = 'active'
 `
 
-// Matches the current credential or the previous one; the caller tells
-// them apart (the previous one revokes the edge).
+// Matches the current, the pending or the previous credential; the
+// caller tells them apart.
 func (q *Queries) GetEdgeByCredential(ctx context.Context, hash []byte) (Edge, error) {
 	row := q.db.QueryRowContext(ctx, getEdgeByCredential, hash)
 	var i Edge
@@ -157,6 +162,8 @@ func (q *Queries) GetEdgeByCredential(ctx context.Context, hash []byte) (Edge, e
 		&i.CodeExpiresAt,
 		&i.CredentialHash,
 		&i.PrevCredentialHash,
+		&i.PendingCredentialHash,
+		&i.PromotedAt,
 		&i.Policy,
 		&i.PolicyRevision,
 		&i.AppliedRevision,
@@ -171,7 +178,7 @@ func (q *Queries) GetEdgeByCredential(ctx context.Context, hash []byte) (Edge, e
 }
 
 const listEdges = `-- name: ListEdges :many
-SELECT id, name, object_url, state, code_hash, code_expires_at, credential_hash, prev_credential_hash, policy, policy_revision, applied_revision, report, reported_at, version, created_at, enrolled_at, last_seen_at FROM edges WHERE id > ?1 ORDER BY id LIMIT ?2
+SELECT id, name, object_url, state, code_hash, code_expires_at, credential_hash, prev_credential_hash, pending_credential_hash, promoted_at, policy, policy_revision, applied_revision, report, reported_at, version, created_at, enrolled_at, last_seen_at FROM edges WHERE id > ?1 ORDER BY id LIMIT ?2
 `
 
 type ListEdgesParams struct {
@@ -197,6 +204,8 @@ func (q *Queries) ListEdges(ctx context.Context, arg ListEdgesParams) ([]Edge, e
 			&i.CodeExpiresAt,
 			&i.CredentialHash,
 			&i.PrevCredentialHash,
+			&i.PendingCredentialHash,
+			&i.PromotedAt,
 			&i.Policy,
 			&i.PolicyRevision,
 			&i.AppliedRevision,
@@ -220,8 +229,31 @@ func (q *Queries) ListEdges(ctx context.Context, arg ListEdgesParams) ([]Edge, e
 	return items, nil
 }
 
+const promoteEdgeCredential = `-- name: PromoteEdgeCredential :execrows
+UPDATE edges SET prev_credential_hash = credential_hash, credential_hash = pending_credential_hash,
+    pending_credential_hash = NULL, promoted_at = ?1, last_seen_at = ?1
+WHERE id = ?2 AND state = 'active' AND pending_credential_hash = ?3
+`
+
+type PromoteEdgeCredentialParams struct {
+	Now  sql.NullInt64
+	ID   string
+	Hash []byte
+}
+
+// The pending credential's first use: it becomes current, the current one
+// previous.
+func (q *Queries) PromoteEdgeCredential(ctx context.Context, arg PromoteEdgeCredentialParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, promoteEdgeCredential, arg.Now, arg.ID, arg.Hash)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const revokeEdge = `-- name: RevokeEdge :execrows
-UPDATE edges SET state = 'revoked', code_hash = NULL, code_expires_at = NULL, credential_hash = NULL, prev_credential_hash = NULL
+UPDATE edges SET state = 'revoked', code_hash = NULL, code_expires_at = NULL, credential_hash = NULL, prev_credential_hash = NULL,
+    pending_credential_hash = NULL, promoted_at = NULL
 WHERE id = ?
 `
 
@@ -234,7 +266,7 @@ func (q *Queries) RevokeEdge(ctx context.Context, id string) (int64, error) {
 }
 
 const rotateEdgeCredential = `-- name: RotateEdgeCredential :execrows
-UPDATE edges SET prev_credential_hash = credential_hash, credential_hash = ?1, last_seen_at = ?2
+UPDATE edges SET pending_credential_hash = ?1, last_seen_at = ?2
 WHERE id = ?3 AND state = 'active' AND credential_hash = ?4
 `
 
@@ -245,6 +277,8 @@ type RotateEdgeCredentialParams struct {
 	OldHash []byte
 }
 
+// Stores a new pending credential, replacing any earlier one, if the
+// caller's is still current.
 func (q *Queries) RotateEdgeCredential(ctx context.Context, arg RotateEdgeCredentialParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, rotateEdgeCredential,
 		arg.NewHash,
@@ -260,7 +294,8 @@ func (q *Queries) RotateEdgeCredential(ctx context.Context, arg RotateEdgeCreden
 
 const setEdgeEnrolmentCode = `-- name: SetEdgeEnrolmentCode :execrows
 UPDATE edges SET id = ?1, code_hash = ?2, code_expires_at = ?3,
-    credential_hash = NULL, prev_credential_hash = NULL, state = 'pending'
+    credential_hash = NULL, prev_credential_hash = NULL, pending_credential_hash = NULL, promoted_at = NULL,
+    state = 'pending'
 WHERE id = ?4 AND state <> 'revoked'
 `
 

@@ -34,6 +34,9 @@ const (
 	AuditPurge     = "edge.purge"
 	AuditEnrolCode = "edge.enrolment_code"
 	AuditDelete    = "edge.delete"
+	AuditRotate    = "edge.credential_rotate"
+	AuditPromote   = "edge.credential_promote"
+	AuditRevoke    = "edge.revoke"
 )
 
 var (

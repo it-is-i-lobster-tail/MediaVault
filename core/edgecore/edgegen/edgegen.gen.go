@@ -861,9 +861,19 @@ type ClientInterface interface {
 
 	// RotateEdgeCredential Replace the edge's credential.
 	//
-	// The edge rotates its credential daily. The previous credential stays
-	// known: presenting it again after a rotation revokes the edge (as a
-	// reused refresh token ends a session). The ticket key does not change.
+	// The edge rotates its credential daily, in two steps, so an answer
+	// lost on the way does not strand it. This call answers a new
+	// credential, pending until the edge first uses it; the credential
+	// used for the call stays current. Calling again with the current
+	// credential replaces the pending one, which is then refused with 401
+	// `unauthenticated`. The first call with the pending credential (this
+	// one included) makes it current and the one before it previous. For
+	// 60 seconds after that a call with the previous credential is
+	// refused with 401 `unauthenticated` (a request already in flight);
+	// after them it revokes the edge (401 `edge_revoked`, as a reused
+	// refresh token ends a session), since one of its two holders is not
+	// the edge. An older credential is unknown: 401 `unauthenticated`.
+	// The ticket key does not change.
 	//
 	// Corresponds with POST /credential (the `RotateEdgeCredential` operationId).
 	RotateEdgeCredential(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -1021,9 +1031,19 @@ type ClientInterface interface {
 
 // RotateEdgeCredential Replace the edge's credential.
 //
-// The edge rotates its credential daily. The previous credential stays
-// known: presenting it again after a rotation revokes the edge (as a
-// reused refresh token ends a session). The ticket key does not change.
+// The edge rotates its credential daily, in two steps, so an answer
+// lost on the way does not strand it. This call answers a new
+// credential, pending until the edge first uses it; the credential
+// used for the call stays current. Calling again with the current
+// credential replaces the pending one, which is then refused with 401
+// `unauthenticated`. The first call with the pending credential (this
+// one included) makes it current and the one before it previous. For
+// 60 seconds after that a call with the previous credential is
+// refused with 401 `unauthenticated` (a request already in flight);
+// after them it revokes the edge (401 `edge_revoked`, as a reused
+// refresh token ends a session), since one of its two holders is not
+// the edge. An older credential is unknown: 401 `unauthenticated`.
+// The ticket key does not change.
 //
 // Corresponds with POST /credential (the `RotateEdgeCredential` operationId).
 func (c *Client) RotateEdgeCredential(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -1887,9 +1907,19 @@ type ClientWithResponsesInterface interface {
 
 	// RotateEdgeCredentialWithResponse Replace the edge's credential.
 	//
-	// The edge rotates its credential daily. The previous credential stays
-	// known: presenting it again after a rotation revokes the edge (as a
-	// reused refresh token ends a session). The ticket key does not change.
+	// The edge rotates its credential daily, in two steps, so an answer
+	// lost on the way does not strand it. This call answers a new
+	// credential, pending until the edge first uses it; the credential
+	// used for the call stays current. Calling again with the current
+	// credential replaces the pending one, which is then refused with 401
+	// `unauthenticated`. The first call with the pending credential (this
+	// one included) makes it current and the one before it previous. For
+	// 60 seconds after that a call with the previous credential is
+	// refused with 401 `unauthenticated` (a request already in flight);
+	// after them it revokes the edge (401 `edge_revoked`, as a reused
+	// refresh token ends a session), since one of its two holders is not
+	// the edge. An older credential is unknown: 401 `unauthenticated`.
+	// The ticket key does not change.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -2691,9 +2721,19 @@ func (r CheckEdgeSessionsResponse) ContentType() string {
 
 // RotateEdgeCredentialWithResponse Replace the edge's credential.
 //
-// The edge rotates its credential daily. The previous credential stays
-// known: presenting it again after a rotation revokes the edge (as a
-// reused refresh token ends a session). The ticket key does not change.
+// The edge rotates its credential daily, in two steps, so an answer
+// lost on the way does not strand it. This call answers a new
+// credential, pending until the edge first uses it; the credential
+// used for the call stays current. Calling again with the current
+// credential replaces the pending one, which is then refused with 401
+// `unauthenticated`. The first call with the pending credential (this
+// one included) makes it current and the one before it previous. For
+// 60 seconds after that a call with the previous credential is
+// refused with 401 `unauthenticated` (a request already in flight);
+// after them it revokes the edge (401 `edge_revoked`, as a reused
+// refresh token ends a session), since one of its two holders is not
+// the edge. An older credential is unknown: 401 `unauthenticated`.
+// The ticket key does not change.
 //
 // Returns a wrapper object for the known response body format(s).
 //

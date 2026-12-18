@@ -110,12 +110,22 @@ paths:
       tags: [enrolment]
       summary: Replace the edge's credential.
       description: |
-        The edge rotates its credential daily. The previous credential stays
-        known: presenting it again after a rotation revokes the edge (as a
-        reused refresh token ends a session). The ticket key does not change.
+        The edge rotates its credential daily, in two steps, so an answer
+        lost on the way does not strand it. This call answers a new
+        credential, pending until the edge first uses it; the credential
+        used for the call stays current. Calling again with the current
+        credential replaces the pending one, which is then refused with 401
+        `unauthenticated`. The first call with the pending credential (this
+        one included) makes it current and the one before it previous. For
+        60 seconds after that a call with the previous credential is
+        refused with 401 `unauthenticated` (a request already in flight);
+        after them it revokes the edge (401 `edge_revoked`, as a reused
+        refresh token ends a session), since one of its two holders is not
+        the edge. An older credential is unknown: 401 `unauthenticated`.
+        The ticket key does not change.
       responses:
         '200':
-          description: The new credential; the one used for this call is now the previous one.
+          description: The new credential, pending until the edge first uses it.
           content:
             application/json:
               schema:

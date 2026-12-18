@@ -54,8 +54,11 @@ func TestConcurrentEnrolOneWins(t *testing.T) {
 }
 
 // TestConcurrentRotationsOneCredential: rotations racing with one
-// credential never leave two live credentials: at most one answers 200,
-// every other is a refusal, and a loser's reuse revokes the edge.
+// credential never leave two live credentials. Each stores its answer as
+// the pending credential, replacing the one before, so all answer 200 and
+// exactly one answered credential is usable; the others are refused
+// without revoking the edge, and the old credential stays current until
+// the usable one is first used.
 func TestConcurrentRotationsOneCredential(t *testing.T) {
 	e := newLinkEnv(t)
 	r := e.enrol(e.addEdge(edgeA))
@@ -73,25 +76,27 @@ func TestConcurrentRotationsOneCredential(t *testing.T) {
 	}
 	close(start)
 	wg.Wait()
-	won := 0
+	usable := 0
 	for _, a := range got {
-		switch a.status {
-		case http.StatusOK:
-			won++
-		case http.StatusUnauthorized:
+		if a.status != http.StatusOK {
+			t.Fatalf("rotation answered %d %s", a.status, a.body)
+		}
+		var c struct{ Credential string }
+		if err := json.Unmarshal(a.body, &c); err != nil {
+			t.Fatal(err)
+		}
+		switch b := e.do("GET", "/edge/v1/policy", c.Credential, nil); b.status {
+		case http.StatusNotImplemented:
+			usable++
 		default:
-			t.Errorf("rotation answered %d %s", a.status, a.body)
+			e.problem(b, 401, "unauthenticated")
 		}
 	}
-	if won > 1 {
-		t.Fatalf("%d rotations won with one credential", won)
+	if usable != 1 {
+		t.Fatalf("%d of %d rotated credentials are usable", usable, n)
 	}
-	row, err := e.svc.q.GetEdge(context.Background(), edgeA)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if won < n-1 && row.State != "revoked" {
-		t.Errorf("a credential was presented again but the edge is %s", row.State)
+	if s := e.state(edgeA); s != "active" {
+		t.Errorf("racing rotations left the edge %s", s)
 	}
 }
 

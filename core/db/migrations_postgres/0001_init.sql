@@ -780,6 +780,8 @@ CREATE TABLE edges (
     code_expires_at      BIGINT,
     credential_hash      BYTEA UNIQUE,
     prev_credential_hash BYTEA UNIQUE,
+    pending_credential_hash BYTEA UNIQUE,
+    promoted_at          BIGINT,
     policy               TEXT COLLATE "C" NOT NULL,
     policy_revision      BIGINT NOT NULL,
     applied_revision     BIGINT,

@@ -9,21 +9,23 @@ import (
 )
 
 type Edge struct {
-	ID                 string
-	Name               string
-	ObjectUrl          string
-	State              string
-	CodeHash           []byte
-	CodeExpiresAt      sql.NullInt64
-	CredentialHash     []byte
-	PrevCredentialHash []byte
-	Policy             string
-	PolicyRevision     int64
-	AppliedRevision    sql.NullInt64
-	Report             sql.NullString
-	ReportedAt         sql.NullInt64
-	Version            sql.NullString
-	CreatedAt          int64
-	EnrolledAt         sql.NullInt64
-	LastSeenAt         sql.NullInt64
+	ID                    string
+	Name                  string
+	ObjectUrl             string
+	State                 string
+	CodeHash              []byte
+	CodeExpiresAt         sql.NullInt64
+	CredentialHash        []byte
+	PrevCredentialHash    []byte
+	PendingCredentialHash []byte
+	PromotedAt            sql.NullInt64
+	Policy                string
+	PolicyRevision        int64
+	AppliedRevision       sql.NullInt64
+	Report                sql.NullString
+	ReportedAt            sql.NullInt64
+	Version               sql.NullString
+	CreatedAt             int64
+	EnrolledAt            sql.NullInt64
+	LastSeenAt            sql.NullInt64
 }

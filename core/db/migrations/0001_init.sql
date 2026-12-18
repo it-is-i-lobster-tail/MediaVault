@@ -829,8 +829,9 @@ CREATE TABLE transcode_policy(id INTEGER PRIMARY KEY CHECK(id=1),revision TEXT N
 
 -- The one edge node (core/edgecore). Hashes are SHA-256 of 32-byte random
 -- values, as for sign-in tokens: the enrolment code (valid 24 hours, single
--- use), the credential and the one before it (presenting that again
--- revokes the edge). The edge's ticket key is derived from the key file
+-- use), the credential, the one before it (presenting that again
+-- revokes the edge, after a grace period counted from promoted_at) and a
+-- rotated one not yet used (pending: its first use makes it current). The edge's ticket key is derived from the key file
 -- for the id alone and never stored; a new enrolment code gives the row a
 -- new id, so the key changes with it. policy is the EdgePolicy document (core/edge), whose own
 -- revision equals policy_revision, the column an admin's If-Match is
@@ -845,6 +846,8 @@ CREATE TABLE edges (
     code_expires_at      INTEGER,
     credential_hash      BLOB UNIQUE,
     prev_credential_hash BLOB UNIQUE,
+    pending_credential_hash BLOB UNIQUE,
+    promoted_at          INTEGER,
     policy               TEXT NOT NULL,
     policy_revision      INTEGER NOT NULL,
     applied_revision     INTEGER,

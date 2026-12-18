@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
@@ -31,10 +32,18 @@ func callerOf(ctx context.Context) (caller, bool) {
 	return c, ok
 }
 
+// previousCredentialGrace is how long after a promotion the previous
+// credential is refused without revoking the edge: the edge may have sent
+// requests with it before it saved the new one. After it, the previous
+// credential coming back means a second holder.
+const previousCredentialGrace = 60 * time.Second
+
 // AuthenticateEdge checks an edge credential for the host's gate. A
 // revoked edge has no credential left, so its old ones are unknown. The
-// previous credential, presented again after a rotation, revokes the edge
-// at once: one of the two holders is not the edge.
+// pending credential's first use promotes it. The previous credential is
+// never accepted: within previousCredentialGrace of the promotion it is a
+// plain refusal, after it it revokes the edge, since one of its two
+// holders is not the edge.
 func (s *Service) AuthenticateEdge(ctx context.Context, credential string) (context.Context, error) {
 	h, ok := tokenHash(credential)
 	if !ok {
@@ -47,11 +56,53 @@ func (s *Service) AuthenticateEdge(ctx context.Context, credential string) (cont
 	if err != nil {
 		return ctx, fmt.Errorf("edgecore: find credential: %w", err)
 	}
-	if subtle.ConstantTimeCompare(e.CredentialHash, h) != 1 {
+	switch {
+	case subtle.ConstantTimeCompare(e.CredentialHash, h) == 1:
+	case subtle.ConstantTimeCompare(e.PendingCredentialHash, h) == 1:
+		if err := s.promote(ctx, e.ID, h); err != nil {
+			return ctx, err
+		}
+	default: // the previous credential
+		now := s.now().UnixMilli()
+		if e.PromotedAt.Valid && now-e.PromotedAt.Int64 < previousCredentialGrace.Milliseconds() {
+			return ctx, auth.ErrUnauthenticated
+		}
 		return ctx, s.revokeReused(ctx, e.ID)
 	}
 	httpapi.SetUserID(ctx, "edge:"+e.ID)
 	return context.WithValue(ctx, callerKey{}, caller{id: e.ID, hash: h}), nil
+}
+
+// promote makes the pending credential h current. Losing a race to
+// another call with h is fine; losing it to a rotation that replaced h,
+// or to a revocation, is a plain refusal.
+func (s *Service) promote(ctx context.Context, edgeID string, h []byte) error {
+	var n int64
+	err := db.Tx(ctx, s.db, func(tx *sql.Tx) (err error) {
+		n, err = s.q.WithTx(tx).PromoteEdgeCredential(ctx, edgedb.PromoteEdgeCredentialParams{
+			Now: sql.NullInt64{Int64: s.now().UnixMilli(), Valid: true}, ID: edgeID, Hash: h,
+		})
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("edgecore: promote credential: %w", err)
+	}
+	if n == 1 {
+		s.log.InfoContext(ctx, "an edge's new credential is in use", "edge_id", edgeID)
+		s.record(ctx, AuditPromote, edgeID)
+		return nil
+	}
+	e, err := s.q.GetEdgeByCredential(ctx, h)
+	if errors.Is(err, sql.ErrNoRows) {
+		return auth.ErrUnauthenticated
+	}
+	if err != nil {
+		return fmt.Errorf("edgecore: find credential: %w", err)
+	}
+	if e.ID != edgeID || subtle.ConstantTimeCompare(e.CredentialHash, h) != 1 {
+		return auth.ErrUnauthenticated
+	}
+	return nil
 }
 
 // revokeReused revokes an edge whose previous credential came back.
@@ -64,6 +115,7 @@ func (s *Service) revokeReused(ctx context.Context, edgeID string) error {
 		return fmt.Errorf("edgecore: revoke edge: %w", err)
 	}
 	s.log.WarnContext(ctx, "an edge's previous credential was presented again: the edge is revoked", "edge_id", edgeID)
+	s.record(ctx, AuditRevoke, edgeID)
 	return errEdgeRevoked
 }
 
@@ -167,8 +219,9 @@ func (s *Service) consumeCode(ctx context.Context, p edgedb.EnrolEdgeParams) (n 
 	return n, err
 }
 
-// replaceCredential rotates if p.OldHash is still current.
-func (s *Service) replaceCredential(ctx context.Context, p edgedb.RotateEdgeCredentialParams) (n int64, err error) {
+// storePending stores a new pending credential if p.OldHash is still
+// current.
+func (s *Service) storePending(ctx context.Context, p edgedb.RotateEdgeCredentialParams) (n int64, err error) {
 	err = db.Tx(ctx, s.db, func(tx *sql.Tx) (err error) {
 		n, err = s.q.WithTx(tx).RotateEdgeCredential(ctx, p)
 		return err
@@ -195,10 +248,11 @@ func (a credentialAnswer) VisitRotateEdgeCredentialResponse(w http.ResponseWrite
 	return writeSecretJSON(w, http.StatusOK, a.body)
 }
 
-// RotateEdgeCredential replaces the credential the edge presented; that
-// one becomes the previous credential, which revokes the edge if it comes
-// back. A credential that stopped being current between the gate and the
-// update (a rotation raced this one) is treated as reused.
+// RotateEdgeCredential answers a new pending credential; the one the edge
+// presented stays current until the pending one is first used (the gate
+// has already promoted a pending credential presented here). A credential
+// that stopped being current between the gate and the update (another
+// call promoted a newer one, or the edge was revoked) is a plain refusal.
 func (l link) RotateEdgeCredential(ctx context.Context, _ edgegen.RotateEdgeCredentialRequestObject) (edgegen.RotateEdgeCredentialResponseObject, error) {
 	s := l.s
 	c, ok := callerOf(ctx)
@@ -207,15 +261,16 @@ func (l link) RotateEdgeCredential(ctx context.Context, _ edgegen.RotateEdgeCred
 	}
 	cred, credHash := newToken()
 	defer cred.zero()
-	n, err := s.replaceCredential(ctx, edgedb.RotateEdgeCredentialParams{
+	n, err := s.storePending(ctx, edgedb.RotateEdgeCredentialParams{
 		NewHash: credHash, Now: sql.NullInt64{Int64: s.now().UnixMilli(), Valid: true}, ID: c.id, OldHash: c.hash,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("edgecore: rotate credential: %w", err)
 	}
 	if n != 1 {
-		return nil, s.revokeReused(ctx, c.id)
+		return nil, auth.ErrUnauthenticated
 	}
+	s.record(ctx, AuditRotate, c.id)
 	var b bytes.Buffer
 	b.Grow(64)
 	b.WriteString(`{"credential":"`)
