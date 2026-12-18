@@ -25,6 +25,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"modernc.org/sqlite" // also registers the "sqlite" driver
 	sqlite3 "modernc.org/sqlite/lib"
 )
@@ -98,6 +99,9 @@ func openPGConnector(ctx context.Context, c driver.Connector, dsn string, upTo i
 	d.SetMaxOpenConns(pgMaxConns)
 	d.SetMaxIdleConns(pgMaxConns)
 	d.SetConnMaxIdleTime(5 * time.Minute)
+	// A connection lives at most 30 minutes, so one that a failover or a
+	// proxy has silently cut is not kept for ever.
+	d.SetConnMaxLifetime(30 * time.Minute)
 	if err := d.PingContext(ctx); err != nil {
 		d.Close()
 		return nil, fmt.Errorf("db: connect to postgres: %w", err)
@@ -464,11 +468,13 @@ func runGated(ctx context.Context, d *sql.DB, g *gate, fn func(tx *sql.Tx) error
 		// Postgres's BEGIN IMMEDIATE: one writer across every process on
 		// the database (a second server, a command beside it), each
 		// waiting at most 5 s for another process, as busy_timeout bounds
-		// a SQLite writer. Released by the commit or rollback.
-		if _, err := tx.ExecContext(ctx, `SET LOCAL lock_timeout = '5s'`); err != nil {
-			return fmt.Errorf("db: begin write: %w", err)
-		}
-		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(?, hashtext(current_schema()))`, writerLockClass); err != nil {
+		// a SQLite writer. Released by the commit or rollback. One round
+		// trip: the materialized CTE sets the timeout before the lock is
+		// waited for.
+		if _, err := tx.ExecContext(ctx, writeSetup, writerLockClass); err != nil {
+			if pe, ok := errors.AsType[*pgconn.PgError](err); ok && pe.Code == pgLockNotAvailable {
+				return fmt.Errorf("db: take the writer lock: %w: %w", ErrWriterLockTimeout, err)
+			}
 			return fmt.Errorf("db: take the writer lock: %w", err)
 		}
 	}
@@ -486,6 +492,18 @@ func runGated(ctx context.Context, d *sql.DB, g *gate, fn func(tx *sql.Tx) error
 	st.committed()
 	return nil
 }
+
+// writeSetup begins every Postgres write transaction: lock_timeout for
+// the transaction, then the writer lock.
+const writeSetup = `WITH t AS MATERIALIZED (SELECT set_config('lock_timeout', '5s', true))
+SELECT pg_advisory_xact_lock(?, hashtext(current_schema())) FROM t`
+
+// pgLockNotAvailable is the SQLSTATE of a wait that lock_timeout ended.
+const pgLockNotAvailable = "55P03"
+
+// ErrWriterLockTimeout is returned by Tx on Postgres when another process
+// held the database's writer lock for the whole lock timeout (5 s).
+var ErrWriterLockTimeout = errors.New("another process held the database's writer lock for 5 s")
 
 // writerLockClass is the first half of the Postgres advisory lock every
 // write transaction takes (an arbitrary constant, "cueM" in ASCII); the

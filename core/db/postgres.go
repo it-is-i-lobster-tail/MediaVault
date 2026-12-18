@@ -108,8 +108,22 @@ func newPGConnector(dsn string, opts ...PostgresOption) (driver.Connector, error
 	for _, opt := range opts {
 		opt(&o)
 	}
+	return connectorFor(cfg, o), nil
+}
+
+// connectorFor makes the connector for a parsed configuration.
+func connectorFor(cfg *pgx.ConnConfig, o pgOptions) pgConnector {
 	applyTLS(&cfg.Config, o)
-	return pgConnector{inner: stdlib.GetConnector(*cfg)}, nil
+	// A session idle inside a transaction for a minute is ended by the
+	// server, so a caller stuck between two statements of a write (with
+	// no deadline on its context) cannot hold the writer lock, and the
+	// row locks it took, for ever. The connection string may say
+	// otherwise. No statement_timeout: a context deadline bounds a
+	// query, and a migration may rightly run long.
+	if _, ok := cfg.RuntimeParams["idle_in_transaction_session_timeout"]; !ok {
+		cfg.RuntimeParams["idle_in_transaction_session_timeout"] = "60s"
+	}
+	return pgConnector{inner: stdlib.GetConnector(*cfg)}
 }
 
 // pgConn is a pgx connection that rewrites each statement and its

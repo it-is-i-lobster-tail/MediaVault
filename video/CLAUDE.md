@@ -143,7 +143,12 @@ Build tools are `tool` lines in go.mod and run as `go tool sqlc`,
   file agree. On Postgres the gate stays, and each write Tx also takes a
   transaction-level advisory lock (`pg_advisory_xact_lock`, keyed by the
   schema) with a 5 s `lock_timeout`, so writers in other processes (a
-  second server, an admin subcommand) take turns as well.
+  second server, an admin subcommand) take turns as well; the
+  timeout and the lock are one round trip, and a lock not had in time is
+  `db.ErrWriterLockTimeout`. Postgres connections live at most 30 min
+  and the server ends a session idle in a transaction for 60 s
+  (`idle_in_transaction_session_timeout`); there is no
+  `statement_timeout` (a context deadline bounds a query).
 
 ### API
 - `api/video.yaml` (OpenAPI 3.0) is the source of truth, written before the
