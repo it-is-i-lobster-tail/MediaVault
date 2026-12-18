@@ -6,8 +6,8 @@ storage tier each belongs on. Volumes and claims are the deployment's
 business; this page says what they should be backed by.
 
 - **Fast**: NVMe or SSD. Small files read at random while a client waits
-  (thumbnails filling a grid, database pages, subtitle cues), and scratch
-  space the worker writes and reads back within seconds.
+  (thumbnails filling a grid, database pages, subtitle cues). The
+  worker's scratch is not on a disk at all: it is a tmpfs (memory).
 - **Cold**: spinning disks or a NAS. Large files read in long runs, and
   copies nobody waits on.
 
@@ -21,7 +21,7 @@ business; this page says what they should be backed by.
 | Audio exchange | `exchange_dir` | Library manifests the indexer publishes, imported once a minute. | fast |
 | Audio scratch | `scratch_dir` | Short-lived temporary files (artwork being resized). | fast |
 | Audio transcode cache | `transcode.cache_dir` | Transcoded representations, capped by `transcode.cache_max_bytes`, rebuilt on demand. | fast |
-| Worker scratch | `MEDIAVAULT_MEDIA_SCRATCH` (`<dir>/mediavault-media`) | HLS segments being repackaged or transcoded, and the download encode-ahead cache (`MEDIAVAULT_MEDIA_DOWNLOAD_CACHE_BYTES`). Emptied at start-up. | fast |
+| Worker scratch | `MEDIAVAULT_MEDIA_SCRATCH` (`<dir>/mediavault-media`) | HLS segments being repackaged or transcoded, and the download encode-ahead cache (`MEDIAVAULT_MEDIA_DOWNLOAD_CACHE_BYTES`). Plaintext media, so always a tmpfs (the worker refuses anything else), sized in memory: the HLS total plus the cache plus 512 MiB. Emptied at start-up. | memory |
 | Video media roots | `MEDIAVAULT_MEDIA_ROOTS` | The films, series and videos; read-only to both processes. | cold |
 | Audio libraries | `libraries`, `library_roots` | Music and audiobooks; read-only. | cold |
 | Podcast store | `podcasts.store` (with `podcasts.staging`, `podcasts.reports`, `podcasts.requests`) | Imported podcast audio by digest, and the collector's hand-over directories. | cold |
@@ -68,9 +68,9 @@ of home videos, 2 TB of CD music and 1 TB of audiobooks.
 | Photo thumbnails | ~50–125 GB | — |
 | Fast tier in total | ~300–600 GB for the next 12 months | ~0.5–1 TB |
 
-The fast-tier total adds the databases, the audio transcode cache, the
-worker's scratch and download encode-ahead cache, and room to grow, to
-the artwork above.
+The fast-tier total adds the databases, the audio transcode cache and
+room to grow to the artwork above. The worker's scratch and download
+encode-ahead cache are memory, not disk, and are not in it.
 
 ### Search, measured
 

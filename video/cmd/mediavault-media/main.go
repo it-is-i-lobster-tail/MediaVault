@@ -120,9 +120,9 @@ func run(log *slog.Logger) error {
 		"hwaccel", cfg.HWAccel,
 		"gpu_encoder", srv.HWEncoder(),
 	)
-	// The scratch directory holds HLS segments, transcodes and the
-	// download encode-ahead cache: fast-tier, and best not on a media
-	// disk the same jobs read from.
+	// The scratch directory is a tmpfs (checked by New), logged as fast
+	// so that only an override's disk scratch sharing a device with the
+	// media is warned about.
 	layout := []storagelayout.Dir{{Setting: "MEDIAVAULT_MEDIA_SCRATCH", Path: cfg.ScratchDir, Tier: storagelayout.Fast}}
 	for _, r := range cfg.Roots {
 		layout = append(layout, storagelayout.Dir{Setting: "MEDIAVAULT_MEDIA_ROOTS " + r.Name, Path: r.Path, Tier: storagelayout.Cold, Media: true})

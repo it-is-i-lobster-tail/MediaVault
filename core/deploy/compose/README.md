@@ -64,7 +64,10 @@ cache, which is held beside that total (none by default), plus 512 MiB
 for segments being written and the segments an encoded download always
 keeps. Its pages count against the worker's memory limit, so
 `MEDIAVAULT_MEDIA_MEMORY` must be the scratch size plus about 4g for
-ffmpeg (a 2160p download encode and two transcodes).
+ffmpeg (a 2160p download encode and two transcodes). The worker gets no
+swap (`memswap_limit` equals its memory limit), so decrypted media never
+reaches a swap device; the worker refuses to start when its caps do not
+fit in the scratch size.
 
 ## Sign-in
 

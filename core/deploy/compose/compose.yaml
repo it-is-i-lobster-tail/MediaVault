@@ -108,6 +108,10 @@ services:
     # two transcodes) and the scratch tmpfs below, whose pages count
     # against it: at least the scratch size plus 4g.
     mem_limit: ${MEDIAVAULT_MEDIA_MEMORY:-7g}
+    # Equal to mem_limit: the container gets no swap, so decrypted media in
+    # its tmpfs and in ffmpeg's memory never reaches a swap device, even on
+    # a host that has one.
+    memswap_limit: ${MEDIAVAULT_MEDIA_MEMORY:-7g}
     depends_on:
       setup: {condition: service_completed_successfully}
     environment:
