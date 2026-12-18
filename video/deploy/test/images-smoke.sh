@@ -37,7 +37,7 @@ cleanup() {
 	fi
 	docker rm -f "$P-server" "$P-worker" "$P-driver" "$P-ctl" >/dev/null 2>&1 || true
 	docker network rm "$NET" >/dev/null 2>&1 || true
-	docker volume rm "$P-media" "$P-data" "$P-shared" "$P-keys" >/dev/null 2>&1 || true
+	docker volume rm "$P-media" "$P-data" "$P-shared" "$P-keys" "$P-store" >/dev/null 2>&1 || true
 	docker rmi "$TOOLS" >/dev/null 2>&1 || true
 	echo "images-smoke: exit $rc after ${SECONDS}s"
 	exit $rc
@@ -71,9 +71,9 @@ docker build -q --load -f deploy/test/images-smoke.Dockerfile -t "$TOOLS" .. >/d
 
 step "network and volumes"
 docker network create --internal "$NET" >/dev/null
-for v in media data shared keys; do docker volume create "$P-$v" >/dev/null; done
-docker run --rm --user 0 --network none -v "$P-media:/m" -v "$P-data:/d" -v "$P-shared:/s" -v "$P-keys:/k" "$TOOLS" \
-	sh -c 'chown 65532:65532 /m /d /s /k && chmod 0700 /d /k'
+for v in media data shared keys store; do docker volume create "$P-$v" >/dev/null; done
+docker run --rm --user 0 --network none -v "$P-media:/m" -v "$P-data:/d" -v "$P-shared:/s" -v "$P-keys:/k" -v "$P-store:/o" "$TOOLS" \
+	sh -c 'chown 65532:65532 /m /d /s /k /o && chmod 0700 /d /k /o'
 
 step "fixtures"
 docker run --rm --user 65532:65532 --network none -v "$P-media:/m" "$TOOLS" \
@@ -129,6 +129,8 @@ docker run --rm --user 0 --network none -v "$P-keys:/k" "$TOOLS" chmod 0400 /k/k
 
 server_env=(
 	-e MEDIAVAULT_KEY_FILE=/keys/key-file
+	-e MEDIAVAULT_STORE=fs
+	-e MEDIAVAULT_STORE_DIR=/store
 	-e MEDIAVAULT_DATA_DIR=/data
 	-e MEDIAVAULT_LISTEN=127.0.0.1:8080
 	-e MEDIAVAULT_PUBLIC_URL=http://127.0.0.1:8080
@@ -138,7 +140,7 @@ server_env=(
 	-e MEDIAVAULT_OIDC_CLIENT_ID=mediavault
 	-e MEDIAVAULT_OIDC_CLIENT_SECRET_FILE=/shared/oidc-secret
 )
-server_mounts=(--tmpfs /tmp:size=64m,mode=1777 -v "$P-data:/data" -v "$P-media:/media/fx:ro" -v "$P-shared:/shared:ro" -v "$P-keys:/keys:ro")
+server_mounts=(--tmpfs /tmp:size=64m,mode=1777 -v "$P-data:/data" -v "$P-media:/media/fx:ro" -v "$P-shared:/shared:ro" -v "$P-keys:/keys:ro" -v "$P-store:/store")
 
 step "server: mediavault user create (admin)"
 docker run --rm --network "container:$P-driver" "${harden[@]}" "${server_mounts[@]}" "${server_env[@]}" \

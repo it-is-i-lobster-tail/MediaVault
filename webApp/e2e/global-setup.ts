@@ -92,11 +92,14 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     const relayAlive = start('relay', join(bin, 'passkey-tools'), ['mail', '-dir', mail], env);
     await until('the mail relay', () => existsSync(join(mail, 'smtp-addr')), relayAlive);
 
-    // The key file serve requires, in its own directory beside the data
-    // directory, never inside it.
+    // The key file and the fs object store serve requires, each in its own
+    // directory beside the data directory, never inside it.
     const keys = join(dir, 'keys');
-    mkdirSync(keys, { mode: 0o700 });
-    chmodSync(keys, 0o700);
+    const store = join(dir, 'store');
+    for (const d of [keys, store]) {
+      mkdirSync(d, { mode: 0o700 });
+      chmodSync(d, 0o700);
+    }
     const keyFile = join(keys, 'key-file');
 
     const port = await freePort();
@@ -106,6 +109,8 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
       ...env,
       MEDIAVAULT_DATA_DIR: join(dir, 'data'),
       MEDIAVAULT_KEY_FILE: keyFile,
+      MEDIAVAULT_STORE: 'fs',
+      MEDIAVAULT_STORE_DIR: store,
       MEDIAVAULT_LISTEN: `127.0.0.1:${port}`,
       MEDIAVAULT_PUBLIC_URL: base,
       MEDIAVAULT_WEB_DIR: join(client, 'dist'),
