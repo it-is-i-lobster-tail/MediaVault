@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	mrand "math/rand/v2"
+	"net/http"
 	"os"
 	"strconv"
 	"strings"
@@ -183,7 +184,7 @@ func TestRealS3(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		resp, err := c.hc.Get(u)
+		resp, err := (&http.Client{Transport: c.tr}).Get(u)
 		if err != nil {
 			t.Fatal(err)
 		}

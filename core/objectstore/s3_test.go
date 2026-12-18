@@ -345,7 +345,7 @@ func TestGetStalled(t *testing.T) {
 func TestStalledHeadTimesOut(t *testing.T) {
 	f, c, _ := newFakeStore(t)
 	c.reqTO = 200 * time.Millisecond
-	c.hc.Transport.(*http.Transport).ResponseHeaderTimeout = time.Hour
+	c.tr.ResponseHeaderTimeout = time.Hour
 	release := make(chan struct{})
 	defer close(release)
 	f.setHook(func(w http.ResponseWriter, r *http.Request, body []byte) bool {

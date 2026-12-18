@@ -87,7 +87,7 @@ type Config struct {
 type Client struct {
 	base    *url.URL
 	sig     signer
-	hc      *http.Client
+	tr      *http.Transport
 	now     func() time.Time
 	reqTO   time.Duration
 	idleTO  time.Duration
@@ -122,7 +122,7 @@ func New(cfg Config) (*Client, error) {
 	if c.now == nil {
 		c.now = time.Now
 	}
-	tr := &http.Transport{
+	c.tr = &http.Transport{
 		// The store is a fixed peer: no proxy from the environment.
 		Proxy:                 nil,
 		DialContext:           (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
@@ -134,12 +134,6 @@ func New(cfg Config) (*Client, error) {
 		// Transparent gzip would make Content-Length and Content-Range
 		// describe bytes the reader never sees.
 		DisableCompression: true,
-	}
-	c.hc = &http.Client{
-		Transport: tr,
-		// A redirect would carry the Authorization header wherever the
-		// store points; S3 never needs one when addressed path-style.
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	return c, nil
 }
@@ -366,11 +360,14 @@ func (c *Client) attempt(ctx context.Context, r request) (*exchange, error) {
 		payload = hashOf(r.body)
 	}
 	c.sig.signHeaders(req, payload, c.now())
-	// The transport, not http.Client: the client copies a body through
-	// GetBody to follow a 307 or 308 before asking CheckRedirect, and
-	// that copy is never sent or closed, so the wait for every body below
-	// would never end. Redirects are refused anyway: a 3xx is an *Error.
-	resp, err := c.hc.Transport.RoundTrip(req)
+	// The transport, not http.Client, so no redirect is ever followed: a
+	// 3xx is a non-2xx answer and becomes a non-retryable *Error below. A
+	// redirect would carry the Authorization header wherever the store
+	// points, and S3 never needs one when addressed path-style. (http.Client
+	// would also copy the body through GetBody to follow a 307 or 308 and
+	// never send or close that copy, so the wait for every body would never
+	// end.)
+	resp, err := c.tr.RoundTrip(req)
 	if err != nil {
 		return fail(timedOut(actx, fmt.Errorf("objectstore: %s %s: %w", r.method, u.Path, err)))
 	}
