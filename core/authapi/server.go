@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	coreapi "github.com/it-is-i-lobster-tail/mediavault/core/api"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
@@ -71,7 +72,9 @@ func DefaultLimits(now func() time.Time) Limits {
 
 // Deps is everything the core API needs.
 type Deps struct {
-	Auth        *auth.Service
+	Auth *auth.Service
+	// Access serves libraries and shares.
+	Access      *access.Service
 	ServerName  string
 	Version     string
 	OIDCEnabled bool
@@ -117,6 +120,9 @@ func Scope(ctx context.Context) httpapi.Class {
 func Mount(h *httpapi.Host, d Deps) (*Server, error) {
 	if d.Auth == nil {
 		return nil, errors.New("authapi: auth is required")
+	}
+	if d.Access == nil {
+		return nil, errors.New("authapi: access is required")
 	}
 	if d.Now == nil {
 		d.Now = time.Now

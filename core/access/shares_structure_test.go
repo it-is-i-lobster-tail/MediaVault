@@ -22,7 +22,9 @@ var namesShares = regexp.MustCompile(`(?i)\bshares\b`)
 // read the shares table themselves, so this package's evaluation is the
 // only one and "every read is filtered by it" can be checked. Outside
 // core/access and the two schema files, no .sql file and no string
-// literal of non-test Go code holds the word.
+// literal of non-test Go code holds the word. The API code generated
+// from the specs (.gen.go) is left out: its strings are the /shares
+// routes, and sqlc's output (.sql.go), which holds SQL, is not.
 func TestOnlyAccessNamesShares(t *testing.T) {
 	root, err := filepath.Abs("../..")
 	if err != nil {
@@ -54,7 +56,7 @@ func TestOnlyAccessNamesShares(t *testing.T) {
 			if namesShares.Match(b) {
 				t.Errorf("%s names the shares table", rel)
 			}
-		case strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go"):
+		case strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") && !strings.HasSuffix(path, ".gen.go"):
 			f, err := parser.ParseFile(fset, path, nil, 0)
 			if err != nil {
 				return err

@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"time"
 
+	coreaccess "github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/authapi"
 	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
@@ -99,7 +100,10 @@ func (l Limits) authLimits() authapi.Limits {
 
 // Deps is everything the Server needs.
 type Deps struct {
-	Auth    *auth.Service
+	Auth *auth.Service
+	// Access serves libraries and shares on the core API; New registers
+	// the video kinds' library deleter with it.
+	Access  *coreaccess.Service
 	Library *library.Store
 	Scans   Scanner
 	Worker  WorkerHealth
@@ -159,6 +163,9 @@ func New(d Deps) (*Server, error) {
 	if d.DataDir == "" {
 		return nil, errors.New("api: data dir is required")
 	}
+	if d.Access == nil {
+		return nil, errors.New("api: access is required")
+	}
 	if d.Now == nil {
 		d.Now = time.Now
 	}
@@ -183,12 +190,13 @@ func New(d Deps) (*Server, error) {
 	}
 	s := &Server{d: d, log: d.Logger, now: d.Now, started: d.Now(), host: host, streamOpts: d.EventStream, bg: context.Background()}
 	s.core, err = authapi.Mount(host, authapi.Deps{
-		Auth: d.Auth, ServerName: d.ServerName, Version: d.Version, OIDCEnabled: d.OIDCEnabled,
+		Auth: d.Auth, Access: d.Access, ServerName: d.ServerName, Version: d.Version, OIDCEnabled: d.OIDCEnabled,
 		AppleAppIDs: d.AppleAppIDs, Limits: limits.authLimits(), Now: d.Now, Logger: d.Logger,
 	})
 	if err != nil {
 		return nil, err
 	}
+	d.Access.OnLibraryDelete([]string{library.KindMovies, library.KindShows, library.KindYouTube}, s.deleteLibraryIn)
 	strict := apigen.NewStrictHandlerWithOptions(s, []apigen.StrictMiddlewareFunc{httpapi.StrictBody(requiredChecked)}, apigen.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  host.BodyError,
 		ResponseErrorHandlerFunc: host.WriteError,

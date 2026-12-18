@@ -13,6 +13,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
@@ -150,7 +151,7 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger) (s
 	hub := events.New(events.Options{})
 
 	srv, err := api.New(api.Deps{
-		Auth: authSvc, Library: store, Scans: scans, Worker: wc, Playback: pb, Events: hub,
+		Auth: authSvc, Access: access.New(d, noLibraryKeys{}, nil), Library: store, Scans: scans, Worker: wc, Playback: pb, Events: hub,
 		Roots: cfg.Roots, DataDir: cfg.DataDir, ServerName: cfg.ServerName, Version: version,
 		OIDCEnabled: cfg.OIDC.Issuer != "", TrustedProxies: cfg.TrustedProxies,
 		AppleAppIDs:   cfg.SignIn.AppleAppIDs,
@@ -360,3 +361,11 @@ func signingKey(cfg config.Server) ([]byte, error) {
 	}
 	return key, nil
 }
+
+// noLibraryKeys makes no library keys. MV-178's core/librarykeys replaces
+// it once that package is on main.
+type noLibraryKeys struct{}
+
+func (noLibraryKeys) Ensure(context.Context, *sql.Tx, string) error { return nil }
+
+func (noLibraryKeys) PutObject(context.Context, string) error { return nil }

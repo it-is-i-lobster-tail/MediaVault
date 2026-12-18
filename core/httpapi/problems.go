@@ -28,6 +28,7 @@ const (
 	CodeNotFound           = "not_found"
 	CodeOIDCDisabled       = "oidc_disabled"
 	CodeConflict           = "conflict"
+	CodeOwnerHasLibraries  = "owner_has_libraries"
 	CodeLastAdmin          = "last_admin"
 	CodeAdminExists        = "admin_exists"
 	CodeEmailTaken         = "email_taken"
@@ -136,6 +137,8 @@ func problemFor(err error) (*Error, bool) {
 		return pick(http.StatusConflict, CodeEmailTaken)
 	case errors.Is(err, auth.ErrSubjectTaken):
 		return pick(http.StatusConflict, CodeSubjectTaken)
+	case errors.Is(err, auth.ErrOwnsLibraries):
+		return &Error{Status: http.StatusConflict, Code: CodeOwnerHasLibraries, Detail: "the user owns libraries; transfer them first"}, false
 	case errors.Is(err, auth.ErrConflict):
 		return pick(http.StatusConflict, CodeConflict)
 	case errors.Is(err, auth.ErrRedirectNotAllowed):

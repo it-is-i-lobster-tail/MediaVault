@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"io"
 	"io/fs"
@@ -369,6 +370,19 @@ func (s *Server) AdminDeleteLibrary(ctx context.Context, req apigen.AdminDeleteL
 	}
 	s.removeArtwork(ctx, removed)
 	return apigen.AdminDeleteLibrary204Response{}, nil
+}
+
+// deleteLibraryIn removes a video library's catalog in the core API's
+// delete transaction; its artwork files go once that has committed.
+func (s *Server) deleteLibraryIn(ctx context.Context, tx *sql.Tx, id string) (func(context.Context), error) {
+	removed, err := s.d.Library.DeleteLibraryIn(ctx, tx, id)
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context) {
+		s.removeArtwork(ctx, removed)
+		s.d.Library.LibrariesChanged()
+	}, nil
 }
 
 // removeArtwork deletes the files of artwork rows that are gone. Failures

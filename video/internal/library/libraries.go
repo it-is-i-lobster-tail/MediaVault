@@ -200,44 +200,57 @@ func (s *Store) UpdateLibrary(ctx context.Context, id, name string, folders []Fo
 // photos), so the caller can remove the files.
 func (s *Store) DeleteLibrary(ctx context.Context, id string) ([]string, error) {
 	var artwork []string
-	err := s.tx(ctx, func(q *librarydb.Queries, tx *sql.Tx) error {
+	err := s.tx(ctx, func(_ *librarydb.Queries, tx *sql.Tx) error {
 		var err error
-		if artwork, err = q.ListLibraryArtworkIDs(ctx, id); err != nil {
-			return fmt.Errorf("library: list artwork: %w", err)
-		}
-		w := &Writer{s: s, q: q, tx: tx}
-		// ON DELETE CASCADE takes the items with no statement of their
-		// own, so their search documents are listed first.
-		items, err := q.LibraryItemKinds(ctx, id)
-		if err != nil {
-			return fmt.Errorf("library: list items: %w", err)
-		}
-		kinds := make([]librarydb.ItemKindsByIDsRow, len(items))
-		for i, it := range items {
-			kinds[i] = librarydb.ItemKindsByIDsRow(it)
-		}
-		if err := w.unindexItems(ctx, kinds); err != nil {
-			return err
-		}
-		n, err := q.DeleteLibrary(ctx, id)
-		if err != nil {
-			return fmt.Errorf("library: delete library: %w", err)
-		}
-		if n == 0 {
-			return ErrNotFound
-		}
-		photos, err := w.collectGarbage(ctx)
-		if err != nil {
-			return err
-		}
-		artwork = append(artwork, photos...)
-		return nil
+		artwork, err = s.DeleteLibraryIn(ctx, tx, id)
+		return err
 	})
 	if err == nil {
 		s.fireLibrariesChanged()
 	}
 	return artwork, err
 }
+
+// DeleteLibraryIn is DeleteLibrary in a transaction the caller holds (the
+// core API's delete, which also audits it and moves the access revision
+// on). The caller calls LibrariesChanged once it has committed.
+func (s *Store) DeleteLibraryIn(ctx context.Context, tx *sql.Tx, id string) ([]string, error) {
+	q := s.q.WithTx(tx)
+	artwork, err := q.ListLibraryArtworkIDs(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("library: list artwork: %w", err)
+	}
+	w := &Writer{s: s, q: q, tx: tx}
+	// ON DELETE CASCADE takes the items with no statement of their
+	// own, so their search documents are listed first.
+	items, err := q.LibraryItemKinds(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("library: list items: %w", err)
+	}
+	kinds := make([]librarydb.ItemKindsByIDsRow, len(items))
+	for i, it := range items {
+		kinds[i] = librarydb.ItemKindsByIDsRow(it)
+	}
+	if err := w.unindexItems(ctx, kinds); err != nil {
+		return nil, err
+	}
+	n, err := q.DeleteLibrary(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("library: delete library: %w", err)
+	}
+	if n == 0 {
+		return nil, ErrNotFound
+	}
+	photos, err := w.collectGarbage(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return append(artwork, photos...), nil
+}
+
+// LibrariesChanged runs the OnLibrariesChanged hooks, for a change the
+// store did not commit itself (DeleteLibraryIn).
+func (s *Store) LibrariesChanged() { s.fireLibrariesChanged() }
 
 // OnLibrariesChanged registers fn, called synchronously after a library is
 // created, updated (name or folders) or deleted, once the change is

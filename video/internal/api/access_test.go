@@ -3,6 +3,8 @@ package api_test
 import (
 	"bufio"
 	"bytes"
+	"context"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -10,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api"
 )
 
@@ -169,11 +172,30 @@ func TestAccessMatrix(t *testing.T) {
 		return body(method)
 	}
 
+	// The core API's library routes get libraries of their own, owned by
+	// alice, so their admin and owner answers spend nothing the other
+	// routes read: one to read and rename, one to delete.
+	coreLib := func(name string) string {
+		l, err := access.New(e.f.DB, testKeys{}, nil).CreateLibrary(context.Background(),
+			access.Actor{UserID: admin.User.ID, IsAdmin: true}, access.LibraryInput{Name: name, Kind: "movies", OwnerID: alice.User.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l.ID
+	}
+	coreLibID, coreLibDeleteID := coreLib("Core read"), coreLib("Core delete")
 	for _, pat := range patterns {
 		class := routes[pat]
 		ids := userIDs
 		if class == api.ClassAdmin {
 			ids = adminIDs
+		}
+		if strings.Contains(pat, " /core/v1/libraries/{library_id}") {
+			ids = maps.Clone(userIDs)
+			ids["{library_id}"] = coreLibID
+			if strings.HasPrefix(pat, "DELETE ") {
+				ids["{library_id}"] = coreLibDeleteID
+			}
 		}
 		if strings.Contains(pat, "/children") || strings.Contains(pat, "/episodes") {
 			ids = map[string]string{"{item_id}": e.f.SeriesID}

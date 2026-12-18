@@ -2499,7 +2499,8 @@ components:
               allows; `download_ended`: the download grant has ended and
               cannot be renewed; `delivery_unavailable_here`: a native
               original with no publication was asked for through the
-              edge, where it is never streamed.
+              edge, where it is never streamed; `owner_has_libraries`: the
+              user to delete owns libraries (transfer them first).
             - 413 `body_too_large`: the request body is over 1 MiB.
             - 422 `playback_unsupported`: the file's video can be neither
               copied nor transcoded for the client, or direct play was

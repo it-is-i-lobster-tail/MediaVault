@@ -40,22 +40,25 @@ type Change struct {
 
 // Service evaluates and changes access.
 type Service struct {
-	db  *sql.DB
-	q   *accessdb.Queries
-	now func() time.Time
+	db   *sql.DB
+	q    *accessdb.Queries
+	keys LibraryKeys
+	now  func() time.Time
 
-	mu     sync.Mutex
-	cache  map[string]Set
-	titles []titles
-	hooks  []func(context.Context, Change)
+	mu       sync.Mutex
+	cache    map[string]Set
+	titles   []titles
+	hooks    []func(context.Context, Change)
+	deleters []deleter
 }
 
-// New returns a Service on d. now is the clock (time.Now if nil).
-func New(d *sql.DB, now func() time.Time) *Service {
+// New returns a Service on d. keys makes every new library's key; now is
+// the clock (time.Now if nil).
+func New(d *sql.DB, keys LibraryKeys, now func() time.Time) *Service {
 	if now == nil {
 		now = time.Now
 	}
-	return &Service{db: d, q: accessdb.New(d), now: now, cache: map[string]Set{}}
+	return &Service{db: d, q: accessdb.New(d), keys: keys, now: now, cache: map[string]Set{}}
 }
 
 func (s *Service) nowMS() int64 { return s.now().UnixMilli() }
@@ -198,5 +201,11 @@ func (s *Service) build(ctx context.Context, userID string, now int64) (Set, err
 	}
 	set.View = scope(viewLibs, viewTitles)
 	set.Download = scope(dlLibs, dlTitles)
+	seen := slices.Clone(set.View.Libraries)
+	for _, t := range viewTitles {
+		seen = append(seen, t.library)
+	}
+	slices.Sort(seen)
+	set.seen = slices.Compact(seen)
 	return set, nil
 }
