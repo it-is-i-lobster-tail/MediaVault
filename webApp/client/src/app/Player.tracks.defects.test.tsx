@@ -46,12 +46,66 @@ async function open(create: Create) {
   return { m, page };
 }
 
+/** Every session id that was created and not stopped. */
+function live(m: ReturnType<typeof mockApi>, created: string[]) {
+  return created.filter((id) => m.find('DELETE', `/api/v1/playback/sessions/${id}`).length === 0);
+}
+
 const trackAttrs = () => [...document.querySelectorAll('video track')].map((t) => [t.getAttribute('srclang'), t.hasAttribute('default')]);
 
 describe('video tracks: edge cases', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it('two quick audio switches leave no session running that is not on screen', async () => {
+    const created: string[] = [];
+    const { m } = await open((c) => {
+      const b = c.body as { audio_stream?: number };
+      const id = `s${created.length + 1}`;
+      created.push(id);
+      return session(id, b.audio_stream ?? 1, 5000);
+    });
+    // The mock answers at once, so hold the two switch requests until both are sent.
+    const real = globalThis.fetch;
+    const gates: Array<() => void> = [];
+    globalThis.fetch = (async (input: Request | string, init?: RequestInit) => {
+      const req = typeof input === 'string' ? undefined : input;
+      if (req && req.method === 'POST' && new URL(req.url).pathname === '/api/v1/playback/sessions' && (await req.clone().text()).includes('audio_stream')) {
+        await new Promise<void>((r) => gates.push(r));
+      }
+      return real(input as never, init);
+    }) as typeof fetch;
+    const sel = screen.getByRole('combobox', { name: 'Audio' });
+    fireEvent.change(sel, { target: { value: '2' } });
+    fireEvent.change(sel, { target: { value: '3' } });
+    await waitFor(() => expect(gates.length).toBeGreaterThan(0));
+    await act(async () => gates.forEach((g) => g()));
+    await new Promise((r) => setTimeout(r, 30));
+    const shown = document.querySelector('video')!.getAttribute('src')!;
+    const showing = created.find((id) => shown.includes(`/${id}/`))!;
+    expect(live(m, created)).toEqual([showing]);
+  });
+
+  it('stops at once a session whose create comes back after the page went', async () => {
+    const { m, page } = await open((c) => {
+      const b = c.body as { audio_stream?: number };
+      return b.audio_stream === undefined ? session('s1', 1, 0) : session('s2', b.audio_stream, 0);
+    });
+    // Hold the switch's create until the page has gone.
+    const real = globalThis.fetch;
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    globalThis.fetch = (async (input: Request | string, init?: RequestInit) => {
+      if (typeof input !== 'string' && input.method === 'POST' && new URL(input.url).pathname === '/api/v1/playback/sessions') await held;
+      return real(input as never, init);
+    }) as typeof fetch;
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Audio' }), 'Commentary');
+    page.unmount();
+    release();
+    await waitFor(() => expect(m.find('DELETE', '/api/v1/playback/sessions/s2')).toHaveLength(1));
+    expect(m.find('DELETE', '/api/v1/playback/sessions/s1')).toHaveLength(1);
   });
 
   it('a failed create goes back to Play with the error, stops the old session once with its position and never reports for it again', async () => {

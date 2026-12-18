@@ -406,7 +406,7 @@ function SubtitleTrack({ track, on }: { track: Video['PlaybackSubtitleTrack'] & 
  * the playlist's subtitle and audio renditions itself, so only a direct
  * session gets track elements and the audio choice.
  */
-function SessionVideo({ session, onAudio }: { session: Session; onAudio: (stream: number, ms: number | undefined) => void }) {
+function SessionVideo({ session, switching, onAudio }: { session: Session; switching: boolean; onAudio: (stream: number, ms: number | undefined) => void }) {
   const ref = useRef<HTMLVideoElement>(null);
   const report = useCallback<Report>(
     (state, ms) => {
@@ -439,7 +439,7 @@ function SessionVideo({ session, onAudio }: { session: Session; onAudio: (stream
         <p>
           <label>
             Audio{' '}
-            <select value={session.audio_tracks.find((t) => t.selected)?.stream ?? ''} onChange={(e) => switchTo(Number(e.target.value))}>
+            <select disabled={switching} value={session.audio_tracks.find((t) => t.selected)?.stream ?? ''} onChange={(e) => switchTo(Number(e.target.value))}>
               {session.audio_tracks.map((t) => (
                 <option key={t.stream} value={t.stream}>
                   {t.name}
@@ -493,11 +493,29 @@ export function VideoPlayer({ item }: { item: Item }) {
     if (s.mode !== 'direct' && !hlsBuiltIn()) stopSession(s);
     return s;
   });
-  const play = (pick?: Parameters<typeof start.run>[0]) => void start.run(pick).then(setSession);
+  // One create at a time, so no session is made that the page would not
+  // show; one that comes back after the page went is stopped at once.
+  const pending = useRef(false);
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+    };
+  }, []);
+  const play = (pick?: Parameters<typeof start.run>[0]) => {
+    pending.current = true;
+    void start.run(pick).then((s) => {
+      pending.current = false;
+      if (s && gone.current) stopSession(s);
+      else setSession(s);
+    });
+  };
   // The old session is stopped first, with its position: creating the new
   // one ends it on the server, which would lose that position. If the new
   // one fails, the page is back at Play, which resumes from there.
   const switchAudio = (old: Session, stream: number, ms: number | undefined) => {
+    if (pending.current) return;
     stopSession(old, ms);
     play({ media_file_id: old.media_file_id, audio_stream: stream, start_position_ms: ms });
   };
@@ -518,7 +536,7 @@ export function VideoPlayer({ item }: { item: Item }) {
       </p>
     );
   } else {
-    player = <SessionVideo key={session.id} session={session} onAudio={(stream, ms) => switchAudio(session, stream, ms)} />;
+    player = <SessionVideo key={session.id} session={session} switching={start.busy} onAudio={(stream, ms) => switchAudio(session, stream, ms)} />;
   }
   return (
     <>
