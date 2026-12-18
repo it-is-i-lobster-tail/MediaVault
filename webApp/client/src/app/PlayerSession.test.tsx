@@ -2,6 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as fx from '../test/fixtures';
 import { mockApi } from '../test/mockApi';
 import { Site } from './Site';
 
@@ -40,7 +41,16 @@ describe('the player and the session', () => {
   it('does not reload in a loop when the failure is not about the session', async () => {
     const load = vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
     vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(() => Promise.resolve());
-    const { m, audio } = await playing({ 'POST /core/v1/auth/refresh': { body: { access_token: '', refresh_token: '', access_expires_at: Date.now() + 15 * minute, server_time: Date.now() } } });
+    // The access token expires once; the refresh renews it.
+    let expired = false;
+    const { m, audio } = await playing({
+      'GET /core/v1/me': () => (expired ? { status: 401, body: { code: 'unauthenticated' } } : { body: fx.adminUser }),
+      'POST /core/v1/auth/refresh': () => {
+        expired = false;
+        return { body: { access_token: '', refresh_token: '', access_expires_at: Date.now() + 15 * minute, server_time: Date.now() } };
+      },
+    });
+    expired = true;
     load.mockClear();
     // The refresh works, the file is just broken: it errors again and again.
     for (let i = 0; i < 5; i++) {

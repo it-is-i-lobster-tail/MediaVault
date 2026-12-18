@@ -2,6 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as fx from '../test/fixtures';
 import { mockApi } from '../test/mockApi';
 import { Site } from './Site';
 
@@ -38,8 +39,20 @@ describe('the media pages', () => {
       vi.useRealTimers();
     });
 
+    // The access token as the server sees it: a refresh renews it.
+    const access = { expired: false };
     async function playerOpen(routes: Parameters<typeof mockApi>[0] = {}) {
-      const m = mockApi({ 'GET /v1/albums': { body: { albums: [album], next_cursor: '' } }, [`GET /v1/albums/${album.id}`]: { body: { album, tracks: [track] } }, 'POST /core/v1/auth/refresh': tokens, ...routes });
+      access.expired = false;
+      const m = mockApi({
+        'GET /v1/albums': { body: { albums: [album], next_cursor: '' } },
+        [`GET /v1/albums/${album.id}`]: { body: { album, tracks: [track] } },
+        'GET /core/v1/me': () => (access.expired ? { status: 401, body: { code: 'unauthenticated' } } : { body: fx.adminUser }),
+        'POST /core/v1/auth/refresh': () => {
+          access.expired = false;
+          return tokens();
+        },
+        ...routes,
+      });
       open(`/music/albums/${album.id}`);
       await userEvent.click(await screen.findByRole('button', { name: 'Play' }));
       return { m, audio: document.querySelector('audio')! };
@@ -76,6 +89,7 @@ describe('the media pages', () => {
       load.mockClear();
       play.mockClear();
 
+      access.expired = true;
       await act(async () => void audio.dispatchEvent(new Event('error')));
       await waitFor(() => expect(load).toHaveBeenCalledTimes(1));
       expect(refreshes(m)).toBe(1);
@@ -90,9 +104,19 @@ describe('the media pages', () => {
       expect(load).toHaveBeenCalledTimes(1);
     });
 
+    it('after a failed load with cookies another tab already renewed, reloads without rotating them', async () => {
+      const load = vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
+      const { m, audio } = await playerOpen();
+      load.mockClear();
+      await act(async () => void audio.dispatchEvent(new Event('error')));
+      await waitFor(() => expect(load).toHaveBeenCalledTimes(1));
+      expect(refreshes(m)).toBe(0);
+    });
+
     it('signs the page out when the refresh after a failed load is refused', async () => {
       const no = { status: 401, body: { code: 'unauthenticated' } };
       const { audio } = await playerOpen({ 'POST /core/v1/auth/refresh': no });
+      access.expired = true;
       await act(async () => void audio.dispatchEvent(new Event('error')));
       expect(await screen.findByText('Your session ended. Sign in again.')).toBeTruthy();
     });
