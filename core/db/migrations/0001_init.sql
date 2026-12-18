@@ -148,7 +148,7 @@ CREATE TABLE blobs (
     damaged_at     INTEGER,
     UNIQUE (id, library_id),
     CHECK ((state = 'committed') = (expires_at IS NULL)),
-    CHECK (state = 'staging' OR (plain_sha384 IS NOT NULL AND cipher_sha384 IS NOT NULL))
+    CHECK (state <> 'committed' OR (plain_sha384 IS NOT NULL AND cipher_sha384 IS NOT NULL))
 ) STRICT;
 CREATE INDEX blobs_library ON blobs(library_id);
 CREATE INDEX blobs_expires ON blobs(expires_at) WHERE expires_at IS NOT NULL;
