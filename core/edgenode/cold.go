@@ -69,7 +69,7 @@ func (c *Cold) Put(ctx context.Context, svc edge.Service, id string, r io.Reader
 		c.mu.Unlock()
 		return ErrBusy
 	}
-	if c.acc.total()+size > c.max {
+	if !fits(c.acc.total(), size, c.max) {
 		c.mu.Unlock()
 		return ErrNoRoom
 	}

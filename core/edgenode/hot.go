@@ -258,11 +258,11 @@ func (h *Hot) oldest(s edge.Service) *hotEntry {
 // entry of any service.
 func (h *Hot) victim(svc edge.Service, extra int64) *hotEntry {
 	over := func(s edge.Service) bool {
-		u := h.acc.used(s)
+		n := int64(0)
 		if s == svc {
-			u += extra
+			n = extra
 		}
-		return u > h.shares[s]
+		return !fits(h.acc.used(s), n, h.shares[s])
 	}
 	if svc != "" && over(svc) {
 		if e := h.oldest(svc); e != nil {
@@ -332,15 +332,15 @@ func (h *Hot) Fill(ctx context.Context, svc edge.Service, id string, r io.Reader
 		return ErrBusy
 	}
 	// Room is checked against what could be evicted before anything is.
-	if h.acc.used(svc)-h.loose[svc]+size > h.limits[svc] || h.acc.total()-h.looseTotal()+size > h.global {
+	if !fits(h.acc.used(svc)-h.loose[svc], size, h.limits[svc]) || !fits(h.acc.total()-h.looseTotal(), size, h.global) {
 		h.mu.Unlock()
 		return ErrNoRoom
 	}
 	var errs []error
-	for h.acc.used(svc)+size > h.limits[svc] {
+	for !fits(h.acc.used(svc), size, h.limits[svc]) {
 		errs = append(errs, h.drop(ctx, h.oldest(svc)))
 	}
-	for h.acc.total()+size > h.global {
+	for !fits(h.acc.total(), size, h.global) {
 		errs = append(errs, h.drop(ctx, h.victim(svc, size)))
 	}
 	if err := errors.Join(errs...); err != nil {

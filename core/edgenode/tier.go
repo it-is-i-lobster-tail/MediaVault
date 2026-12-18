@@ -90,6 +90,11 @@ func checkPut(size int64, sha384 []byte) error {
 	return nil
 }
 
+// fits reports whether size more bytes fit beside used under limit. It
+// never adds size, so a size near the int64 maximum cannot wrap past the
+// check.
+func fits(used, size, limit int64) bool { return size <= limit-used }
+
 // listAll calls f for every object of store, page by page.
 func listAll(ctx context.Context, store objectstore.Store, f func(objectstore.Entry) error) error {
 	after := ""
