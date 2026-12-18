@@ -66,7 +66,7 @@ function Titled({ src, to, children }: { src: string | undefined; to: string; ch
   );
 }
 
-const albumPath = (id: string) => `/music/albums/${encodeURIComponent(id)}`;
+export const albumPath = (id: string) => `/music/albums/${encodeURIComponent(id)}`;
 export const artistPath = (id: string) => `/music/artists/${encodeURIComponent(id)}`;
 
 function AlbumRow({ a }: { a: Schemas['Album'] }) {
