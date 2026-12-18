@@ -488,6 +488,34 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
+  /artwork/objects:
+    post:
+      operationId: resolveArtworkObjects
+      tags: [account]
+      summary: Resolve up to 200 artwork renditions to stored objects
+      description: |
+        Beside `getArtwork`: each `artwork_hash` and size becomes a stored
+        object (kind `artwork`). Artwork the caller cannot see, or that
+        does not exist, is simply absent from the answer. The answer
+        carries content keys: it is sent with `Cache-Control: no-store`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ArtworkObjectsRequest'}
+      responses:
+        '200':
+          description: The renditions found, in request order
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStoreCacheControl'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ArtworkObjects'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '501': {$ref: '#/components/responses/NotImplemented'}
   # --------------------------------------------------------------- audiobooks
   /books:
     get:
@@ -560,6 +588,49 @@ paths:
               schema: {$ref: '#/components/schemas/Problem'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
+  /tracks/{id}/delivery:
+    parameters:
+      - {$ref: '#/components/parameters/IdPath'}
+    get:
+      operationId: getBookTrackDelivery
+      tags: [audiobooks]
+      summary: Resolve an audiobook track to where its audio is read
+      description: |
+        Beside `.../audio`. Without `profile`, or with `original`, the
+        answer is the original's delivery: a stored object (kind
+        `original`). With another profile it is the finished encode as a stored
+        object (`kind: object`, object kind `rendition`); an encode that
+        is not finished is `409 representation_not_ready` with
+        `Retry-After`, and nothing is transcoded live. The answer carries a
+        content key: it is sent with `Cache-Control: no-store`.
+      parameters:
+        - {$ref: '#/components/parameters/Profile'}
+      responses:
+        '200':
+          description: Where to read the audio
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStoreCacheControl'}
+            X-MediaVault-Profile: {$ref: '#/components/headers/ServedProfile'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MediaDelivery'}
+              examples:
+                vault: {$ref: '#/components/examples/DeliveryVaultTrack'}
+                native: {$ref: '#/components/examples/DeliveryNativeTrack'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409':
+          description: The media is unavailable or changed, the profile is not offered, or the encode is not finished (`representation_not_ready`, with `Retry-After`)
+          x-mediavault-error-codes: [media_unavailable, media_revision_changed, profile_unavailable, representation_not_ready]
+          headers:
+            Retry-After: {$ref: '#/components/headers/RetryAfter'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '501': {$ref: '#/components/responses/NotImplemented'}
   /tracks/{id}/audio:
     parameters:
       - {$ref: '#/components/parameters/IdPath'}
@@ -801,6 +872,48 @@ paths:
               schema: {$ref: '#/components/schemas/Problem'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
+  /episodes/{id}/delivery:
+    parameters:
+      - {$ref: '#/components/parameters/IdPath'}
+    get:
+      operationId: getEpisodeDelivery
+      tags: [podcasts]
+      summary: Resolve a podcast episode to where its audio is read
+      description: |
+        Beside `.../audio`. Without `profile`, or with `original`, the
+        answer is the original's delivery: a stored object (kind
+        `podcast`). With another profile it is the finished encode as a stored
+        object (`kind: object`, object kind `rendition`); an encode that
+        is not finished is `409 representation_not_ready` with
+        `Retry-After`, and nothing is transcoded live. The answer carries a
+        content key: it is sent with `Cache-Control: no-store`.
+      parameters:
+        - {$ref: '#/components/parameters/Profile'}
+      responses:
+        '200':
+          description: Where to read the audio
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStoreCacheControl'}
+            X-MediaVault-Profile: {$ref: '#/components/headers/ServedProfile'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MediaDelivery'}
+              examples:
+                podcast: {$ref: '#/components/examples/DeliveryPodcastEpisode'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409':
+          description: The media is unavailable or changed, the profile is not offered, or the encode is not finished (`representation_not_ready`, with `Retry-After`)
+          x-mediavault-error-codes: [media_unavailable, media_revision_changed, profile_unavailable, representation_not_ready]
+          headers:
+            Retry-After: {$ref: '#/components/headers/RetryAfter'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '501': {$ref: '#/components/responses/NotImplemented'}
   /episodes/{id}/audio:
     parameters:
       - {$ref: '#/components/parameters/IdPath'}
@@ -1289,6 +1402,49 @@ paths:
               schema: {$ref: '#/components/schemas/Problem'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
+  /music/tracks/{id}/delivery:
+    parameters:
+      - {$ref: '#/components/parameters/IdPath'}
+    get:
+      operationId: getMusicTrackDelivery
+      tags: [music]
+      summary: Resolve a music track to where its audio is read
+      description: |
+        Beside `.../audio`. Without `profile`, or with `original`, the
+        answer is the original's delivery: a stored object (kind
+        `original`). With another profile it is the finished encode as a stored
+        object (`kind: object`, object kind `rendition`); an encode that
+        is not finished is `409 representation_not_ready` with
+        `Retry-After`, and nothing is transcoded live. The answer carries a
+        content key: it is sent with `Cache-Control: no-store`.
+      parameters:
+        - {$ref: '#/components/parameters/Profile'}
+      responses:
+        '200':
+          description: Where to read the audio
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStoreCacheControl'}
+            X-MediaVault-Profile: {$ref: '#/components/headers/ServedProfile'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MediaDelivery'}
+              examples:
+                vault: {$ref: '#/components/examples/DeliveryVaultTrack'}
+                native: {$ref: '#/components/examples/DeliveryNativeTrack'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409':
+          description: The media is unavailable or changed, the profile is not offered, or the encode is not finished (`representation_not_ready`, with `Retry-After`)
+          x-mediavault-error-codes: [media_unavailable, media_revision_changed, profile_unavailable, representation_not_ready]
+          headers:
+            Retry-After: {$ref: '#/components/headers/RetryAfter'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '501': {$ref: '#/components/responses/NotImplemented'}
   /music/tracks/{id}/audio:
     parameters:
       - {$ref: '#/components/parameters/IdPath'}
@@ -2465,6 +2621,20 @@ components:
         returns `422 idempotency_key_reused`; a concurrent duplicate returns
         `409 idempotency_in_progress`. See docs/api-conventions.md.
       schema: {$ref: '#/components/schemas/Uuid'}
+    Deliveries:
+      name: MediaVault-Deliveries
+      in: header
+      required: false
+      style: simple
+      explode: false
+      description: |
+        The deliveries this client can play, comma-separated
+        (`object, core_stream`). Absent means `object` only. An unknown
+        value is 400 `invalid_request`. Browsers never send it.
+      schema:
+        type: array
+        items:
+          $ref: '#/components/schemas/MediaDeliveryKind'
   headers:
     ETag:
       description: Strong validator
@@ -2529,6 +2699,9 @@ components:
       schema: {type: integer, minimum: 0}
     Location:
       description: Path of the created resource
+      schema: {type: string}
+    NoStoreCacheControl:
+      description: '`no-store`: the answer carries a content key'
       schema: {type: string}
     ImmutableCacheControl:
       description: '`private, max-age=31536000, immutable`'
@@ -2610,6 +2783,12 @@ components:
     InternalError:
       description: Unexpected server failure
       x-mediavault-error-codes: [internal_error]
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    NotImplemented:
+      description: The operation is specified but not built yet; answered only to a caller who passed the access check
+      x-mediavault-error-codes: [not_implemented]
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Problem'}
@@ -2851,7 +3030,189 @@ components:
         audio/flac: {schema: {type: string, format: binary}}
         audio/wav: {schema: {type: string, format: binary}}
         audio/x-caf: {schema: {type: string, format: binary}}
+  examples:
+    DeliveryVaultTrack:
+      summary: A vault track, or a native one with a committed publication
+      value:
+        kind: object
+        object:
+          url: https://home.example/o/v1/TICKET
+          key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          size: 9437184
+          blob_id: 6f0c9c1e-2b1d-4e8a-9a51-0d3f2c7b5e41
+          kind: original
+    DeliveryNativeTrack:
+      summary: A native track without a publication, asked for directly by a client that lists core_stream
+      value:
+        kind: core_stream
+        core_stream:
+          url: https://home.example/core/v1/streams/TICKET
+          version: 3c1f7a2e-5d84-4b0f-8e6a-1b2c3d4e5f60
+          size: 9437184
+          etag: '"sv-3c1f7a2e-5d84-4b0f-8e6a-1b2c3d4e5f60"'
+    DeliveryPodcastEpisode:
+      summary: A managed podcast episode
+      value:
+        kind: object
+        object:
+          url: https://home.example/o/v1/TICKET
+          key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          size: 31457280
+          blob_id: 0b7d4c2a-9e13-4f6b-8a20-5c1d2e3f4a5b
+          kind: podcast
   schemas:
+    # --------------------------------------------- delivery (shared text)
+    # ObjectKind to PublicationStatus, the Deliveries parameter and the
+    # Delivery* examples are the same text in core/api/core.yaml,
+    # video/api/video.yaml and shared/audiocore/api/audio.yaml (each spec is
+    # generated alone); core/api/shared_schemas_test.go fails on a copy that
+    # differs.
+    ObjectKind:
+      type: string
+      description: |
+        The kind of a stored object. The device reader builds the object's
+        decryption context from `blob_id` and `kind`: the object does not
+        record its kind.
+      enum: [original, artwork, subtitle, sidecar, rendition, podcast]
+
+    ObjectRef:
+      type: object
+      description: |
+        A stored object: its ciphertext at `url` (`getObject`: ranges, a
+        strong ETag, no token) and the key that decrypts it on the device.
+        The `key` travels only inside TLS that ends at the core (through
+        the edge such a request is passed through unread), and only in
+        answers marked `Cache-Control: no-store`; keep it out of logs and
+        shared caches. A reference meant for offline use is given only to a
+        caller with the `download` right; the app then keeps the key in
+        the keychain, for this device only.
+      required: [url, key, size, blob_id, kind]
+      properties:
+        url:
+          type: string
+          description: |
+            Absolute ticket URL, `/o/v1/{ticket}` on the core's own name or
+            on an edge's objects name. Opaque and short-lived: ask again
+            for a new one.
+        key:
+          type: string
+          minLength: 43
+          maxLength: 43
+          description: |
+            The object's 32-byte content key, base64url without padding.
+            Sent only inside TLS that ends at the core, in an answer marked
+            `Cache-Control: no-store`; never logged, never in a URL. A
+            member of its own so a later release format can replace it.
+        size:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Plaintext bytes.
+        blob_id:
+          type: string
+          format: uuid
+          description: The object's id, for app caches and the decryption context.
+        kind:
+          $ref: '#/components/schemas/ObjectKind'
+        expires_at:
+          type: integer
+          format: int64
+          description: |
+            Unix ms: the earliest expiry of a share behind this right;
+            absent when there is none. An offline copy drops its key then.
+
+    CoreStream:
+      type: object
+      description: |
+        A native original's plaintext, streamed by the core from the
+        verified source file (`getCoreStream`). Only for playback in the
+        foreground, only on the core's own name and inside TLS that ends
+        at the core: never through an edge, never redirected, never cached
+        (`Cache-Control: no-store`), and never answered as a fallback for a
+        client that did not list `core_stream`.
+      required: [url, version, size, etag]
+      properties:
+        url:
+          type: string
+          description: |
+            Absolute URL on the core's own name,
+            `/core/v1/streams/{ticket}`. Opaque and short-lived; the ticket
+            in it is the credential.
+        version:
+          type: string
+          description: Opaque id of the source version; it changes when the file changes.
+        size:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Plaintext bytes.
+        etag:
+          type: string
+          description: The strong ETag the URL answers with, quotes included.
+
+    MediaDeliveryKind:
+      type: string
+      description: |
+        How an original is delivered: `object`, a stored object
+        (`ObjectRef`); `core_stream`, a native original streamed by the
+        core (`CoreStream`). A client lists the kinds it can play in the
+        `MediaVault-Deliveries` request header.
+      enum: [object, core_stream]
+
+    MediaDelivery:
+      type: object
+      description: |
+        Where to read an original. `kind` says which one member is present:
+        `object` when it is `object`, `core_stream` when it is
+        `core_stream`. The server decides, from the item and the request;
+        it never answers a kind the client did not list in
+        `MediaVault-Deliveries` and never falls back to another one.
+        Artwork, subtitles and encodes are plain `ObjectRef`s.
+      required: [kind]
+      properties:
+        kind:
+          $ref: '#/components/schemas/MediaDeliveryKind'
+        object:
+          $ref: '#/components/schemas/ObjectRef'
+        core_stream:
+          $ref: '#/components/schemas/CoreStream'
+
+    PublicationState:
+      type: string
+      description: |
+        `preparing`: the core is making the encrypted copy; `ready`: it is
+        made, ask for the item again; `failed`: see `code`.
+      enum: [preparing, ready, failed]
+
+    PublicationStatus:
+      type: object
+      description: |
+        An encrypted copy of a native original, made only where one is
+        required: for an offline download, or for an item placed on the
+        edge and asked for through it; playing never starts one. The body
+        of a 202 (`publication_preparing`, with `Retry-After` and
+        `Location: /core/v1/publications/{id}`) and the answer of the core
+        API's `getPublication`.
+      required: [id, state]
+      properties:
+        id:
+          type: string
+          format: uuid
+        state:
+          $ref: '#/components/schemas/PublicationState'
+        retry_after_ms:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Present while `preparing`; how long to wait before asking again.
+        code:
+          type: string
+          description: |
+            Present when `failed`: a stable machine code,
+            `source_unavailable`, `source_changed`,
+            `publication_limit_reached`, `integrity_failed` or
+            `publish_failed`.
+
     ProblemCode:
       type: string
       description: Every error code defined by this contract (decode `Problem.code` into this with a fallback)
@@ -2900,6 +3261,7 @@ components:
         - unauthenticated
         - forbidden
         - preparing
+        - not_implemented
     # ----------------------------------------------------------- primitives
     OpaqueId:
       type: string
@@ -4029,6 +4391,11 @@ components:
         files: {type: array, items: {$ref: '#/components/schemas/DownloadFile'}}
     DownloadFile:
       type: object
+      description: |
+        `object`, once the file is ready, is the same file as a stored
+        object beside `url` (kind `original`, `rendition` or `podcast`);
+        an offline copy needs a committed object. An answer that carries
+        one is sent with `Cache-Control: no-store`.
       required: [file_id, kind, item_id, media_version, ordinal, profile, codec, container, mime_type, bitrate_kbps, state, estimated_bytes, bytes, sha256, url, confirmed_at, failure_code]
       properties:
         file_id: {$ref: '#/components/schemas/OpaqueId'}
@@ -4047,8 +4414,34 @@ components:
         bytes: {type: integer, format: int64, nullable: true}
         sha256: {type: string, nullable: true, pattern: '^[0-9a-f]{64}$'}
         url: {type: string, example: /v1/me/downloads/9f2c4e1a7b3d5f60a1b2c3d4e5f60718/files/3b7e9a1c5d2f4e6a8b0c1d2e3f405162}
+        object: {$ref: '#/components/schemas/ObjectRef'}
         confirmed_at: {type: string, format: date-time, nullable: true}
         failure_code: {type: string, nullable: true, enum: [encode_failed, output_verification_failed, timeout, cancelled, cache_full, disk_full, transcode_queue_full, transcode_stopping, profile_unavailable, item_removed, access_revoked, media_revision_changed, representation_changed, episode_audio_unavailable], description: 'Why a file is `failed` (`encode_failed`: the encoder refused or failed on the source; `output_verification_failed`: the output did not match the source, e.g. a truncated or corrupt source; `timeout`; `cancelled`; `cache_full`; `disk_full`; `transcode_queue_full`; `transcode_stopping`; `profile_unavailable`) or `stale` (`item_removed`: the library no longer offers the item; `access_revoked`; `media_revision_changed`; `representation_changed`; `episode_audio_unavailable`); for a download, the first such file. A closed set; see docs/transcoding.md.'}
+    ArtworkObjectsRequest:
+      type: object
+      additionalProperties: false
+      required: [images]
+      properties:
+        images: {type: array, minItems: 1, maxItems: 200, items: {$ref: '#/components/schemas/ArtworkImage'}}
+    ArtworkImage:
+      type: object
+      additionalProperties: false
+      required: [hash, size]
+      properties:
+        hash: {$ref: '#/components/schemas/Sha256'}
+        size: {type: integer, enum: [96, 300, 600, 1200]}
+    ArtworkObjects:
+      type: object
+      required: [images]
+      properties:
+        images: {type: array, items: {$ref: '#/components/schemas/ArtworkObject'}}
+    ArtworkObject:
+      type: object
+      required: [hash, size, object]
+      properties:
+        hash: {$ref: '#/components/schemas/Sha256'}
+        size: {type: integer, enum: [96, 300, 600, 1200]}
+        object: {$ref: '#/components/schemas/ObjectRef'}
     DownloadsPage:
       type: object
       required: [downloads, next_cursor]

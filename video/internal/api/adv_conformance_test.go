@@ -294,7 +294,15 @@ func TestSpecConformance(t *testing.T) {
 	step("createPlaySession", "POST", "/api/v1/playback/sessions", adminTok, map[string]any{"item_id": e.f.AlienID, "capabilities": caps}, 422)
 	step("createPlaySession", "POST", "/api/v1/playback/sessions", adminTok, map[string]any{"item_id": missingID, "capabilities": caps}, 404)
 	step("createPlaySession", "POST", "/api/v1/playback/sessions", adminTok, map[string]any{"item_id": e.f.MatrixID}, 400)
-	step("getPlaySession", "GET", "/api/v1/playback/sessions/"+psID, adminTok, nil, 200)
+	psGet := step("getPlaySession", "GET", "/api/v1/playback/sessions/"+psID, adminTok, nil, 200)
+	// A play session's delivery and subtitle objects carry content keys:
+	// the spec promises these answers are never stored by a cache.
+	psList := e.do("GET", "/api/v1/playback/sessions", adminTok, nil)
+	for _, r := range []result{pr, psGet, psList} {
+		if cc := r.header.Get("Cache-Control"); cc != "no-store" {
+			t.Errorf("play session answer %d: Cache-Control %q, want no-store", r.status, cc)
+		}
+	}
 	step("getPlaySession", "GET", "/api/v1/playback/sessions/"+missingID, adminTok, nil, 404)
 	step("reportProgress", "POST", "/api/v1/playback/sessions/"+psID+"/progress", adminTok, map[string]any{"position_ms": 100000, "state": "paused"}, 204)
 	step("reportProgress", "POST", "/api/v1/playback/sessions/"+psID+"/progress", adminTok, map[string]any{"position_ms": 100000, "state": "stopped"}, 400)
@@ -360,7 +368,7 @@ func TestSpecConformance(t *testing.T) {
 		t.Errorf("reportProgress with an unknown member: %d, want 400", r.status)
 	}
 
-	// Edge operations are specified ahead of their handlers: past the
+	// Edge and object operations are specified ahead of their handlers: past the
 	// access check they answer 501 not_implemented.
 	edgePath := "/core/v1/admin/edges/" + missingID
 	for _, s := range []struct {
@@ -378,6 +386,8 @@ func TestSpecConformance(t *testing.T) {
 		{"purgeEdge", "POST", edgePath + "/purge", nil},
 		{"rebuildEdgeSearch", "POST", edgePath + "/search/video/rebuild", nil},
 		{"dropEdgeSearch", "DELETE", edgePath + "/search/video", nil},
+		{"listKeptObjects", "POST", "/core/v1/objects/kept", map[string]any{"blob_ids": []string{missingID}}},
+		{"resolveArtworkObjects", "POST", "/api/v1/artwork/objects", map[string]any{"images": []any{map[string]any{"id": e.f.MatrixPosterID, "size": "small"}}}},
 	} {
 		step(s.id, s.method, s.path, adminTok, s.body, 501)
 	}

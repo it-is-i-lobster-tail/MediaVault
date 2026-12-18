@@ -509,6 +509,54 @@ func (e LibraryKind) Valid() bool {
 	}
 }
 
+// Defines values for MediaDeliveryKind.
+const (
+	MediaDeliveryKindCoreStream MediaDeliveryKind = "core_stream"
+	MediaDeliveryKindObject     MediaDeliveryKind = "object"
+)
+
+// Valid indicates whether the value is a known member of the MediaDeliveryKind enum.
+func (e MediaDeliveryKind) Valid() bool {
+	switch e {
+	case MediaDeliveryKindCoreStream:
+		return true
+	case MediaDeliveryKindObject:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ObjectKind.
+const (
+	Artwork   ObjectKind = "artwork"
+	Original  ObjectKind = "original"
+	Podcast   ObjectKind = "podcast"
+	Rendition ObjectKind = "rendition"
+	Sidecar   ObjectKind = "sidecar"
+	Subtitle  ObjectKind = "subtitle"
+)
+
+// Valid indicates whether the value is a known member of the ObjectKind enum.
+func (e ObjectKind) Valid() bool {
+	switch e {
+	case Artwork:
+		return true
+	case Original:
+		return true
+	case Podcast:
+		return true
+	case Rendition:
+		return true
+	case Sidecar:
+		return true
+	case Subtitle:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PlaybackMode.
 const (
 	PlaybackModeDirect PlaybackMode = "direct"
@@ -584,6 +632,27 @@ func (e ProgressState) Valid() bool {
 	case ProgressStatePaused:
 		return true
 	case ProgressStatePlaying:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PublicationState.
+const (
+	PublicationStateFailed    PublicationState = "failed"
+	PublicationStatePreparing PublicationState = "preparing"
+	PublicationStateReady     PublicationState = "ready"
+)
+
+// Valid indicates whether the value is a known member of the PublicationState enum.
+func (e PublicationState) Valid() bool {
+	switch e {
+	case PublicationStateFailed:
+		return true
+	case PublicationStatePreparing:
+		return true
+	case PublicationStateReady:
 		return true
 	default:
 		return false
@@ -918,6 +987,38 @@ type AdminUserPage struct {
 	NextCursor *string     `json:"next_cursor"`
 }
 
+// ArtworkImage defines model for ArtworkImage.
+type ArtworkImage struct {
+	ID   string      `json:"id"`
+	Size ArtworkSize `json:"size"`
+}
+
+// ArtworkObject defines model for ArtworkObject.
+type ArtworkObject struct {
+	ID string `json:"id"`
+
+	// Object A stored object: its ciphertext at `url` (`getObject`: ranges, a
+	// strong ETag, no token) and the key that decrypts it on the device.
+	// The `key` travels only inside TLS that ends at the core (through
+	// the edge such a request is passed through unread), and only in
+	// answers marked `Cache-Control: no-store`; keep it out of logs and
+	// shared caches. A reference meant for offline use is given only to a
+	// caller with the `download` right; the app then keeps the key in
+	// the keychain, for this device only.
+	Object ObjectRef   `json:"object"`
+	Size   ArtworkSize `json:"size"`
+}
+
+// ArtworkObjects defines model for ArtworkObjects.
+type ArtworkObjects struct {
+	Images []ArtworkObject `json:"images"`
+}
+
+// ArtworkObjectsRequest defines model for ArtworkObjectsRequest.
+type ArtworkObjectsRequest struct {
+	Images []ArtworkImage `json:"images"`
+}
+
 // ArtworkRef An image. Fetch it with `getArtwork` (`/artwork/{id}/{size}`). `width`
 // and `height` are of the large size; use them for the aspect ratio.
 type ArtworkRef struct {
@@ -990,6 +1091,28 @@ type Chapter struct {
 
 	// Title Empty when the file names none.
 	Title string `json:"title"`
+}
+
+// CoreStream A native original's plaintext, streamed by the core from the
+// verified source file (`getCoreStream`). Only for playback in the
+// foreground, only on the core's own name and inside TLS that ends
+// at the core: never through an edge, never redirected, never cached
+// (`Cache-Control: no-store`), and never answered as a fallback for a
+// client that did not list `core_stream`.
+type CoreStream struct {
+	// Etag The strong ETag the URL answers with, quotes included.
+	Etag string `json:"etag"`
+
+	// Size Plaintext bytes.
+	Size int64 `json:"size"`
+
+	// URL Absolute URL on the core's own name,
+	// `/core/v1/streams/{ticket}`. Opaque and short-lived; the ticket
+	// in it is the credential.
+	URL string `json:"url"`
+
+	// Version Opaque id of the source version; it changes when the file changes.
+	Version string `json:"version"`
 }
 
 // CreateLibraryRequest defines model for CreateLibraryRequest.
@@ -1214,7 +1337,10 @@ type Download struct {
 	// Video The video stream as delivered. For transcoded video, `codec`,
 	// `width`, `height`, `bit_rate` and `frame_rate` describe the highest
 	// variant, and `variants` lists them all. In a download, an encoded
-	// level is `transcode` with one variant, `v0`.
+	// level is `transcode` with one variant, `v0`. `delivery` here says
+	// how the video stream is encoded (`copy` or `transcode`);
+	// `PlaySession.delivery` is another thing: where the original file's
+	// bytes are read.
 	Video PlaybackVideo `json:"video"`
 }
 
@@ -1888,6 +2014,44 @@ type LibraryRef struct {
 	Name string      `json:"name"`
 }
 
+// MediaDelivery Where to read an original. `kind` says which one member is present:
+// `object` when it is `object`, `core_stream` when it is
+// `core_stream`. The server decides, from the item and the request;
+// it never answers a kind the client did not list in
+// `MediaVault-Deliveries` and never falls back to another one.
+// Artwork, subtitles and encodes are plain `ObjectRef`s.
+type MediaDelivery struct {
+	// CoreStream A native original's plaintext, streamed by the core from the
+	// verified source file (`getCoreStream`). Only for playback in the
+	// foreground, only on the core's own name and inside TLS that ends
+	// at the core: never through an edge, never redirected, never cached
+	// (`Cache-Control: no-store`), and never answered as a fallback for a
+	// client that did not list `core_stream`.
+	CoreStream *CoreStream `json:"core_stream,omitempty"`
+
+	// Kind How an original is delivered: `object`, a stored object
+	// (`ObjectRef`); `core_stream`, a native original streamed by the
+	// core (`CoreStream`). A client lists the kinds it can play in the
+	// `MediaVault-Deliveries` request header.
+	Kind MediaDeliveryKind `json:"kind"`
+
+	// Object A stored object: its ciphertext at `url` (`getObject`: ranges, a
+	// strong ETag, no token) and the key that decrypts it on the device.
+	// The `key` travels only inside TLS that ends at the core (through
+	// the edge such a request is passed through unread), and only in
+	// answers marked `Cache-Control: no-store`; keep it out of logs and
+	// shared caches. A reference meant for offline use is given only to a
+	// caller with the `download` right; the app then keeps the key in
+	// the keychain, for this device only.
+	Object *ObjectRef `json:"object,omitempty"`
+}
+
+// MediaDeliveryKind How an original is delivered: `object`, a stored object
+// (`ObjectRef`); `core_stream`, a native original streamed by the
+// core (`CoreStream`). A client lists the kinds it can play in the
+// `MediaVault-Deliveries` request header.
+type MediaDeliveryKind string
+
 // MediaPart defines model for MediaPart.
 type MediaPart struct {
 	BitRate    *int64  `json:"bit_rate,omitempty"`
@@ -1949,6 +2113,47 @@ type NamedRef struct {
 	Name string `json:"name"`
 }
 
+// ObjectKind The kind of a stored object. The device reader builds the object's
+// decryption context from `blob_id` and `kind`: the object does not
+// record its kind.
+type ObjectKind string
+
+// ObjectRef A stored object: its ciphertext at `url` (`getObject`: ranges, a
+// strong ETag, no token) and the key that decrypts it on the device.
+// The `key` travels only inside TLS that ends at the core (through
+// the edge such a request is passed through unread), and only in
+// answers marked `Cache-Control: no-store`; keep it out of logs and
+// shared caches. A reference meant for offline use is given only to a
+// caller with the `download` right; the app then keeps the key in
+// the keychain, for this device only.
+type ObjectRef struct {
+	// BlobID The object's id, for app caches and the decryption context.
+	BlobID string `json:"blob_id"`
+
+	// ExpiresAt Unix ms: the earliest expiry of a share behind this right;
+	// absent when there is none. An offline copy drops its key then.
+	ExpiresAt *int64 `json:"expires_at,omitempty"`
+
+	// Key The object's 32-byte content key, base64url without padding.
+	// Sent only inside TLS that ends at the core, in an answer marked
+	// `Cache-Control: no-store`; never logged, never in a URL. A
+	// member of its own so a later release format can replace it.
+	Key string `json:"key"`
+
+	// Kind The kind of a stored object. The device reader builds the object's
+	// decryption context from `blob_id` and `kind`: the object does not
+	// record its kind.
+	Kind ObjectKind `json:"kind"`
+
+	// Size Plaintext bytes.
+	Size int64 `json:"size"`
+
+	// URL Absolute ticket URL, `/o/v1/{ticket}` on the core's own name or
+	// on an edge's objects name. Opaque and short-lived: ask again
+	// for a new one.
+	URL string `json:"url"`
+}
+
 // OIDCIdentity defines model for OidcIdentity.
 type OIDCIdentity struct {
 	Issuer  string `json:"issuer"`
@@ -1975,12 +2180,26 @@ type PersonPage struct {
 // PlaySession A play session. `url` is a path to append to the server base URL
 // (never with a scheme or host): the direct-play file or the HLS
 // multivariant playlist. See "Playback" in the API description.
+//
+// A live `direct` session also carries `delivery`: where to read the
+// original file itself, beside `url` (absent for `hls` and once the
+// session has ended). It is not `video.delivery`, which says whether
+// the video stream is copied or transcoded. Its key is why the
+// answer is `Cache-Control: no-store`.
 type PlaySession struct {
 	AudioTracks []PlaybackAudioTrack `json:"audio_tracks"`
 
 	// Chapters The played file's chapters, in order; empty when it has none.
 	Chapters  []Chapter `json:"chapters"`
 	CreatedAt int64     `json:"created_at"`
+
+	// Delivery Where to read an original. `kind` says which one member is present:
+	// `object` when it is `object`, `core_stream` when it is
+	// `core_stream`. The server decides, from the item and the request;
+	// it never answers a kind the client did not list in
+	// `MediaVault-Deliveries` and never falls back to another one.
+	// Artwork, subtitles and encodes are plain `ObjectRef`s.
+	Delivery *MediaDelivery `json:"delivery,omitempty"`
 
 	// DeviceID The device playing.
 	DeviceID string `json:"device_id"`
@@ -2035,7 +2254,10 @@ type PlaySession struct {
 	// Video The video stream as delivered. For transcoded video, `codec`,
 	// `width`, `height`, `bit_rate` and `frame_rate` describe the highest
 	// variant, and `variants` lists them all. In a download, an encoded
-	// level is `transcode` with one variant, `v0`.
+	// level is `transcode` with one variant, `v0`. `delivery` here says
+	// how the video stream is encoded (`copy` or `transcode`);
+	// `PlaySession.delivery` is another thing: where the original file's
+	// bytes are read.
 	Video PlaybackVideo `json:"video"`
 }
 
@@ -2126,7 +2348,10 @@ type PlaybackPreference string
 // way (idle, 24 hours, a new session on the device, sign-out).
 type PlaybackState string
 
-// PlaybackSubtitleTrack defines model for PlaybackSubtitleTrack.
+// PlaybackSubtitleTrack In a live direct session a deliverable track also carries `object`,
+// its WebVTT as a stored object (`kind: subtitle`) beside `url`, and
+// an image track carries `objects` beside `image_url`. HLS sessions
+// and download grants keep only the signed URLs.
 type PlaybackSubtitleTrack struct {
 	Default bool `json:"default"`
 
@@ -2183,6 +2408,24 @@ type PlaybackSubtitleTrack struct {
 	// `NAME` of its HLS subtitle rendition (unique within the session).
 	Name string `json:"name"`
 
+	// Object A stored object: its ciphertext at `url` (`getObject`: ranges, a
+	// strong ETag, no token) and the key that decrypts it on the device.
+	// The `key` travels only inside TLS that ends at the core (through
+	// the edge such a request is passed through unread), and only in
+	// answers marked `Cache-Control: no-store`; keep it out of logs and
+	// shared caches. A reference meant for offline use is given only to a
+	// caller with the `download` right; the app then keeps the key in
+	// the keychain, for this device only.
+	Object *ObjectRef `json:"object,omitempty"`
+
+	// Objects In a live direct session only, an image track's stored objects
+	// (`kind: subtitle`) beside `image_url`: one for PGS (the
+	// `.sup`), two for VobSub (the `.sub`, then the `.idx`), with the
+	// same contents as the signed URLs. Absent in HLS sessions and
+	// download grants, which keep the signed URLs. The keys are why
+	// the answer is `Cache-Control: no-store`.
+	Objects *[]ObjectRef `json:"objects,omitempty"`
+
 	// SDH Subtitles for the deaf and hard of hearing.
 	SDH   bool    `json:"sdh"`
 	Title *string `json:"title,omitempty"`
@@ -2197,7 +2440,10 @@ type PlaybackSubtitleTrack struct {
 // PlaybackVideo The video stream as delivered. For transcoded video, `codec`,
 // `width`, `height`, `bit_rate` and `frame_rate` describe the highest
 // variant, and `variants` lists them all. In a download, an encoded
-// level is `transcode` with one variant, `v0`.
+// level is `transcode` with one variant, `v0`. `delivery` here says
+// how the video stream is encoded (`copy` or `transcode`);
+// `PlaySession.delivery` is another thing: where the original file's
+// bytes are read.
 type PlaybackVideo struct {
 	// BitDepth Bits per sample, when known.
 	BitDepth *int32 `json:"bit_depth,omitempty"`
@@ -2308,6 +2554,8 @@ type Problem struct {
 	//   available for this file or client (`detail` says why).
 	// - 429 `rate_limited`: see `Retry-After`.
 	// - 500 `internal_error`: see `request_id` in the server log.
+	// - 501 `not_implemented`: the operation is specified but not
+	//   built yet.
 	// - 503 `issuer_unavailable`: the OIDC issuer cannot be reached;
 	//   `worker_unavailable`: the media worker is needed and cannot be
 	//   reached; `preparing`: the server is preparing what the request
@@ -2348,6 +2596,32 @@ type ProgressReport struct {
 
 // ProgressState defines model for ProgressState.
 type ProgressState string
+
+// PublicationState `preparing`: the core is making the encrypted copy; `ready`: it is
+// made, ask for the item again; `failed`: see `code`.
+type PublicationState string
+
+// PublicationStatus An encrypted copy of a native original, made only where one is
+// required: for an offline download, or for an item placed on the
+// edge and asked for through it; playing never starts one. The body
+// of a 202 (`publication_preparing`, with `Retry-After` and
+// `Location: /core/v1/publications/{id}`) and the answer of the core
+// API's `getPublication`.
+type PublicationStatus struct {
+	// Code Present when `failed`: a stable machine code,
+	// `source_unavailable`, `source_changed`,
+	// `publication_limit_reached`, `integrity_failed` or
+	// `publish_failed`.
+	Code *string `json:"code,omitempty"`
+	ID   string  `json:"id"`
+
+	// RetryAfterMs Present while `preparing`; how long to wait before asking again.
+	RetryAfterMs *int64 `json:"retry_after_ms,omitempty"`
+
+	// State `preparing`: the core is making the encrypted copy; `ready`: it is
+	// made, ask for the item again; `failed`: see `code`.
+	State PublicationState `json:"state"`
+}
 
 // Scan defines model for Scan.
 type Scan struct {
@@ -2781,6 +3055,9 @@ type WorkerStatus struct {
 // Cursor defines model for Cursor.
 type Cursor = string
 
+// Deliveries defines model for Deliveries.
+type Deliveries = []MediaDeliveryKind
+
 // DeviceIDPath defines model for DeviceIdPath.
 type DeviceIDPath = string
 
@@ -2825,6 +3102,9 @@ type Forbidden = Problem
 
 // NotFound An RFC 9457 problem. Switch on `code`, not on `title`.
 type NotFound = Problem
+
+// NotImplemented An RFC 9457 problem. Switch on `code`, not on `title`.
+type NotImplemented = Problem
 
 // ServiceUnavailable An RFC 9457 problem. Switch on `code`, not on `title`.
 type ServiceUnavailable = Problem
@@ -3055,6 +3335,9 @@ type AdminUpdateUserJSONRequestBody = UpdateUserRequest
 
 // AdminSetUserLibrariesJSONRequestBody defines body for AdminSetUserLibraries for application/json ContentType.
 type AdminSetUserLibrariesJSONRequestBody = UserLibrariesRequest
+
+// ResolveArtworkObjectsJSONRequestBody defines body for ResolveArtworkObjects for application/json ContentType.
+type ResolveArtworkObjectsJSONRequestBody = ArtworkObjectsRequest
 
 // CreateDownloadJSONRequestBody defines body for CreateDownload for application/json ContentType.
 type CreateDownloadJSONRequestBody = DownloadRequest
@@ -3337,6 +3620,30 @@ type ClientInterface interface {
 	//
 	// Corresponds with PUT /admin/users/{user_id}/libraries (the `AdminSetUserLibraries` operationId).
 	AdminSetUserLibraries(ctx context.Context, userID UserIDPath, body AdminSetUserLibrariesJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ResolveArtworkObjectsWithBody Stored objects for up to 200 images.
+	//
+	// Resolves artwork ids and sizes (`ArtworkRef.id`) to stored objects
+	// (`kind: artwork`), beside `getArtwork`. An image the caller cannot
+	// see, or that does not exist, is simply absent from the answer.
+	// Sent with `Cache-Control: no-store` (the answer carries keys).
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /artwork/objects (the `ResolveArtworkObjects` operationId).
+	ResolveArtworkObjectsWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ResolveArtworkObjects Stored objects for up to 200 images.
+	//
+	// Resolves artwork ids and sizes (`ArtworkRef.id`) to stored objects
+	// (`kind: artwork`), beside `getArtwork`. An image the caller cannot
+	// see, or that does not exist, is simply absent from the answer.
+	// Sent with `Cache-Control: no-store` (the answer carries keys).
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /artwork/objects (the `ResolveArtworkObjects` operationId).
+	ResolveArtworkObjects(ctx context.Context, body ResolveArtworkObjectsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetArtwork An image, as JPEG.
 	//
@@ -3682,6 +3989,10 @@ type ClientInterface interface {
 	// `preparing` with `Retry-After`, and the client repeats the same
 	// request after that many seconds (the work carries on meanwhile).
 	//
+	// A direct session's `delivery` and subtitle `object`s carry content
+	// keys, so this answer, `getPlaySession`'s and `listPlaySessions`'
+	// are sent with `Cache-Control: no-store`.
+	//
 	// Takes any type of body and a specified content type.
 	//
 	// Corresponds with POST /playback/sessions (the `CreatePlaySession` operationId).
@@ -3701,6 +4012,10 @@ type ClientInterface interface {
 	// if that takes more than about 10 seconds the answer is 503
 	// `preparing` with `Retry-After`, and the client repeats the same
 	// request after that many seconds (the work carries on meanwhile).
+	//
+	// A direct session's `delivery` and subtitle `object`s carry content
+	// keys, so this answer, `getPlaySession`'s and `listPlaySessions`'
+	// are sent with `Cache-Control: no-store`.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -4264,6 +4579,50 @@ func (c *Client) AdminSetUserLibrariesWithBody(ctx context.Context, userID UserI
 // Corresponds with PUT /admin/users/{user_id}/libraries (the `AdminSetUserLibraries` operationId).
 func (c *Client) AdminSetUserLibraries(ctx context.Context, userID UserIDPath, body AdminSetUserLibrariesJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewAdminSetUserLibrariesRequest(c.Server, userID, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ResolveArtworkObjectsWithBody Stored objects for up to 200 images.
+//
+// Resolves artwork ids and sizes (`ArtworkRef.id`) to stored objects
+// (`kind: artwork`), beside `getArtwork`. An image the caller cannot
+// see, or that does not exist, is simply absent from the answer.
+// Sent with `Cache-Control: no-store` (the answer carries keys).
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /artwork/objects (the `ResolveArtworkObjects` operationId).
+func (c *Client) ResolveArtworkObjectsWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewResolveArtworkObjectsRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ResolveArtworkObjects Stored objects for up to 200 images.
+//
+// Resolves artwork ids and sizes (`ArtworkRef.id`) to stored objects
+// (`kind: artwork`), beside `getArtwork`. An image the caller cannot
+// see, or that does not exist, is simply absent from the answer.
+// Sent with `Cache-Control: no-store` (the answer carries keys).
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /artwork/objects (the `ResolveArtworkObjects` operationId).
+func (c *Client) ResolveArtworkObjects(ctx context.Context, body ResolveArtworkObjectsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewResolveArtworkObjectsRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -4918,6 +5277,10 @@ func (c *Client) ListPlaySessions(ctx context.Context, params *ListPlaySessionsP
 // `preparing` with `Retry-After`, and the client repeats the same
 // request after that many seconds (the work carries on meanwhile).
 //
+// A direct session's `delivery` and subtitle `object`s carry content
+// keys, so this answer, `getPlaySession`'s and `listPlaySessions`'
+// are sent with `Cache-Control: no-store`.
+//
 // Takes any type of body and a specified content type.
 //
 // Corresponds with POST /playback/sessions (the `CreatePlaySession` operationId).
@@ -4947,6 +5310,10 @@ func (c *Client) CreatePlaySessionWithBody(ctx context.Context, contentType stri
 // if that takes more than about 10 seconds the answer is 503
 // `preparing` with `Retry-After`, and the client repeats the same
 // request after that many seconds (the work carries on meanwhile).
+//
+// A direct session's `delivery` and subtitle `object`s carry content
+// keys, so this answer, `getPlaySession`'s and `listPlaySessions`'
+// are sent with `Cache-Control: no-store`.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -6239,6 +6606,46 @@ func NewAdminSetUserLibrariesRequestWithBody(server string, userID UserIDPath, c
 	}
 
 	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewResolveArtworkObjectsRequest calls the generic ResolveArtworkObjects builder with application/json body
+func NewResolveArtworkObjectsRequest(server string, body ResolveArtworkObjectsJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewResolveArtworkObjectsRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewResolveArtworkObjectsRequestWithBody constructs an http.Request for the ResolveArtworkObjects method, with any body, and a specified content type
+func NewResolveArtworkObjectsRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/artwork/objects"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
 	if err != nil {
 		return nil, err
 	}
@@ -8233,6 +8640,30 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with PUT /admin/users/{user_id}/libraries (the `AdminSetUserLibraries` operationId).
 	AdminSetUserLibrariesWithResponse(ctx context.Context, userID UserIDPath, body AdminSetUserLibrariesJSONRequestBody, reqEditors ...RequestEditorFn) (*AdminSetUserLibrariesResponse, error)
 
+	// ResolveArtworkObjectsWithBodyWithResponse Stored objects for up to 200 images.
+	//
+	// Resolves artwork ids and sizes (`ArtworkRef.id`) to stored objects
+	// (`kind: artwork`), beside `getArtwork`. An image the caller cannot
+	// see, or that does not exist, is simply absent from the answer.
+	// Sent with `Cache-Control: no-store` (the answer carries keys).
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /artwork/objects (the `ResolveArtworkObjects` operationId).
+	ResolveArtworkObjectsWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ResolveArtworkObjectsResponse, error)
+
+	// ResolveArtworkObjectsWithResponse Stored objects for up to 200 images.
+	//
+	// Resolves artwork ids and sizes (`ArtworkRef.id`) to stored objects
+	// (`kind: artwork`), beside `getArtwork`. An image the caller cannot
+	// see, or that does not exist, is simply absent from the answer.
+	// Sent with `Cache-Control: no-store` (the answer carries keys).
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /artwork/objects (the `ResolveArtworkObjects` operationId).
+	ResolveArtworkObjectsWithResponse(ctx context.Context, body ResolveArtworkObjectsJSONRequestBody, reqEditors ...RequestEditorFn) (*ResolveArtworkObjectsResponse, error)
+
 	// GetArtworkWithResponse An image, as JPEG.
 	//
 	// Served with a strong ETag and long-lived caching
@@ -8617,6 +9048,10 @@ type ClientWithResponsesInterface interface {
 	// `preparing` with `Retry-After`, and the client repeats the same
 	// request after that many seconds (the work carries on meanwhile).
 	//
+	// A direct session's `delivery` and subtitle `object`s carry content
+	// keys, so this answer, `getPlaySession`'s and `listPlaySessions`'
+	// are sent with `Cache-Control: no-store`.
+	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /playback/sessions (the `CreatePlaySession` operationId).
@@ -8636,6 +9071,10 @@ type ClientWithResponsesInterface interface {
 	// if that takes more than about 10 seconds the answer is 503
 	// `preparing` with `Retry-After`, and the client repeats the same
 	// request after that many seconds (the work carries on meanwhile).
+	//
+	// A direct session's `delivery` and subtitle `object`s carry content
+	// keys, so this answer, `getPlaySession`'s and `listPlaySessions`'
+	// are sent with `Cache-Control: no-store`.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -10226,6 +10665,68 @@ func (r AdminSetUserLibrariesResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r AdminSetUserLibrariesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ResolveArtworkObjectsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ArtworkObjects
+	// ApplicationProblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationProblemJSON400 *BadRequest
+	// ApplicationProblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationProblemJSON401 *Unauthorized
+	// ApplicationProblemJSON501 the response for an HTTP 501 `application/problem+json` response
+	ApplicationProblemJSON501 *NotImplemented
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ResolveArtworkObjectsResponse) GetJSON200() *ArtworkObjects {
+	return r.JSON200
+}
+
+// GetApplicationProblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r ResolveArtworkObjectsResponse) GetApplicationProblemJSON400() *BadRequest {
+	return r.ApplicationProblemJSON400
+}
+
+// GetApplicationProblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r ResolveArtworkObjectsResponse) GetApplicationProblemJSON401() *Unauthorized {
+	return r.ApplicationProblemJSON401
+}
+
+// GetApplicationProblemJSON501 returns the response for an HTTP 501 `application/problem+json` response
+func (r ResolveArtworkObjectsResponse) GetApplicationProblemJSON501() *NotImplemented {
+	return r.ApplicationProblemJSON501
+}
+
+// GetBody returns the raw response body bytes
+func (r ResolveArtworkObjectsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ResolveArtworkObjectsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ResolveArtworkObjectsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ResolveArtworkObjectsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -12484,6 +12985,42 @@ func (c *ClientWithResponses) AdminSetUserLibrariesWithResponse(ctx context.Cont
 	return ParseAdminSetUserLibrariesResponse(rsp)
 }
 
+// ResolveArtworkObjectsWithBodyWithResponse Stored objects for up to 200 images.
+//
+// Resolves artwork ids and sizes (`ArtworkRef.id`) to stored objects
+// (`kind: artwork`), beside `getArtwork`. An image the caller cannot
+// see, or that does not exist, is simply absent from the answer.
+// Sent with `Cache-Control: no-store` (the answer carries keys).
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /artwork/objects (the `ResolveArtworkObjects` operationId).
+func (c *ClientWithResponses) ResolveArtworkObjectsWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ResolveArtworkObjectsResponse, error) {
+	rsp, err := c.ResolveArtworkObjectsWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseResolveArtworkObjectsResponse(rsp)
+}
+
+// ResolveArtworkObjectsWithResponse Stored objects for up to 200 images.
+//
+// Resolves artwork ids and sizes (`ArtworkRef.id`) to stored objects
+// (`kind: artwork`), beside `getArtwork`. An image the caller cannot
+// see, or that does not exist, is simply absent from the answer.
+// Sent with `Cache-Control: no-store` (the answer carries keys).
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /artwork/objects (the `ResolveArtworkObjects` operationId).
+func (c *ClientWithResponses) ResolveArtworkObjectsWithResponse(ctx context.Context, body ResolveArtworkObjectsJSONRequestBody, reqEditors ...RequestEditorFn) (*ResolveArtworkObjectsResponse, error) {
+	rsp, err := c.ResolveArtworkObjects(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseResolveArtworkObjectsResponse(rsp)
+}
+
 // GetArtworkWithResponse An image, as JPEG.
 //
 // Served with a strong ETag and long-lived caching
@@ -13048,6 +13585,10 @@ func (c *ClientWithResponses) ListPlaySessionsWithResponse(ctx context.Context, 
 // `preparing` with `Retry-After`, and the client repeats the same
 // request after that many seconds (the work carries on meanwhile).
 //
+// A direct session's `delivery` and subtitle `object`s carry content
+// keys, so this answer, `getPlaySession`'s and `listPlaySessions`'
+// are sent with `Cache-Control: no-store`.
+//
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
 // Corresponds with POST /playback/sessions (the `CreatePlaySession` operationId).
@@ -13073,6 +13614,10 @@ func (c *ClientWithResponses) CreatePlaySessionWithBodyWithResponse(ctx context.
 // if that takes more than about 10 seconds the answer is 503
 // `preparing` with `Retry-After`, and the client repeats the same
 // request after that many seconds (the work carries on meanwhile).
+//
+// A direct session's `delivery` and subtitle `object`s carry content
+// keys, so this answer, `getPlaySession`'s and `listPlaySessions`'
+// are sent with `Cache-Control: no-store`.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -14380,6 +14925,53 @@ func ParseAdminSetUserLibrariesResponse(rsp *http.Response) (*AdminSetUserLibrar
 			return nil, err
 		}
 		response.ApplicationProblemJSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseResolveArtworkObjectsResponse parses an HTTP response from a ResolveArtworkObjectsWithResponse call
+func ParseResolveArtworkObjectsResponse(rsp *http.Response) (*ResolveArtworkObjectsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ResolveArtworkObjectsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ArtworkObjects
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest NotImplemented
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON501 = &dest
 
 	}
 
@@ -15885,6 +16477,9 @@ type ServerInterface interface {
 	// AdminSetUserLibraries Replace a user's library access.
 	// (PUT /admin/users/{user_id}/libraries)
 	AdminSetUserLibraries(w http.ResponseWriter, r *http.Request, userID UserIDPath)
+	// ResolveArtworkObjects Stored objects for up to 200 images.
+	// (POST /artwork/objects)
+	ResolveArtworkObjects(w http.ResponseWriter, r *http.Request)
 	// GetArtwork An image, as JPEG.
 	// (GET /artwork/{artwork_id}/{size})
 	GetArtwork(w http.ResponseWriter, r *http.Request, artworkID string, size ArtworkSize, params GetArtworkParams)
@@ -16877,6 +17472,26 @@ func (siw *ServerInterfaceWrapper) AdminSetUserLibraries(w http.ResponseWriter, 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AdminSetUserLibraries(w, r, userID)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ResolveArtworkObjects operation middleware
+func (siw *ServerInterfaceWrapper) ResolveArtworkObjects(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ResolveArtworkObjects(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -18452,6 +19067,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/studios", wrapper.ListStudios)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/search", wrapper.Search)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/artwork/{artwork_id}/{size}", wrapper.GetArtwork)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/artwork/objects", wrapper.ResolveArtworkObjects)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/playback/sessions", wrapper.ListPlaySessions)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/playback/sessions", wrapper.CreatePlaySession)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/playback/sessions/{play_session_id}", wrapper.StopPlaySession)
@@ -18498,6 +19114,8 @@ type ConflictApplicationProblemPlusJSONResponse Problem
 type ForbiddenApplicationProblemPlusJSONResponse Problem
 
 type NotFoundApplicationProblemPlusJSONResponse Problem
+
+type NotImplementedApplicationProblemPlusJSONResponse Problem
 
 type ServiceUnavailableApplicationProblemPlusJSONResponse Problem
 
@@ -20297,6 +20915,76 @@ func (response AdminSetUserLibraries404ApplicationProblemPlusJSONResponse) Visit
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveArtworkObjectsRequestObject struct {
+	Body *ResolveArtworkObjectsJSONRequestBody
+}
+
+type ResolveArtworkObjectsResponseObject interface {
+	VisitResolveArtworkObjectsResponse(w http.ResponseWriter) error
+}
+
+type ResolveArtworkObjects200JSONResponse ArtworkObjects
+
+func (response ResolveArtworkObjects200JSONResponse) VisitResolveArtworkObjectsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveArtworkObjects400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ResolveArtworkObjects400ApplicationProblemPlusJSONResponse) VisitResolveArtworkObjectsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveArtworkObjects401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ResolveArtworkObjects401ApplicationProblemPlusJSONResponse) VisitResolveArtworkObjectsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveArtworkObjects501ApplicationProblemPlusJSONResponse struct {
+	NotImplementedApplicationProblemPlusJSONResponse
+}
+
+func (response ResolveArtworkObjects501ApplicationProblemPlusJSONResponse) VisitResolveArtworkObjectsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotImplementedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(501)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -22411,6 +23099,9 @@ type StrictServerInterface interface {
 	// AdminSetUserLibraries Replace a user's library access.
 	// (PUT /admin/users/{user_id}/libraries)
 	AdminSetUserLibraries(ctx context.Context, request AdminSetUserLibrariesRequestObject) (AdminSetUserLibrariesResponseObject, error)
+	// ResolveArtworkObjects Stored objects for up to 200 images.
+	// (POST /artwork/objects)
+	ResolveArtworkObjects(ctx context.Context, request ResolveArtworkObjectsRequestObject) (ResolveArtworkObjectsResponseObject, error)
 	// GetArtwork An image, as JPEG.
 	// (GET /artwork/{artwork_id}/{size})
 	GetArtwork(ctx context.Context, request GetArtworkRequestObject) (GetArtworkResponseObject, error)
@@ -23182,6 +23873,37 @@ func (sh *strictHandler) AdminSetUserLibraries(w http.ResponseWriter, r *http.Re
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(AdminSetUserLibrariesResponseObject); ok {
 		if err := validResponse.VisitAdminSetUserLibrariesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ResolveArtworkObjects operation middleware
+func (sh *strictHandler) ResolveArtworkObjects(w http.ResponseWriter, r *http.Request) {
+	var request ResolveArtworkObjectsRequestObject
+
+	var body ResolveArtworkObjectsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ResolveArtworkObjects(ctx, request.(ResolveArtworkObjectsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ResolveArtworkObjects")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ResolveArtworkObjectsResponseObject); ok {
+		if err := validResponse.VisitResolveArtworkObjectsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -738,6 +738,17 @@ type EnrolmentCode struct {
 	ExpiresAt int64  `json:"expires_at"`
 }
 
+// KeptObjects defines model for KeptObjects.
+type KeptObjects struct {
+	// BlobIds The requested ids that may still be kept; the others are dropped.
+	BlobIds []string `json:"blob_ids"`
+}
+
+// KeptObjectsRequest defines model for KeptObjectsRequest.
+type KeptObjectsRequest struct {
+	BlobIds []string `json:"blob_ids"`
+}
+
 // OIDCExchangeRequest defines model for OidcExchangeRequest.
 type OIDCExchangeRequest struct {
 	// Code The one-time login code from the redirect.
@@ -1314,6 +1325,9 @@ type UpdateMyPasskeyJSONRequestBody = UpdatePasskeyRequest
 
 // RefreshTokensJSONRequestBody defines body for RefreshTokens for application/json ContentType.
 type RefreshTokensJSONRequestBody = RefreshRequest
+
+// ListKeptObjectsJSONRequestBody defines body for ListKeptObjects for application/json ContentType.
+type ListKeptObjectsJSONRequestBody = KeptObjectsRequest
 
 // CreateSearchPassJSONRequestBody defines body for CreateSearchPass for application/json ContentType.
 type CreateSearchPassJSONRequestBody = SearchPassRequest
@@ -1926,6 +1940,38 @@ type ClientInterface interface {
 	//
 	// Corresponds with DELETE /me/devices/{device_id} (the `DeleteMyDevice` operationId).
 	DeleteMyDevice(ctx context.Context, deviceID DeviceIDPath, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListKeptObjectsWithBody Which of the caller's offline copies it may still keep.
+	//
+	// One route for every kind of object and every service. The body
+	// lists blob ids the device keeps offline (`ObjectRef.blob_id`); the
+	// answer lists those it may still keep: the object is committed and
+	// not damaged, and the caller still holds the download right on its
+	// library. The app drops the rest, with their keys. An id that is
+	// unknown, retired, replaced or in a library the caller cannot see
+	// is simply absent, so the answer says nothing about anyone else's
+	// objects.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /objects/kept (the `ListKeptObjects` operationId).
+	ListKeptObjectsWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListKeptObjects Which of the caller's offline copies it may still keep.
+	//
+	// One route for every kind of object and every service. The body
+	// lists blob ids the device keeps offline (`ObjectRef.blob_id`); the
+	// answer lists those it may still keep: the object is committed and
+	// not damaged, and the caller still holds the download right on its
+	// library. The app drops the rest, with their keys. An id that is
+	// unknown, retired, replaced or in a library the caller cannot see
+	// is simply absent, so the answer says nothing about anyone else's
+	// objects.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /objects/kept (the `ListKeptObjects` operationId).
+	ListKeptObjects(ctx context.Context, body ListKeptObjectsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateSearchPassWithBody A search pass for searching a service on the edge.
 	//
@@ -2991,6 +3037,58 @@ func (c *Client) ListMyDevices(ctx context.Context, params *ListMyDevicesParams,
 // Corresponds with DELETE /me/devices/{device_id} (the `DeleteMyDevice` operationId).
 func (c *Client) DeleteMyDevice(ctx context.Context, deviceID DeviceIDPath, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewDeleteMyDeviceRequest(c.Server, deviceID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListKeptObjectsWithBody Which of the caller's offline copies it may still keep.
+//
+// One route for every kind of object and every service. The body
+// lists blob ids the device keeps offline (`ObjectRef.blob_id`); the
+// answer lists those it may still keep: the object is committed and
+// not damaged, and the caller still holds the download right on its
+// library. The app drops the rest, with their keys. An id that is
+// unknown, retired, replaced or in a library the caller cannot see
+// is simply absent, so the answer says nothing about anyone else's
+// objects.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /objects/kept (the `ListKeptObjects` operationId).
+func (c *Client) ListKeptObjectsWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListKeptObjectsRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListKeptObjects Which of the caller's offline copies it may still keep.
+//
+// One route for every kind of object and every service. The body
+// lists blob ids the device keeps offline (`ObjectRef.blob_id`); the
+// answer lists those it may still keep: the object is committed and
+// not damaged, and the caller still holds the download right on its
+// library. The app drops the rest, with their keys. An id that is
+// unknown, retired, replaced or in a library the caller cannot see
+// is simply absent, so the answer says nothing about anyone else's
+// objects.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /objects/kept (the `ListKeptObjects` operationId).
+func (c *Client) ListKeptObjects(ctx context.Context, body ListKeptObjectsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListKeptObjectsRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -4494,6 +4592,46 @@ func NewDeleteMyDeviceRequest(server string, deviceID DeviceIDPath) (*http.Reque
 	return req, nil
 }
 
+// NewListKeptObjectsRequest calls the generic ListKeptObjects builder with application/json body
+func NewListKeptObjectsRequest(server string, body ListKeptObjectsJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewListKeptObjectsRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewListKeptObjectsRequestWithBody constructs an http.Request for the ListKeptObjects method, with any body, and a specified content type
+func NewListKeptObjectsRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/objects/kept"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewCreateSearchPassRequest calls the generic CreateSearchPass builder with application/json body
 func NewCreateSearchPassRequest(server string, body CreateSearchPassJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -5210,6 +5348,38 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with DELETE /me/devices/{device_id} (the `DeleteMyDevice` operationId).
 	DeleteMyDeviceWithResponse(ctx context.Context, deviceID DeviceIDPath, reqEditors ...RequestEditorFn) (*DeleteMyDeviceResponse, error)
+
+	// ListKeptObjectsWithBodyWithResponse Which of the caller's offline copies it may still keep.
+	//
+	// One route for every kind of object and every service. The body
+	// lists blob ids the device keeps offline (`ObjectRef.blob_id`); the
+	// answer lists those it may still keep: the object is committed and
+	// not damaged, and the caller still holds the download right on its
+	// library. The app drops the rest, with their keys. An id that is
+	// unknown, retired, replaced or in a library the caller cannot see
+	// is simply absent, so the answer says nothing about anyone else's
+	// objects.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /objects/kept (the `ListKeptObjects` operationId).
+	ListKeptObjectsWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ListKeptObjectsResponse, error)
+
+	// ListKeptObjectsWithResponse Which of the caller's offline copies it may still keep.
+	//
+	// One route for every kind of object and every service. The body
+	// lists blob ids the device keeps offline (`ObjectRef.blob_id`); the
+	// answer lists those it may still keep: the object is committed and
+	// not damaged, and the caller still holds the download right on its
+	// library. The app drops the rest, with their keys. An id that is
+	// unknown, retired, replaced or in a library the caller cannot see
+	// is simply absent, so the answer says nothing about anyone else's
+	// objects.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /objects/kept (the `ListKeptObjects` operationId).
+	ListKeptObjectsWithResponse(ctx context.Context, body ListKeptObjectsJSONRequestBody, reqEditors ...RequestEditorFn) (*ListKeptObjectsResponse, error)
 
 	// CreateSearchPassWithBodyWithResponse A search pass for searching a service on the edge.
 	//
@@ -7458,6 +7628,68 @@ func (r DeleteMyDeviceResponse) ContentType() string {
 	return ""
 }
 
+type ListKeptObjectsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *KeptObjects
+	// ApplicationProblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationProblemJSON400 *BadRequest
+	// ApplicationProblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationProblemJSON401 *Unauthorized
+	// ApplicationProblemJSON501 the response for an HTTP 501 `application/problem+json` response
+	ApplicationProblemJSON501 *NotImplemented
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListKeptObjectsResponse) GetJSON200() *KeptObjects {
+	return r.JSON200
+}
+
+// GetApplicationProblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r ListKeptObjectsResponse) GetApplicationProblemJSON400() *BadRequest {
+	return r.ApplicationProblemJSON400
+}
+
+// GetApplicationProblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r ListKeptObjectsResponse) GetApplicationProblemJSON401() *Unauthorized {
+	return r.ApplicationProblemJSON401
+}
+
+// GetApplicationProblemJSON501 returns the response for an HTTP 501 `application/problem+json` response
+func (r ListKeptObjectsResponse) GetApplicationProblemJSON501() *NotImplemented {
+	return r.ApplicationProblemJSON501
+}
+
+// GetBody returns the raw response body bytes
+func (r ListKeptObjectsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListKeptObjectsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListKeptObjectsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListKeptObjectsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type CreateSearchPassResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -8509,6 +8741,50 @@ func (c *ClientWithResponses) DeleteMyDeviceWithResponse(ctx context.Context, de
 		return nil, err
 	}
 	return ParseDeleteMyDeviceResponse(rsp)
+}
+
+// ListKeptObjectsWithBodyWithResponse Which of the caller's offline copies it may still keep.
+//
+// One route for every kind of object and every service. The body
+// lists blob ids the device keeps offline (`ObjectRef.blob_id`); the
+// answer lists those it may still keep: the object is committed and
+// not damaged, and the caller still holds the download right on its
+// library. The app drops the rest, with their keys. An id that is
+// unknown, retired, replaced or in a library the caller cannot see
+// is simply absent, so the answer says nothing about anyone else's
+// objects.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /objects/kept (the `ListKeptObjects` operationId).
+func (c *ClientWithResponses) ListKeptObjectsWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ListKeptObjectsResponse, error) {
+	rsp, err := c.ListKeptObjectsWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListKeptObjectsResponse(rsp)
+}
+
+// ListKeptObjectsWithResponse Which of the caller's offline copies it may still keep.
+//
+// One route for every kind of object and every service. The body
+// lists blob ids the device keeps offline (`ObjectRef.blob_id`); the
+// answer lists those it may still keep: the object is committed and
+// not damaged, and the caller still holds the download right on its
+// library. The app drops the rest, with their keys. An id that is
+// unknown, retired, replaced or in a library the caller cannot see
+// is simply absent, so the answer says nothing about anyone else's
+// objects.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /objects/kept (the `ListKeptObjects` operationId).
+func (c *ClientWithResponses) ListKeptObjectsWithResponse(ctx context.Context, body ListKeptObjectsJSONRequestBody, reqEditors ...RequestEditorFn) (*ListKeptObjectsResponse, error) {
+	rsp, err := c.ListKeptObjects(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListKeptObjectsResponse(rsp)
 }
 
 // CreateSearchPassWithBodyWithResponse A search pass for searching a service on the edge.
@@ -10421,6 +10697,53 @@ func ParseDeleteMyDeviceResponse(rsp *http.Response) (*DeleteMyDeviceResponse, e
 	return response, nil
 }
 
+// ParseListKeptObjectsResponse parses an HTTP response from a ListKeptObjectsWithResponse call
+func ParseListKeptObjectsResponse(rsp *http.Response) (*ListKeptObjectsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListKeptObjectsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest KeptObjects
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest NotImplemented
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseCreateSearchPassResponse parses an HTTP response from a CreateSearchPassWithResponse call
 func ParseCreateSearchPassResponse(rsp *http.Response) (*CreateSearchPassResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -10676,6 +10999,9 @@ type ServerInterface interface {
 	// DeleteMyDevice Remove one of the user's devices and end its session.
 	// (DELETE /me/devices/{device_id})
 	DeleteMyDevice(w http.ResponseWriter, r *http.Request, deviceID DeviceIDPath)
+	// ListKeptObjects Which of the caller's offline copies it may still keep.
+	// (POST /objects/kept)
+	ListKeptObjects(w http.ResponseWriter, r *http.Request)
 	// CreateSearchPass A search pass for searching a service on the edge.
 	// (POST /search-passes)
 	CreateSearchPass(w http.ResponseWriter, r *http.Request)
@@ -11636,6 +11962,26 @@ func (siw *ServerInterfaceWrapper) DeleteMyDevice(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// ListKeptObjects operation middleware
+func (siw *ServerInterfaceWrapper) ListKeptObjects(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListKeptObjects(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // CreateSearchPass operation middleware
 func (siw *ServerInterfaceWrapper) CreateSearchPass(w http.ResponseWriter, r *http.Request) {
 
@@ -11835,6 +12181,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/me/devices/{device_id}", wrapper.DeleteMyDevice)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/setup/claim", wrapper.ClaimSetup)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/search-passes", wrapper.CreateSearchPass)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/objects/kept", wrapper.ListKeptObjects)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/admin/edges", wrapper.ListEdges)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/admin/edges", wrapper.CreateEdge)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/admin/edges/{edge_id}", wrapper.DeleteEdge)
@@ -14513,6 +14860,76 @@ func (response DeleteMyDevice404ApplicationProblemPlusJSONResponse) VisitDeleteM
 	return err
 }
 
+type ListKeptObjectsRequestObject struct {
+	Body *ListKeptObjectsJSONRequestBody
+}
+
+type ListKeptObjectsResponseObject interface {
+	VisitListKeptObjectsResponse(w http.ResponseWriter) error
+}
+
+type ListKeptObjects200JSONResponse KeptObjects
+
+func (response ListKeptObjects200JSONResponse) VisitListKeptObjectsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListKeptObjects400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ListKeptObjects400ApplicationProblemPlusJSONResponse) VisitListKeptObjectsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListKeptObjects401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListKeptObjects401ApplicationProblemPlusJSONResponse) VisitListKeptObjectsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListKeptObjects501ApplicationProblemPlusJSONResponse struct {
+	NotImplementedApplicationProblemPlusJSONResponse
+}
+
+func (response ListKeptObjects501ApplicationProblemPlusJSONResponse) VisitListKeptObjectsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotImplementedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(501)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateSearchPassRequestObject struct {
 	Body *CreateSearchPassJSONRequestBody
 }
@@ -14830,6 +15247,9 @@ type StrictServerInterface interface {
 	// DeleteMyDevice Remove one of the user's devices and end its session.
 	// (DELETE /me/devices/{device_id})
 	DeleteMyDevice(ctx context.Context, request DeleteMyDeviceRequestObject) (DeleteMyDeviceResponseObject, error)
+	// ListKeptObjects Which of the caller's offline copies it may still keep.
+	// (POST /objects/kept)
+	ListKeptObjects(ctx context.Context, request ListKeptObjectsRequestObject) (ListKeptObjectsResponseObject, error)
 	// CreateSearchPass A search pass for searching a service on the edge.
 	// (POST /search-passes)
 	CreateSearchPass(ctx context.Context, request CreateSearchPassRequestObject) (CreateSearchPassResponseObject, error)
@@ -15815,6 +16235,37 @@ func (sh *strictHandler) DeleteMyDevice(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DeleteMyDeviceResponseObject); ok {
 		if err := validResponse.VisitDeleteMyDeviceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListKeptObjects operation middleware
+func (sh *strictHandler) ListKeptObjects(w http.ResponseWriter, r *http.Request) {
+	var request ListKeptObjectsRequestObject
+
+	var body ListKeptObjectsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListKeptObjects(ctx, request.(ListKeptObjectsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListKeptObjects")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListKeptObjectsResponseObject); ok {
+		if err := validResponse.VisitListKeptObjectsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

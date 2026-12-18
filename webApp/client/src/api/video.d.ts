@@ -387,6 +387,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/artwork/objects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stored objects for up to 200 images.
+         * @description Resolves artwork ids and sizes (`ArtworkRef.id`) to stored objects
+         *     (`kind: artwork`), beside `getArtwork`. An image the caller cannot
+         *     see, or that does not exist, is simply absent from the answer.
+         *     Sent with `Cache-Control: no-store` (the answer carries keys).
+         */
+        post: operations["resolveArtworkObjects"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/playback/sessions": {
         parameters: {
             query?: never;
@@ -415,6 +438,10 @@ export interface paths {
          *     if that takes more than about 10 seconds the answer is 503
          *     `preparing` with `Retry-After`, and the client repeats the same
          *     request after that many seconds (the work carries on meanwhile).
+         *
+         *     A direct session's `delivery` and subtitle `object`s carry content
+         *     keys, so this answer, `getPlaySession`'s and `listPlaySessions`'
+         *     are sent with `Cache-Control: no-store`.
          */
         post: operations["createPlaySession"];
         delete?: never;
@@ -992,6 +1019,132 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * @description The kind of a stored object. The device reader builds the object's
+         *     decryption context from `blob_id` and `kind`: the object does not
+         *     record its kind.
+         * @enum {string}
+         */
+        ObjectKind: "original" | "artwork" | "subtitle" | "sidecar" | "rendition" | "podcast";
+        /**
+         * @description A stored object: its ciphertext at `url` (`getObject`: ranges, a
+         *     strong ETag, no token) and the key that decrypts it on the device.
+         *     The `key` travels only inside TLS that ends at the core (through
+         *     the edge such a request is passed through unread), and only in
+         *     answers marked `Cache-Control: no-store`; keep it out of logs and
+         *     shared caches. A reference meant for offline use is given only to a
+         *     caller with the `download` right; the app then keeps the key in
+         *     the keychain, for this device only.
+         */
+        ObjectRef: {
+            /**
+             * @description Absolute ticket URL, `/o/v1/{ticket}` on the core's own name or
+             *     on an edge's objects name. Opaque and short-lived: ask again
+             *     for a new one.
+             */
+            url: string;
+            /**
+             * @description The object's 32-byte content key, base64url without padding.
+             *     Sent only inside TLS that ends at the core, in an answer marked
+             *     `Cache-Control: no-store`; never logged, never in a URL. A
+             *     member of its own so a later release format can replace it.
+             */
+            key: string;
+            /**
+             * Format: int64
+             * @description Plaintext bytes.
+             */
+            size: number;
+            /**
+             * Format: uuid
+             * @description The object's id, for app caches and the decryption context.
+             */
+            blob_id: string;
+            kind: components["schemas"]["ObjectKind"];
+            /**
+             * Format: int64
+             * @description Unix ms: the earliest expiry of a share behind this right;
+             *     absent when there is none. An offline copy drops its key then.
+             */
+            expires_at?: number;
+        };
+        /**
+         * @description A native original's plaintext, streamed by the core from the
+         *     verified source file (`getCoreStream`). Only for playback in the
+         *     foreground, only on the core's own name and inside TLS that ends
+         *     at the core: never through an edge, never redirected, never cached
+         *     (`Cache-Control: no-store`), and never answered as a fallback for a
+         *     client that did not list `core_stream`.
+         */
+        CoreStream: {
+            /**
+             * @description Absolute URL on the core's own name,
+             *     `/core/v1/streams/{ticket}`. Opaque and short-lived; the ticket
+             *     in it is the credential.
+             */
+            url: string;
+            /** @description Opaque id of the source version; it changes when the file changes. */
+            version: string;
+            /**
+             * Format: int64
+             * @description Plaintext bytes.
+             */
+            size: number;
+            /** @description The strong ETag the URL answers with, quotes included. */
+            etag: string;
+        };
+        /**
+         * @description How an original is delivered: `object`, a stored object
+         *     (`ObjectRef`); `core_stream`, a native original streamed by the
+         *     core (`CoreStream`). A client lists the kinds it can play in the
+         *     `MediaVault-Deliveries` request header.
+         * @enum {string}
+         */
+        MediaDeliveryKind: "object" | "core_stream";
+        /**
+         * @description Where to read an original. `kind` says which one member is present:
+         *     `object` when it is `object`, `core_stream` when it is
+         *     `core_stream`. The server decides, from the item and the request;
+         *     it never answers a kind the client did not list in
+         *     `MediaVault-Deliveries` and never falls back to another one.
+         *     Artwork, subtitles and encodes are plain `ObjectRef`s.
+         */
+        MediaDelivery: {
+            kind: components["schemas"]["MediaDeliveryKind"];
+            object?: components["schemas"]["ObjectRef"];
+            core_stream?: components["schemas"]["CoreStream"];
+        };
+        /**
+         * @description `preparing`: the core is making the encrypted copy; `ready`: it is
+         *     made, ask for the item again; `failed`: see `code`.
+         * @enum {string}
+         */
+        PublicationState: "preparing" | "ready" | "failed";
+        /**
+         * @description An encrypted copy of a native original, made only where one is
+         *     required: for an offline download, or for an item placed on the
+         *     edge and asked for through it; playing never starts one. The body
+         *     of a 202 (`publication_preparing`, with `Retry-After` and
+         *     `Location: /core/v1/publications/{id}`) and the answer of the core
+         *     API's `getPublication`.
+         */
+        PublicationStatus: {
+            /** Format: uuid */
+            id: string;
+            state: components["schemas"]["PublicationState"];
+            /**
+             * Format: int64
+             * @description Present while `preparing`; how long to wait before asking again.
+             */
+            retry_after_ms?: number;
+            /**
+             * @description Present when `failed`: a stable machine code,
+             *     `source_unavailable`, `source_changed`,
+             *     `publication_limit_reached`, `integrity_failed` or
+             *     `publish_failed`.
+             */
+            code?: string;
+        };
         /** @description An RFC 9457 problem. Switch on `code`, not on `title`. */
         Problem: {
             /**
@@ -1058,6 +1211,8 @@ export interface components {
              *       available for this file or client (`detail` says why).
              *     - 429 `rate_limited`: see `Retry-After`.
              *     - 500 `internal_error`: see `request_id` in the server log.
+             *     - 501 `not_implemented`: the operation is specified but not
+             *       built yet.
              *     - 503 `issuer_unavailable`: the OIDC issuer cannot be reached;
              *       `worker_unavailable`: the media worker is needed and cannot be
              *       reached; `preparing`: the server is preparing what the request
@@ -1593,6 +1748,23 @@ export interface components {
             items: components["schemas"]["ItemSummary"][];
             people: components["schemas"]["Person"][];
         };
+        ArtworkObjectsRequest: {
+            images: components["schemas"]["ArtworkImage"][];
+        };
+        ArtworkImage: {
+            /** Format: uuid */
+            id: string;
+            size: components["schemas"]["ArtworkSize"];
+        };
+        ArtworkObjects: {
+            images: components["schemas"]["ArtworkObject"][];
+        };
+        ArtworkObject: {
+            /** Format: uuid */
+            id: string;
+            size: components["schemas"]["ArtworkSize"];
+            object: components["schemas"]["ObjectRef"];
+        };
         /** @enum {string} */
         ArtworkSize: "small" | "medium" | "large";
         ServerStatus: {
@@ -2123,7 +2295,10 @@ export interface components {
          * @description The video stream as delivered. For transcoded video, `codec`,
          *     `width`, `height`, `bit_rate` and `frame_rate` describe the highest
          *     variant, and `variants` lists them all. In a download, an encoded
-         *     level is `transcode` with one variant, `v0`.
+         *     level is `transcode` with one variant, `v0`. `delivery` here says
+         *     how the video stream is encoded (`copy` or `transcode`);
+         *     `PlaySession.delivery` is another thing: where the original file's
+         *     bytes are read.
          */
         PlaybackVideo: {
             codec: components["schemas"]["VideoCodec"];
@@ -2216,6 +2391,12 @@ export interface components {
          * @enum {string}
          */
         SubtitleFormat: "srt" | "ass" | "ssa" | "vtt" | "mov_text" | "pgs" | "dvd" | "dvb" | "other";
+        /**
+         * @description In a live direct session a deliverable track also carries `object`,
+         *     its WebVTT as a stored object (`kind: subtitle`) beside `url`, and
+         *     an image track carries `objects` beside `image_url`. HLS sessions
+         *     and download grants keep only the signed URLs.
+         */
         PlaybackSubtitleTrack: {
             /**
              * @description `e<stream index>` for an embedded subtitle, `x<subtitle id>` for
@@ -2280,6 +2461,16 @@ export interface components {
              *     `image_url`.
              */
             image_index_url?: string;
+            object?: components["schemas"]["ObjectRef"];
+            /**
+             * @description In a live direct session only, an image track's stored objects
+             *     (`kind: subtitle`) beside `image_url`: one for PGS (the
+             *     `.sup`), two for VobSub (the `.sub`, then the `.idx`), with the
+             *     same contents as the signed URLs. Absent in HLS sessions and
+             *     download grants, which keep the signed URLs. The keys are why
+             *     the answer is `Cache-Control: no-store`.
+             */
+            objects?: components["schemas"]["ObjectRef"][];
         };
         Chapter: {
             /**
@@ -2294,6 +2485,12 @@ export interface components {
          * @description A play session. `url` is a path to append to the server base URL
          *     (never with a scheme or host): the direct-play file or the HLS
          *     multivariant playlist. See "Playback" in the API description.
+         *
+         *     A live `direct` session also carries `delivery`: where to read the
+         *     original file itself, beside `url` (absent for `hls` and once the
+         *     session has ended). It is not `video.delivery`, which says whether
+         *     the video stream is copied or transcoded. Its key is why the
+         *     answer is `Cache-Control: no-store`.
          */
         PlaySession: {
             /** Format: uuid */
@@ -2326,6 +2523,7 @@ export interface components {
              * @example /api/v1/play/7f8e.../AAAAAGZ.../hls/master.m3u8
              */
             url?: string;
+            delivery?: components["schemas"]["MediaDelivery"];
             /**
              * Format: int64
              * @description When the signed URLs stop working (unix ms, server clock):
@@ -2921,6 +3119,18 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
+        /**
+         * @description The operation is specified but not built yet (`not_implemented`);
+         *     it is answered only to a caller who passed the access check.
+         */
+        NotImplemented: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
         /** @description Rate limited. */
         TooManyRequests: {
             headers: {
@@ -2950,6 +3160,12 @@ export interface components {
         PlaySessionIdPath: string;
         PasskeyIdPath: string;
         DownloadIdPath: string;
+        /**
+         * @description The deliveries this client can play, comma-separated
+         *     (`object, core_stream`). Absent means `object` only. An unknown
+         *     value is 400 `invalid_request`. Browsers never send it.
+         */
+        Deliveries: components["schemas"]["MediaDeliveryKind"][];
     };
     requestBodies: never;
     headers: never;
@@ -3522,6 +3738,33 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    resolveArtworkObjects: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArtworkObjectsRequest"];
+            };
+        };
+        responses: {
+            /** @description The images found, in request order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtworkObjects"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            501: components["responses"]["NotImplemented"];
         };
     };
     listPlaySessions: {
