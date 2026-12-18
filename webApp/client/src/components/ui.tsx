@@ -115,6 +115,7 @@ const messages: Record<string, string> = {
   rate_limited: 'Too many requests. Wait a moment.',
   request_limit: 'Too many requests. Wait a minute.',
   worker_unavailable: 'The media worker cannot be reached.',
+  preparing: 'Search is still getting ready. Try again in a moment.',
 };
 
 export function describe(code: string): string {
