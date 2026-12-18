@@ -348,7 +348,7 @@ func (p Policy) Validate() error {
 	targets := map[target]bool{}
 	for i, pl := range placements {
 		f := fmt.Sprintf("placements[%d].", i)
-		if !validUUID(pl.ID) {
+		if !ValidUUID(pl.ID) {
 			bad(f+"id", "must be a lower-case UUID")
 		} else if ids[pl.ID] {
 			bad(f+"id", "repeats another placement's id")
@@ -360,7 +360,7 @@ func (p Policy) Validate() error {
 		if !oneOf(pl.Scope, ScopeLibrary, ScopeCollection, ScopeItem) {
 			bad(f+"scope", "must be library, collection or item")
 		}
-		if !validUUID(pl.RefID) {
+		if !ValidUUID(pl.RefID) {
 			bad(f+"ref_id", "must be a lower-case UUID")
 		}
 		if !oneOf(pl.Tier, TierCold, TierHot) {
@@ -379,11 +379,4 @@ func (p Policy) Validate() error {
 		return &ValidationError{Problems: l}
 	}
 	return nil
-}
-
-// validUUID accepts a UUID in its canonical lower-case form, the only form
-// ids take on the wire.
-func validUUID(s string) bool {
-	_, ok := parseUUID(s)
-	return ok
 }
