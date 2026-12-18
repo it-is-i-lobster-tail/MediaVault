@@ -23,14 +23,29 @@ the apps with CryptoKit is proposed, not approved.
 
 ## Logs
 
-Every request is logged with the client's User-Agent, the TLS version and
-cipher and the agreed group (`group=X25519MLKEM768`). Every refused
-handshake is one `tls_refused` line with the reason and what the client
-offered, as hex TLS code points with GREASE left out: `versions`,
-`ciphers` (`1302` is TLS_AES_256_GCM_SHA384), `groups` (`11EC` is
-X25519MLKEM768, `001D` X25519, `0017` P-256) and `sigalgs`, plus the SNI.
-A stock client that cannot meet the profile shows up there, which is what
-deciding on a hybrid fallback would rest on.
+JSON lines on standard output, one per request (`"msg":"http_request"`)
+and one per refused handshake (`"msg":"tls_refused"`). There is no
+request line: play and download URLs carry their tokens in the path and
+the sign-in callback its code in the query, so no path, query, cookie,
+`Authorization` or User-Agent is logged. A request line has `time`,
+`service`, `msg`, `request_id`, `client_ip`, `method`, `prefix` (one of
+`/api/v1`, `/core/v1`, `/v1`, `/o/v1`, `/admin`, else `other`), `status`,
+`bytes`, the timings `duration_ms`, `request_ms`, `queue_ms`,
+`connect_ms` and `response_ms`, HAProxy's `termination` state, and
+`tls_version`, `cipher`, `group` and `sni`.
+
+Every request goes on with an `X-Request-Id` of 24 lower-case hex
+characters, the server's own format, and the same id is the line's
+`request_id`. A client's `X-Request-Id` in that format is kept; anything
+else is replaced and never logged.
+
+A refused handshake's line has the reason (`err`, `ssl_err`) and what
+the client offered, as hex TLS code points with GREASE left out:
+`versions`, `ciphers` (`1302` is TLS_AES_256_GCM_SHA384), `groups`
+(`11EC` is X25519MLKEM768, `001D` X25519, `0017` P-256) and `sigalgs`,
+plus `client_ip` and `sni` (empty when the cipher suites or version
+already failed). A stock client that cannot meet the profile shows up
+there, which is what deciding on a hybrid fallback would rest on.
 
 ## Behind it
 
@@ -54,4 +69,7 @@ core/frontdoor/test.sh
 Needs Docker. It builds the image, starts it in front of a stub backend
 and checks the accepted session (TLS 1.3, TLS_AES_256_GCM_SHA384,
 X25519MLKEM768), the refusals (AES-128 only, classical X25519 only,
-TLS 1.2) and that a forged `X-Forwarded-For` never reaches the backend.
+TLS 1.2), that a forged `X-Forwarded-For` never reaches the backend,
+the request ids, and that the log is JSON lines with no path, query,
+token, cookie or header in them (also checked on the configuration's
+log formats, against an allowlist).
