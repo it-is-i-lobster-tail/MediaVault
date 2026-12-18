@@ -2,7 +2,6 @@ package edge
 
 import (
 	"crypto/subtle"
-	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"time"
@@ -85,8 +84,6 @@ func serviceOf(c byte) (Service, bool) {
 	return "", false
 }
 
-var b64 = base64.RawURLEncoding.Strict()
-
 // audienceID is the 16 bytes both MACs bind as the audience: the edge's
 // id, or zeros for the core. It is not sent; each verifier supplies it.
 func audienceID(edge string) ([16]byte, bool) {
@@ -136,11 +133,12 @@ func EncodeTicket(t Ticket, edgeMACKey, coreMACKey Key, now time.Time) (string, 
 // parseTicket checks the shape and reads the content; the MACs are not
 // checked yet.
 func parseTicket(s string) (b [TicketLen]byte, t Ticket, ok bool) {
-	if len(s) != TicketTextLen {
+	raw, ok := decodeB64(s, TicketLen, TicketLen)
+	if !ok {
 		return b, t, false
 	}
-	n, err := b64.Decode(b[:], []byte(s))
-	if err != nil || n != TicketLen || b[0] != ticketVersion {
+	b = [TicketLen]byte(raw)
+	if b[0] != ticketVersion {
 		return b, t, false
 	}
 	svc, okS := serviceOf(b[1] &^ audienceEdge)

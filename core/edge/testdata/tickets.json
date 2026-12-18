@@ -288,6 +288,54 @@
       "valid": false
     },
     {
+      "name": "line feed for the last character",
+      "ticket": "AYE-fJobXS9KbosMnR4vOktcnIt6bV5PQyGP7cuph2VDIQAAAaJlwuCAAAAAAAAAACrs7QltznAOz5ydhWVlmXz1l33dFHN1dKpy6yFwMTmgJ\n",
+      "check": {
+        "by": "edge",
+        "edge_id": "6f1d2c3b-4a59-4e8f-9d7c-0b1a2c3d4e5f",
+        "edge_key": "edge",
+        "now_ms": 1797000000000,
+        "access_revision": 42
+      },
+      "valid": false
+    },
+    {
+      "name": "line feed inside",
+      "ticket": "AYE-fJobXS9KbosMnR4vOktcnIt6bV5PQyGP7cuph2VDIQAAAa\nJlwuCAAAAAAAAAACrs7QltznAOz5ydhWVlmXz1l33dFHN1dKpy6yFwMTmgJQ",
+      "check": {
+        "by": "edge",
+        "edge_id": "6f1d2c3b-4a59-4e8f-9d7c-0b1a2c3d4e5f",
+        "edge_key": "edge",
+        "now_ms": 1797000000000,
+        "access_revision": 42
+      },
+      "valid": false
+    },
+    {
+      "name": "carriage return and line feed after",
+      "ticket": "AYE-fJobXS9KbosMnR4vOktcnIt6bV5PQyGP7cuph2VDIQAAAaJlwuCAAAAAAAAAACrs7QltznAOz5ydhWVlmXz1l33dFHN1dKpy6yFwMTmgJQ\r\n",
+      "check": {
+        "by": "core",
+        "edge_id": "6f1d2c3b-4a59-4e8f-9d7c-0b1a2c3d4e5f",
+        "edge_key": "edge",
+        "now_ms": 1797000000000,
+        "access_revision": 42
+      },
+      "valid": false
+    },
+    {
+      "name": "only line feeds",
+      "ticket": "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n",
+      "check": {
+        "by": "edge",
+        "edge_id": "6f1d2c3b-4a59-4e8f-9d7c-0b1a2c3d4e5f",
+        "edge_key": "edge",
+        "now_ms": 1797000000000,
+        "access_revision": 42
+      },
+      "valid": false
+    },
+    {
       "name": "changed version, checked by the edge",
       "ticket": "AIE-fJobXS9KbosMnR4vOktcnIt6bV5PQyGP7cuph2VDIQAAAaJlwuCAAAAAAAAAACrs7QltznAOz5ydhWVlmXz1l33dFHN1dKpy6yFwMTmgJQ",
       "check": {

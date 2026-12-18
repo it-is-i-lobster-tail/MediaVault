@@ -104,6 +104,10 @@ func ticketVectors(t *testing.T) TicketVectors {
 		{Name: "padded", Ticket: edgeT + "==", Check: byEdge},
 		{Name: "standard base64 alphabet", Ticket: strings.NewReplacer("-", "+", "_", "/").Replace(edgeT[:100]) + "+/+/+/+/+/", Check: byEdge},
 		{Name: "empty", Ticket: "", Check: byEdge},
+		{Name: "line feed for the last character", Ticket: edgeT[:TicketTextLen-1] + "\n", Check: byEdge},
+		{Name: "line feed inside", Ticket: edgeT[:50] + "\n" + edgeT[50:], Check: byEdge},
+		{Name: "carriage return and line feed after", Ticket: edgeT + "\r\n", Check: byCoreForEdge},
+		{Name: "only line feeds", Ticket: strings.Repeat("\n", TicketTextLen), Check: byEdge},
 	}
 	for _, f := range []struct {
 		name string

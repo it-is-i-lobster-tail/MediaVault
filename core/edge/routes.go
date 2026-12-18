@@ -106,11 +106,8 @@ func indexedService(s string) Class {
 // route checks it anyway, and a ticket that names a service which is off
 // is refused before that work.
 func ticketClass(s string) Class {
-	if len(s) != TicketTextLen {
-		return ClassNone
-	}
-	b, err := b64.DecodeString(s)
-	if err != nil || b[0] != ticketVersion {
+	b, ok := decodeB64(s, TicketLen, TicketLen)
+	if !ok || b[0] != ticketVersion {
 		return ClassNone
 	}
 	if svc, ok := serviceOf(b[1] &^ audienceEdge); ok {

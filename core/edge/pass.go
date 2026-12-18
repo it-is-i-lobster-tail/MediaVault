@@ -146,11 +146,8 @@ func readIDs(b []byte, n int) ([]string, bool) {
 func VerifyPass(s string, edgeKey Key, edgeID string, service Service, accessRevision uint64, now time.Time) (Pass, error) {
 	aud, okE := parseUUID(edgeID)
 	wantSvc, okSv := serviceCode(service)
-	if len(s) > MaxPassTextLen || !okE || !okSv || !edgeKey.set {
-		return Pass{}, ErrInvalid
-	}
-	b, err := b64.DecodeString(s)
-	if err != nil || len(b) < passFixed || len(b) > MaxPassBytes {
+	b, okB := decodeB64(s, passFixed, MaxPassBytes)
+	if !okB || !okE || !okSv || !edgeKey.set {
 		return Pass{}, ErrInvalid
 	}
 	body := b[:len(b)-MACSize]
