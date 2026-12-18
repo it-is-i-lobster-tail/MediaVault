@@ -20,6 +20,39 @@ func (q *Queries) CountKeys(ctx context.Context, libraryID string) (int64, error
 	return count, err
 }
 
+const countKeysNotUnderRoot = `-- name: CountKeysNotUnderRoot :many
+SELECT root_key_id, COUNT(*) AS n FROM library_keys
+WHERE root_key_id <> ? GROUP BY root_key_id ORDER BY root_key_id
+`
+
+type CountKeysNotUnderRootRow struct {
+	RootKeyID string
+	N         int64
+}
+
+func (q *Queries) CountKeysNotUnderRoot(ctx context.Context, rootKeyID string) ([]CountKeysNotUnderRootRow, error) {
+	rows, err := q.db.QueryContext(ctx, countKeysNotUnderRoot, rootKeyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountKeysNotUnderRootRow{}
+	for rows.Next() {
+		var i CountKeysNotUnderRootRow
+		if err := rows.Scan(&i.RootKeyID, &i.N); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const currentKey = `-- name: CurrentKey :one
 SELECT generation, wrapped_kek FROM library_keys
 WHERE library_id = ? ORDER BY generation DESC LIMIT 1
@@ -83,6 +116,51 @@ func (q *Queries) InsertKey(ctx context.Context, arg InsertKeyParams) error {
 	return err
 }
 
+const keysNotUnderRoot = `-- name: KeysNotUnderRoot :many
+SELECT library_id, generation, wrapped_kek, root_key_id FROM library_keys
+WHERE root_key_id <> ? ORDER BY library_id, generation LIMIT ?
+`
+
+type KeysNotUnderRootParams struct {
+	RootKeyID string
+	Limit     int64
+}
+
+type KeysNotUnderRootRow struct {
+	LibraryID  string
+	Generation int64
+	WrappedKek []byte
+	RootKeyID  string
+}
+
+func (q *Queries) KeysNotUnderRoot(ctx context.Context, arg KeysNotUnderRootParams) ([]KeysNotUnderRootRow, error) {
+	rows, err := q.db.QueryContext(ctx, keysNotUnderRoot, arg.RootKeyID, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []KeysNotUnderRootRow{}
+	for rows.Next() {
+		var i KeysNotUnderRootRow
+		if err := rows.Scan(
+			&i.LibraryID,
+			&i.Generation,
+			&i.WrappedKek,
+			&i.RootKeyID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listKeys = `-- name: ListKeys :many
 SELECT library_id, generation, wrapped_kek, root_key_id FROM library_keys
 ORDER BY library_id, generation
@@ -121,4 +199,28 @@ func (q *Queries) ListKeys(ctx context.Context) ([]ListKeysRow, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const rewrapKey = `-- name: RewrapKey :exec
+UPDATE library_keys SET wrapped_kek = ?, root_key_id = ?
+WHERE library_id = ? AND generation = ? AND root_key_id = ?
+`
+
+type RewrapKeyParams struct {
+	WrappedKek  []byte
+	RootKeyID   string
+	LibraryID   string
+	Generation  int64
+	RootKeyID_2 string
+}
+
+func (q *Queries) RewrapKey(ctx context.Context, arg RewrapKeyParams) error {
+	_, err := q.db.ExecContext(ctx, rewrapKey,
+		arg.WrappedKek,
+		arg.RootKeyID,
+		arg.LibraryID,
+		arg.Generation,
+		arg.RootKeyID_2,
+	)
+	return err
 }

@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"strconv"
 	"sync"
 	"time"
@@ -29,6 +30,7 @@ const cacheSize = 256
 
 // Keys creates, stores and opens library KEKs.
 type Keys struct {
+	d     *sql.DB
 	q     *librarykeysdb.Queries
 	kr    *vault.Keyring
 	store objectstore.Store
@@ -45,7 +47,7 @@ type cacheKey struct {
 // New returns Keys over the database, the key file's keyring and the
 // object store.
 func New(d *sql.DB, kr *vault.Keyring, store objectstore.Store) *Keys {
-	return &Keys{q: librarykeysdb.New(d), kr: kr, store: store, cache: make(map[cacheKey]vault.Key)}
+	return &Keys{d: d, q: librarykeysdb.New(d), kr: kr, store: store, cache: make(map[cacheKey]vault.Key)}
 }
 
 // ErrNoKey is a library, or a generation of it, without a key row.
@@ -156,6 +158,143 @@ func (k *Keys) Sync(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// RotateRoot rewraps, under the key file's primary (first) root key,
+// every library KEK still wrapped under an older one, batch rows to a
+// short transaction (it takes the writer lock, so a running server only
+// waits), and writes each batch's k/ objects after its commit. The KEKs
+// themselves do not change, so nothing they protect is re-encrypted. It
+// then rewrites every k/ object that differs from its row, which repairs
+// a run stopped between a commit and its writes; running it again is
+// always safe. remaining counts the rows still under each older root id
+// (hex); it succeeds only when there are none, and only then may the old
+// root line leave the key file.
+func (k *Keys) RotateRoot(ctx context.Context, batch int) (remaining map[string]int, err error) {
+	if batch < 1 {
+		return nil, errors.New("librarykeys: rotation batch must be at least 1")
+	}
+	pid := k.kr.RootKeyID()
+	primary := hex.EncodeToString(pid[:])
+	for {
+		var done []librarykeysdb.KeysNotUnderRootRow
+		err := db.Tx(ctx, k.d, func(tx *sql.Tx) error {
+			done = done[:0]
+			q := k.q.WithTx(tx)
+			rows, err := q.KeysNotUnderRoot(ctx, librarykeysdb.KeysNotUnderRootParams{RootKeyID: primary, Limit: int64(batch)})
+			if err != nil {
+				return fmt.Errorf("librarykeys: read keys: %w", err)
+			}
+			for _, r := range rows {
+				wrapped, err := k.rewrap(r)
+				if err != nil {
+					return err
+				}
+				err = q.RewrapKey(ctx, librarykeysdb.RewrapKeyParams{
+					WrappedKek: wrapped, RootKeyID: primary,
+					LibraryID: r.LibraryID, Generation: r.Generation, RootKeyID_2: r.RootKeyID,
+				})
+				if err != nil {
+					return fmt.Errorf("librarykeys: store rewrapped key: %w", err)
+				}
+				r.WrappedKek = wrapped
+				done = append(done, r)
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range done {
+			if err := k.put(ctx, r.LibraryID, r.Generation, r.WrappedKek); err != nil {
+				return nil, err
+			}
+		}
+		if len(done) < batch {
+			break
+		}
+	}
+	if err := k.repairObjects(ctx); err != nil {
+		return nil, err
+	}
+	counts, err := k.q.CountKeysNotUnderRoot(ctx, primary)
+	if err != nil {
+		return nil, fmt.Errorf("librarykeys: count keys: %w", err)
+	}
+	remaining = make(map[string]int, len(counts))
+	for _, c := range counts {
+		remaining[c.RootKeyID] = int(c.N)
+	}
+	if len(remaining) > 0 {
+		// A server still running with the old key file wraps new
+		// libraries' keys under the old root.
+		return remaining, errors.New("librarykeys: library keys remain under older root keys; run the rotation again")
+	}
+	return remaining, nil
+}
+
+// rewrap opens a KEK under the root key named in its row and wraps it
+// again under the primary root key.
+func (k *Keys) rewrap(r librarykeysdb.KeysNotUnderRootRow) ([]byte, error) {
+	id, err := libraryID(r.LibraryID)
+	if err != nil {
+		return nil, err
+	}
+	root, err := hex.DecodeString(r.RootKeyID)
+	if err != nil || len(root) != 16 {
+		return nil, errors.New("librarykeys: malformed root key id")
+	}
+	if r.Generation < 1 || r.Generation > math.MaxUint32 {
+		return nil, errors.New("librarykeys: malformed generation")
+	}
+	kek, err := k.kr.UnwrapLibraryKey(r.WrappedKek, id, uint32(r.Generation), [16]byte(root))
+	if err != nil {
+		return nil, fmt.Errorf("librarykeys: unwrap key: %w", err)
+	}
+	defer kek.Zero()
+	wrapped, _, err := k.kr.WrapLibraryKey(kek, id, uint32(r.Generation))
+	if err != nil {
+		return nil, fmt.Errorf("librarykeys: wrap key: %w", err)
+	}
+	return wrapped[:], nil
+}
+
+// repairObjects rewrites every k/ object that is missing or differs from
+// its row.
+func (k *Keys) repairObjects(ctx context.Context) error {
+	rows, err := k.q.ListKeys(ctx)
+	if err != nil {
+		return fmt.Errorf("librarykeys: list keys: %w", err)
+	}
+	for _, r := range rows {
+		same, err := k.objectEquals(ctx, objectKey(r.LibraryID, r.Generation), r.WrappedKek)
+		if err != nil {
+			return err
+		}
+		if !same {
+			if err := k.put(ctx, r.LibraryID, r.Generation, r.WrappedKek); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (k *Keys) objectEquals(ctx context.Context, key string, want []byte) (bool, error) {
+	rc, err := k.store.Get(ctx, key, 0, -1)
+	if errors.Is(err, objectstore.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("librarykeys: read key object: %w", err)
+	}
+	defer rc.Close()
+	// One byte past a wrap is enough to see a longer object.
+	got, err := io.ReadAll(io.LimitReader(rc, int64(len(want))+1))
+	if err != nil {
+		return false, fmt.Errorf("librarykeys: read key object: %w", err)
+	}
+	return bytes.Equal(got, want), nil
 }
 
 // KEK returns the library's KEK of a generation, unwrapped: the caller's
