@@ -110,4 +110,21 @@ describe('keepSessionFresh', () => {
     for (const s of [log, warn, err]) expect(JSON.stringify(s.mock.calls)).not.toMatch(/SECRET/);
     vi.restoreAllMocks();
   });
+
+  it('a server lifetime under a minute does not make it refresh in a loop', async () => {
+    const m = mockApi({ 'POST /core/v1/auth/refresh': () => ({ body: { access_token: '', refresh_token: '', access_expires_at: Date.now() + 30_000, server_time: Date.now() } }) });
+    keep();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(refreshes(m)).toBe(1);
+    // Thirty seconds apart at the least.
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect(refreshes(m)).toBe(2);
+  });
+
+  it('a refresh answer without expiry fields leaves no timer', async () => {
+    const m = mockApi({ 'POST /core/v1/auth/refresh': { body: {} } });
+    keep();
+    await vi.advanceTimersByTimeAsync(60 * minute);
+    expect(refreshes(m)).toBe(1);
+  });
 });

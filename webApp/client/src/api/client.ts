@@ -59,8 +59,11 @@ function withSession(req: Request): Request {
 }
 
 let refreshing: Promise<boolean> | undefined;
-/** When the access token expires by this browser's clock; 0 when unknown. */
-let accessExpiresAt = 0;
+/**
+ * When the access token expires by this browser's clock: undefined until a
+ * refresh on this page says, null when the last one did not say usably.
+ */
+let accessExpiresAt: number | null | undefined;
 
 /** Rotates the tokens once, however many calls found theirs expired. */
 function refresh(): Promise<boolean> {
@@ -69,7 +72,8 @@ function refresh(): Promise<boolean> {
       if (!r.ok) return false;
       // The server's clock may differ from ours: keep only the lifetime.
       const t = (await r.json().catch(() => ({}))) as Partial<Core['TokenSet']>;
-      accessExpiresAt = t.access_expires_at && t.server_time ? Date.now() + t.access_expires_at - t.server_time : 0;
+      const lifetime = typeof t.access_expires_at === 'number' && typeof t.server_time === 'number' ? t.access_expires_at - t.server_time : NaN;
+      accessExpiresAt = lifetime > 0 ? Date.now() + lifetime : null;
       return true;
     })
     .catch(() => false)
@@ -91,24 +95,26 @@ export async function refreshSession(): Promise<boolean> {
 
 /** How long before the access token expires a playing element refreshes it. */
 const refreshAhead = 60_000;
+/** The least time between two refreshes a playing element makes. */
+const refreshFloor = 30_000;
 
 /**
  * Keeps the access cookie valid while a media element plays: nothing else
  * refreshes it while only the element fetches. Without a known expiry (the
- * page was loaded with a session) it refreshes at once to learn one.
- * Returns the function that stops it.
+ * page was loaded with a session) it refreshes at once to learn one; when
+ * the server gives none it can use, it stops and leaves the refresh on a
+ * 401 to do the work. Returns the function that stops it.
  */
 export function keepSessionFresh(): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
   const schedule = () => {
-    if (stopped) return;
-    const wait = accessExpiresAt ? Math.max(0, accessExpiresAt - refreshAhead - Date.now()) : 0;
-    timer = setTimeout(() => {
-      void refreshSession().then((ok) => ok && schedule());
-    }, wait);
+    if (stopped || !accessExpiresAt) return;
+    timer = setTimeout(run, Math.max(refreshFloor, accessExpiresAt - refreshAhead - Date.now()));
   };
-  schedule();
+  const run = () => void refreshSession().then((ok) => ok && schedule());
+  if (accessExpiresAt === undefined) timer = setTimeout(run, 0);
+  else schedule();
   return () => {
     stopped = true;
     clearTimeout(timer);
