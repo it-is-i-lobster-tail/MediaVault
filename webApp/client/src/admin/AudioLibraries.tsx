@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { api, unwrap, type Schemas } from '../api/client';
-import { Badge, Confirm, ErrorNote, Loading, Name, NotAvailable, Page, Section, Table } from '../components/ui';
+import { Badge, Confirm, ErrorNote, Loading, Name, NotAvailable, Page, ResourceTable, Section, Table } from '../components/ui';
 import { count, isoToUnix, relative } from '../format';
-import { useAction, useLoad } from '../hooks';
+import { useAction, useLoad, usePaged } from '../hooks';
 
 const countNames: Record<string, [string, string]> = {
   books: ['book', 'books'],
@@ -38,7 +38,11 @@ type Unmatched = Schemas['UnmatchedTrack'];
  */
 function UnmatchedTracks({ library }: { library: string }) {
   const [pick, setPick] = useState<{ track: Unmatched; candidate: Schemas['LinkCandidate'] }>();
-  const list = useLoad(async () => unwrap(await api.GET('/admin/libraries/{id}/unmatched', { params: { path: { id: library }, query: { limit: 50 } } })), [library]);
+  const list = usePaged(
+    async (cursor) => unwrap(await api.GET('/admin/libraries/{id}/unmatched', { params: { path: { id: library }, query: { ...(cursor ? { cursor } : {}), limit: 50 } } })),
+    (p) => p.tracks,
+    [library],
+  );
   const link = useAction(async (track: string, replaces: string) => {
     unwrap(await api.POST('/admin/libraries/{id}/links', { params: { path: { id: library } }, body: { track_id: track, replaces_track_id: replaces } }));
     setPick(undefined);
@@ -46,37 +50,33 @@ function UnmatchedTracks({ library }: { library: string }) {
   });
   return (
     <>
-      <ErrorNote error={list.error ?? link.error} onRetry={list.reload} />
-      {list.loading && !list.data && <Loading />}
-      {list.data && (
-        <Table caption={`Unmatched tracks in ${library}`} head={['New file', 'Length', 'May replace']} empty="Every track is matched.">
-          {list.data.tracks.map((t) => (
-            <tr key={t.track_id}>
-              <td>
-                <Name>{t.title || t.path}</Name>
-                <div className="muted small">
-                  <Name>{[t.artist, t.album].filter(Boolean).join(' · ') || t.path}</Name>
+      <ErrorNote error={link.error} />
+      <ResourceTable list={list} caption={`Unmatched tracks in ${library}`} head={['New file', 'Length', 'May replace']} empty="Every track is matched.">
+        {(t) => (
+          <tr key={t.track_id}>
+            <td>
+              <Name>{t.title || t.path}</Name>
+              <div className="muted small">
+                <Name>{[t.artist, t.album].filter(Boolean).join(' · ') || t.path}</Name>
+              </div>
+            </td>
+            <td className="num">{minutes(t.duration_ms)}</td>
+            <td>
+              {t.candidates.length === 0 && <span className="muted">no earlier track looks like it</span>}
+              {t.candidates.map((c) => (
+                <div key={c.track_id}>
+                  <button type="button" className="link" onClick={() => setPick({ track: t, candidate: c })}>
+                    <Name>{c.title}</Name>
+                  </button>{' '}
+                  <span className="muted small">
+                    {minutes(c.duration_ms)}, last seen {relative(isoToUnix(c.last_seen_at))}
+                  </span>
                 </div>
-              </td>
-              <td className="num">{minutes(t.duration_ms)}</td>
-              <td>
-                {t.candidates.length === 0 && <span className="muted">no earlier track looks like it</span>}
-                {t.candidates.map((c) => (
-                  <div key={c.track_id}>
-                    <button type="button" className="link" onClick={() => setPick({ track: t, candidate: c })}>
-                      <Name>{c.title}</Name>
-                    </button>{' '}
-                    <span className="muted small">
-                      {minutes(c.duration_ms)}, last seen {relative(isoToUnix(c.last_seen_at))}
-                    </span>
-                  </div>
-                ))}
-              </td>
-            </tr>
-          ))}
-        </Table>
-      )}
-      {list.data?.next_cursor && <p className="muted small">More tracks are waiting; they appear as these are linked.</p>}
+              ))}
+            </td>
+          </tr>
+        )}
+      </ResourceTable>
       {pick && (
         <Confirm title="Link these tracks?" confirmLabel="Link" danger={false} busy={link.busy} onConfirm={() => void link.run(pick.track.track_id, pick.candidate.track_id)} onCancel={() => setPick(undefined)}>
           <p>

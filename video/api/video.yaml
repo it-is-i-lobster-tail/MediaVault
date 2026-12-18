@@ -934,6 +934,36 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /artwork/objects:
+    post:
+      operationId: resolveArtworkObjects
+      tags: [artwork]
+      summary: Stored objects for up to 200 images.
+      description: |
+        Resolves artwork ids and sizes (`ArtworkRef.id`) to stored objects
+        (`kind: artwork`), beside `getArtwork`. An image the caller cannot
+        see, or that does not exist, is simply absent from the answer.
+        Sent with `Cache-Control: no-store` (the answer carries keys).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ArtworkObjectsRequest'
+      responses:
+        '200':
+          description: The images found, in request order.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtworkObjects'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+
   # ------------------------------------------------------------------ playback
   /playback/sessions:
     post:
@@ -953,6 +983,20 @@ paths:
         if that takes more than about 10 seconds the answer is 503
         `preparing` with `Retry-After`, and the client repeats the same
         request after that many seconds (the work carries on meanwhile).
+
+        A direct session's `delivery` and subtitle `object`s carry content
+        keys, so this answer, `getPlaySession`'s and `listPlaySessions`'
+        are sent with `Cache-Control: no-store`.
+
+        `delivery` follows the deliveries the client lists in
+        `MediaVault-Deliveries` (absent: `object` only). The server
+        decides and never falls back: an original that only a core stream
+        can deliver is 422 `delivery_not_accepted` for a client that did
+        not list `core_stream`, and 409 `delivery_unavailable_here` when
+        the request came through the edge, where nothing is streamed from
+        the core. Playing never starts a publication.
+      parameters:
+        - $ref: '#/components/parameters/Deliveries'
       requestBody:
         required: true
         content:
@@ -972,21 +1016,39 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            The original can be delivered only as a core stream and the
+            request came through the edge (`delivery_unavailable_here`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              examples:
+                edge:
+                  $ref: '#/components/examples/DeliveryUnavailableHere'
         '422':
           description: |
             The client cannot play this file: its video can be neither
             copied nor transcoded for the client (`playback_unsupported`),
             or `prefer: direct` was asked for a file that cannot be played
-            directly.
+            directly; or the original can be delivered only in a way the
+            client did not list in `MediaVault-Deliveries`
+            (`delivery_not_accepted`, `required` names it).
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+              examples:
+                object_only:
+                  $ref: '#/components/examples/DeliveryNotAccepted'
         '503':
           description: |
             The media worker is needed and cannot be reached
             (`worker_unavailable`), or the server is still preparing the
-            file (`preparing`); retry after `Retry-After` seconds.
+            file (`preparing`); retry after `Retry-After` seconds. A native
+            original whose source is not available now, or while native
+            reads are off, is `media_unavailable`.
           headers:
             Retry-After:
               description: Seconds to wait before repeating the request.
@@ -2093,6 +2155,22 @@ components:
         type: string
         format: uuid
 
+    Deliveries:
+      name: MediaVault-Deliveries
+      in: header
+      required: false
+      style: simple
+      explode: false
+      description: |
+        The deliveries this client can play, comma-separated
+        (`object,core_stream`; optional spaces around the commas are
+        accepted). Absent means `object` only. An unknown value is 400
+        `invalid_request`. Browsers never send it.
+      schema:
+        type: array
+        items:
+          $ref: '#/components/schemas/MediaDeliveryKind'
+
   responses:
     BadRequest:
       description: The request is malformed or a value is invalid.
@@ -2132,6 +2210,14 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+    NotImplemented:
+      description: |
+        The operation is specified but not built yet (`not_implemented`);
+        it is answered only to a caller who passed the access check.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
     TooManyRequests:
       description: Rate limited.
       headers:
@@ -2145,7 +2231,207 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
 
+  examples:
+    DeliveryVaultTrack:
+      summary: A vault track, or a native one with a committed publication
+      value:
+        kind: object
+        object:
+          url: https://home.example/o/v1/TICKET
+          key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          size: 9437184
+          blob_id: 6f0c9c1e-2b1d-4e8a-9a51-0d3f2c7b5e41
+          kind: original
+    DeliveryNativeTrack:
+      summary: A native track without a publication, asked for directly by a client that lists core_stream
+      value:
+        kind: core_stream
+        core_stream:
+          url: https://home.example/core/v1/streams/TICKET
+          version: 3c1f7a2e-5d84-4b0f-8e6a-1b2c3d4e5f60
+          size: 9437184
+          etag: '"sv-3c1f7a2e-5d84-4b0f-8e6a-1b2c3d4e5f60"'
+    DeliveryPodcastEpisode:
+      summary: A managed podcast episode
+      value:
+        kind: object
+        object:
+          url: https://home.example/o/v1/TICKET
+          key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          size: 31457280
+          blob_id: 0b7d4c2a-9e13-4f6b-8a20-5c1d2e3f4a5b
+          kind: podcast
+    DeliveryNotAccepted:
+      summary: An object-only client asks for a native track that has no publication
+      value:
+        type: about:blank
+        title: Delivery not accepted
+        status: 422
+        code: delivery_not_accepted
+        required: core_stream
+        request_id: 6f1c2a9e0b3d4c5e8a7f9b1d2c3e4f50
+    DeliveryUnavailableHere:
+      summary: A native track that has no publication, asked for through the edge
+      value:
+        type: about:blank
+        title: Delivery unavailable here
+        status: 409
+        code: delivery_unavailable_here
+        request_id: 6f1c2a9e0b3d4c5e8a7f9b1d2c3e4f50
+
   schemas:
+    # --------------------------------------------- delivery (shared text)
+    # ObjectKind to PublicationStatus, the Deliveries parameter and the
+    # Delivery* examples are the same text in core/api/core.yaml,
+    # video/api/video.yaml and shared/audiocore/api/audio.yaml (each spec is
+    # generated alone); core/api/shared_schemas_test.go fails on a copy that
+    # differs.
+    ObjectKind:
+      type: string
+      description: |
+        The kind of a stored object. The device reader builds the object's
+        decryption context from `blob_id` and `kind`: the object does not
+        record its kind.
+      enum: [original, artwork, subtitle, sidecar, rendition, podcast]
+
+    ObjectRef:
+      type: object
+      description: |
+        A stored object: its ciphertext at `url` (`getObject`: ranges, a
+        strong ETag, no token) and the key that decrypts it on the device.
+        The `key` travels only inside TLS that ends at the core (through
+        the edge such a request is passed through unread), and only in
+        answers marked `Cache-Control: no-store`; keep it out of logs and
+        shared caches. A reference meant for offline use is given only to a
+        caller with the `download` right; the app then keeps the key in
+        the keychain, for this device only.
+      required: [url, key, size, blob_id, kind]
+      properties:
+        url:
+          type: string
+          description: |
+            Absolute ticket URL, `/o/v1/{ticket}` on the core's own name or
+            on an edge's objects name. Opaque and short-lived: ask again
+            for a new one.
+        key:
+          type: string
+          minLength: 43
+          maxLength: 43
+          description: |
+            The object's 32-byte content key, base64url without padding.
+            Sent only inside TLS that ends at the core, in an answer marked
+            `Cache-Control: no-store`; never logged, never in a URL. A
+            member of its own so a later release format can replace it.
+        size:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Plaintext bytes.
+        blob_id:
+          type: string
+          format: uuid
+          description: The object's id, for app caches and the decryption context.
+        kind:
+          $ref: '#/components/schemas/ObjectKind'
+        expires_at:
+          type: integer
+          format: int64
+          description: |
+            Unix ms: the earliest expiry of a share behind this right;
+            absent when there is none. An offline copy drops its key then.
+
+    CoreStream:
+      type: object
+      description: |
+        A native original's plaintext, streamed by the core from the
+        verified source file (`getCoreStream`). Only for playback in the
+        foreground, only on the core's own name and inside TLS that ends
+        at the core: never through an edge, never redirected, never cached
+        (`Cache-Control: no-store`), and never answered as a fallback for a
+        client that did not list `core_stream`.
+      required: [url, version, size, etag]
+      properties:
+        url:
+          type: string
+          description: |
+            Absolute URL on the core's own name,
+            `/core/v1/streams/{ticket}`. Opaque and short-lived; the ticket
+            in it is the credential.
+        version:
+          type: string
+          description: Opaque id of the source version; it changes when the file changes.
+        size:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Plaintext bytes.
+        etag:
+          type: string
+          description: The strong ETag the URL answers with, quotes included.
+
+    MediaDeliveryKind:
+      type: string
+      description: |
+        How an original is delivered: `object`, a stored object
+        (`ObjectRef`); `core_stream`, a native original streamed by the
+        core (`CoreStream`). A client lists the kinds it can play in the
+        `MediaVault-Deliveries` request header.
+      enum: [object, core_stream]
+
+    MediaDelivery:
+      type: object
+      description: |
+        Where to read an original. `kind` says which one member is present:
+        `object` when it is `object`, `core_stream` when it is
+        `core_stream`. The server decides, from the item and the request;
+        it never answers a kind the client did not list in
+        `MediaVault-Deliveries` and never falls back to another one.
+        Artwork, subtitles and encodes are plain `ObjectRef`s.
+      required: [kind]
+      properties:
+        kind:
+          $ref: '#/components/schemas/MediaDeliveryKind'
+        object:
+          $ref: '#/components/schemas/ObjectRef'
+        core_stream:
+          $ref: '#/components/schemas/CoreStream'
+
+    PublicationState:
+      type: string
+      description: |
+        `preparing`: the core is making the encrypted copy; `ready`: it is
+        made, ask for the item again; `failed`: see `code`.
+      enum: [preparing, ready, failed]
+
+    PublicationStatus:
+      type: object
+      description: |
+        An encrypted copy of a native original, made only where one is
+        required: for an offline download, or for an item placed on the
+        edge and asked for through it; playing never starts one. The body
+        of a 202 (`publication_preparing`, with `Retry-After` and
+        `Location: /core/v1/publications/{id}`) and the answer of the core
+        API's `getPublication`.
+      required: [id, state]
+      properties:
+        id:
+          type: string
+          format: uuid
+        state:
+          $ref: '#/components/schemas/PublicationState'
+        retry_after_ms:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Present while `preparing`; how long to wait before asking again.
+        code:
+          type: string
+          description: |
+            Present when `failed`: a stable machine code,
+            `source_unavailable`, `source_changed`,
+            `publication_limit_reached`, `integrity_failed` or
+            `publish_failed`.
+
     # -------------------------------------------------------------- common
     Problem:
       type: object
@@ -2208,28 +2494,38 @@ components:
               user with an OIDC identity; `download_limit`: the device
               already holds the most live download grants the server
               allows; `download_ended`: the download grant has ended and
-              cannot be renewed.
+              cannot be renewed; `delivery_unavailable_here`: a native
+              original with no publication was asked for through the
+              edge, where it is never streamed.
             - 413 `body_too_large`: the request body is over 1 MiB.
             - 422 `playback_unsupported`: the file's video can be neither
               copied nor transcoded for the client, or direct play was
               demanded where it is not possible; `download_unsupported`: the
               client cannot take the video a download level would deliver;
               `download_level_unavailable`: the download level is not
-              available for this file or client (`detail` says why).
+              available for this file or client (`detail` says why);
+              `delivery_not_accepted`: the original can be delivered only
+              in a way the client did not list in `MediaVault-Deliveries`
+              (`required` names it).
             - 429 `rate_limited`: see `Retry-After`.
             - 500 `internal_error`: see `request_id` in the server log.
+            - 501 `not_implemented`: the operation is specified but not
+              built yet.
             - 503 `issuer_unavailable`: the OIDC issuer cannot be reached;
               `worker_unavailable`: the media worker is needed and cannot be
               reached; `preparing`: the server is preparing what the request
               needs (a keyframe index, subtitles), repeat it after
-              `Retry-After` seconds; `media_unavailable` (download
-              URLs only): the grant is live but its media file is not on
-              the server now (see `Download.source_missing`), resume
-              later; `unavailable`: the server is shutting down or the
+              `Retry-After` seconds; `media_unavailable`: on download
+              URLs, the grant is live but its media file is not on the
+              server now (see `Download.source_missing`), resume later;
+              on `createPlaySession`, a native original's source is not
+              available now or native reads are off; `unavailable`: the server is shutting down or the
               request timed out.
         request_id:
           type: string
           description: The request's id, also sent as `X-Request-Id`; quote it when reporting a problem.
+        required:
+          $ref: '#/components/schemas/MediaDeliveryKind'
 
     SortOrder:
       type: string
@@ -3086,6 +3382,48 @@ components:
             $ref: '#/components/schemas/Person'
 
     # -------------------------------------------------------------- artwork
+    ArtworkObjectsRequest:
+      type: object
+      required: [images]
+      properties:
+        images:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/ArtworkImage'
+
+    ArtworkImage:
+      type: object
+      required: [id, size]
+      properties:
+        id:
+          type: string
+          format: uuid
+        size:
+          $ref: '#/components/schemas/ArtworkSize'
+
+    ArtworkObjects:
+      type: object
+      required: [images]
+      properties:
+        images:
+          type: array
+          items:
+            $ref: '#/components/schemas/ArtworkObject'
+
+    ArtworkObject:
+      type: object
+      required: [id, size, object]
+      properties:
+        id:
+          type: string
+          format: uuid
+        size:
+          $ref: '#/components/schemas/ArtworkSize'
+        object:
+          $ref: '#/components/schemas/ObjectRef'
+
     ArtworkSize:
       type: string
       enum: [small, medium, large]
@@ -3896,7 +4234,10 @@ components:
         The video stream as delivered. For transcoded video, `codec`,
         `width`, `height`, `bit_rate` and `frame_rate` describe the highest
         variant, and `variants` lists them all. In a download, an encoded
-        level is `transcode` with one variant, `v0`.
+        level is `transcode` with one variant, `v0`. `delivery` here says
+        how the video stream is encoded (`copy` or `transcode`);
+        `PlaySession.delivery` is another thing: where the original file's
+        bytes are read.
       required: [codec, width, height, hdr, delivery, source_codec, source_width, source_height, variants]
       properties:
         codec:
@@ -4015,6 +4356,11 @@ components:
 
     PlaybackSubtitleTrack:
       type: object
+      description: |
+        In a live direct session a deliverable track also carries `object`,
+        its WebVTT as a stored object (`kind: subtitle`) beside `url`, and
+        an image track carries `objects` beside `image_url`. HLS sessions
+        and download grants keep only the signed URLs.
       required: [key, format, forced, sdh, default, external, deliverable, name]
       properties:
         key:
@@ -4087,6 +4433,19 @@ components:
             track it is made from the track's codec private data. Set with
             `image_url` for VobSub only; 503 `preparing` as for
             `image_url`.
+        object:
+          $ref: '#/components/schemas/ObjectRef'
+        objects:
+          type: array
+          description: |
+            In a live direct session only, an image track's stored objects
+            (`kind: subtitle`) beside `image_url`: one for PGS (the
+            `.sup`), two for VobSub (the `.sub`, then the `.idx`), with the
+            same contents as the signed URLs. Absent in HLS sessions and
+            download grants, which keep the signed URLs. The keys are why
+            the answer is `Cache-Control: no-store`.
+          items:
+            $ref: '#/components/schemas/ObjectRef'
 
     Chapter:
       type: object
@@ -4106,6 +4465,12 @@ components:
         A play session. `url` is a path to append to the server base URL
         (never with a scheme or host): the direct-play file or the HLS
         multivariant playlist. See "Playback" in the API description.
+
+        A live `direct` session also carries `delivery`: where to read the
+        original file itself, beside `url` (absent for `hls` and once the
+        session has ended). It is not `video.delivery`, which says whether
+        the video stream is copied or transcoded. Its key is why the
+        answer is `Cache-Control: no-store`.
       required: [id, item_id, media_file_id, device_id, mode, state, position_ms, created_at, duration_ms, resume_position_ms, part_index, part_count, part_offset_ms, video, audio_tracks, subtitle_tracks, chapters]
       properties:
         id:
@@ -4140,6 +4505,8 @@ components:
           type: string
           description: Absent once the session has ended.
           example: /api/v1/play/7f8e.../AAAAAGZ.../hls/master.m3u8
+        delivery:
+          $ref: '#/components/schemas/MediaDelivery'
         expires_at:
           type: integer
           format: int64

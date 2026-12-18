@@ -546,6 +546,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/objects/kept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Which of the caller's offline copies it may still keep.
+         * @description One route for every kind of object and every service. The body
+         *     lists blob ids the device keeps offline (`ObjectRef.blob_id`); the
+         *     answer lists those it may still keep: the object is committed and
+         *     not damaged, and the caller still holds the download right on its
+         *     library. The app drops the rest, with their keys. An id that is
+         *     unknown, retired, replaced or in a library the caller cannot see
+         *     is simply absent, so the answer says nothing about anyone else's
+         *     objects.
+         */
+        post: operations["listKeptObjects"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/publications/{publication_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The state of a publication of a native original.
+         * @description The `Location` of a 202 `publication_preparing`. Answered to a
+         *     caller who may see the item it publishes; anyone else, and an
+         *     unknown id, get 404 `not_found`. Once `ready`, the client repeats
+         *     the request that was answered 202.
+         */
+        get: operations["getPublication"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/streams/{ticket}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The plaintext of a native original, by ticket.
+         * @description The URL of a `CoreStream`, which already holds the whole URL. The
+         *     core reads the native file through its verified source reader and
+         *     streams its plaintext inside TLS that ends at the core, for
+         *     foreground playback only. Never answered through an edge, never
+         *     redirected, never cached: every answer is `Cache-Control:
+         *     no-store`. No header but `Range`, `If-Range` and `If-None-Match`
+         *     is read; no token is sent: the ticket names the source version,
+         *     the sign-in session, the access revision it was made under and an
+         *     expiry. Each request, before any byte or validator, checks the
+         *     ticket, the access revision, the session and that the version is
+         *     still current; a long answer checks them again while it streams
+         *     and ends when one fails. Every failure (malformed, forged or
+         *     expired ticket, an older revision, an ended session, a changed or
+         *     missing file, a request that came through the edge, native reads
+         *     switched off) is the same 404 with no body; the client resolves
+         *     the item again.
+         */
+        get: operations["getCoreStream"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/o/v1/{ticket}": {
         parameters: {
             query?: never;
@@ -774,6 +859,139 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * @description The kind of a stored object. The device reader builds the object's
+         *     decryption context from `blob_id` and `kind`: the object does not
+         *     record its kind.
+         * @enum {string}
+         */
+        ObjectKind: "original" | "artwork" | "subtitle" | "sidecar" | "rendition" | "podcast";
+        /**
+         * @description A stored object: its ciphertext at `url` (`getObject`: ranges, a
+         *     strong ETag, no token) and the key that decrypts it on the device.
+         *     The `key` travels only inside TLS that ends at the core (through
+         *     the edge such a request is passed through unread), and only in
+         *     answers marked `Cache-Control: no-store`; keep it out of logs and
+         *     shared caches. A reference meant for offline use is given only to a
+         *     caller with the `download` right; the app then keeps the key in
+         *     the keychain, for this device only.
+         */
+        ObjectRef: {
+            /**
+             * @description Absolute ticket URL, `/o/v1/{ticket}` on the core's own name or
+             *     on an edge's objects name. Opaque and short-lived: ask again
+             *     for a new one.
+             */
+            url: string;
+            /**
+             * @description The object's 32-byte content key, base64url without padding.
+             *     Sent only inside TLS that ends at the core, in an answer marked
+             *     `Cache-Control: no-store`; never logged, never in a URL. A
+             *     member of its own so a later release format can replace it.
+             */
+            key: string;
+            /**
+             * Format: int64
+             * @description Plaintext bytes.
+             */
+            size: number;
+            /**
+             * Format: uuid
+             * @description The object's id, for app caches and the decryption context.
+             */
+            blob_id: string;
+            kind: components["schemas"]["ObjectKind"];
+            /**
+             * Format: int64
+             * @description Unix ms: the earliest expiry of a share behind this right;
+             *     absent when there is none. An offline copy drops its key then.
+             */
+            expires_at?: number;
+        };
+        /**
+         * @description A native original's plaintext, streamed by the core from the
+         *     verified source file (`getCoreStream`). Only for playback in the
+         *     foreground, only on the core's own name and inside TLS that ends
+         *     at the core: never through an edge, never redirected, never cached
+         *     (`Cache-Control: no-store`), and never answered as a fallback for a
+         *     client that did not list `core_stream`.
+         */
+        CoreStream: {
+            /**
+             * @description Absolute URL on the core's own name,
+             *     `/core/v1/streams/{ticket}`. Opaque and short-lived; the ticket
+             *     in it is the credential.
+             */
+            url: string;
+            /** @description Opaque id of the source version; it changes when the file changes. */
+            version: string;
+            /**
+             * Format: int64
+             * @description Plaintext bytes.
+             */
+            size: number;
+            /** @description The strong ETag the URL answers with, quotes included. */
+            etag: string;
+        };
+        /**
+         * @description How an original is delivered: `object`, a stored object
+         *     (`ObjectRef`); `core_stream`, a native original streamed by the
+         *     core (`CoreStream`). A client lists the kinds it can play in the
+         *     `MediaVault-Deliveries` request header.
+         * @enum {string}
+         */
+        MediaDeliveryKind: "object" | "core_stream";
+        /**
+         * @description Where to read an original. `kind` says which one member is present:
+         *     `object` when it is `object`, `core_stream` when it is
+         *     `core_stream`. The server decides, from the item and the request;
+         *     it never answers a kind the client did not list in
+         *     `MediaVault-Deliveries` and never falls back to another one.
+         *     Artwork, subtitles and encodes are plain `ObjectRef`s.
+         */
+        MediaDelivery: {
+            kind: components["schemas"]["MediaDeliveryKind"];
+            object?: components["schemas"]["ObjectRef"];
+            core_stream?: components["schemas"]["CoreStream"];
+        };
+        /**
+         * @description `preparing`: the core is making the encrypted copy; `ready`: it is
+         *     made, ask for the item again; `failed`: see `code`.
+         * @enum {string}
+         */
+        PublicationState: "preparing" | "ready" | "failed";
+        /**
+         * @description An encrypted copy of a native original, made only where one is
+         *     required: for an offline download, or for an item placed on the
+         *     edge and asked for through it; playing never starts one. The body
+         *     of a 202 (`publication_preparing`, with `Retry-After` and
+         *     `Location: /core/v1/publications/{id}`) and the answer of the core
+         *     API's `getPublication`.
+         */
+        PublicationStatus: {
+            /** Format: uuid */
+            id: string;
+            state: components["schemas"]["PublicationState"];
+            /**
+             * Format: int64
+             * @description Present while `preparing`; how long to wait before asking again.
+             */
+            retry_after_ms?: number;
+            /**
+             * @description Present when `failed`: a stable machine code,
+             *     `source_unavailable`, `source_changed`,
+             *     `publication_limit_reached`, `integrity_failed` or
+             *     `publish_failed`.
+             */
+            code?: string;
+        };
+        KeptObjectsRequest: {
+            blob_ids: string[];
+        };
+        KeptObjects: {
+            /** @description The requested ids that may still be kept; the others are dropped. */
+            blob_ids: string[];
+        };
         /** @description An RFC 9457 problem. Switch on `code`, not on `title`. */
         Problem: {
             /**
@@ -818,7 +1036,12 @@ export interface components {
              *       expired or already decided; `service_unavailable_here`: the
              *       request belongs to a service that is off at the entry point
              *       it came through (any API route of any MediaVault API).
+             *     - 202 `publication_preparing` is not a problem: the answer is
+             *       a `PublicationStatus` with `Retry-After` and `Location`.
              *     - 409 `conflict`: the change clashes with current state;
+             *       `delivery_unavailable_here`: a native original with no
+             *       publication was asked for through the edge, where it is
+             *       never streamed (any MediaVault API);
              *       `admin_exists`: setup was already claimed;
              *       `passkey_limit`: the account already has 20 passkeys;
              *       `edge_limit`: an edge that is not revoked already exists
@@ -828,6 +1051,10 @@ export interface components {
              *     - 428 `revision_required`: a change that needs `If-Match` came
              *       without it.
              *     - 413 `body_too_large`: the request body is over 1 MiB.
+             *     - 422 `delivery_not_accepted`: the original can be delivered
+             *       only in a way the client did not list in
+             *       `MediaVault-Deliveries`; `required` names it (any MediaVault
+             *       API).
              *     - 429 `rate_limited`: see `Retry-After`.
              *     - 500 `internal_error`: see `request_id` in the server log.
              *     - 501 `not_implemented`: the operation is specified but not
@@ -840,6 +1067,7 @@ export interface components {
             code: string;
             /** @description The request's id, also sent as `X-Request-Id`; quote it when reporting a problem. */
             request_id?: string;
+            required?: components["schemas"]["MediaDeliveryKind"];
         };
         ServerInfo: {
             /** @description The server's display name. */
@@ -862,6 +1090,15 @@ export interface components {
              */
             services: components["schemas"]["ServiceName"][];
             search: components["schemas"]["ServerSearch"];
+            /**
+             * @description The services whose native originals this entry point can
+             *     stream from the core (`core_stream`): native reads are on, the
+             *     service has native libraries (music first), and the request did
+             *     not come through the edge. Through the edge it is always empty.
+             *     Absent means none. Apps use it to say "plays at home only"
+             *     before trying.
+             */
+            core_stream?: components["schemas"]["ServiceName"][];
         };
         /** @enum {string} */
         ServiceName: "video" | "music" | "audiobooks" | "podcasts" | "web";
@@ -1583,9 +1820,17 @@ export interface components {
         /** @description Page size. */
         Limit: number;
         DeviceIdPath: string;
+        PublicationIdPath: string;
         PasskeyIdPath: string;
         EdgeIdPath: string;
         EdgeServicePath: components["schemas"]["EdgeService"];
+        /**
+         * @description The deliveries this client can play, comma-separated
+         *     (`object,core_stream`; optional spaces around the commas are
+         *     accepted). Absent means `object` only. An unknown value is 400
+         *     `invalid_request`. Browsers never send it.
+         */
+        Deliveries: components["schemas"]["MediaDeliveryKind"][];
     };
     requestBodies: never;
     headers: never;
@@ -2352,6 +2597,117 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
             501: components["responses"]["NotImplemented"];
+        };
+    };
+    listKeptObjects: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KeptObjectsRequest"];
+            };
+        };
+        responses: {
+            /** @description The ids that may be kept, a subset of the request's. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeptObjects"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            501: components["responses"]["NotImplemented"];
+        };
+    };
+    getPublication: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                publication_id: components["parameters"]["PublicationIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The publication's state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicationStatus"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            501: components["responses"]["NotImplemented"];
+        };
+    };
+    getCoreStream: {
+        parameters: {
+            query?: never;
+            header?: {
+                Range?: string;
+                "If-Range"?: string;
+                "If-None-Match"?: string;
+            };
+            path: {
+                /** @description Opaque. Its format is in `core/edge`, under its own label; clients never parse it. */
+                ticket: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The whole file. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    "Accept-Ranges"?: string;
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description One range of the file. */
+            206: {
+                headers: {
+                    ETag?: string;
+                    "Accept-Ranges"?: string;
+                    "Cache-Control"?: string;
+                    "Content-Range"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description The ETag in `If-None-Match` is still current. */
+            304: {
+                headers: {
+                    ETag?: string;
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The uniform answer to every failure, with no body. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     getObject: {

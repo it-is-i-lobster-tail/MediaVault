@@ -54,6 +54,13 @@ info:
       (signed play, download and artwork routes, `getObject`) and the
       search route (`searchOnEdge`) answer such a request with their
       uniform 404, which never says why.
+    - Content keys and core streams. An `ObjectRef`'s `key` is sent only
+      inside TLS that ends at the core, in answers marked
+      `Cache-Control: no-store`. A `CoreStream` (`getCoreStream`) is
+      plaintext from the core's own name, inside TLS that ends at the
+      core, for a client that listed `core_stream` in
+      `MediaVault-Deliveries`: never through an edge, never as a
+      redirect, never as a fallback for a client that did not list it.
     - Operations tagged `edge` are not under `/core/v1`: their paths are
       relative to the origin of a base URL the server hands out (an
       object reference's `url`, `ServiceSearch.url`, `SearchPass.url`),
@@ -85,6 +92,11 @@ tags:
     description: First-admin setup.
   - name: search
     description: Search passes for searching on the edge.
+  - name: objects
+    description: |
+      Stored objects and their keys, for every service: which kept
+      offline copies may still be kept, the publications of native
+      originals, and the core's streams of native originals.
   - name: edge
     description: |
       Served on the edge's objects name, at the root of its origin, not
@@ -851,6 +863,159 @@ paths:
         '501':
           $ref: '#/components/responses/NotImplemented'
 
+  # ------------------------------------------------------------------ objects
+  /objects/kept:
+    post:
+      operationId: listKeptObjects
+      tags: [objects]
+      summary: Which of the caller's offline copies it may still keep.
+      description: |
+        One route for every kind of object and every service. The body
+        lists blob ids the device keeps offline (`ObjectRef.blob_id`); the
+        answer lists those it may still keep: the object is committed and
+        not damaged, and the caller still holds the download right on its
+        library. The app drops the rest, with their keys. An id that is
+        unknown, retired, replaced or in a library the caller cannot see
+        is simply absent, so the answer says nothing about anyone else's
+        objects.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KeptObjectsRequest'
+      responses:
+        '200':
+          description: The ids that may be kept, a subset of the request's.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeptObjects'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+
+  /publications/{publication_id}:
+    get:
+      operationId: getPublication
+      tags: [objects]
+      summary: The state of a publication of a native original.
+      description: |
+        The `Location` of a 202 `publication_preparing`. Answered to a
+        caller who may see the item it publishes; anyone else, and an
+        unknown id, get 404 `not_found`. Once `ready`, the client repeats
+        the request that was answered 202.
+      parameters:
+        - $ref: '#/components/parameters/PublicationIdPath'
+      responses:
+        '200':
+          description: The publication's state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicationStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+
+  /streams/{ticket}:
+    get:
+      operationId: getCoreStream
+      tags: [objects]
+      summary: The plaintext of a native original, by ticket.
+      description: |
+        The URL of a `CoreStream`, which already holds the whole URL. The
+        core reads the native file through its verified source reader and
+        streams its plaintext inside TLS that ends at the core, for
+        foreground playback only. Never answered through an edge, never
+        redirected, never cached: every answer is `Cache-Control:
+        no-store`. No header but `Range`, `If-Range` and `If-None-Match`
+        is read; no token is sent: the ticket names the source version,
+        the sign-in session, the access revision it was made under and an
+        expiry. Each request, before any byte or validator, checks the
+        ticket, the access revision, the session and that the version is
+        still current; a long answer checks them again while it streams
+        and ends when one fails. Every failure (malformed, forged or
+        expired ticket, an older revision, an ended session, a changed or
+        missing file, a request that came through the edge, native reads
+        switched off) is the same 404 with no body; the client resolves
+        the item again.
+      security: []
+      parameters:
+        - name: ticket
+          in: path
+          required: true
+          description: Opaque. Its format is in `core/edge`, under its own label; clients never parse it.
+          schema:
+            type: string
+        - name: Range
+          in: header
+          schema:
+            type: string
+        - name: If-Range
+          in: header
+          schema:
+            type: string
+        - name: If-None-Match
+          in: header
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The whole file.
+          headers:
+            ETag:
+              schema:
+                type: string
+            Accept-Ranges:
+              schema:
+                type: string
+            Cache-Control:
+              schema:
+                type: string
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '206':
+          description: One range of the file.
+          headers:
+            ETag:
+              schema:
+                type: string
+            Accept-Ranges:
+              schema:
+                type: string
+            Cache-Control:
+              schema:
+                type: string
+            Content-Range:
+              schema:
+                type: string
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '304':
+          description: The ETag in `If-None-Match` is still current.
+          headers:
+            ETag:
+              schema:
+                type: string
+            Cache-Control:
+              schema:
+                type: string
+        '404':
+          description: The uniform answer to every failure, with no body.
+
   # ------------------------------------------------------------------ edge
   /o/v1/{ticket}:
     get:
@@ -1324,6 +1489,13 @@ components:
       schema:
         type: string
         format: uuid
+    PublicationIdPath:
+      name: publication_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     PasskeyIdPath:
       name: passkey_id
       in: path
@@ -1344,6 +1516,22 @@ components:
       required: true
       schema:
         $ref: '#/components/schemas/EdgeService'
+
+    Deliveries:
+      name: MediaVault-Deliveries
+      in: header
+      required: false
+      style: simple
+      explode: false
+      description: |
+        The deliveries this client can play, comma-separated
+        (`object,core_stream`; optional spaces around the commas are
+        accepted). Absent means `object` only. An unknown value is 400
+        `invalid_request`. Browsers never send it.
+      schema:
+        type: array
+        items:
+          $ref: '#/components/schemas/MediaDeliveryKind'
 
   responses:
     BadRequest:
@@ -1405,7 +1593,230 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
 
+  examples:
+    DeliveryVaultTrack:
+      summary: A vault track, or a native one with a committed publication
+      value:
+        kind: object
+        object:
+          url: https://home.example/o/v1/TICKET
+          key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          size: 9437184
+          blob_id: 6f0c9c1e-2b1d-4e8a-9a51-0d3f2c7b5e41
+          kind: original
+    DeliveryNativeTrack:
+      summary: A native track without a publication, asked for directly by a client that lists core_stream
+      value:
+        kind: core_stream
+        core_stream:
+          url: https://home.example/core/v1/streams/TICKET
+          version: 3c1f7a2e-5d84-4b0f-8e6a-1b2c3d4e5f60
+          size: 9437184
+          etag: '"sv-3c1f7a2e-5d84-4b0f-8e6a-1b2c3d4e5f60"'
+    DeliveryPodcastEpisode:
+      summary: A managed podcast episode
+      value:
+        kind: object
+        object:
+          url: https://home.example/o/v1/TICKET
+          key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          size: 31457280
+          blob_id: 0b7d4c2a-9e13-4f6b-8a20-5c1d2e3f4a5b
+          kind: podcast
+    DeliveryNotAccepted:
+      summary: An object-only client asks for a native track that has no publication
+      value:
+        type: about:blank
+        title: Delivery not accepted
+        status: 422
+        code: delivery_not_accepted
+        required: core_stream
+        request_id: 6f1c2a9e0b3d4c5e8a7f9b1d2c3e4f50
+    DeliveryUnavailableHere:
+      summary: A native track that has no publication, asked for through the edge
+      value:
+        type: about:blank
+        title: Delivery unavailable here
+        status: 409
+        code: delivery_unavailable_here
+        request_id: 6f1c2a9e0b3d4c5e8a7f9b1d2c3e4f50
+
   schemas:
+    # --------------------------------------------- delivery (shared text)
+    # ObjectKind to PublicationStatus, the Deliveries parameter and the
+    # Delivery* examples are the same text in core/api/core.yaml,
+    # video/api/video.yaml and shared/audiocore/api/audio.yaml (each spec is
+    # generated alone); core/api/shared_schemas_test.go fails on a copy that
+    # differs.
+    ObjectKind:
+      type: string
+      description: |
+        The kind of a stored object. The device reader builds the object's
+        decryption context from `blob_id` and `kind`: the object does not
+        record its kind.
+      enum: [original, artwork, subtitle, sidecar, rendition, podcast]
+
+    ObjectRef:
+      type: object
+      description: |
+        A stored object: its ciphertext at `url` (`getObject`: ranges, a
+        strong ETag, no token) and the key that decrypts it on the device.
+        The `key` travels only inside TLS that ends at the core (through
+        the edge such a request is passed through unread), and only in
+        answers marked `Cache-Control: no-store`; keep it out of logs and
+        shared caches. A reference meant for offline use is given only to a
+        caller with the `download` right; the app then keeps the key in
+        the keychain, for this device only.
+      required: [url, key, size, blob_id, kind]
+      properties:
+        url:
+          type: string
+          description: |
+            Absolute ticket URL, `/o/v1/{ticket}` on the core's own name or
+            on an edge's objects name. Opaque and short-lived: ask again
+            for a new one.
+        key:
+          type: string
+          minLength: 43
+          maxLength: 43
+          description: |
+            The object's 32-byte content key, base64url without padding.
+            Sent only inside TLS that ends at the core, in an answer marked
+            `Cache-Control: no-store`; never logged, never in a URL. A
+            member of its own so a later release format can replace it.
+        size:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Plaintext bytes.
+        blob_id:
+          type: string
+          format: uuid
+          description: The object's id, for app caches and the decryption context.
+        kind:
+          $ref: '#/components/schemas/ObjectKind'
+        expires_at:
+          type: integer
+          format: int64
+          description: |
+            Unix ms: the earliest expiry of a share behind this right;
+            absent when there is none. An offline copy drops its key then.
+
+    CoreStream:
+      type: object
+      description: |
+        A native original's plaintext, streamed by the core from the
+        verified source file (`getCoreStream`). Only for playback in the
+        foreground, only on the core's own name and inside TLS that ends
+        at the core: never through an edge, never redirected, never cached
+        (`Cache-Control: no-store`), and never answered as a fallback for a
+        client that did not list `core_stream`.
+      required: [url, version, size, etag]
+      properties:
+        url:
+          type: string
+          description: |
+            Absolute URL on the core's own name,
+            `/core/v1/streams/{ticket}`. Opaque and short-lived; the ticket
+            in it is the credential.
+        version:
+          type: string
+          description: Opaque id of the source version; it changes when the file changes.
+        size:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Plaintext bytes.
+        etag:
+          type: string
+          description: The strong ETag the URL answers with, quotes included.
+
+    MediaDeliveryKind:
+      type: string
+      description: |
+        How an original is delivered: `object`, a stored object
+        (`ObjectRef`); `core_stream`, a native original streamed by the
+        core (`CoreStream`). A client lists the kinds it can play in the
+        `MediaVault-Deliveries` request header.
+      enum: [object, core_stream]
+
+    MediaDelivery:
+      type: object
+      description: |
+        Where to read an original. `kind` says which one member is present:
+        `object` when it is `object`, `core_stream` when it is
+        `core_stream`. The server decides, from the item and the request;
+        it never answers a kind the client did not list in
+        `MediaVault-Deliveries` and never falls back to another one.
+        Artwork, subtitles and encodes are plain `ObjectRef`s.
+      required: [kind]
+      properties:
+        kind:
+          $ref: '#/components/schemas/MediaDeliveryKind'
+        object:
+          $ref: '#/components/schemas/ObjectRef'
+        core_stream:
+          $ref: '#/components/schemas/CoreStream'
+
+    PublicationState:
+      type: string
+      description: |
+        `preparing`: the core is making the encrypted copy; `ready`: it is
+        made, ask for the item again; `failed`: see `code`.
+      enum: [preparing, ready, failed]
+
+    PublicationStatus:
+      type: object
+      description: |
+        An encrypted copy of a native original, made only where one is
+        required: for an offline download, or for an item placed on the
+        edge and asked for through it; playing never starts one. The body
+        of a 202 (`publication_preparing`, with `Retry-After` and
+        `Location: /core/v1/publications/{id}`) and the answer of the core
+        API's `getPublication`.
+      required: [id, state]
+      properties:
+        id:
+          type: string
+          format: uuid
+        state:
+          $ref: '#/components/schemas/PublicationState'
+        retry_after_ms:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Present while `preparing`; how long to wait before asking again.
+        code:
+          type: string
+          description: |
+            Present when `failed`: a stable machine code,
+            `source_unavailable`, `source_changed`,
+            `publication_limit_reached`, `integrity_failed` or
+            `publish_failed`.
+
+    KeptObjectsRequest:
+      type: object
+      required: [blob_ids]
+      properties:
+        blob_ids:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            type: string
+            format: uuid
+
+    KeptObjects:
+      type: object
+      required: [blob_ids]
+      properties:
+        blob_ids:
+          type: array
+          description: The requested ids that may still be kept; the others are dropped.
+          items:
+            type: string
+            format: uuid
+
     # -------------------------------------------------------------- common
     Problem:
       type: object
@@ -1456,7 +1867,12 @@ components:
               expired or already decided; `service_unavailable_here`: the
               request belongs to a service that is off at the entry point
               it came through (any API route of any MediaVault API).
+            - 202 `publication_preparing` is not a problem: the answer is
+              a `PublicationStatus` with `Retry-After` and `Location`.
             - 409 `conflict`: the change clashes with current state;
+              `delivery_unavailable_here`: a native original with no
+              publication was asked for through the edge, where it is
+              never streamed (any MediaVault API);
               `admin_exists`: setup was already claimed;
               `passkey_limit`: the account already has 20 passkeys;
               `edge_limit`: an edge that is not revoked already exists
@@ -1466,6 +1882,10 @@ components:
             - 428 `revision_required`: a change that needs `If-Match` came
               without it.
             - 413 `body_too_large`: the request body is over 1 MiB.
+            - 422 `delivery_not_accepted`: the original can be delivered
+              only in a way the client did not list in
+              `MediaVault-Deliveries`; `required` names it (any MediaVault
+              API).
             - 429 `rate_limited`: see `Retry-After`.
             - 500 `internal_error`: see `request_id` in the server log.
             - 501 `not_implemented`: the operation is specified but not
@@ -1477,6 +1897,8 @@ components:
         request_id:
           type: string
           description: The request's id, also sent as `X-Request-Id`; quote it when reporting a problem.
+        required:
+          $ref: '#/components/schemas/MediaDeliveryKind'
 
     ServerInfo:
       type: object
@@ -1509,6 +1931,17 @@ components:
             $ref: '#/components/schemas/ServiceName'
         search:
           $ref: '#/components/schemas/ServerSearch'
+        core_stream:
+          type: array
+          description: |
+            The services whose native originals this entry point can
+            stream from the core (`core_stream`): native reads are on, the
+            service has native libraries (music first), and the request did
+            not come through the edge. Through the edge it is always empty.
+            Absent means none. Apps use it to say "plays at home only"
+            before trying.
+          items:
+            $ref: '#/components/schemas/ServiceName'
 
     ServiceName:
       type: string

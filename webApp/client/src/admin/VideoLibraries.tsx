@@ -1,10 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import { unwrap, video, type Video } from '../api/client';
-import { Badge, Confirm, ErrorNote, Field, Loading, Name, Page, Section, Table } from '../components/ui';
+import { Badge, Confirm, ErrorNote, Field, LoadMore, Loading, Name, Page, ResourceTable, Section } from '../components/ui';
 import { dateTimeMs, relativeMs } from '../format';
-import { useAction, useLoad } from '../hooks';
+import { useAction, useLoad, usePaged } from '../hooks';
 import { Link } from '../router';
-import { loadVideoLibraries } from './Users';
+import { useVideoLibraries } from './Users';
 
 type Library = Video['AdminLibrary'];
 type Folder = Video['LibraryFolderInput'];
@@ -16,10 +16,17 @@ const scanTone = (s: Scan['state']) => (s === 'done' ? 'ok' : s === 'failed' ? '
 
 /** Picks a folder by walking a media root: no path is ever typed. */
 function FolderPicker({ onAdd }: { onAdd: (f: Folder) => void }) {
-  const roots = useLoad(async () => unwrap(await video.GET('/admin/media-roots')).items);
+  const roots = usePaged(
+    async (cursor) => unwrap(await video.GET('/admin/media-roots', { params: { query: { cursor } } })),
+    (p) => p.items,
+  );
   const [root, setRoot] = useState('');
   const [path, setPath] = useState('');
-  const dirs = useLoad(async () => (root ? unwrap(await video.GET('/admin/media-roots/{root}/directories', { params: { path: { root }, query: { path, limit: 200 } } })).items : []), [root, path]);
+  const dirs = usePaged(
+    async (cursor) => (root ? unwrap(await video.GET('/admin/media-roots/{root}/directories', { params: { path: { root }, query: { path, cursor, limit: 200 } } })) : { items: [], next_cursor: null }),
+    (p) => p.items,
+    [root, path],
+  );
   const up = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
   return (
     <fieldset>
@@ -36,7 +43,7 @@ function FolderPicker({ onAdd }: { onAdd: (f: Folder) => void }) {
             }}
           >
             <option value="">Choose…</option>
-            {roots.data?.map((r) => (
+            {roots.items?.map((r) => (
               <option key={r.name} value={r.name}>
                 {r.name}
               </option>
@@ -44,6 +51,7 @@ function FolderPicker({ onAdd }: { onAdd: (f: Folder) => void }) {
           </select>
         )}
       </Field>
+      <LoadMore list={roots} />
       {root && (
         <>
           <p>
@@ -55,7 +63,7 @@ function FolderPicker({ onAdd }: { onAdd: (f: Folder) => void }) {
             )}
           </p>
           <ul className="plain">
-            {dirs.data?.map((d) => (
+            {dirs.items?.map((d) => (
               <li key={d.path}>
                 <button type="button" className="link" onClick={() => setPath(d.path)}>
                   <Name>{d.name}</Name>
@@ -63,6 +71,7 @@ function FolderPicker({ onAdd }: { onAdd: (f: Folder) => void }) {
               </li>
             ))}
           </ul>
+          <LoadMore list={dirs} />{' '}
           <button type="button" className="secondary" onClick={() => onAdd({ root, path })}>
             Add this folder
           </button>
@@ -182,7 +191,10 @@ function LibraryCard({ lib, onChange }: { lib: Library; onChange: () => void }) 
 }
 
 function Scans({ names }: { names: Map<string, string> }) {
-  const scans = useLoad(async () => unwrap(await video.GET('/admin/scans', { params: { query: { limit: 50 } } })).items);
+  const scans = usePaged(
+    async (cursor) => unwrap(await video.GET('/admin/scans', { params: { query: { cursor, limit: 50 } } })),
+    (p) => p.items,
+  );
   return (
     <Section
       title="Recent scans"
@@ -192,9 +204,8 @@ function Scans({ names }: { names: Map<string, string> }) {
         </button>
       }
     >
-      <ErrorNote error={scans.error} onRetry={scans.reload} />
-      <Table caption="Recent scans" head={['Library', 'State', 'Started by', 'When', 'Files', 'Report']} empty="No scans yet.">
-        {scans.data?.map((s) => (
+      <ResourceTable list={scans} caption="Recent scans" head={['Library', 'State', 'Started by', 'When', 'Files', 'Report']} empty="No scans yet.">
+        {(s) => (
           <tr key={s.id}>
             <td>
               <Name>{names.get(s.library_id) ?? s.library_id}</Name>
@@ -213,23 +224,24 @@ function Scans({ names }: { names: Map<string, string> }) {
               </Link>
             </td>
           </tr>
-        ))}
-      </Table>
+        )}
+      </ResourceTable>
     </Section>
   );
 }
 
 export function VideoLibraries() {
-  const libs = useLoad(loadVideoLibraries);
-  const names = new Map(libs.data?.map((l) => [l.id, l.name]));
+  const libs = useVideoLibraries();
+  const names = new Map(libs.items?.map((l) => [l.id, l.name]));
   return (
     <Page title="Video libraries">
       <ErrorNote error={libs.error} onRetry={libs.reload} />
-      {libs.loading && !libs.data && <Loading />}
-      {libs.data?.map((l) => (
+      {libs.loading && !libs.items && <Loading />}
+      {libs.items?.map((l) => (
         <LibraryCard key={`${l.id}:${l.updated_at}`} lib={l} onChange={libs.reload} />
       ))}
-      {libs.data?.length === 0 && <p className="muted">No video libraries yet.</p>}
+      {libs.items?.length === 0 && <p className="muted">No video libraries yet.</p>}
+      <LoadMore list={libs} />
       <CreateLibrary onDone={libs.reload} />
       <Scans names={names} />
     </Page>
@@ -239,7 +251,11 @@ export function VideoLibraries() {
 export function ScanReport({ id }: { id: string }) {
   const scan = useLoad(async () => unwrap(await video.GET('/admin/scans/{scan_id}', { params: { path: { scan_id: id } } })), [id]);
   const [severity, setSeverity] = useState<Video['ScanEntrySeverity'] | ''>('');
-  const entries = useLoad(async () => unwrap(await video.GET('/admin/scans/{scan_id}/entries', { params: { path: { scan_id: id }, query: { limit: 200, severity: severity || undefined } } })), [id, severity]);
+  const entries = usePaged(
+    async (cursor) => unwrap(await video.GET('/admin/scans/{scan_id}/entries', { params: { path: { scan_id: id }, query: { cursor, limit: 200, severity: severity || undefined } } })),
+    (p) => p.items,
+    [id, severity],
+  );
   const cancel = useAction(async () => {
     unwrap(await video.POST('/admin/scans/{scan_id}/cancel', { params: { path: { scan_id: id } } }));
     scan.reload();
@@ -264,7 +280,7 @@ export function ScanReport({ id }: { id: string }) {
       <p>
         <Link to="/admin/video">Video libraries</Link>
       </p>
-      <ErrorNote error={scan.error ?? entries.error ?? cancel.error} onRetry={scan.reload} />
+      <ErrorNote error={scan.error ?? cancel.error} onRetry={scan.reload} />
       {s && (
         <Section title="Summary">
           <p>
@@ -293,8 +309,8 @@ export function ScanReport({ id }: { id: string }) {
             </select>
           )}
         </Field>
-        <Table caption="Scan entries" head={['Severity', 'Code', 'Path', 'Message']} empty="Nothing to report.">
-          {entries.data?.items.map((e) => (
+        <ResourceTable list={entries} caption="Scan entries" head={['Severity', 'Code', 'Path', 'Message']} empty="Nothing to report.">
+          {(e) => (
             <tr key={e.id}>
               <td>
                 <Badge tone={e.severity === 'error' ? 'bad' : e.severity === 'warning' ? 'warn' : 'neutral'}>{e.severity}</Badge>
@@ -309,9 +325,8 @@ export function ScanReport({ id }: { id: string }) {
                 <Name>{e.message}</Name>
               </td>
             </tr>
-          ))}
-        </Table>
-        {entries.data?.next_cursor && <p className="muted">Showing the first 200 entries. Narrow by severity to see the rest.</p>}
+          )}
+        </ResourceTable>
       </Section>
     </Page>
   );

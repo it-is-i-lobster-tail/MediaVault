@@ -77,6 +77,7 @@ go build ./...
 make test                       # audio packages (Makefile at the root)
 make -C video test              # video packages
 npm --prefix webApp/client ci && npm --prefix webApp/client test   # the web app; also: run typecheck, run lint, run check:api
+npm --prefix webApp/client run e2e   # browser tests against a real server (webApp/e2e/README.md)
 ```
 
 ## Deploy

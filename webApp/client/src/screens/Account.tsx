@@ -1,12 +1,15 @@
 import { useState, type FormEvent } from 'react';
 import { core, loadSession, unwrap, type Core } from '../api/client';
 import { passkeysSupported, registerPasskey } from '../api/signin';
-import { Badge, Confirm, ErrorNote, Field, Name, Page, Section, Table } from '../components/ui';
+import { Badge, Confirm, ErrorNote, Field, Name, Page, ResourceTable, Section } from '../components/ui';
 import { dateTimeMs, relativeMs } from '../format';
-import { useAction, useLoad } from '../hooks';
+import { useAction, usePaged } from '../hooks';
 
 function Passkeys() {
-  const keys = useLoad(async () => unwrap(await core.GET('/auth/passkeys')).items);
+  const keys = usePaged(
+    async (cursor) => unwrap(await core.GET('/auth/passkeys', { params: { query: { cursor } } })),
+    (p) => p.items,
+  );
   const [name, setName] = useState('');
   const [removing, setRemoving] = useState<Core['Passkey']>();
   const add = useAction(async () => {
@@ -28,9 +31,9 @@ function Passkeys() {
   }
   return (
     <Section title="Passkeys">
-      <ErrorNote error={keys.error ?? add.error ?? remove.error} onRetry={keys.reload} />
-      <Table caption="Passkeys" head={['Name', 'Added', 'Last used', '']} empty="No passkeys yet.">
-        {keys.data?.map((k) => (
+      <ErrorNote error={add.error ?? remove.error} />
+      <ResourceTable list={keys} caption="Passkeys" head={['Name', 'Added', 'Last used', '']} empty="No passkeys yet.">
+        {(k) => (
           <tr key={k.id}>
             <td>
               <Name>{k.name}</Name> {k.backup_state && <Badge>synced</Badge>}
@@ -43,8 +46,8 @@ function Passkeys() {
               </button>
             </td>
           </tr>
-        ))}
-      </Table>
+        )}
+      </ResourceTable>
       {passkeysSupported() ? (
         <form
           onSubmit={(e: FormEvent) => {
@@ -72,16 +75,19 @@ function Passkeys() {
 }
 
 function MyDevices() {
-  const devices = useLoad(async () => unwrap(await core.GET('/me/devices', { params: { query: { limit: 200 } } })).items);
+  const devices = usePaged(
+    async (cursor) => unwrap(await core.GET('/me/devices', { params: { query: { cursor, limit: 200 } } })),
+    (p) => p.items,
+  );
   const remove = useAction(async (id: string) => {
     unwrap(await core.DELETE('/me/devices/{device_id}', { params: { path: { device_id: id } } }));
     devices.reload();
   });
   return (
     <Section title="Your devices">
-      <ErrorNote error={devices.error ?? remove.error} onRetry={devices.reload} />
-      <Table caption="Your devices" head={['Device', 'Signed in by', 'Last seen', '']} empty="No devices.">
-        {devices.data?.map((d) => (
+      <ErrorNote error={remove.error} />
+      <ResourceTable list={devices} caption="Your devices" head={['Device', 'Signed in by', 'Last seen', '']} empty="No devices.">
+        {(d) => (
           <tr key={d.id}>
             <td>
               <Name>{d.name}</Name> <span className="muted small">{d.platform}</span> {d.current && <Badge tone="info">this browser</Badge>}
@@ -96,8 +102,8 @@ function MyDevices() {
               )}
             </td>
           </tr>
-        ))}
-      </Table>
+        )}
+      </ResourceTable>
     </Section>
   );
 }

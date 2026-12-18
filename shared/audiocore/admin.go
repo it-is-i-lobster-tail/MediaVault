@@ -182,6 +182,7 @@ func (a *App) registerCore(rt *Router) {
 	rt.Handle("GET", "/sync", Listener, a.sync)
 	rt.Handle("GET", "/me/home", Listener, a.home)
 	rt.Handle("GET", "/artwork/{hash}", Listener, a.artwork)
+	rt.Handle("POST", "/artwork/objects", Listener, NotBuilt)
 	rt.Handle("GET", "/admin/scans", AdminOnly, a.scans)
 	rt.Handle("GET", "/admin/status", AdminOnly, a.status)
 	rt.Handle("GET", "/admin/metrics", AdminOnly, a.metrics)
