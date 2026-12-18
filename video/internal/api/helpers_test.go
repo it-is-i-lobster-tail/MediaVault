@@ -86,6 +86,8 @@ type env struct {
 	pb    *playback.Service
 	pw    *playbacktest.FakeWorker
 	hub   *events.Hub
+	// acc is the access service of servers built by newAdvEnv.
+	acc *access.Service
 	// prepareWait is envOpts.prepareWait.
 	prepareWait time.Duration
 	// mail records the sign-in codes the server would send.
