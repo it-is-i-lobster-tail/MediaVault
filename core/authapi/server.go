@@ -85,6 +85,9 @@ type Deps struct {
 	Limits   Limits
 	Now      func() time.Time
 	Logger   *slog.Logger
+
+	// Edges serves the admin edge routes; nil answers them 501.
+	Edges EdgeAdmin
 }
 
 // Server implements coregen.StrictServerInterface.

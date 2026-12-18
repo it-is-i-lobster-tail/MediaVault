@@ -131,7 +131,7 @@ func TestLoadConfigKeyFileRefusals(t *testing.T) {
 			if cfg.Keyring != nil {
 				t.Fatal("a keyring came with the error")
 			}
-			if _, serr := Start(context.Background(), cfg, "test", slog.New(slog.DiscardHandler)); serr == nil {
+			if _, serr := Start(context.Background(), cfg, "test", slog.New(slog.DiscardHandler), nil); serr == nil {
 				t.Fatal("Start ran without a keyring")
 			}
 		})
@@ -172,7 +172,7 @@ func TestStartWithoutKeyringMakesNothing(t *testing.T) {
 	}
 	cfg.Keyring = nil
 	before := e.tree(t)
-	_, err = Start(context.Background(), cfg, "test", slog.New(slog.DiscardHandler))
+	_, err = Start(context.Background(), cfg, "test", slog.New(slog.DiscardHandler), nil)
 	if err == nil || !strings.Contains(err.Error(), "MEDIAVAULT_KEY_FILE") {
 		t.Fatalf("%v", err)
 	}

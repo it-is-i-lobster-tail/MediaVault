@@ -84,7 +84,7 @@ func TestLoadConfigNeedsKeyFile(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "MEDIAVAULT_KEY_FILE: required") || !strings.Contains(err.Error(), "MEDIAVAULT_LOG_FORMAT") {
 		t.Fatalf("%v", err)
 	}
-	if _, err := Start(context.Background(), Config{DataDir: t.TempDir()}, "test", slog.New(slog.DiscardHandler)); err == nil || !strings.Contains(err.Error(), "MEDIAVAULT_KEY_FILE") {
+	if _, err := Start(context.Background(), Config{DataDir: t.TempDir()}, "test", slog.New(slog.DiscardHandler), nil); err == nil || !strings.Contains(err.Error(), "MEDIAVAULT_KEY_FILE") {
 		t.Fatalf("Start without a keyring: %v", err)
 	}
 }

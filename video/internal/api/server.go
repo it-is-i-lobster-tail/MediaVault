@@ -14,6 +14,7 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/authapi"
+	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore"
 	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
@@ -128,6 +129,8 @@ type Deps struct {
 	TrustedProxies []netip.Prefix
 	// SchemaVersion is the database's newest applied migration.
 	SchemaVersion int
+	// Edges is the core's half of the edge link (nil: no edge link).
+	Edges *edgecore.Service
 	// Limits nil means DefaultLimits.
 	Limits *Limits
 	Now    func() time.Time
@@ -172,8 +175,14 @@ func New(d Deps) (*Server, error) {
 	if d.Limits != nil {
 		limits = *d.Limits
 	}
+	// Interfaces holding a nil *Service would not read as nil.
+	var edgeAuth httpapi.EdgeAuthenticator
+	var edgeAdmin authapi.EdgeAdmin
+	if d.Edges != nil {
+		edgeAuth, edgeAdmin = d.Edges, d.Edges
+	}
 	host, err := httpapi.New(httpapi.Options{
-		Auth: d.Auth, TrustedProxies: d.TrustedProxies,
+		Auth: d.Auth, EdgeAuth: edgeAuth, TrustedProxies: d.TrustedProxies,
 		Limits:   httpapi.Limits{Global: limits.Global, AllCallers: limits.AllCallers, AuthAll: limits.AuthAll},
 		MapError: mapError, Realm: "MediaVault", ProxyVariable: "MEDIAVAULT_TRUSTED_PROXIES",
 		Now: d.Now, Logger: d.Logger,
@@ -185,9 +194,15 @@ func New(d Deps) (*Server, error) {
 	s.core, err = authapi.Mount(host, authapi.Deps{
 		Auth: d.Auth, ServerName: d.ServerName, Version: d.Version, OIDCEnabled: d.OIDCEnabled,
 		AppleAppIDs: d.AppleAppIDs, Limits: limits.authLimits(), Now: d.Now, Logger: d.Logger,
+		Edges: edgeAdmin,
 	})
 	if err != nil {
 		return nil, err
+	}
+	if d.Edges != nil {
+		if err := d.Edges.Mount(host); err != nil {
+			return nil, err
+		}
 	}
 	strict := apigen.NewStrictHandlerWithOptions(s, []apigen.StrictMiddlewareFunc{httpapi.StrictBody(requiredChecked)}, apigen.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  host.BodyError,

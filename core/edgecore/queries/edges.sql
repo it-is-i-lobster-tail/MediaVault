@@ -1,6 +1,6 @@
 -- name: CreateEdge :exec
-INSERT INTO edges (id, name, object_url, state, code_hash, code_expires_at, key_generation, policy, policy_revision, created_at)
-VALUES (@id, @name, @object_url, 'pending', @code_hash, @code_expires_at, 1, @policy, @policy_revision, @created_at);
+INSERT INTO edges (id, name, object_url, state, code_hash, code_expires_at, policy, policy_revision, created_at)
+VALUES (@id, @name, @object_url, 'pending', @code_hash, @code_expires_at, @policy, @policy_revision, @created_at);
 
 -- name: GetEdge :one
 SELECT * FROM edges WHERE id = ?;
@@ -16,10 +16,13 @@ UPDATE edges SET name = @name, object_url = @object_url WHERE id = @id;
 UPDATE edges SET policy = @policy, policy_revision = @next_revision
 WHERE id = @id AND policy_revision = @revision AND state <> 'revoked';
 
--- A new code ends the current credential: the edge enrols again.
+-- A new code gives the edge a new id, and with it a new ticket key, and
+-- ends the current credential: the edge enrols again. No table references
+-- edges.id; one that comes to must move in the same transaction.
 -- name: SetEdgeEnrolmentCode :execrows
-UPDATE edges SET code_hash = @code_hash, code_expires_at = @code_expires_at,
-    key_generation = key_generation + 1, credential_hash = NULL, prev_credential_hash = NULL, state = 'pending'
+UPDATE edges SET id = @new_id, code_hash = @code_hash, code_expires_at = @code_expires_at,
+    credential_hash = NULL, prev_credential_hash = NULL, pending_credential_hash = NULL, promoted_at = NULL,
+    state = 'pending'
 WHERE id = @id AND state <> 'revoked';
 
 -- name: GetEdgeByCode :one
@@ -31,17 +34,28 @@ UPDATE edges SET code_hash = NULL, code_expires_at = NULL, credential_hash = @cr
     state = 'active', enrolled_at = @now, last_seen_at = @now, version = @version
 WHERE id = @id AND state = 'pending' AND code_hash = @code_hash AND code_expires_at > @now;
 
--- Matches the current credential or the previous one; the caller tells
--- them apart (the previous one revokes the edge).
+-- Matches the current, the pending or the previous credential; the
+-- caller tells them apart.
 -- name: GetEdgeByCredential :one
-SELECT * FROM edges WHERE (credential_hash = @hash OR prev_credential_hash = @hash) AND state = 'active';
+SELECT * FROM edges
+WHERE (credential_hash = @hash OR pending_credential_hash = @hash OR prev_credential_hash = @hash) AND state = 'active';
 
+-- Stores a new pending credential, replacing any earlier one, if the
+-- caller's is still current.
 -- name: RotateEdgeCredential :execrows
-UPDATE edges SET prev_credential_hash = credential_hash, credential_hash = @new_hash, last_seen_at = @now
+UPDATE edges SET pending_credential_hash = @new_hash, last_seen_at = @now
 WHERE id = @id AND state = 'active' AND credential_hash = @old_hash;
 
+-- The pending credential's first use: it becomes current, the current one
+-- previous.
+-- name: PromoteEdgeCredential :execrows
+UPDATE edges SET prev_credential_hash = credential_hash, credential_hash = pending_credential_hash,
+    pending_credential_hash = NULL, promoted_at = @now, last_seen_at = @now
+WHERE id = @id AND state = 'active' AND pending_credential_hash = @hash;
+
 -- name: RevokeEdge :execrows
-UPDATE edges SET state = 'revoked', code_hash = NULL, code_expires_at = NULL, credential_hash = NULL, prev_credential_hash = NULL
+UPDATE edges SET state = 'revoked', code_hash = NULL, code_expires_at = NULL, credential_hash = NULL, prev_credential_hash = NULL,
+    pending_credential_hash = NULL, promoted_at = NULL
 WHERE id = ?;
 
 -- name: DeleteEdge :execrows
