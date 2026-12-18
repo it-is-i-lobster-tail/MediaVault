@@ -54,8 +54,8 @@ function Player({ src, title }: { src: string; title: string }) {
       if (retried) return;
       retried = true;
       const at = el.currentTime || last;
-      void refreshSession().then((ok) => {
-        if (!ok || ref.current !== el) return;
+      void refreshSession().then((r) => {
+        if (r !== 'ok' || ref.current !== el) return;
         el.addEventListener(
           'loadedmetadata',
           () => {

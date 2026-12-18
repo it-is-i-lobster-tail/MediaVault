@@ -56,4 +56,20 @@ describe('the player and the session', () => {
     expect(audio.getAttribute('src')).toBe(`/v1/music/tracks/${track.id}/audio`);
     expect(window.localStorage.length + window.sessionStorage.length).toBe(0);
   });
+
+  it('keeps playing through a refresh the server could not answer', async () => {
+    let answers = 0;
+    const { m, audio } = await playing({
+      'POST /core/v1/auth/refresh': () => (++answers === 1 ? { status: 503, body: {} } : { body: { access_token: '', refresh_token: '', access_expires_at: Date.now() + 15 * minute, server_time: Date.now() } }),
+    });
+    vi.useFakeTimers();
+    act(() => void audio.dispatchEvent(new Event('playing')));
+    // The module remembers the expiry an earlier test left: wait out any.
+    await act(() => vi.advanceTimersByTimeAsync(15 * minute));
+    vi.useRealTimers();
+    expect(answers).toBeGreaterThanOrEqual(2);
+    expect(m.find('POST', '/core/v1/auth/refresh').length).toBe(answers);
+    expect(document.querySelector('audio')).toBe(audio);
+    expect(screen.queryByText('Your session ended. Sign in again.')).toBeNull();
+  });
 });

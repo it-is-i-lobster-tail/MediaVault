@@ -58,7 +58,13 @@ function withSession(req: Request): Request {
   return out;
 }
 
-let refreshing: Promise<boolean> | undefined;
+/**
+ * How a refresh ended: refused is the server's 401 (the session is over);
+ * failed is anything else (network, 429, 5xx), after which it still is.
+ */
+type Refreshed = 'ok' | 'refused' | 'failed';
+
+let refreshing: Promise<Refreshed> | undefined;
 /**
  * When the access token expires by this browser's clock: undefined until a
  * refresh on this page says, null when the last one did not say usably.
@@ -66,17 +72,17 @@ let refreshing: Promise<boolean> | undefined;
 let accessExpiresAt: number | null | undefined;
 
 /** Rotates the tokens once, however many calls found theirs expired. */
-function refresh(): Promise<boolean> {
+function refresh(): Promise<Refreshed> {
   refreshing ??= doFetch(withSession(new Request(new URL('/core/v1/auth/refresh', window.location.origin), { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' })))
     .then(async (r) => {
-      if (!r.ok) return false;
+      if (!r.ok) return r.status === 401 ? 'refused' : 'failed';
       // The server's clock may differ from ours: keep only the lifetime.
       const t = (await r.json().catch(() => ({}))) as Partial<Core['TokenSet']>;
       const lifetime = typeof t.access_expires_at === 'number' && typeof t.server_time === 'number' ? t.access_expires_at - t.server_time : NaN;
       accessExpiresAt = lifetime > 0 ? Date.now() + lifetime : null;
-      return true;
+      return 'ok' as const;
     })
-    .catch(() => false)
+    .catch(() => 'failed' as const)
     .finally(() => {
       refreshing = undefined;
     });
@@ -84,14 +90,17 @@ function refresh(): Promise<boolean> {
 }
 
 /**
- * Refreshes the session for a request the page cannot repeat itself (a
- * media element's), signing the page out when the refresh is refused.
+ * Refreshes the session, signing the page out only when the server refuses
+ * the refresh: a server or network that could not answer ends nothing.
  */
-export async function refreshSession(): Promise<boolean> {
-  if (await refresh()) return true;
-  if (state.status === 'signed-in') setSession({ status: 'signed-out', user: undefined, reason: 'expired' });
-  return false;
+export async function refreshSession(): Promise<Refreshed> {
+  const r = await refresh();
+  if (r === 'refused' && state.status === 'signed-in') setSession({ status: 'signed-out', user: undefined, reason: 'expired' });
+  return r;
 }
+
+/** Waits before retrying a refresh that could not be answered. */
+const retryWaits = [5_000, 15_000, 60_000];
 
 /** How long before the access token expires a playing element refreshes it. */
 const refreshAhead = 60_000;
@@ -112,7 +121,16 @@ export function keepSessionFresh(): () => void {
     if (stopped || !accessExpiresAt) return;
     timer = setTimeout(run, Math.max(refreshFloor, accessExpiresAt - refreshAhead - Date.now()));
   };
-  const run = () => void refreshSession().then((ok) => ok && schedule());
+  let failures = 0;
+  const run = () =>
+    void refreshSession().then((r) => {
+      if (r === 'ok') {
+        failures = 0;
+        schedule();
+      } else if (r === 'failed' && !stopped) {
+        timer = setTimeout(run, retryWaits[Math.min(failures++, retryWaits.length - 1)]);
+      }
+    });
   if (accessExpiresAt === undefined) timer = setTimeout(run, 0);
   else schedule();
   return () => {
@@ -125,14 +143,14 @@ const signInPath = /\/core\/v1\/auth\/(oidc|email|passkey|refresh|pair\/(start|p
 
 /**
  * Sends one API request with the session. An expired access token is
- * refreshed and the request repeated once; when that fails too, the page is
- * signed out.
+ * refreshed and the request repeated once; when the server refuses the
+ * refresh, the page is signed out.
  */
 export async function sessionFetch(input: Request): Promise<Response> {
   const again = input.clone();
   const res = await doFetch(withSession(input));
   if (res.status !== 401 || signInPath.test(new URL(input.url).pathname)) return res;
-  if (await refreshSession()) return doFetch(withSession(again));
+  if ((await refreshSession()) === 'ok') return doFetch(withSession(again));
   return res;
 }
 

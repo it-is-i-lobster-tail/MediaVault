@@ -127,4 +127,35 @@ describe('keepSessionFresh', () => {
     await vi.advanceTimersByTimeAsync(60 * minute);
     expect(refreshes(m)).toBe(1);
   });
+
+  it('keeps the session through a refresh the server could not answer, and retries 5 s, 15 s, then every 60 s', async () => {
+    let answers = 0;
+    const m = mockApi({ 'POST /core/v1/auth/refresh': () => (++answers <= 4 ? { status: 503, body: {} } : tokens(15 * minute)()) });
+    keep();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(refreshes(m)).toBe(1);
+    expect(getSession().status).toBe('signed-in');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(refreshes(m)).toBe(2);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(refreshes(m)).toBe(3);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(refreshes(m)).toBe(4);
+    await vi.advanceTimersByTimeAsync(60_000);
+    // The fifth answer is the one rotation; then the usual 14 minutes.
+    expect(refreshes(m)).toBe(5);
+    expect(getSession().status).toBe('signed-in');
+    await vi.advanceTimersByTimeAsync(13 * minute);
+    expect(refreshes(m)).toBe(5);
+  });
+
+  it('keeps the session through a refresh that failed on the network', async () => {
+    mockApi();
+    globalThis.fetch = (async () => {
+      throw new TypeError('Failed to fetch');
+    }) as typeof fetch;
+    keep();
+    await vi.advanceTimersByTimeAsync(10 * minute);
+    expect(getSession().status).toBe('signed-in');
+  });
 });
