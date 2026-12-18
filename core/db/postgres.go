@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -123,7 +124,19 @@ func connectorFor(cfg *pgx.ConnConfig, o pgOptions) pgConnector {
 	if _, ok := cfg.RuntimeParams["idle_in_transaction_session_timeout"]; !ok {
 		cfg.RuntimeParams["idle_in_transaction_session_timeout"] = "60s"
 	}
-	return pgConnector{inner: stdlib.GetConnector(*cfg)}
+	return pgConnector{inner: stdlib.GetConnector(*cfg, stdlib.OptionShouldPing(shouldPing))}
+}
+
+// shouldPing decides whether the pool pings a connection before handing
+// it out again: pgx's rule (idle for over a second), and also whenever the
+// server has sent something unasked, which on an idle connection means
+// it ended the session (a restart, a failover, an administrator). Without
+// the second, a connection used within the second before a restart was
+// handed out dead and the statement on it failed; with it the ping fails,
+// database/sql drops the connection and takes another or a new one.
+func shouldPing(_ context.Context, p stdlib.ShouldPingParams) bool {
+	pc := p.Conn.PgConn()
+	return p.IdleDuration > time.Second || pc.Frontend().ReadBufferLen() > 0 || sentUnasked(pc.Conn())
 }
 
 // pgConn is a pgx connection that rewrites each statement and its

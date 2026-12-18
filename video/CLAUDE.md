@@ -148,7 +148,15 @@ Build tools are `tool` lines in go.mod and run as `go tool sqlc`,
   `db.ErrWriterLockTimeout`. Postgres connections live at most 30 min
   and the server ends a session idle in a transaction for 60 s
   (`idle_in_transaction_session_timeout`); there is no
-  `statement_timeout` (a context deadline bounds a query).
+  `statement_timeout` (a context deadline bounds a query). The pool
+  pings a connection before reuse when it has been idle over a second or
+  the server has sent it something unasked (a socket peek), so after a
+  restart dead connections are dropped, not handed out. A migration step
+  that waits out the lock timeout (a reader of the previous release)
+  fails, says so, and applies at the next start. The failure-path tests
+  are in `core/db/pgfail_test.go`; the restart one needs a Postgres
+  container of its own (`MEDIAVAULT_TEST_POSTGRES_RESTART_URL`,
+  `MEDIAVAULT_TEST_POSTGRES_RESTART_CONTAINER`).
 
 ### API
 - `api/video.yaml` (OpenAPI 3.0) is the source of truth, written before the

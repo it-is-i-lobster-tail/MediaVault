@@ -557,11 +557,17 @@ func migrations(d Dialect) ([]migration, error) {
 // one write transaction, so concurrent openers of a fresh file (goroutines
 // or processes) see each other's work instead of both applying 0001.
 func migrate(ctx context.Context, d *sql.DB, upTo int) error {
-	dialect := DialectOf(d)
-	ms, err := migrations(dialect)
+	ms, err := migrations(DialectOf(d))
 	if err != nil {
 		return err
 	}
+	return applyMigrations(ctx, d, upTo, ms, migrationFS.ReadFile)
+}
+
+// applyMigrations is migrate over the migrations ms, whose bodies read
+// returns by file; tests give it a migration the binary does not have.
+func applyMigrations(ctx context.Context, d *sql.DB, upTo int, ms []migration, read func(file string) ([]byte, error)) error {
+	dialect := DialectOf(d)
 	create := `CREATE TABLE IF NOT EXISTS schema_migrations (
 		version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at INTEGER NOT NULL) STRICT`
 	if dialect == Postgres {
@@ -587,11 +593,17 @@ func migrate(ctx context.Context, d *sql.DB, upTo int) error {
 				return nil
 			}
 			m := ms[current]
-			body, err := migrationFS.ReadFile(m.file)
+			body, err := read(m.file)
 			if err != nil {
 				return err
 			}
 			if _, err := tx.ExecContext(ctx, string(body)); err != nil {
+				if pe, ok := errors.AsType[*pgconn.PgError](err); ok && pe.Code == pgLockNotAvailable {
+					// lock_timeout ended the wait (see writeSetup): another
+					// session, typically a server of the previous release
+					// still running, uses a table this step changes.
+					return fmt.Errorf("db: apply %s: another session held a lock on a table it changes for 5 s (stop every other server on this database, then start again): %w", m.name, err)
+				}
 				return fmt.Errorf("db: apply %s: %w", m.name, err)
 			}
 			if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)`,

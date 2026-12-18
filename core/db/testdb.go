@@ -40,6 +40,11 @@ func NewTestPostgresSchema(ctx context.Context) (dsn string, drop func(), err er
 	if base == "" {
 		return "", nil, errors.New("db: " + TestPostgresEnv + " is not set")
 	}
+	return newPostgresSchema(ctx, base)
+}
+
+// newPostgresSchema is NewTestPostgresSchema in the database base names.
+func newPostgresSchema(ctx context.Context, base string) (dsn string, drop func(), err error) {
 	u, err := url.Parse(base)
 	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") {
 		return "", nil, errors.New("db: " + TestPostgresEnv + " must be a postgres:// URL")
