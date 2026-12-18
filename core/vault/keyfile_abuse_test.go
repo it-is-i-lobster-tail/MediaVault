@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/it-is-i-lobster-tail/mediavault/core/secrettest"
 )
 
 var lineRef = regexp.MustCompile(`line [0-9]+:`)
@@ -451,7 +453,7 @@ func TestKeyMACUnset(t *testing.T) {
 // every error the key file code returns, whatever the input, and to a
 // keyring parsed from hostile text.
 func TestKeyFileErrorsNeverPrinted(t *testing.T) {
-	needles := leakNeedles(seq(0x10, 32), seq(0x50, 32), seq(0x90, 32))
+	needles := [][]byte{seq(0x10, 32), seq(0x50, 32), seq(0x90, 32)}
 	values := map[string]any{}
 	for _, tc := range abuseCases() {
 		if !tc.refused {
@@ -463,5 +465,7 @@ func TestKeyFileErrorsNeverPrinted(t *testing.T) {
 	_, values["load missing"] = LoadKeyFile(filepath.Join(t.TempDir(), "missing"))
 	p := writeKeyFile(t, t.TempDir(), 0o666, []byte(abuseCases()[0].text))
 	_, values["load 0666"] = LoadKeyFile(p)
-	checkNeverPrinted(t, needles, values)
+	for name, v := range values {
+		secrettest.NeverPrinted(t, name, v, needles...)
+	}
 }

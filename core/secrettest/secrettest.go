@@ -1,0 +1,192 @@
+// Package secrettest checks that a value holding secrets prints none of
+// them: in any verb fmt knows, in any shape a caller might hold it in,
+// and through slog, encoding/json and encoding/xml. It is for tests only:
+// only _test.go files import it (TestOnlyTestsImport checks), and it uses
+// the standard library alone.
+package secrettest
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"encoding/xml"
+	"fmt"
+	"log/slog"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// Window is the shortest run of a needle's bytes looked for: a print of
+// any Window consecutive bytes, in any form, is a leak.
+const Window = 4
+
+// Verbs are the format strings every shape is printed with: every verb
+// letter fmt knows, the flag forms that print differently, and one verb
+// fmt does not know (its bad-verb path prints the operand again).
+var Verbs = []string{
+	"%v", "%+v", "%#v", "%T", "%t", "%b", "%c", "%d", "%o", "%O", "%q", "%x", "%X", "%U",
+	"%e", "%E", "%f", "%F", "%g", "%G", "%s", "%p", "% x", "%#x", "%10v", "%z",
+}
+
+// form is one printed form of a needle window, named for the failure
+// message so the failure never prints the needle.
+type form struct {
+	kind   string
+	needle int
+	text   string
+}
+
+// forms returns the forms of each needle that NeverPrinted looks for:
+// every Window-byte window raw, in hex (lower and upper case) and in the
+// decimal form fmt prints a byte slice or array in ("1 2 3 4"), and the
+// needle in base64 (standard and URL alphabets, with and without
+// padding) cut into windows at every alignment. A needle shorter than
+// Window is looked for whole.
+func forms(needles ...[]byte) []form {
+	var out []form
+	for ni, n := range needles {
+		w := min(Window, len(n))
+		if w == 0 {
+			continue
+		}
+		for i := 0; i+w <= len(n); i++ {
+			b := n[i : i+w]
+			dec := make([]string, len(b))
+			for j, c := range b {
+				dec[j] = strconv.Itoa(int(c))
+			}
+			out = append(out,
+				form{"raw", ni, string(b)},
+				form{"hex", ni, hex.EncodeToString(b)},
+				form{"HEX", ni, strings.ToUpper(hex.EncodeToString(b))},
+				form{"decimal", ni, strings.Join(dec, " ")},
+			)
+		}
+		// Base64 of a part of the needle lines up with the needle's own
+		// encoding only at a 3-byte boundary: encode from each of the three
+		// starting offsets and cut whole 4-character groups, two groups (six
+		// bytes, more than Window) at a time.
+		for _, enc := range []struct {
+			kind string
+			e    *base64.Encoding
+		}{{"base64", base64.StdEncoding}, {"base64 raw", base64.RawStdEncoding}, {"base64url", base64.URLEncoding}, {"base64url raw", base64.RawURLEncoding}} {
+			for shift := 0; shift < 3 && shift < len(n); shift++ {
+				s := enc.e.EncodeToString(n[shift:])
+				if len(n)-shift < 6 {
+					out = append(out, form{enc.kind, ni, s})
+					continue
+				}
+				full := (len(n) - shift) / 3 * 4 // characters of whole groups
+				for i := 0; i+8 <= full; i += 4 {
+					out = append(out, form{enc.kind, ni, s[i : i+8]})
+				}
+			}
+		}
+	}
+	return out
+}
+
+// shape is one way a caller might hold v.
+type shape struct {
+	name string
+	v    any
+}
+
+type exported[T any] struct{ V T }
+type unexported[T any] struct{ v T }
+type exportedPtr[T any] struct{ V *T }
+type unexportedPtr[T any] struct{ v *T }
+type anyField struct{ A any }
+
+func shapes[T any](v T) []shape {
+	p := &v
+	return []shape{
+		{"value", v},
+		{"pointer", p},
+		{"exported field", exported[T]{v}},
+		{"unexported field", unexported[T]{v}},
+		{"exported pointer field", exportedPtr[T]{p}},
+		{"unexported pointer field", unexportedPtr[T]{p}},
+		{"pointer to struct with exported field", &exported[T]{v}},
+		{"pointer to struct with unexported field", &unexported[T]{v}},
+		{"slice", []T{v}},
+		{"array", [1]T{v}},
+		{"map value", map[string]T{"k": v}},
+		{"any", any(v)},
+		{"any field", anyField{v}},
+	}
+}
+
+// NeverPrinted fails t, naming the shape, the way of printing and the
+// needle's form and index (never its bytes), for every print of v in
+// which any form of a needle appears.
+func NeverPrinted[T any](t testing.TB, name string, v T, needles ...[]byte) {
+	t.Helper()
+	m := newMatcher(forms(needles...))
+	for _, s := range shapes(v) {
+		for _, p := range prints(s.v) {
+			if f, ok := m.find(p.out); ok {
+				t.Errorf("%s: %s, %s: prints needle %d (%s)", name, s.name, p.how, f.needle, f.kind)
+			}
+		}
+	}
+}
+
+type printed struct{ how, out string }
+
+func prints(v any) []printed {
+	var out []printed
+	for _, verb := range Verbs {
+		out = append(out, printed{verb, fmt.Sprintf(verb, v)})
+	}
+	out = append(out, printed{"Sprint", fmt.Sprint(v)}, printed{"Sprintln", fmt.Sprintln(v)})
+	var text, js bytes.Buffer
+	slog.New(slog.NewTextHandler(&text, nil)).Info("m", "v", v)
+	slog.New(slog.NewJSONHandler(&js, nil)).Info("m", "v", v)
+	out = append(out, printed{"slog text", text.String()}, printed{"slog json", js.String()})
+	if b, err := json.Marshal(v); err == nil {
+		out = append(out, printed{"encoding/json", string(b)})
+	}
+	if b, err := xml.Marshal(v); err == nil {
+		out = append(out, printed{"encoding/xml", string(b)})
+	}
+	return out
+}
+
+// matcher finds any form in a text in one pass, by the forms' first
+// Window bytes, so many needles over many prints stay cheap.
+type matcher struct {
+	byPrefix map[string][]form
+	short    []form // forms shorter than Window
+}
+
+func newMatcher(fs []form) matcher {
+	m := matcher{byPrefix: map[string][]form{}}
+	for _, f := range fs {
+		if len(f.text) < Window {
+			m.short = append(m.short, f)
+			continue
+		}
+		k := f.text[:Window]
+		m.byPrefix[k] = append(m.byPrefix[k], f)
+	}
+	return m
+}
+
+func (m matcher) find(s string) (form, bool) {
+	for _, f := range m.short {
+		if strings.Contains(s, f.text) {
+			return f, true
+		}
+	}
+	for i := 0; i+Window <= len(s); i++ {
+		for _, f := range m.byPrefix[s[i:i+Window]] {
+			if strings.HasPrefix(s[i:], f.text) {
+				return f, true
+			}
+		}
+	}
+	return form{}, false
+}

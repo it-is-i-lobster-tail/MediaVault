@@ -38,7 +38,14 @@ keyring derives.
 
 Keys are `vault.Key`. Its bytes sit two pointers deep, so fmt (any verb,
 `%p` included), slog and encoding/json show at most an address for a Key
-or for any struct holding one. The zero Key and a zeroed one are refused
+or for any struct holding one. The rule holds for every type here that
+holds a secret or plaintext (`Key`, `Keyring`, `Writer`, `Reader`): the
+bytes sit at least two pointers from the value, because fmt's bad-verb
+path (a verb wrong for a pointer, such as `%s`) prints a pointer's target
+again with methods off, following one pointer, and a value in an
+unexported field has no methods called at all; a `[redacted]` method
+alone is not enough. `core/secrettest` checks every shape and verb. The
+zero Key and a zeroed one are refused
 by every function that takes a key, with an error that is not `ErrAuth`.
 
 ## Object layout

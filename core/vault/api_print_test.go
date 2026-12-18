@@ -3,7 +3,6 @@ package vault
 import (
 	"bytes"
 	"crypto/sha512"
-	"encoding/hex"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -14,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"testing/cryptotest"
+
+	"github.com/it-is-i-lobster-tail/mediavault/core/secrettest"
 )
 
 // exportedAPI lists every exported function and method of the package
@@ -62,57 +63,13 @@ func exportedAPI(t *testing.T) []string {
 	return slices.Compact(names)
 }
 
-// leakWindow is the run of consecutive key bytes the walk looks for.
-// Three bytes would be 2^-24 per position: against the random bytes the
-// results print (tags, wraps, a generated key file) in a few dozen forms,
-// that is several chance matches a run. Four bytes make a chance match
-// rarer than one in fifty runs, and crypto/rand is seeded, so a run that
-// passes keeps passing; every real leak of a key prints far more.
-const leakWindow = 4
-
-// windowNeedles are every leakWindow consecutive bytes of b, in the forms
-// fmt and the encoders print bytes in, plus b whole in base64. Raw bytes
-// that are all printable would match ordinary text, so they are left
-// out; the fixed test keys are high bytes.
-func windowNeedles(b []byte) []string {
-	var n []string
-	for i := 0; i+leakWindow <= len(b); i++ {
-		w := b[i : i+leakWindow]
-		if slices.ContainsFunc(w, func(c byte) bool { return c < 0x20 || c > 0x7e }) {
-			n = append(n, string(w))
-		}
-		dec := make([]string, len(w))
-		for j, c := range w {
-			dec[j] = fmt.Sprint(c)
-		}
-		n = append(n, hex.EncodeToString(w), strings.ToUpper(hex.EncodeToString(w)), fmt.Sprintf("% x", w),
-			strings.Join(dec, " "), strings.Join(dec, ","), strings.Join(dec, ", "))
-	}
-	return append(n, b64(b))
-}
-
-// keyLeakNeedles covers a key's bytes and the HMAC pads derived from it
-// (key XOR 0x36 and 0x5c), the form a keyed hash.Hash prints them in.
-func keyLeakNeedles(keys ...Key) []string {
-	var n []string
-	for _, k := range keys {
-		raw := k.raw()[:]
-		n = append(n, windowNeedles(raw)...)
-		for _, pad := range []byte{0x36, 0x5c} {
-			x := bytes.Clone(raw)
-			for i := range x {
-				x[i] ^= pad
-			}
-			n = append(n, windowNeedles(x)...)
-		}
-	}
-	return n
-}
-
 // TestEveryResultNeverPrinted calls every exported function and method
 // that returns a value and prints each result as the other printing
-// tests do, looking for any leakWindow consecutive bytes of every key in
-// play, and of the HMAC pads made from them, and for the plaintext. A new exported function fails the test until it is listed
+// tests do (secrettest: every shape and verb), looking for any key in
+// play, the HMAC pads made from each, and a plaintext marker written
+// through a Writer and read through a Reader. crypto/rand is seeded, so a
+// chance match of four random bytes, if one ever showed, would show on
+// every run rather than now and then. A new exported function fails the test until it is listed
 // here, so a result that carries key material (a keyed hash, a struct
 // with a key or plaintext in it) cannot slip out unprinted.
 func TestEveryResultNeverPrinted(t *testing.T) {
@@ -125,7 +82,8 @@ func TestEveryResultNeverPrinted(t *testing.T) {
 		t.Fatal(err)
 	}
 	keyPath := writeKeyFile(t, t.TempDir(), 0o600, []byte(keyText))
-	marker := []byte("PLAINTEXT-MARKER-0123456789")
+	// No digits: four digits in a row turn up in timestamps and hex.
+	marker := []byte("PLAINTEXT\xe1\xe2\xe3\xe4\xe5\xe6\xe7\xe8QZXJKVWQ")
 
 	var obj bytes.Buffer
 	w, kb, err := NewWriter(&obj, kek, testKB.LibraryID, testKB.KEKGeneration, testCtx)
@@ -218,23 +176,41 @@ func TestEveryResultNeverPrinted(t *testing.T) {
 		}
 	}
 
-	needles := append(keyLeakNeedles(keys...), string(marker), hex.EncodeToString(marker), b64(marker))
-	values := map[string]any{}
+	needles := append(keyBytesAndPads(keys...), marker)
 	for name, vs := range results {
 		for i, v := range vs {
-			values[fmt.Sprintf("%s result %d", name, i)] = v
+			secrettest.NeverPrinted(t, fmt.Sprintf("%s result %d", name, i), v, needles...)
 		}
-		values[name+" results"] = vs
 	}
-	type holder struct {
-		w *Writer
-		v Writer
-		r *Reader
+	// And each exported type as itself, so the shapes hold the concrete
+	// type (an unexported field of type Writer, not of type any).
+	secrettest.NeverPrinted(t, "Writer", *w, needles...)
+	secrettest.NeverPrinted(t, "*Writer", w, needles...)
+	secrettest.NeverPrinted(t, "*Reader", r, needles...)
+	secrettest.NeverPrinted(t, "Keyring", *kr, needles...)
+	secrettest.NeverPrinted(t, "*Keyring", kr, needles...)
+	secrettest.NeverPrinted(t, "Key", kek, needles...)
+	secrettest.NeverPrinted(t, "*Key", &dek, needles...)
+	secrettest.NeverPrinted(t, "KeyBlock", kb, needles...)
+	secrettest.NeverPrinted(t, "Writer.Close", w.Close(), needles...)
+	secrettest.NeverPrinted(t, "Writer after Close", w, needles...)
+}
+
+// keyBytesAndPads are each key's bytes and the HMAC pads made from them.
+func keyBytesAndPads(keys ...Key) [][]byte {
+	var n [][]byte
+	for _, k := range keys {
+		raw := bytes.Clone(k.raw()[:])
+		n = append(n, raw)
+		for _, pad := range []byte{0x36, 0x5c} {
+			x := bytes.Clone(raw)
+			for i := range x {
+				x[i] ^= pad
+			}
+			n = append(n, x)
+		}
 	}
-	values["unexported fields"] = holder{w, *w, r}
-	checkNeverPrinted(t, needles, values)
-	values = map[string]any{"Writer.Close": w.Close()}
-	checkNeverPrinted(t, needles, values)
+	return n
 }
 
 // must2 keeps both results of a two-result call as one argument list.

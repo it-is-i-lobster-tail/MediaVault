@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/it-is-i-lobster-tail/mediavault/core/secrettest"
 )
 
 // Fixed inputs of the key vectors.
@@ -370,7 +372,7 @@ func TestLibraryKeyAcrossRotation(t *testing.T) {
 func TestKeyringNeverPrinted(t *testing.T) {
 	rootA, rootB, server := seq(0xa0, 32), seq(0xc0, 32), seq(0xe0, 32)
 	kr := keyringOf(t, server, rootA, rootB)
-	var needles []string
+	var needles [][]byte
 	var derived []Key
 	for _, f := range []func() (Key, error){kr.AuthCodeKey, kr.URLSigningKey, kr.SyncCursorKey, kr.CoreTicketKey, kr.CoreAudienceTicketKey,
 		func() (Key, error) { return kr.EdgeTicketKey(vecEdges[0]) }} {
@@ -380,23 +382,18 @@ func TestKeyringNeverPrinted(t *testing.T) {
 		}
 		derived = append(derived, k)
 	}
-	for _, k := range append([]Key{keyOf(hex.EncodeToString(rootA)), keyOf(hex.EncodeToString(rootB)), kr.m.server, kr.m.roots[0].wrap, kr.m.roots[1].wrap}, derived...) {
-		needles = append(needles, keyNeedles(k)...)
-		needles = append(needles, b64(k.raw()[:]))
+	for _, k := range append([]Key{kr.m.server, kr.m.roots[0].wrap, kr.m.roots[1].wrap}, derived...) {
+		needles = append(needles, bytes.Clone(k.raw()[:]))
 	}
-	type holder struct {
-		K *Keyring
-		k *Keyring
-		v Keyring
-	}
-	h := holder{kr, kr, *kr}
+	needles = append(needles, rootA, rootB, server)
 	_, unwrapErr := kr.UnwrapLibraryKey(make([]byte, WrappedKeySize), [16]byte{}, 1, [16]byte{9})
 	text := keyFileHeader + "\nroot " + b64(rootA) + "\nserver " + b64(server) + "\nserver " + b64(server) + "\n"
 	_, parseErr := ParseKeyFile([]byte(text))
-	checkNeverPrinted(t, needles, map[string]any{
-		"*Keyring": kr, "Keyring": *kr, "holder": h, "*holder": &h, "slice": []*Keyring{kr}, "any field": struct{ K any }{kr},
-		"derived keys": derived, "unwrap error": unwrapErr, "parse error": parseErr,
-	})
+	secrettest.NeverPrinted(t, "*Keyring", kr, needles...)
+	secrettest.NeverPrinted(t, "Keyring", *kr, needles...)
+	secrettest.NeverPrinted(t, "derived keys", derived, needles...)
+	secrettest.NeverPrinted(t, "unwrap error", unwrapErr, needles...)
+	secrettest.NeverPrinted(t, "parse error", parseErr, needles...)
 }
 
 func writeKeyFile(t *testing.T, dir string, mode os.FileMode, b []byte) string {

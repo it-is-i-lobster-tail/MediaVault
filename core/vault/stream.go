@@ -13,10 +13,19 @@ import (
 // be known in advance: a chunk is sealed only once the next byte (or
 // Close) shows whether it is the last.
 type Writer struct {
-	// Behind a pointer, with Writer's every-verb redaction, so that fmt
-	// reaches neither the pending plaintext nor the salt even through a
-	// struct field it cannot call methods on.
-	s *writerState
+	// Two pointers from the Writer: fmt's bad-verb path (a verb wrong for
+	// a pointer, such as %s) prints the pointer's target again with
+	// methods off, following one pointer, and a Writer in an unexported
+	// field has no methods called at all. Behind two pointers the pending
+	// plaintext, the salt and the keys are only ever an address.
+	s **writerState
+}
+
+func (w *Writer) state() *writerState {
+	if w == nil || w.s == nil {
+		return nil
+	}
+	return *w.s
 }
 
 type writerState struct {
@@ -77,7 +86,8 @@ func newWriter(dst io.Writer, dek Key, c Context, kb KeyBlock, salt [SaltSize]by
 	if err != nil {
 		return nil, err
 	}
-	w := &Writer{&writerState{dst: dst, dek: own, salt: salt, ctx: c.bytes(), buf: make([]byte, 0, sealedChunkSize)}}
+	st := &writerState{dst: dst, dek: own, salt: salt, ctx: c.bytes(), buf: make([]byte, 0, sealedChunkSize)}
+	w := &Writer{&st}
 	preamble := append(headerBytes(salt), kb.bytes()...)
 	if _, err := dst.Write(preamble); err != nil {
 		own.Zero()
@@ -90,19 +100,21 @@ var errNoWriter = errors.New("vault: writer not made by NewWriter")
 
 // Write encrypts p. It returns the sticky error of an earlier failure.
 func (w *Writer) Write(p []byte) (int, error) {
-	if w == nil || w.s == nil {
+	st := w.state()
+	if st == nil {
 		return 0, errNoWriter
 	}
-	return w.s.write(p)
+	return st.write(p)
 }
 
 // Close seals the final chunk: the pending bytes, which are empty only
 // when the whole object is. It does not close dst.
 func (w *Writer) Close() error {
-	if w == nil || w.s == nil {
+	st := w.state()
+	if st == nil {
 		return errNoWriter
 	}
-	return w.s.close()
+	return st.close()
 }
 
 // String returns "[redacted]".
@@ -176,6 +188,20 @@ func (w *writerState) seal(final bool) error {
 // io.ReaderAt. Every chunk's tag is verified before any of its bytes is
 // copied out. It is safe for parallel ReadAt calls.
 type Reader struct {
+	// Two pointers from the Reader, for the reason Writer gives: the
+	// plaintext cache, the salt and the keys are never one pointer from a
+	// printable value.
+	s **readerState
+}
+
+func (r *Reader) state() *readerState {
+	if r == nil || r.s == nil {
+		return nil
+	}
+	return *r.s
+}
+
+type readerState struct {
 	src    io.ReaderAt
 	plen   int64
 	chunks int64
@@ -230,26 +256,31 @@ func NewReader(src io.ReaderAt, size, plaintextLen int64, dek Key, c Context) (*
 	if !ok {
 		return nil, ErrAuth
 	}
-	r := &Reader{src: src, plen: plaintextLen, chunks: chunkCount(plaintextLen), dek: own, salt: salt, ctx: c.bytes()}
+	st := &readerState{src: src, plen: plaintextLen, chunks: chunkCount(plaintextLen), dek: own, salt: salt, ctx: c.bytes()}
 	if plaintextLen == 0 {
-		if _, err := r.chunk(0); err != nil {
+		if _, err := st.chunk(0); err != nil {
 			return nil, err
 		}
 	}
-	return r, nil
+	return &Reader{&st}, nil
 }
 
 // Size is the plaintext length.
-func (r *Reader) Size() int64 { return r.plen }
+func (r *Reader) Size() int64 {
+	if st := r.state(); st != nil {
+		return st.plen
+	}
+	return 0
+}
 
 // String returns "[redacted]": a Reader holds decrypted plaintext.
-func (r *Reader) String() string { return "[redacted]" }
+func (Reader) String() string { return "[redacted]" }
 
 // GoString returns "[redacted]".
-func (r *Reader) GoString() string { return "[redacted]" }
+func (Reader) GoString() string { return "[redacted]" }
 
 // Format writes "[redacted]" for every verb.
-func (r *Reader) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, "[redacted]") }
+func (Reader) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, "[redacted]") }
 
 // ReadAt reads plaintext. On ErrAuth, n counts only the bytes of the
 // chunks before the failing one, all authenticated; nothing of the
@@ -258,6 +289,14 @@ func (r *Reader) ReadAt(p []byte, off int64) (int, error) {
 	if off < 0 {
 		return 0, errors.New("vault: negative offset")
 	}
+	st := r.state()
+	if st == nil {
+		return 0, io.EOF
+	}
+	return st.readAt(p, off)
+}
+
+func (r *readerState) readAt(p []byte, off int64) (int, error) {
 	if off >= r.plen {
 		return 0, io.EOF
 	}
@@ -278,7 +317,7 @@ func (r *Reader) ReadAt(p []byte, off int64) (int, error) {
 	return n, nil
 }
 
-func (r *Reader) chunk(i int64) ([]byte, error) {
+func (r *readerState) chunk(i int64) ([]byte, error) {
 	r.mu.Lock()
 	last, win := r.last, r.win
 	r.mu.Unlock()
