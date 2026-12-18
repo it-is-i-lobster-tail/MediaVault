@@ -102,6 +102,7 @@ type Service struct {
 	log    *slog.Logger
 
 	waiters wakeup      // the waiting policy polls
+	entries entryCache  // the active edge, for requests through it
 	ending  atomic.Bool // EndWaits was called
 }
 

@@ -3,6 +3,7 @@ package edge
 import (
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 )
 
@@ -29,8 +30,8 @@ const (
 	ClassPodcasts    Class = Class(Podcasts)
 	ClassWeb         Class = Class(Web)
 	// ClassNone is a byte or search route naming no service (a malformed
-	// ticket, an unknown service): it is answered with that route's
-	// uniform 404.
+	// ticket, an unknown service), or a /v1 path that is no operation of
+	// audio.yaml: through the edge it is always refused.
 	ClassNone Class = ""
 )
 
@@ -87,12 +88,16 @@ func ServiceOf(method, rawPath string, query url.Values) Class {
 		return ClassAudioShared
 	case under(p, "/v1"):
 		segs := strings.Split(p, "/")[1:]
+		if method == "HEAD" {
+			method = "GET" // the audio API serves HEAD on every GET route
+		}
 		for _, r := range audioRoutes {
 			if r.method == method && matchPath(r.segs, segs) {
 				return r.class
 			}
 		}
-		return ClassAudioShared
+		// Deny by default: a /v1 path no operation has names no service.
+		return ClassNone
 	}
 	return ClassWeb
 }
@@ -143,4 +148,40 @@ func matchPath(pattern, segs []string) bool {
 		}
 	}
 	return true
+}
+
+// Allows reports whether a request that came through the edge may reach
+// the core under p, the active edge's policy; nil (no active edge, or its
+// policy unknown) allows nothing. Admin and link requests, and those
+// naming no service, never pass, whatever the policy. A service's own
+// search route on the core passes only while its search is at the core:
+// under edge the app searches on the edge, under off nowhere.
+func Allows(p *Policy, method, rawPath string, query url.Values) bool {
+	if p == nil {
+		return false
+	}
+	c := ServiceOf(method, rawPath, query)
+	switch c {
+	case ClassAdmin, ClassLink, ClassNone:
+		return false
+	case ClassAccount:
+		return slices.ContainsFunc(Services, p.Available)
+	case ClassAudioShared:
+		return p.Available(Music) || p.Available(Audiobooks) || p.Available(Podcasts)
+	}
+	sv, ok := c.Service()
+	if !ok || !p.Available(sv) {
+		return false
+	}
+	if coreSearch(rawPath) && p.SearchAt(sv) != SearchCore {
+		return false
+	}
+	return true
+}
+
+// coreSearch reports whether a path is a service's search on the core
+// (video's, or audio's with one scope: ServiceOf has named the service).
+func coreSearch(rawPath string) bool {
+	p := path.Clean("/" + rawPath)
+	return p == "/api/v1/search" || p == "/v1/search"
 }

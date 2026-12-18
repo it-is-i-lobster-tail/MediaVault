@@ -10,12 +10,14 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"os"
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore"
+	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	scanfw "github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/search/feed"
@@ -51,6 +53,8 @@ type Server struct {
 	handler http.Handler
 	hub     *events.Hub
 	edges   *edgecore.Service // nil: no edge link
+	trusted []netip.Prefix
+	routes  httpapi.RouteTable
 	scans   *scanfw.Service
 	pb      *playback.Service
 	search  *library.SearchIndex
@@ -167,7 +171,7 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, ed
 		Roots: cfg.Roots, DataDir: cfg.DataDir, ServerName: cfg.ServerName, Version: version,
 		OIDCEnabled: cfg.OIDC.Issuer != "", TrustedProxies: cfg.TrustedProxies,
 		AppleAppIDs:   cfg.SignIn.AppleAppIDs,
-		SchemaVersion: sv, Edges: edgeSvc, Logger: log,
+		SchemaVersion: sv, Edges: edgeSvc, Services: cfg.Services, Logger: log,
 	})
 	if err != nil {
 		return nil, err
@@ -223,13 +227,26 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, ed
 		}
 	}()
 
-	return &Server{db: d, auth: authSvc, handler: srv.Handler(), hub: hub, edges: edgeSvc, scans: scans, pb: pb, search: searchIx, log: log,
+	return &Server{db: d, auth: authSvc, handler: srv.Handler(), hub: hub, edges: edgeSvc,
+		trusted: cfg.TrustedProxies, routes: srv.Routes(), scans: scans, pb: pb, search: searchIx, log: log,
 		waitBg: func() { waitWatch(); waitWarm(); <-bg; <-bg }}, nil
 }
 
 // Handler serves the video API (/api/v1/...), its signed media routes and
 // /.well-known/apple-app-site-association.
 func (s *Server) Handler() http.Handler { return s.handler }
+
+// EdgeGate wraps the whole server's handler (this service's, and in the
+// one server the audio APIs and the web pages too): a request that came
+// through the edge reaches h only if the active edge's policy lets it
+// (edgecore.Enforce). Without an edge link nothing passes through the
+// edge.
+func (s *Server) EdgeGate(h http.Handler) http.Handler {
+	return edgecore.Enforce(s.edges, s.trusted, s.log, h)
+}
+
+// Routes is the route table of Handler, for route walks in tests.
+func (s *Server) Routes() httpapi.RouteTable { return s.routes }
 
 // Auth is the account directory the video service signs users in with.
 func (s *Server) Auth() *auth.Service { return s.auth }

@@ -14,6 +14,7 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/authapi"
+	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore"
 	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
@@ -127,6 +128,8 @@ type Deps struct {
 	// at /.well-known/apple-app-site-association; none means a 404 there.
 	AppleAppIDs    []string
 	TrustedProxies []netip.Prefix
+	// Services are the services the server runs (authapi.Deps.Services).
+	Services []string
 	// SchemaVersion is the database's newest applied migration.
 	SchemaVersion int
 	// Edges is the core's half of the edge link (nil: no edge link).
@@ -194,7 +197,7 @@ func New(d Deps) (*Server, error) {
 	s.core, err = authapi.Mount(host, authapi.Deps{
 		Auth: d.Auth, ServerName: d.ServerName, Version: d.Version, OIDCEnabled: d.OIDCEnabled,
 		AppleAppIDs: d.AppleAppIDs, Limits: limits.authLimits(), Now: d.Now, Logger: d.Logger,
-		Edges: edgeAdmin,
+		Edges: edgeAdmin, Services: serviceNames(d.Services),
 	})
 	if err != nil {
 		return nil, err
@@ -244,4 +247,17 @@ func (s *Server) Routes() RouteTable { return s.host.Routes() }
 // anything outside them is answered as an unknown route.
 func (s *Server) Handler() http.Handler {
 	return s.host.Handler()
+}
+
+// serviceNames lists the services the server runs, video alone when none
+// are given.
+func serviceNames(ss []string) []coregen.ServiceName {
+	if len(ss) == 0 {
+		return []coregen.ServiceName{coregen.ServiceNameVideo}
+	}
+	out := make([]coregen.ServiceName, len(ss))
+	for i, s := range ss {
+		out[i] = coregen.ServiceName(s)
+	}
+	return out
 }

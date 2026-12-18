@@ -92,7 +92,12 @@ func run(args []string, getenv func(string) string, stderr io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("MEDIAVAULT_LISTEN: %w", err)
 	}
-	return serve(ctx, ln, vcfg, acfg, web, log)
+	// A nil *webhost.Handler in the interface would read as a web app.
+	var webH http.Handler
+	if web != nil {
+		webH = web
+	}
+	return serve(ctx, ln, vcfg, acfg, webH, log)
 }
 
 // serve runs everything on ln until ctx ends or a part fails.
@@ -101,6 +106,7 @@ func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audios
 
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
+	vcfg.Services = services(acfg, web)
 	vs, err := video.Start(ctx, vcfg, servercmd.BuildVersion(), log, edges(vcfg, log))
 	if err != nil {
 		return err
@@ -125,7 +131,7 @@ func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audios
 	}
 
 	hs := &http.Server{
-		Handler:           routes(vs.Handler(), audioH, web, vcfg.TrustedProxies),
+		Handler:           vs.EdgeGate(routes(vs.Handler(), audioH, web, vcfg.TrustedProxies)),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
 		// No WriteTimeout: direct play, HLS and audio streams run for
@@ -263,6 +269,22 @@ func apiPath(p string) bool {
 		}
 	}
 	return false
+}
+
+// services are the services this server runs, as getServerInfo lists
+// them directly and the edge policy filters them through the edge.
+func services(acfg *audioserver.Config, web http.Handler) []string {
+	out := []string{string(edge.Video)}
+	if acfg != nil {
+		out = append(out, string(edge.Music), string(edge.Audiobooks))
+		if acfg.Podcasts != nil {
+			out = append(out, string(edge.Podcasts))
+		}
+	}
+	if web != nil {
+		out = append(out, string(edge.Web))
+	}
+	return out
 }
 
 // layoutDirs are every directory the server is configured with, video's

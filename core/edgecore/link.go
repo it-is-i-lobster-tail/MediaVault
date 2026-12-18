@@ -114,7 +114,7 @@ func (s *Service) revokeReused(ctx context.Context, edgeID string) error {
 	if err != nil {
 		return fmt.Errorf("edgecore: revoke edge: %w", err)
 	}
-	s.waiters.wake()
+	s.changed()
 	s.log.WarnContext(ctx, "an edge's previous credential was presented again: the edge is revoked", "edge_id", edgeID)
 	s.record(ctx, AuditRevoke, edgeID)
 	return errEdgeRevoked
@@ -184,6 +184,7 @@ func (l link) EnrolEdge(ctx context.Context, r edgegen.EnrolEdgeRequestObject) (
 	if n != 1 {
 		return nil, errBadCode // another enrolment took the code first
 	}
+	s.entries.invalidate() // requests through it pass from now on
 	// Everything but the two secrets goes through encoding/json; the
 	// secrets are base64url, which JSON needs no escaping for.
 	head, err := json.Marshal(struct {

@@ -87,6 +87,8 @@ func TestOneServer(t *testing.T) {
 		"MEDIAVAULT_MEDIA_URL":   "http://127.0.0.1:1",
 		"MEDIAVAULT_LISTEN":      "127.0.0.1:0",
 		"MEDIAVAULT_VIDEO_WATCH": "off",
+		// The test client is the edge's front door when it marks a request.
+		"MEDIAVAULT_TRUSTED_PROXIES": "127.0.0.1/32",
 	}
 	// On the Postgres run, the one server keeps video and audio there.
 	if db.TestPostgresURL() != "" {
@@ -159,6 +161,31 @@ func TestOneServer(t *testing.T) {
 
 	if st, body := get("/v1/libraries", ts.AccessToken); st != 200 {
 		t.Fatalf("audio libraries: %d %s", st, body)
+	}
+
+	// The edge gate is in front of all three: with no edge (no key file,
+	// so no link at all) nothing passes through it, and the APIs answer
+	// in their own error shapes.
+	for path, want := range map[string]string{
+		"/v1/libraries": `"code":"service_unavailable_here"`, "/core/v1/me": `"code":"service_unavailable_here"`,
+		"/api/v1/libraries": `"code":"service_unavailable_here"`, "/": "404 page not found", "/admin": "404 page not found",
+	} {
+		req, _ := http.NewRequest("GET", base+path, nil)
+		req.Header.Set("Authorization", "Bearer "+ts.AccessToken)
+		req.Header.Set("X-MediaVault-Via", "edge")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if res.StatusCode != 404 || !strings.Contains(string(b), want) {
+			t.Errorf("%s through the edge: %d %s", path, res.StatusCode, b)
+		}
+	}
+	// Directly, /server lists every service this server runs.
+	if st, body := get("/core/v1/server", ""); st != 200 || !strings.Contains(body, `"services":["video","music","audiobooks","web"]`) {
+		t.Errorf("server info: %d %s", st, body)
 	}
 
 	// One sign-in, both products.

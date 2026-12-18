@@ -18,6 +18,15 @@ info:
     account that is not an admin. `503 auth_unavailable` on any operation
     means the account directory could not be asked: retry.
 
+    **Through the edge.** A request that came through the server's edge
+    node and belongs to a service that is off there (see `getServerInfo`
+    in core.yaml) answers `404 service_unavailable_here`; so does every
+    `/admin` operation, whatever the edge's policy, a route that spans
+    services (libraries, `/me`, sync, home, unscoped search) while every
+    audio service is off there, and `search` with one `scope` unless that
+    service's search there is `core`. `getArtwork` answers its usual
+    `404 not_found`.
+
     **Non-JSON errors.** Before a request reaches the API, the HTTP server
     itself may answer with plain text (`text/plain`, no `Problem` body):
     `400 Bad Request` for malformed HTTP, `431 Request Header Fields Too
@@ -2866,6 +2875,7 @@ components:
         - token_expired
         - auth_unavailable
         - not_found
+        - service_unavailable_here
         - request_limit
         - stream_limit
         - transcode_limit

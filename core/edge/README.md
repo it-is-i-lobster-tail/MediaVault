@@ -199,3 +199,14 @@ through the edge. The core's HTTP host (`core/httpapi`) sets it once per
 request, from `X-MediaVault-Via: edge` sent by a trusted proxy
 (`auth.ViaEdge`, the `X-Forwarded-For` trust rule); the core's edge
 policy reads it.
+
+`Allows` is the decision for such a request: nil (no active edge) allows
+nothing; admin, link and paths no operation names (`ClassNone`, an
+unknown `/v1` path included) never pass; account routes pass while any
+service is on, audio-shared ones while any audio service is; a service's
+own routes while it is not off, and its search on the core only while
+its `search` is `core`. `core/edgecore.Enforce` applies it in front of
+the whole server, once, and puts the active edge's `Entry` (policy and
+objects URL) on the context of what it lets through. `ServiceAvailable`
+is what a route spanning audio services filters its rows with, and
+`MayCoreStream` is false for every request through the edge.

@@ -27,6 +27,12 @@ info:
       `x-mediavault-admin: true`) use the `adminAuth` scheme: the same access token,
       but the user must be an admin.
     - An item, library or artwork the caller cannot see is a 404, never a 403.
+    - Through the server's edge node, while `video` is off there (see
+      `getServerInfo` in core.yaml), every operation answers 404
+      `service_unavailable_here`; the signed play and download routes and
+      artwork answer their usual 404. Admin operations answer 404
+      `service_unavailable_here` through the edge whatever its policy, and
+      `search` does unless video's search there is `core`.
     - Outside `/api/v1`, `GET /.well-known/apple-app-site-association`
       (public, `application/json`) lists the apps allowed to use this
       server's passkeys (`{"webcredentials": {"apps": [...]}}`); it is 404
@@ -2198,6 +2204,9 @@ components:
               expired or already decided;
               `play_session_ended`: the caller's own play session has ended
               while its sign-in session still exists (create a new one);
+              `service_unavailable_here`: the request came through the edge
+              and video (or, for an admin operation, any admin route) is not
+              offered there;
               `downloads_disabled`: downloads are turned off on this server.
             - 409 `conflict`: the change clashes with current state (a
               duplicate library name, an overlapping folder, a scan already

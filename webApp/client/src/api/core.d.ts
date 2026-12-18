@@ -821,7 +821,9 @@ export interface components {
              *       https URL); `invalid_pairing_code`: the pairing code is unknown,
              *       expired or already decided; `service_unavailable_here`: the
              *       request belongs to a service that is off at the entry point
-             *       it came through (any API route of any MediaVault API).
+             *       it came through, or is never reachable there (admin
+             *       operations through the edge), on any API route of any
+             *       MediaVault API.
              *     - 409 `conflict`: the change clashes with current state;
              *       `admin_exists`: setup was already claimed;
              *       `passkey_limit`: the account already has 20 passkeys;

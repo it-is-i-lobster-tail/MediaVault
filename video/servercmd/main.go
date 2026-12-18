@@ -228,7 +228,7 @@ func serve(args []string, getenv func(string) string, stderr io.Writer) error {
 	}
 	hs := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           s.Handler(),
+		Handler:           s.EdgeGate(s.Handler()),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
 		// No WriteTimeout: direct play and HLS will stream for hours. JSON

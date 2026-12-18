@@ -157,6 +157,12 @@ type Server struct {
 	// ArtworkWarm configures the artwork warm-up after start-up
 	// (MEDIAVAULT_VIDEO_ARTWORK_WARM_BYTES).
 	ArtworkWarm ArtworkWarm
+
+	// Services are the services the server runs ("video", "music",
+	// "audiobooks", "podcasts", "web"), as getServerInfo lists them to a
+	// direct request. Not a setting: the composition root fills it in;
+	// empty is video alone.
+	Services []string
 }
 
 // ArtworkWarm configures the warm-up that reads the small and medium

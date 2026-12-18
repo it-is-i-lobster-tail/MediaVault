@@ -53,7 +53,15 @@ info:
       answers 404 with code `service_unavailable_here`. The byte routes
       (signed play, download and artwork routes, `getObject`) and the
       search route (`searchOnEdge`) answer such a request with their
-      uniform 404, which never says why.
+      uniform 404, which never says why. Through the edge the same
+      answers are given, whatever the policy, to admin operations and the
+      admin pages, to the edge link (`/edge/v1`), to a path no operation
+      of the three APIs names, and to every request while no edge is
+      active; account operations (`/core/v1`) pass while any service is
+      on there. A service's search on the core (video's `search`,
+      audio's `search` with one `scope`) answers 404
+      `service_unavailable_here` through the edge unless that service's
+      `search` is `core`.
     - Operations tagged `edge` are not under `/core/v1`: their paths are
       relative to the origin of a base URL the server hands out (an
       object reference's `url`, `ServiceSearch.url`, `SearchPass.url`),
@@ -1465,7 +1473,9 @@ components:
               https URL); `invalid_pairing_code`: the pairing code is unknown,
               expired or already decided; `service_unavailable_here`: the
               request belongs to a service that is off at the entry point
-              it came through (any API route of any MediaVault API).
+              it came through, or is never reachable there (admin
+              operations through the edge), on any API route of any
+              MediaVault API.
             - 409 `conflict`: the change clashes with current state;
               `admin_exists`: setup was already claimed;
               `passkey_limit`: the account already has 20 passkeys;
