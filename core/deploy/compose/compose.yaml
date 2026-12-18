@@ -42,7 +42,6 @@ services:
       - ./setup.sh:/setup.sh:ro
       - ${MEDIAVAULT_TLS_DIR:-./tls}:/tls
       - ${MEDIAVAULT_DATA_DIR:-data}:/vol/data
-      - ${MEDIAVAULT_SCRATCH_DIR:-scratch}:/vol/scratch
 
   # The only published port. TLS 1.3 with X25519MLKEM768 and AES-256-GCM,
   # nothing weaker (core/frontdoor).
@@ -105,18 +104,24 @@ services:
     <<: *hardening
     image: ${MEDIAVAULT_MEDIA_IMAGE:-mediavault-media:dev}
     user: "65532:65532"
-    # ffmpeg is the part that can grow: a hard cap, more for several
-    # transcodes at once.
-    mem_limit: ${MEDIAVAULT_MEDIA_MEMORY:-4g}
+    # A hard cap on ffmpeg (about 4 GiB for a 2160p download encode and
+    # two transcodes) and the scratch tmpfs below, whose pages count
+    # against it: at least the scratch size plus 4g.
+    mem_limit: ${MEDIAVAULT_MEDIA_MEMORY:-7g}
     depends_on:
       setup: {condition: service_completed_successfully}
     environment:
       MEDIAVAULT_MEDIA_LISTEN: ":8081"
       MEDIAVAULT_MEDIA_ROOTS: media=/media
       MEDIAVAULT_MEDIA_SCRATCH: /scratch
-    tmpfs: ["/tmp:mode=0700,uid=65532,gid=65532"]
+    # The scratch holds plaintext segments and encodes, so it lives in
+    # memory; the worker refuses a scratch that is not a tmpfs. Its size
+    # covers the HLS total (2 GiB), the download cache (none) and 512 MiB
+    # of segments being written (media/mediaworker/hls.go has the sum).
+    tmpfs:
+      - "/tmp:mode=0700,uid=65532,gid=65532"
+      - "/scratch:size=${MEDIAVAULT_MEDIA_SCRATCH_SIZE:-3g},mode=0700,uid=65532,gid=65532"
     volumes:
-      - ${MEDIAVAULT_SCRATCH_DIR:-scratch}:/scratch
       - type: bind
         source: ${MEDIAVAULT_MEDIA_DIR:?set MEDIAVAULT_MEDIA_DIR in .env}
         target: /media
@@ -127,8 +132,6 @@ volumes:
   # The database (with SQLite), artwork, subtitle caches and generated
   # keys. MediaVault has no backup command.
   data:
-  # The worker's transcoding scratch; emptied at every start.
-  scratch:
 
 networks:
   # Front door to server, and the server's way out to the OIDC issuer

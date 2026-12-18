@@ -19,7 +19,7 @@ func TestScratchRefusalsAreOneLine(t *testing.T) {
 		want []string
 	}{
 		{mediaworker.ErrScratchNotTmpfs, []string{"MEDIAVAULT_MEDIA_SCRATCH:", "MEDIAVAULT_MEDIA_SCRATCH_ON_DISK=allow"}},
-		{fmt.Errorf("%w: 3 bytes of cache, 2 of scratch", mediaworker.ErrCacheOverScratch), []string{"MEDIAVAULT_MEDIA_DOWNLOAD_CACHE_BYTES:", "MEDIAVAULT_MEDIA_HLS_TOTAL_SCRATCH_BYTES"}},
+		{fmt.Errorf("%w: 3 bytes of cache, 2 of HLS total", mediaworker.ErrCacheOverScratch), []string{"MEDIAVAULT_MEDIA_DOWNLOAD_CACHE_BYTES:", "MEDIAVAULT_MEDIA_HLS_TOTAL_SCRATCH_BYTES"}},
 	} {
 		var out bytes.Buffer
 		if code := exitCode(startupErr(c.err), &out, slog.New(slog.NewTextHandler(io.Discard, nil))); code != 2 {

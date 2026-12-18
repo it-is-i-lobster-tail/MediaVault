@@ -108,7 +108,8 @@ type Config struct {
 	HLSScratchBytes int64
 	// HLSTotalScratchBytes caps the produced segments all HLS jobs keep
 	// in the scratch dir together; default 2 GiB, sized for memory, and
-	// DownloadCacheBytes must fit in it. Near the cap, the lookahead of the
+	// DownloadCacheBytes, held beside it, may not exceed it (see the
+	// worst case in hls.go). Near the cap, the lookahead of the
 	// least recently requested jobs is paused and dropped first; a job
 	// fails busy only when even a requested segment cannot be kept.
 	HLSTotalScratchBytes int64
@@ -203,8 +204,10 @@ func (e *ToolError) Unwrap() error { return e.Err }
 var ErrScratchNotTmpfs = errors.New("mediaworker: scratch dir is not a tmpfs")
 
 // ErrCacheOverScratch refuses a DownloadCacheBytes larger than
-// HLSTotalScratchBytes: the total is what the scratch tmpfs is sized for.
-var ErrCacheOverScratch = errors.New("mediaworker: download cache larger than the total scratch")
+// HLSTotalScratchBytes. The cache is held beside the total, so the scratch
+// tmpfs holds both; the bound keeps downloads from taking more of it than
+// playback has.
+var ErrCacheOverScratch = errors.New("mediaworker: download cache larger than the HLS total")
 
 // Server is the media worker's http.Handler.
 type Server struct {
@@ -340,7 +343,7 @@ func New(ctx context.Context, cfg Config) (*Server, error) {
 		return nil, err
 	}
 	if cfg.DownloadCacheBytes > cfg.HLSTotalScratchBytes {
-		return nil, fmt.Errorf("%w: %d bytes of cache, %d of scratch", ErrCacheOverScratch, cfg.DownloadCacheBytes, cfg.HLSTotalScratchBytes)
+		return nil, fmt.Errorf("%w: %d bytes of cache, %d of HLS total", ErrCacheOverScratch, cfg.DownloadCacheBytes, cfg.HLSTotalScratchBytes)
 	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
