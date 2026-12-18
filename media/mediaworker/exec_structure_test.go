@@ -33,7 +33,7 @@ var execAllowed = map[string]string{
 var execUntilRemoved = map[string]string{
 	"media/audiotranscode": "MV-210",
 	"shared/catalog":       "MV-241, MV-248, MV-251",
-	"podcasts/feed":        "the podcast import issue of milestone 3 (storage)",
+	"podcasts/feed":        "MV-265",
 }
 
 // processStarts are calls that start a process without os/exec. They are
