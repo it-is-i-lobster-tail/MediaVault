@@ -477,8 +477,8 @@ worker:
   image: {pullPolicy: Never}
   resources:
     requests: {cpu: 100m, memory: 256Mi}
-    limits: {cpu: "2", memory: 2Gi}
-  scratch: {sizeLimit: 2Gi}
+    limits: {cpu: "2", memory: 3Gi}
+  scratch: {sizeLimit: 1Gi}
 media:
   allowHostPath: true
   roots:

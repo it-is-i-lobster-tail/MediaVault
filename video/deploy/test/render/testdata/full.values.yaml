@@ -105,11 +105,10 @@ worker:
     downloadX265Preset: slow
     downloadCRFLow: 21
     downloadMaxRateHigh: 30000000
-    # With hlsTotalScratchBytes, all of scratch.sizeLimit.
+    # Beside hlsTotalScratchBytes: with 512Mi in flight, scratch.sizeLimit.
     downloadCacheBytes: 2Gi
   scratch:
-    sizeLimit: 10Gi
-    medium: Memory
+    sizeLimit: 10752Mi
   gpu:
     enabled: true
     count: 2

@@ -801,15 +801,6 @@
           "properties": {
             "sizeLimit": {
               "$ref": "#/definitions/quantity"
-            },
-            "medium": {
-              "enum": [
-                "",
-                "Memory"
-              ]
-            },
-            "existingClaim": {
-              "type": "string"
             }
           }
         },
