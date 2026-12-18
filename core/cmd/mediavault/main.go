@@ -11,6 +11,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -24,7 +25,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore"
 	"github.com/it-is-i-lobster-tail/mediavault/core/websession"
 	audiocore "github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audioserver"
@@ -88,7 +91,7 @@ func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audios
 
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	vs, err := video.Start(ctx, vcfg, servercmd.BuildVersion(), log)
+	vs, err := video.Start(ctx, vcfg, servercmd.BuildVersion(), log, edges(vcfg, log))
 	if err != nil {
 		return err
 	}
@@ -151,6 +154,18 @@ func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audios
 	return result
 }
 
+// edges builds the core's half of the edge link. Ticket keys come from
+// the key file, so without one there is no link.
+func edges(vcfg video.Config, log *slog.Logger) video.Edges {
+	if vcfg.Keyring == nil {
+		log.Info("MEDIAVAULT_KEY_FILE is not set: the edge link is off")
+		return nil
+	}
+	return func(d *sql.DB) (*edgecore.Service, error) {
+		return edgecore.New(edgecore.Deps{DB: d, Keys: vcfg.Keyring, Access: access.New(d, nil), Logger: log})
+	}
+}
+
 // routes sends /v1/ to the audio API, the rest of the API paths to the
 // HTTP host that serves the core and video APIs (core/httpapi), and, when
 // the web app is on, every other path to its pages. Browser sessions
@@ -188,7 +203,7 @@ func routes(videoH, audioH, web http.Handler, trusted []netip.Prefix) http.Handl
 
 // apiPath reports the paths the APIs own; the web app has the rest.
 func apiPath(p string) bool {
-	for _, prefix := range []string{"/core/v1/", "/api/v1/", "/v1/", "/.well-known/"} {
+	for _, prefix := range []string{"/core/v1/", "/api/v1/", "/v1/", "/edge/v1/", "/.well-known/"} {
 		if strings.HasPrefix(p, prefix) {
 			return true
 		}

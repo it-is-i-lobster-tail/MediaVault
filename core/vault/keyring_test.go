@@ -479,3 +479,23 @@ func TestLoadKeyFileOwner(t *testing.T) {
 		t.Fatalf("another user's file: %v", err)
 	}
 }
+
+// TestWriteBase64URL: the written text is the key's bytes, so the edge
+// rebuilds the very key the core derived; an unset key writes nothing.
+func TestWriteBase64URL(t *testing.T) {
+	k, err := KeyFromBytes(seq(0x61, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b bytes.Buffer
+	if err := k.WriteBase64URL(&b); err != nil {
+		t.Fatal(err)
+	}
+	if b.String() != b64(seq(0x61, 32)) {
+		t.Fatal("the written text is not the key's bytes in base64url")
+	}
+	b.Reset()
+	if err := (Key{}).WriteBase64URL(&b); err == nil || b.Len() != 0 {
+		t.Fatal("an unset key was written")
+	}
+}

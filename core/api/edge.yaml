@@ -75,8 +75,11 @@ paths:
       description: |
         The edge's first start. The code (32 random bytes, base64url) was
         made by an admin, is valid 24 hours and is consumed here. The answer
-        holds the only copy of the credential and of the ticket key the
-        edge will ever get; a new code revokes them. Limited per client IP.
+        holds the only copy of the credential and of the ticket key; a new
+        code revokes the credential. The ticket key follows from the edge's
+        id alone, so the same edge enrolling again gets the same key; an
+        edge that may be compromised is deleted and created anew (a new id,
+        a new key). Limited per client IP.
       security: []
       requestBody:
         required: true
@@ -641,8 +644,8 @@ components:
           description: |
             The edge's ticket key (base64url of 32 bytes): it checks the edge
             MAC of tickets and search passes made for this edge. Derived on
-            the core from the key file for this edge and its enrolment
-            generation; never stored in the database.
+            the core from the key file for this edge's id; never stored in
+            the database.
         object_url:
           type: string
           description: The https base URL of the edge's objects name, as tickets for this edge use it.

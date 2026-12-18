@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api"
 )
 
@@ -127,6 +128,7 @@ func TestAccessMatrix(t *testing.T) {
 		"{artwork_id}": e.f.MatrixPosterID, "{size}": "small", "{device_id}": missingID,
 		"{play_session_id}": missingID, "{token}": strings.Repeat("A", 54), "{resource...}": "file",
 		"{passkey_id}": missingID, "{download_id}": missingID,
+		"{ticket}": strings.Repeat("A", 40), "{object_id}": missingID, "{index}": "video",
 	}
 	adminIDs := map[string]string{
 		"{user_id}": missingID, "{library_id}": missingID, "{device_id}": missingID,
@@ -208,6 +210,11 @@ func TestAccessMatrix(t *testing.T) {
 						e.problem(r, http.StatusUnauthorized, "unauthenticated")
 						continue
 					}
+					if pat == "POST /edge/v1/enrol" {
+						// No code is an unknown one, whatever bearer comes along.
+						e.problem(r, http.StatusUnauthorized, "invalid_enrolment_code")
+						continue
+					}
 					if r.status == http.StatusUnauthorized || r.status == http.StatusForbidden {
 						t.Errorf("public route answered %d: %s", r.status, r.body)
 					}
@@ -248,6 +255,12 @@ func TestAccessMatrix(t *testing.T) {
 				}
 				if anon.header.Get("WWW-Authenticate") != "" {
 					t.Error("a signed route asked for a bearer token")
+				}
+			case httpapi.ClassEdge:
+				// Only the edge credential opens a link route: no
+				// sign-in token does, an admin's included.
+				for _, r := range []result{anon, bobR, aliceR, adminR} {
+					e.problem(r, http.StatusUnauthorized, "unauthenticated")
 				}
 			default:
 				t.Fatalf("unclassified route")
