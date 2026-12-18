@@ -620,7 +620,7 @@ spec:
         team: media
         tier: app
       annotations:
-        checksum/config: 72855af9d601297f29ac33f5b46bef72cd14e2148f8e2419ea89897fc662c858
+        checksum/config: 3aedc67bef5dcda1ce63d595a927766b7965efb5ad73a4ef1dc55f774489452f
         mediavault/rollout-token: "2026-12-13"
         example.com/owner: media
     spec:
@@ -887,7 +887,7 @@ spec:
         helm.sh/chart: "mediavault-0.1.0"
         team: media
       annotations:
-        checksum/config: 9dbebf52e1b38d1c4474f3187d454080e0314346738d5cbd868074df401e227c
+        checksum/config: fdecb7a7bae6eafc628455836e66d9f357d842304642ec5c714f28b3e0c3b24d
         mediavault/rollout-token: "2026-12-13"
     spec:
       serviceAccountName: "cm-mediavault-media"

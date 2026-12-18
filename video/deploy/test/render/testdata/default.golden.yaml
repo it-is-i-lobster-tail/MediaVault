@@ -388,7 +388,7 @@ spec:
         app.kubernetes.io/managed-by: "Helm"
         helm.sh/chart: "mediavault-0.1.0"
       annotations:
-        checksum/config: d890fef0b866494d08398da35e59ac460f88abb58f0fa56bd4382e03acd4d5e1
+        checksum/config: 67ed9953d9c0b58e4506855b864f1a03a8bf10f116ad35dc95f35d6c0a4e7ec9
     spec:
       serviceAccountName: "cm-mediavault"
       automountServiceAccountToken: false
@@ -509,7 +509,7 @@ spec:
         app.kubernetes.io/managed-by: "Helm"
         helm.sh/chart: "mediavault-0.1.0"
       annotations:
-        checksum/config: 85c3bc4cdde988dc8c0a4bb6644c2d9e3757eb0357bb324ef7879fa28bc87074
+        checksum/config: f3cf6087e14508f1ce228aac255c3503ff435b22bde34dc35b1288a5888a2492
     spec:
       serviceAccountName: "cm-mediavault-media"
       automountServiceAccountToken: false
