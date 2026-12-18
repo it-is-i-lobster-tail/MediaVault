@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
@@ -40,6 +41,13 @@ type Revisions interface {
 	Revision(ctx context.Context) (int64, error)
 }
 
+// Sessions tells whether a sign-in session is still active
+// (core/auth's SessionActive): signed out, expired, of a disabled user or
+// never made all read inactive.
+type Sessions interface {
+	SessionActive(ctx context.Context, sessionID string) (bool, error)
+}
+
 // Placements checks that what a placement names exists and belongs to its
 // service. The products know their libraries; the core imports none of
 // them, so the composition root fills this in. Only whole-library
@@ -63,6 +71,8 @@ type Deps struct {
 	DB     *sql.DB
 	Keys   TicketKeys
 	Access Revisions
+	// Sessions nil reads every session as ended: none can be checked.
+	Sessions Sessions
 	// Placements nil refuses every placement: none can be checked.
 	Placements Placements
 	Audit      Audit
@@ -84,11 +94,15 @@ type Service struct {
 	q      *edgedb.Queries
 	keys   TicketKeys
 	access Revisions
+	sess   Sessions
 	places Placements
 	audit  Audit
 	limit  *auth.Limiter
 	now    func() time.Time
 	log    *slog.Logger
+
+	waiters wakeup      // the waiting policy polls
+	ending  atomic.Bool // EndWaits was called
 }
 
 // New builds the service.
@@ -105,7 +119,7 @@ func New(d Deps) (*Service, error) {
 	if d.EnrolLimit == nil {
 		d.EnrolLimit = DefaultEnrolLimit(d.Now)
 	}
-	return &Service{db: d.DB, q: edgedb.New(d.DB), keys: d.Keys, access: d.Access, places: d.Placements, audit: d.Audit, limit: d.EnrolLimit, now: d.Now, log: d.Logger}, nil
+	return &Service{db: d.DB, q: edgedb.New(d.DB), keys: d.Keys, access: d.Access, sess: d.Sessions, places: d.Placements, audit: d.Audit, limit: d.EnrolLimit, now: d.Now, log: d.Logger}, nil
 }
 
 // Scope is the route class the generated link wrapper marked on ctx.
@@ -141,6 +155,10 @@ func (s *Service) Mount(h *httpapi.Host) error {
 		return fmt.Errorf("edgecore: %w", err)
 	}
 	if err := h.Limit("POST "+BaseURL+"/enrol", s.limit, true); err != nil {
+		return fmt.Errorf("edgecore: %w", err)
+	}
+	// The long poll waits up to 30 s, the host's handler deadline.
+	if err := h.Streaming("GET " + BaseURL + "/policy"); err != nil {
 		return fmt.Errorf("edgecore: %w", err)
 	}
 	return nil

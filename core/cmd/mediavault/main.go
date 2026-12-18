@@ -171,10 +171,15 @@ func edges(vcfg video.Config, log *slog.Logger) video.Edges {
 		log.Info("MEDIAVAULT_KEY_FILE is not set: the edge link is off")
 		return nil
 	}
-	return func(d *sql.DB) (*edgecore.Service, error) {
+	return func(d *sql.DB, sessions edgecore.Sessions) (*edgecore.Service, error) {
 		a := access.New(d, nil)
 		// No audit log yet: the core's (MV-221) becomes Audit here.
-		return edgecore.New(edgecore.Deps{DB: d, Keys: vcfg.Keyring, Access: a, Placements: libraryPlacements{a}, Logger: log})
+		svc, err := edgecore.New(edgecore.Deps{DB: d, Keys: vcfg.Keyring, Access: a, Sessions: sessions, Placements: libraryPlacements{a}, Logger: log})
+		if err != nil {
+			return nil, err
+		}
+		a.OnChange(func(context.Context, access.Change) { svc.AccessChanged() })
+		return svc, nil
 	}
 }
 

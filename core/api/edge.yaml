@@ -166,12 +166,27 @@ paths:
               description: '`"<policy revision>.<access revision>"`.'
               schema:
                 type: string
+            X-MediaVault-Core-Time:
+              description: The core's clock when it answered (after any `wait_ms`), unix milliseconds.
+              schema:
+                type: integer
+                format: int64
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/EdgePolicyState'
         '304':
           description: The pair named in `If-None-Match` is still current.
+          headers:
+            ETag:
+              description: '`"<policy revision>.<access revision>"`.'
+              schema:
+                type: string
+            X-MediaVault-Core-Time:
+              description: The core's clock when it answered (after any `wait_ms`), unix milliseconds.
+              schema:
+                type: integer
+                format: int64
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -336,8 +351,18 @@ paths:
             schema:
               $ref: '#/components/schemas/EdgeReport'
       responses:
-        '204':
+        '200':
           description: Stored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EdgeReportAnswer'
+        '413':
+          description: The report is over 256 KiB.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -766,7 +791,7 @@ components:
           format: int64
           description: |
             The edge's clock minus the core's, in milliseconds, measured at
-            the last policy answer with a body (`core_time`); absent until
+            the last policy answer (`X-MediaVault-Core-Time`); absent until
             the edge has had one. Positive: the edge is ahead.
         version:
           type: string
@@ -793,6 +818,16 @@ components:
           maxItems: 20
           items:
             $ref: '#/components/schemas/EdgeErrorReport'
+
+    EdgeReportAnswer:
+      type: object
+      required: [access_revision]
+      properties:
+        access_revision:
+          type: integer
+          format: int64
+          minimum: 0
+          description: The current global access revision.
 
     EdgeTierReport:
       type: object
