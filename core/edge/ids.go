@@ -21,6 +21,13 @@ func parseUUID(s string) ([16]byte, bool) {
 	return u, true
 }
 
+// ValidUUID accepts a UUID in its canonical lower-case form, the only form
+// ids take on the wire and in the edge's store keys.
+func ValidUUID(s string) bool {
+	_, ok := parseUUID(s)
+	return ok
+}
+
 // formatUUID writes 16 bytes in the canonical lower-case form.
 func formatUUID(u [16]byte) string {
 	var b [36]byte

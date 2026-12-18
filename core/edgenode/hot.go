@@ -1,0 +1,451 @@
+package edgenode
+
+import (
+	"container/list"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/it-is-i-lobster-tail/mediavault/core/edge"
+	"github.com/it-is-i-lobster-tail/mediavault/core/objectstore"
+)
+
+// touchEvery bounds how often a read rewrites a file's mtime, the only
+// record of recency that survives a restart.
+const touchEvery = time.Minute
+
+// Hot is the edge's hot cache: blobs in a local directory, least
+// recently used evicted first, within byte limits. Pinned blobs (hot
+// placements) are never evicted. The directory is an objectstore.FS, so a
+// fill is visible only once complete and verified, and a fill cut short
+// by a crash is discarded when the cache opens.
+type Hot struct {
+	store *objectstore.FS
+	// root reads and bumps mtimes; the FS adapter keeps none of its own.
+	root    *os.Root
+	ceiling int64
+	now     func() time.Time
+
+	mu      sync.Mutex
+	acc     accounts
+	entries map[ref]*hotEntry
+	// lru holds each service's unpinned entries, most recent at the front.
+	lru   map[edge.Service]*list.List
+	loose map[edge.Service]int64 // bytes in lru
+	tick  uint64
+	pins  map[string]bool
+	// global, limits and shares are set by the policy; until then they
+	// are 0 and nothing is filled.
+	global   int64
+	limits   map[edge.Service]int64
+	shares   map[edge.Service]int64
+	purgeSeq int64
+}
+
+type hotEntry struct {
+	r       ref
+	size    int64
+	tick    uint64
+	touched time.Time
+	el      *list.Element // nil while pinned
+}
+
+// NewHot opens the hot cache in dir. ceiling is the local limit
+// (MEDIAVAULT_EDGE_HOT_MAX_BYTES), which caps the policy's; purgeSeq is
+// the last purge counter the edge applied, so a policy with a higher one
+// purges. Leftovers of interrupted fills and files that are not the
+// cache's are deleted; the rest is ordered by mtime.
+func NewHot(ctx context.Context, dir string, ceiling, purgeSeq int64) (*Hot, error) {
+	if ceiling < 0 {
+		return nil, errors.New("edgenode: the hot cache's limit must not be negative")
+	}
+	store, err := objectstore.NewFS(dir)
+	if err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		store.Close()
+		return nil, fmt.Errorf("edgenode: %w", err)
+	}
+	h := &Hot{
+		store: store, root: root, ceiling: ceiling, now: time.Now,
+		acc: newAccounts(), entries: map[ref]*hotEntry{},
+		lru: map[edge.Service]*list.List{}, loose: map[edge.Service]int64{},
+		pins: map[string]bool{}, limits: map[edge.Service]int64{}, shares: map[edge.Service]int64{},
+		purgeSeq: purgeSeq,
+	}
+	for _, s := range held {
+		h.lru[s] = list.New()
+	}
+	if err := h.load(ctx); err != nil {
+		h.Close()
+		return nil, err
+	}
+	return h, nil
+}
+
+func (h *Hot) load(ctx context.Context) error {
+	var found []*hotEntry
+	err := listAll(ctx, h.store, func(e objectstore.Entry) error {
+		r, ok := parseKey(e.Key, true)
+		if !ok {
+			if err := h.store.Delete(ctx, e.Key); err != nil {
+				return fmt.Errorf("edgenode: deleting a file that is not the cache's: %w", err)
+			}
+			return nil
+		}
+		st, err := h.root.Lstat(e.Key)
+		if err != nil {
+			return fmt.Errorf("edgenode: %w", err)
+		}
+		found = append(found, &hotEntry{r: r, size: e.Size, touched: st.ModTime()})
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	slices.SortStableFunc(found, func(a, b *hotEntry) int { return a.touched.Compare(b.touched) })
+	for _, e := range found {
+		h.insert(e)
+	}
+	return nil
+}
+
+// Close releases the directory.
+func (h *Hot) Close() error {
+	return errors.Join(h.store.Close(), h.root.Close())
+}
+
+// insert adds a new entry as the most recent.
+func (h *Hot) insert(e *hotEntry) {
+	h.tick++
+	e.tick = h.tick
+	h.entries[e.r] = e
+	h.acc.add(e.r, e.size)
+	h.link(e)
+}
+
+// link puts an unpinned entry at the front of its service's list.
+func (h *Hot) link(e *hotEntry) {
+	if h.pins[e.r.id] {
+		return
+	}
+	if e.el == nil {
+		e.el = h.lru[e.r.svc].PushFront(e)
+		h.loose[e.r.svc] += e.size
+		return
+	}
+	h.lru[e.r.svc].MoveToFront(e.el)
+}
+
+func (h *Hot) unlink(e *hotEntry) {
+	if e.el != nil {
+		h.lru[e.r.svc].Remove(e.el)
+		h.loose[e.r.svc] -= e.size
+		e.el = nil
+	}
+}
+
+// drop deletes an entry and its file. The lock is held: deletes in a
+// local directory are short, and a fill of the same blob cannot start in
+// between.
+func (h *Hot) drop(ctx context.Context, e *hotEntry) error {
+	h.unlink(e)
+	delete(h.entries, e.r)
+	h.acc.remove(e.r)
+	// A cancelled caller must not leave a file the accounts have dropped.
+	return h.store.Delete(context.WithoutCancel(ctx), e.r.key(true))
+}
+
+// SetPolicy applies the policy's limits and purge counter, evicting what
+// no longer fits. A service not in serve mode holds nothing unpinned.
+func (h *Hot) SetPolicy(ctx context.Context, p edge.Policy) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.global = min(p.Hot.MaxBytes, h.ceiling)
+	var serving, uncapped int64
+	for _, s := range held {
+		if sp := p.Service(s); sp.Mode == edge.ModeServe {
+			serving++
+			if sp.HotMaxBytes == 0 {
+				uncapped++
+			}
+		}
+	}
+	for _, s := range held {
+		sp := p.Service(s)
+		h.limits[s], h.shares[s] = 0, 0
+		switch {
+		case sp.Mode != edge.ModeServe:
+		case sp.HotMaxBytes > 0:
+			h.limits[s] = min(sp.HotMaxBytes, h.global)
+			h.shares[s] = h.limits[s]
+		default:
+			// A service without its own limit may use the whole cache, and
+			// its fair share is what is left after the capped services.
+			h.limits[s] = h.global
+			h.shares[s] = h.global / max(uncapped, 1)
+		}
+	}
+	var errs []error
+	if p.PurgeSeq > h.purgeSeq {
+		h.purgeSeq = p.PurgeSeq
+		errs = append(errs, h.purge(ctx))
+	}
+	errs = append(errs, h.enforce(ctx))
+	return errors.Join(errs...)
+}
+
+// PurgeSeq is the last purge counter applied, for the edge's state file.
+func (h *Hot) PurgeSeq() int64 {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.purgeSeq
+}
+
+// purge drops every unpinned object, fills in progress included.
+func (h *Hot) purge(ctx context.Context) error {
+	var errs []error
+	for _, s := range held {
+		for el := h.lru[s].Back(); el != nil; el = h.lru[s].Back() {
+			errs = append(errs, h.drop(ctx, el.Value.(*hotEntry)))
+		}
+	}
+	for r, o := range h.acc.busy {
+		if !h.pins[r.id] {
+			o.dropped = true
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// SetPins replaces the set of pinned blob ids (the hot placements).
+// Unpinned objects count as just used; then the limits are enforced.
+func (h *Hot) SetPins(ctx context.Context, ids []string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.pins = make(map[string]bool, len(ids))
+	for _, id := range ids {
+		h.pins[id] = true
+	}
+	for _, e := range h.entries {
+		if h.pins[e.r.id] {
+			h.unlink(e)
+		} else if e.el == nil {
+			h.link(e)
+		}
+	}
+	return h.enforce(ctx)
+}
+
+// oldest is a service's least recently used unpinned entry.
+func (h *Hot) oldest(s edge.Service) *hotEntry {
+	if el := h.lru[s].Back(); el != nil {
+		return el.Value.(*hotEntry)
+	}
+	return nil
+}
+
+// victim picks what to evict to make room for extra more bytes of svc
+// ("" for none): svc's own oldest entry while svc is over its share, else
+// the oldest entry among services over their share, else the oldest
+// entry of any service.
+func (h *Hot) victim(svc edge.Service, extra int64) *hotEntry {
+	over := func(s edge.Service) bool {
+		u := h.acc.used(s)
+		if s == svc {
+			u += extra
+		}
+		return u > h.shares[s]
+	}
+	if svc != "" && over(svc) {
+		if e := h.oldest(svc); e != nil {
+			return e
+		}
+	}
+	pick := func(cond func(edge.Service) bool) *hotEntry {
+		var best *hotEntry
+		for _, s := range held {
+			if e := h.oldest(s); e != nil && cond(s) && (best == nil || e.tick < best.tick) {
+				best = e
+			}
+		}
+		return best
+	}
+	if e := pick(over); e != nil {
+		return e
+	}
+	return pick(func(edge.Service) bool { return true })
+}
+
+// enforce evicts until every service and the whole cache are within
+// their limits, or only pinned objects are left.
+func (h *Hot) enforce(ctx context.Context) error {
+	var errs []error
+	for _, s := range held {
+		for h.acc.used(s) > h.limits[s] {
+			e := h.oldest(s)
+			if e == nil {
+				break
+			}
+			errs = append(errs, h.drop(ctx, e))
+		}
+	}
+	for h.acc.total() > h.global {
+		e := h.victim("", 0)
+		if e == nil {
+			break
+		}
+		errs = append(errs, h.drop(ctx, e))
+	}
+	return errors.Join(errs...)
+}
+
+// Fill stores a blob of size bytes read from r, which must have the
+// SHA-384 sha384, evicting what it needs room from. An object already
+// held is only marked used. The object is visible only once complete and
+// verified; a mismatch is objectstore.ErrDigestMismatch and leaves
+// nothing. A fill whose evictions fail stores nothing; once the object
+// is stored, an error can only be a failed eviction.
+func (h *Hot) Fill(ctx context.Context, svc edge.Service, id string, r io.Reader, size int64, sha384 []byte) error {
+	ref, err := newRef(svc, id)
+	if err != nil {
+		return err
+	}
+	if err := checkPut(size, sha384); err != nil {
+		return err
+	}
+	h.mu.Lock()
+	if e := h.entries[ref]; e != nil {
+		h.used(e)
+		h.mu.Unlock()
+		return nil
+	}
+	if h.acc.busy[ref] != nil {
+		h.mu.Unlock()
+		return ErrBusy
+	}
+	// Room is checked against what could be evicted before anything is.
+	if h.acc.used(svc)-h.loose[svc]+size > h.limits[svc] || h.acc.total()-h.looseTotal()+size > h.global {
+		h.mu.Unlock()
+		return ErrNoRoom
+	}
+	var errs []error
+	for h.acc.used(svc)+size > h.limits[svc] {
+		errs = append(errs, h.drop(ctx, h.oldest(svc)))
+	}
+	for h.acc.total()+size > h.global {
+		errs = append(errs, h.drop(ctx, h.victim(svc, size)))
+	}
+	if err := errors.Join(errs...); err != nil {
+		h.mu.Unlock()
+		return err
+	}
+	o := h.acc.begin(ref, size)
+	h.mu.Unlock()
+
+	err = h.store.Put(ctx, ref.key(true), r, size, sha384)
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	dropped := h.acc.end(ref, o, size)
+	if err == nil && dropped {
+		err = errors.Join(ErrRemoved, h.store.Delete(ctx, ref.key(true)))
+	}
+	if err != nil {
+		return err
+	}
+	h.insert(&hotEntry{r: ref, size: size, touched: h.now()})
+	// The policy may have shrunk while the fill ran.
+	return h.enforce(ctx)
+}
+
+func (h *Hot) looseTotal() int64 {
+	var t int64
+	for _, s := range held {
+		t += h.loose[s]
+	}
+	return t
+}
+
+// used marks an entry as just used; it reports whether its file's mtime
+// is due for a bump.
+func (h *Hot) used(e *hotEntry) bool {
+	h.tick++
+	e.tick = h.tick
+	if e.el != nil {
+		h.lru[e.r.svc].MoveToFront(e.el)
+	}
+	if now := h.now(); now.Sub(e.touched) >= touchEvery {
+		e.touched = now
+		return true
+	}
+	return false
+}
+
+// Open reads n bytes of a held blob from off (n == -1: to the end), as
+// objectstore.Store.Get does, and marks it used. A blob not held is
+// objectstore.ErrNotFound.
+func (h *Hot) Open(ctx context.Context, svc edge.Service, id string, off, n int64) (io.ReadCloser, error) {
+	ref, err := newRef(svc, id)
+	if err != nil {
+		return nil, err
+	}
+	h.mu.Lock()
+	e := h.entries[ref]
+	if e == nil {
+		h.mu.Unlock()
+		return nil, fmt.Errorf("edgenode: %w", objectstore.ErrNotFound)
+	}
+	bump, at := h.used(e), e.touched
+	h.mu.Unlock()
+	if bump {
+		// Best effort: a missed bump only makes the blob look older after
+		// a restart.
+		_ = h.root.Chtimes(ref.key(true), at, at)
+	}
+	rc, err := h.store.Get(ctx, ref.key(true), off, n)
+	if errors.Is(err, objectstore.ErrNotFound) {
+		// Gone from under the cache (evicted meanwhile, or removed by
+		// hand): forget it.
+		h.mu.Lock()
+		if h.entries[ref] == e {
+			h.unlink(e)
+			delete(h.entries, ref)
+			h.acc.remove(ref)
+		}
+		h.mu.Unlock()
+	}
+	return rc, err
+}
+
+// Remove deletes a blob, pinned or not, and drops a fill of it in
+// progress. A blob not held is not an error.
+func (h *Hot) Remove(ctx context.Context, svc edge.Service, id string) error {
+	ref, err := newRef(svc, id)
+	if err != nil {
+		return err
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if o := h.acc.busy[ref]; o != nil {
+		o.dropped = true
+	}
+	if e := h.entries[ref]; e != nil {
+		return h.drop(ctx, e)
+	}
+	return nil
+}
+
+// Bytes returns the bytes held per service.
+func (h *Hot) Bytes() map[edge.Service]int64 {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.acc.bytes()
+}
