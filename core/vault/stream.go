@@ -13,36 +13,67 @@ import (
 // be known in advance: a chunk is sealed only once the next byte (or
 // Close) shows whether it is the last.
 type Writer struct {
-	dst    io.Writer
-	dek    Key
-	salt   [SaltSize]byte
-	ctx    []byte
-	buf    []byte // plaintext of the pending chunk, capacity for its tag
-	index  int64  // index of the pending chunk
-	total  int64
-	window int64
-	aead   cipher.AEAD
-	err    error // sticky
+	dst   io.Writer
+	dek   Key
+	salt  [SaltSize]byte
+	ctx   []byte
+	buf   []byte // plaintext of the pending chunk, capacity for its tag
+	index int64  // index of the pending chunk
+	total int64
+	win   *openWindow // behind a pointer so fmt never reaches its key schedule
+	err   error       // sticky
 }
 
-// NewWriter starts an object for c with its own DEK; kb is the key block
-// from WrapDEK. It draws a fresh salt every time (callers cannot supply
-// one: a repeated salt under one DEK would repeat GCM nonces), writes the
-// 128-byte preamble to dst and returns the writer. Close must be called.
-func NewWriter(dst io.Writer, dek Key, c Context, kb KeyBlock) (*Writer, error) {
+// NewWriter starts the object for c in a library: it draws a fresh DEK
+// and a fresh salt, wraps the DEK under the library's KEK of the given
+// generation, writes the 128-byte preamble to dst and returns the writer
+// with the key block, whose WrappedDEK and KEKGeneration the catalog
+// stores. One DEK seals exactly one object: no API takes a DEK or a salt
+// for writing, so neither can be reused. The DEK is not returned; a
+// caller that needs it unwraps it from the catalog with UnwrapDEK. Close
+// must be called.
+func NewWriter(dst io.Writer, kek Key, libraryID [16]byte, generation uint32, c Context) (*Writer, KeyBlock, error) {
+	if err := c.Validate(); err != nil {
+		return nil, KeyBlock{}, err
+	}
+	if !kek.valid() {
+		return nil, KeyBlock{}, errNoKey
+	}
+	dek := NewKey()
+	defer dek.Zero()
+	kb, err := wrapDEK(kek, dek, c.BlobID, libraryID, generation)
+	if err != nil {
+		return nil, KeyBlock{}, err
+	}
+	w, err := writerWithDEK(dst, dek, c, kb)
+	if err != nil {
+		return nil, KeyBlock{}, err
+	}
+	return w, kb, nil
+}
+
+// writerWithDEK draws the salt as NewWriter does, for tests that need to
+// know the DEK.
+func writerWithDEK(dst io.Writer, dek Key, c Context, kb KeyBlock) (*Writer, error) {
 	var salt [SaltSize]byte
 	_, _ = rand.Read(salt[:]) // never fails: it crashes the program instead
 	return newWriter(dst, dek, c, kb, salt)
 }
 
-// newWriter takes the salt for the test vectors only.
+// newWriter takes the salt as well: only the vectors and tests pass a
+// fixed one.
 func newWriter(dst io.Writer, dek Key, c Context, kb KeyBlock, salt [SaltSize]byte) (*Writer, error) {
 	if err := c.Validate(); err != nil {
 		return nil, err
 	}
-	w := &Writer{dst: dst, dek: dek, salt: salt, ctx: c.bytes(), buf: make([]byte, 0, sealedChunkSize), window: -1}
+	own, err := dek.clone()
+	if err != nil {
+		return nil, err
+	}
+	w := &Writer{dst: dst, dek: own, salt: salt, ctx: c.bytes(), buf: make([]byte, 0, sealedChunkSize)}
 	preamble := append(headerBytes(salt), kb.bytes()...)
 	if _, err := dst.Write(preamble); err != nil {
+		own.Zero()
 		return nil, fmt.Errorf("vault: write preamble: %w", err)
 	}
 	return w, nil
@@ -77,28 +108,29 @@ func (w *Writer) Write(p []byte) (int, error) {
 // Close seals the final chunk: the pending bytes, which are empty only
 // when the whole object is. It does not close dst.
 func (w *Writer) Close() error {
-	if w.err != nil {
-		return w.err
-	}
-	err := w.seal(true)
-	w.dek.Zero()
+	err := w.err
 	if err == nil {
+		err = w.seal(true)
+	}
+	w.dek.Zero() // the writer's own copy
+	w.win = nil
+	if w.err == nil {
 		w.err = errors.New("vault: writer closed")
 	}
 	return err
 }
 
 func (w *Writer) seal(final bool) error {
-	if win := w.index >> windowLog2; win != w.window {
+	if win := w.index >> windowLog2; w.win == nil || w.win.index != win {
 		aead, err := windowAEAD(w.dek, w.salt, w.ctx, uint64(win))
 		if err != nil {
 			w.err = err
 			return err
 		}
-		w.aead, w.window = aead, win
+		w.win = &openWindow{index: win, aead: aead}
 	}
 	nonce := chunkNonce(w.index, final)
-	sealed := w.aead.Seal(w.buf[:0], nonce[:], w.buf, nil)
+	sealed := w.win.aead.Seal(w.buf[:0], nonce[:], w.buf, nil)
 	if _, err := w.dst.Write(sealed); err != nil {
 		w.err = fmt.Errorf("vault: write chunk: %w", err)
 		return w.err
@@ -138,12 +170,20 @@ type openWindow struct {
 // plaintextLen, comes from the catalog, never from the object: the
 // length decides which chunk carries the final flag, so truncation at a
 // chunk boundary cannot pass. A size that does not match the length, or
-// a header a v1 reader refuses, is ErrAuth.
+// a header a v1 reader refuses, is ErrAuth. An invalid context, length
+// or key is a caller error, reported before any read. An empty object's
+// one empty chunk is opened here, since no read would ever open it: a
+// wrong key or context is ErrAuth for empty objects too. The reader
+// keeps its own copy of dek for its life.
 func NewReader(src io.ReaderAt, size, plaintextLen int64, dek Key, c Context) (*Reader, error) {
 	if err := c.Validate(); err != nil {
 		return nil, err
 	}
 	want, err := CiphertextSize(plaintextLen)
+	if err != nil {
+		return nil, err
+	}
+	own, err := dek.clone()
 	if err != nil {
 		return nil, err
 	}
@@ -158,7 +198,13 @@ func NewReader(src io.ReaderAt, size, plaintextLen int64, dek Key, c Context) (*
 	if !ok {
 		return nil, ErrAuth
 	}
-	return &Reader{src: src, plen: plaintextLen, chunks: chunkCount(plaintextLen), dek: dek, salt: salt, ctx: c.bytes()}, nil
+	r := &Reader{src: src, plen: plaintextLen, chunks: chunkCount(plaintextLen), dek: own, salt: salt, ctx: c.bytes()}
+	if plaintextLen == 0 {
+		if _, err := r.chunk(0); err != nil {
+			return nil, err
+		}
+	}
+	return r, nil
 }
 
 // Size is the plaintext length.

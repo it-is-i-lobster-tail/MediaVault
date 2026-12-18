@@ -2,8 +2,21 @@
 
 The encrypted object format of MediaVault ("MVOB v1") and the key wraps
 that keep its keys ("MVWK v1"). Standard library only; it imports nothing
-else from MediaVault. This file is the specification other platforms
-implement; the vectors in `testdata/vectors` are its test.
+else from MediaVault.
+
+**This README is the byte-level specification.** Other platforms
+implement it, and the vectors in `testdata/vectors` are its test. It
+replaces Appendix A.1 of the crypto gap report (`gap/crypto-keys.md`)
+wherever the two differ:
+
+| | Appendix A.1 | This specification |
+| --- | --- | --- |
+| Context | `lp(scope) || lp(object_id) || u64be(version) || lp(kind)` | `lp(blob_id) || lp(kind)` |
+| Preamble | 48-byte header, chunks at 48 | 48-byte header and 80-byte key block, chunks at 128 |
+| DEK wrap AD | label, `ctx`, `u64be(kek_generation)` | label, `lp(blob_id)`, raw 16-byte library id, `u32be(kek_generation)`; kind is not bound |
+| KEK wrap AD | label, `lp(library_id)`, `u64be(generation)`, `lp(kind)`, root key id | label, raw 16-byte library id, `u32be(generation)`, root key id |
+| Generations | u64 | u32 everywhere |
+| Other keys | library metadata key, device secrets, session keys | none: every object has its own DEK |
 
 Notation: `||` is concatenation; `u32be`/`u64be` are big-endian unsigned
 integers of 4 and 8 bytes; `lp(s)` is one byte holding `len(s)` followed by
@@ -13,10 +26,20 @@ returning ciphertext then the 16-byte tag.
 
 ## Keys
 
-Every object has its own random 32-byte DEK. A DEK is stored wrapped under
-its library's KEK of some generation; a KEK is stored wrapped under the
-root wrapping key the keyring derives. Keys are `vault.Key`, which prints
-`[redacted]` in every format.
+Every object has its own random 32-byte DEK, and **one DEK seals exactly
+one object**. `NewWriter` takes the library KEK, library id, KEK
+generation and context; it draws the DEK and the salt itself, wraps the
+DEK and returns the key block, whose wrapped DEK and generation the
+catalog stores. No exported function takes a DEK or a salt for writing,
+so neither can be reused or paired with a key block that wraps another
+key. A reader that needs the DEK unwraps it from the catalog
+(`UnwrapDEK`). A KEK is stored wrapped under the root wrapping key the
+keyring derives.
+
+Keys are `vault.Key`. Its bytes sit two pointers deep, so fmt (any verb,
+`%p` included), slog and encoding/json show at most an address for a Key
+or for any struct holding one. The zero Key and a zeroed one are refused
+by every function that takes a key, with an error that is not `ErrAuth`.
 
 ## Object layout
 
@@ -49,13 +72,21 @@ entirely: a changed key block does not stop a normal read. The block is
 for a recovery tool that has the object but not the catalog.
 
 The salt is drawn by the writer on every encryption; no API takes a
-caller's salt or continues sealing under an existing header (the vectors
-fix it through an unexported constructor used only by tests).
+caller's salt or continues sealing under an existing header. The vectors
+fix the salt (and the DEK) through an unexported constructor that only
+the tests call; an implementation elsewhere needs a test-only way to do
+the same, and nothing more.
+
+The object does not record its kind, and the window keys depend on it. A
+recovery tool without the catalog row tries the short list of kinds the
+catalog uses; a wrong kind fails to open the first chunk.
 
 ## Context
 
 `ctx = lp(blob_id) || lp(kind)`. Both are 1..255 bytes of printable ASCII
 without spaces (0x21..0x7E). Blobs are immutable, so there is no version.
+A blob id or kind outside that rule is a caller error, reported by the
+writer, the reader and the DEK wraps before any I/O, never `ErrAuth`.
 
 ## Window keys
 
@@ -95,14 +126,26 @@ A reader takes `L` from the catalog, never from the object, and refuses
 the object unless its size is exactly `Z(L)`. It opens chunk `i` with
 `flag = 01` exactly when `i = n-1` for that `n`; so an object cut at a
 chunk boundary, extended, or ended by an empty chunk after a full one
-fails. It verifies a chunk's tag before releasing any of its bytes.
-Every one of these failures, a refused header included, is the one error
-`vault.ErrAuth`.
+fails. It verifies a chunk's tag before releasing any of its bytes. For
+`L = 0` it opens the one empty final chunk when the object is opened, so
+a wrong key, context or tag is refused for empty objects too.
+
+`vault.ErrAuth`, one error value, is returned for: a size other than
+`Z(L)`; a header a v1 reader refuses; a source that ends before the size
+it was opened with (a short read); a chunk or a wrapped key that does
+not open; a wrapped key that is not 60 bytes. Caller errors (an invalid
+context, `L` outside 0..2^40, a zero or zeroed key, a negative offset)
+are errors of their own, reported before any I/O. Any other error from
+the source's `ReadAt` is passed through, wrapped, so an outage is not
+mistaken for tampering. A read that fails returns the bytes of the
+chunks before the failing one, all authenticated.
 
 ## Key wraps (MVWK v1)
 
-`wrapped = nonce || GCM-Seal(wrapping key, nonce, key, ad)`, 60 bytes,
-`nonce` 12 random bytes.
+`wrapped = nonce || GCM-Seal(wrapping key, nonce, key, ad)`, 60 bytes.
+Whoever wraps draws `nonce` as 12 random bytes; a reader takes it from
+the first 12 bytes and never produces one. The vectors fix it only so
+they are reproducible.
 
 | Use | Wrapping key | AD |
 | --- | --- | --- |

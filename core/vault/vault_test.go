@@ -2,12 +2,15 @@ package vault
 
 import (
 	"bytes"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"go/parser"
 	"go/token"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -42,9 +45,13 @@ func (p *patternReader) Read(b []byte) (int, error) {
 var testCtx = Context{BlobID: "0b6f7c2e-3d1a-4e5f-9a8b-7c6d5e4f3a2b", Kind: "original"}
 
 func testKey(seed byte) Key {
-	var k Key
-	for i := range k.b {
-		k.b[i] = seed + byte(i)
+	b := make([]byte, KeySize)
+	for i := range b {
+		b[i] = seed + byte(i)
+	}
+	k, err := KeyFromBytes(b)
+	if err != nil {
+		panic(err)
 	}
 	return k
 }
@@ -55,7 +62,7 @@ var testKB = KeyBlock{LibraryID: [16]byte{1, 2, 3}, KEKGeneration: 7}
 func seal(t testing.TB, dek Key, c Context, plaintext []byte, step int) []byte {
 	t.Helper()
 	var out bytes.Buffer
-	w, err := NewWriter(&out, dek, c, testKB)
+	w, err := writerWithDEK(&out, dek, c, testKB)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,39 +95,221 @@ func open(obj []byte, plen int64, dek Key, c Context) ([]byte, error) {
 	return p, nil
 }
 
+// keyNeedles are the forms a leaked testKey(0xa0) would take: hex either
+// case, spaced hex, decimal, octal, binary, raw bytes and base64 of the
+// first bytes or the whole key.
+func keyNeedles(k Key) []string {
+	b := k.raw()[:]
+	n := []string{
+		hex.EncodeToString(b[:3]), strings.ToUpper(hex.EncodeToString(b[:3])),
+		fmt.Sprintf("% x", b[:3]), fmt.Sprintf("%#x", b[:3]), fmt.Sprintf("%#x, %#x", b[0], b[1]),
+		fmt.Sprintf("%d %d %d", b[0], b[1], b[2]), fmt.Sprintf("%d, %d, %d", b[0], b[1], b[2]),
+		fmt.Sprintf("%o %o %o", b[0], b[1], b[2]), fmt.Sprintf("%b %b", b[0], b[1]), string(b[:3]), `\xa0\xa1`,
+	}
+	for _, e := range []*base64.Encoding{base64.StdEncoding, base64.URLEncoding, base64.RawStdEncoding} {
+		n = append(n, e.EncodeToString(b), e.EncodeToString(b[:3]), e.EncodeToString(b[1:4]), e.EncodeToString(b[2:5]))
+	}
+	return n
+}
+
+type exportedHolder struct{ K Key }
+
+type unexportedHolder struct{ k Key }
+
 func TestKeyNeverPrinted(t *testing.T) {
 	k := testKey(0xa0)
-	holder := struct{ K Key }{k}
-	for _, f := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x", "%X", "%d", "%08b", "%T %v"} {
-		for _, v := range []any{k, &k, holder, &holder} {
-			out := fmt.Sprintf(f, v)
-			if strings.Contains(out, "a0") || strings.Contains(out, "A0") || strings.Contains(out, "160") || strings.Contains(out, "10100000") {
-				t.Errorf("Sprintf(%q) = %q prints the key", f, out)
+	needles := keyNeedles(k)
+	check := func(what, out string) {
+		t.Helper()
+		for _, n := range needles {
+			if strings.Contains(out, n) {
+				t.Errorf("%s = %q contains %q", what, out, n)
 			}
 		}
 	}
-	j, err := json.Marshal(holder)
-	if err != nil || string(j) != `{"K":{}}` {
-		t.Errorf("json = %s, %v", j, err)
+	// Control: the needles do find bytes printed the ways a leak would be.
+	for _, leak := range []string{fmt.Sprint(*k.raw()), fmt.Sprintf("%x", *k.raw()), fmt.Sprintf("%#v", *k.raw()),
+		base64.StdEncoding.EncodeToString(k.raw()[:]), fmt.Sprintf("%q", string(k.raw()[:]))} {
+		found := false
+		for _, n := range needles {
+			found = found || strings.Contains(leak, n)
+		}
+		if !found {
+			t.Fatalf("no needle matches %q", leak)
+		}
 	}
-	k.Zero()
-	if k != (Key{}) {
-		t.Error("Zero left bytes")
+	w, _ := writerWithDEK(io.Discard, k, testCtx, testKB)
+	w.Write(make([]byte, ChunkSize+1)) // so the writer holds a window key too
+	obj := seal(t, k, testCtx, pattern(0, 10), 0)
+	r, err := NewReader(bytes.NewReader(obj), int64(len(obj)), 10, k, testCtx)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := KeyFromBytes(make([]byte, 31)); err == nil {
-		t.Error("KeyFromBytes took 31 bytes")
+	r.ReadAt(make([]byte, 10), 0) // and the reader a cached window key
+	eh, uh := exportedHolder{k}, unexportedHolder{k}
+	values := map[string]any{
+		"Key": k, "*Key": &k, "*Writer": w, "Writer": *w, "*Reader": r,
+		"exported field": eh, "*exported field": &eh, "unexported field": uh, "*unexported field": &uh,
+		"slice": []Key{k}, "map": map[string]Key{"a": k}, "any field": struct{ K any }{k},
+	}
+	verbs := []string{"%v", "%+v", "%#v", "%s", "%q", "%x", "%X", "% x", "%#x", "%d", "%o", "%b", "%c", "%U", "%e", "%t", "%p", "%T", "%10v"}
+	for name, v := range values {
+		for _, verb := range verbs {
+			check(name+" "+verb, fmt.Sprintf(verb, v))
+		}
+		check(name+" Sprint", fmt.Sprint(v))
+		var text, js bytes.Buffer
+		slog.New(slog.NewTextHandler(&text, nil)).Info("m", "v", v, slog.Any("a", v))
+		slog.New(slog.NewJSONHandler(&js, nil)).Info("m", "v", v, slog.Any("a", v))
+		check(name+" slog text", text.String())
+		check(name+" slog json", js.String())
+		if j, err := json.Marshal(v); err == nil {
+			check(name+" json", string(j))
+		}
+	}
+	w.Close()
+}
+
+func TestZeroKeysRefused(t *testing.T) {
+	good := testKey(1)
+	zeroed := testKey(2)
+	copyOfZeroed := zeroed
+	zeroed.Zero()
+	if _, err := KeyFromBytes(make([]byte, KeySize)); err == nil {
+		t.Error("KeyFromBytes took 32 zero bytes")
+	}
+	obj := seal(t, good, testCtx, pattern(0, 10), 0)
+	for name, bad := range map[string]Key{"zero value": {}, "zeroed": zeroed, "copy of a zeroed key": copyOfZeroed} {
+		try := map[string]func() error{
+			"NewWriter":  func() error { _, _, err := NewWriter(io.Discard, bad, testKB.LibraryID, 1, testCtx); return err },
+			"writer DEK": func() error { _, err := writerWithDEK(io.Discard, bad, testCtx, testKB); return err },
+			"NewReader": func() error {
+				_, err := NewReader(bytes.NewReader(obj), int64(len(obj)), 10, bad, testCtx)
+				return err
+			},
+			"UnwrapDEK":    func() error { _, err := UnwrapDEK(bad, make([]byte, 60), "b", [16]byte{}, 1); return err },
+			"UnwrapKEK":    func() error { _, err := UnwrapKEK(bad, make([]byte, 60), [16]byte{}, 1, [16]byte{}); return err },
+			"WrapKEK key":  func() error { _, err := WrapKEK(good, bad, [16]byte{}, 1, [16]byte{}); return err },
+			"WrapKEK root": func() error { _, err := WrapKEK(bad, good, [16]byte{}, 1, [16]byte{}); return err },
+			"wrapDEK DEK":  func() error { _, err := wrapDEK(good, bad, "b", [16]byte{}, 1); return err },
+		}
+		for fn, f := range try {
+			var err error
+			func() {
+				defer func() {
+					if p := recover(); p != nil {
+						t.Errorf("%s with a %s key panicked: %v", fn, name, p)
+					}
+				}()
+				err = f()
+			}()
+			if !errors.Is(err, errNoKey) {
+				t.Errorf("%s with a %s key: %v, want the unset-key error", fn, name, err)
+			}
+		}
 	}
 }
 
-func TestFreshSaltEveryWrite(t *testing.T) {
-	dek := testKey(1)
+// TestPrivateKeyCopies: closing a writer clears only its own copy, and a
+// reader keeps working after the caller clears theirs.
+func TestPrivateKeyCopies(t *testing.T) {
+	dek, kek := testKey(3), testKey(4)
+	obj := seal(t, dek, testCtx, pattern(0, 100), 0) // seal closes its writer
+	if !dek.valid() {
+		t.Fatal("Writer.Close cleared the caller's DEK")
+	}
+	w, _, err := NewWriter(io.Discard, kek, testKB.LibraryID, 1, testCtx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Close()
+	if !kek.valid() {
+		t.Fatal("Writer.Close cleared the caller's KEK")
+	}
+	callers := testKey(3)
+	r, err := NewReader(bytes.NewReader(obj), int64(len(obj)), 100, callers, testCtx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	callers.Zero()
+	p := make([]byte, 100)
+	if _, err := r.ReadAt(p, 0); err != nil || !bytes.Equal(p, pattern(0, 100)) {
+		t.Fatalf("reader lost its key with the caller's: %v", err)
+	}
+}
+
+// TestOneDEKPerObject: the public writer draws the DEK and the salt, so
+// two objects with the same KEK, context and plaintext share neither.
+func TestOneDEKPerObject(t *testing.T) {
+	kek := testKey(1)
 	p := pattern(0, 1000)
-	a, b := seal(t, dek, testCtx, p, 0), seal(t, dek, testCtx, p, 0)
-	if bytes.Equal(a[16:48], b[16:48]) {
+	var objs [2][]byte
+	var kbs [2]KeyBlock
+	var deks [2]Key
+	for i := range objs {
+		var b bytes.Buffer
+		w, kb, err := NewWriter(&b, kek, testKB.LibraryID, 9, testCtx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.Write(p)
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		objs[i], kbs[i] = b.Bytes(), kb
+		if got, _ := ParseKeyBlock(b.Bytes()); got != kb {
+			t.Fatal("the stored key block differs from the returned one")
+		}
+		if deks[i], err = UnwrapDEK(kek, kb.WrappedDEK[:], testCtx.BlobID, testKB.LibraryID, 9); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := open(objs[i], 1000, deks[i], testCtx); err != nil || !bytes.Equal(got, p) {
+			t.Fatalf("object %d does not open with its DEK: %v", i, err)
+		}
+	}
+	if deks[0].equal(deks[1]) {
+		t.Fatal("two objects got the same DEK")
+	}
+	if kbs[0].WrappedDEK == kbs[1].WrappedDEK {
+		t.Fatal("two objects got the same wrapped DEK")
+	}
+	if bytes.Equal(objs[0][16:48], objs[1][16:48]) {
 		t.Fatal("two encryptions drew the same salt")
 	}
-	if bytes.Equal(a[PreambleSize:], b[PreambleSize:]) {
+	if bytes.Equal(objs[0][PreambleSize:], objs[1][PreambleSize:]) {
 		t.Fatal("two encryptions of the same input gave the same chunks")
+	}
+	// The salt is the writer's own even when the DEK is given (tests only).
+	a, b := seal(t, deks[0], testCtx, p, 0), seal(t, deks[0], testCtx, p, 0)
+	if bytes.Equal(a[16:48], b[16:48]) {
+		t.Fatal("two encryptions under one DEK drew the same salt")
+	}
+}
+
+// TestEmptyObjectAuthenticated: the empty object's one chunk is opened by
+// NewReader, so a wrong key, context or tag is refused.
+func TestEmptyObjectAuthenticated(t *testing.T) {
+	dek := testKey(5)
+	obj := seal(t, dek, testCtx, nil, 0)
+	if _, err := open(obj, 0, dek, testCtx); err != nil {
+		t.Fatal(err)
+	}
+	flipped := bytes.Clone(obj)
+	flipped[len(flipped)-1] ^= 1
+	for name, c := range map[string]struct {
+		obj []byte
+		dek Key
+		ctx Context
+	}{
+		"another DEK":     {obj, testKey(6), testCtx},
+		"another blob id": {obj, dek, Context{"other", testCtx.Kind}},
+		"another kind":    {obj, dek, Context{testCtx.BlobID, "artwork"}},
+		"flipped tag":     {flipped, dek, testCtx},
+		"flipped salt":    {func() []byte { b := bytes.Clone(obj); b[30] ^= 1; return b }(), dek, testCtx},
+	} {
+		if _, err := NewReader(bytes.NewReader(c.obj), int64(len(c.obj)), 0, c.dek, c.ctx); err != ErrAuth {
+			t.Errorf("%s: %v, want ErrAuth", name, err)
+		}
 	}
 }
 
@@ -157,7 +346,7 @@ func TestRangesAcrossWindow(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		w, err := NewWriter(f, dek, testCtx, testKB)
+		w, err := writerWithDEK(f, dek, testCtx, testKB)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -426,7 +615,7 @@ func TestContextValidate(t *testing.T) {
 		if c.Validate() == nil {
 			t.Errorf("%q accepted", c)
 		}
-		if _, err := NewWriter(io.Discard, testKey(1), c, testKB); err == nil {
+		if _, _, err := NewWriter(io.Discard, testKey(1), testKB.LibraryID, 1, c); err == nil {
 			t.Errorf("NewWriter took %q", c)
 		}
 	}
@@ -450,7 +639,7 @@ func (f *failWriter) Write(p []byte) (int, error) {
 }
 
 func TestWriterErrorsStick(t *testing.T) {
-	w, err := NewWriter(&failWriter{after: 1}, testKey(1), testCtx, testKB)
+	w, _, err := NewWriter(&failWriter{after: 1}, testKey(1), testKB.LibraryID, 1, testCtx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -463,7 +652,7 @@ func TestWriterErrorsStick(t *testing.T) {
 	if err := w.Close(); err == nil {
 		t.Fatal("close after an error succeeded")
 	}
-	w, _ = NewWriter(io.Discard, testKey(1), testCtx, testKB)
+	w, _, _ = NewWriter(io.Discard, testKey(1), testKB.LibraryID, 1, testCtx)
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -473,22 +662,26 @@ func TestWriterErrorsStick(t *testing.T) {
 }
 
 func TestKeyBlock(t *testing.T) {
-	kek, dek := testKey(10), testKey(11)
+	kek := testKey(10)
 	lib := [16]byte{0xde, 0xad}
-	kb, err := WrapDEK(kek, dek, testCtx.BlobID, lib, 3)
+	var out bytes.Buffer
+	w, kb, err := NewWriter(&out, kek, lib, 3, testCtx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var out bytes.Buffer
-	w, _ := NewWriter(&out, dek, testCtx, kb)
-	w.Close()
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
 	got, err := ParseKeyBlock(out.Bytes())
 	if err != nil || got != kb {
 		t.Fatalf("ParseKeyBlock = %+v, %v", got, err)
 	}
-	back, err := UnwrapDEK(kek, got.WrappedDEK[:], testCtx.BlobID, got.LibraryID, got.KEKGeneration)
-	if err != nil || back != dek {
+	dek, err := UnwrapDEK(kek, got.WrappedDEK[:], testCtx.BlobID, got.LibraryID, got.KEKGeneration)
+	if err != nil {
 		t.Fatalf("UnwrapDEK: %v", err)
+	}
+	if _, err := open(out.Bytes(), 0, dek, testCtx); err != nil {
+		t.Fatalf("the unwrapped DEK does not open the object: %v", err)
 	}
 	// No chunk tag covers the key block; the wrap's tag and AD must catch
 	// a change to any of its 80 bytes.
@@ -516,15 +709,15 @@ func TestKeyBlock(t *testing.T) {
 func TestWraps(t *testing.T) {
 	kek, dek, root := testKey(20), testKey(21), testKey(22)
 	lib, rootID := [16]byte{9}, [16]byte{8}
-	kb, err := WrapDEK(kek, dek, "blob-1", lib, 2)
+	kb, err := wrapDEK(kek, dek, "blob-1", lib, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	kb2, _ := WrapDEK(kek, dek, "blob-1", lib, 2)
+	kb2, _ := wrapDEK(kek, dek, "blob-1", lib, 2)
 	if kb.WrappedDEK == kb2.WrappedDEK {
 		t.Fatal("two wraps drew the same nonce")
 	}
-	if k, err := UnwrapDEK(kek, kb.WrappedDEK[:], "blob-1", lib, 2); err != nil || k != dek {
+	if k, err := UnwrapDEK(kek, kb.WrappedDEK[:], "blob-1", lib, 2); err != nil || !k.equal(dek) {
 		t.Fatalf("UnwrapDEK: %v", err)
 	}
 	flipped := kb.WrappedDEK
@@ -545,7 +738,7 @@ func TestWraps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if k, err := UnwrapKEK(root, wk[:], lib, 2, rootID); err != nil || k != kek {
+	if k, err := UnwrapKEK(root, wk[:], lib, 2, rootID); err != nil || !k.equal(kek) {
 		t.Fatalf("UnwrapKEK: %v", err)
 	}
 	for name, try := range map[string]func() error{
@@ -558,8 +751,8 @@ func TestWraps(t *testing.T) {
 			t.Errorf("KEK %s: %v, want ErrAuth", name, err)
 		}
 	}
-	if _, err := WrapDEK(kek, dek, "", lib, 2); err == nil {
-		t.Error("WrapDEK took an empty blob id")
+	if _, err := wrapDEK(kek, dek, "", lib, 2); err == nil {
+		t.Error("wrapDEK took an empty blob id")
 	}
 }
 
@@ -586,7 +779,7 @@ func TestStandardLibraryOnly(t *testing.T) {
 }
 
 func BenchmarkWrite(b *testing.B) {
-	w, _ := NewWriter(io.Discard, testKey(1), testCtx, testKB)
+	w, _, _ := NewWriter(io.Discard, testKey(1), testKB.LibraryID, 1, testCtx)
 	buf := pattern(0, 1<<20)
 	b.SetBytes(int64(len(buf)))
 	for b.Loop() {
@@ -609,5 +802,40 @@ func BenchmarkRead(b *testing.B) {
 			b.Fatal(err)
 		}
 		off = (off + int64(len(buf))) % l
+	}
+}
+
+type noIO struct{ t *testing.T }
+
+func (n noIO) ReadAt([]byte, int64) (int, error) {
+	n.t.Error("the reader did I/O for a caller error")
+	return 0, io.EOF
+}
+
+type brokenSource struct{}
+
+var errOutage = errors.New("store unreachable")
+
+func (brokenSource) ReadAt([]byte, int64) (int, error) { return 0, errOutage }
+
+// TestReaderErrorClasses: caller errors come before any I/O and are not
+// ErrAuth; a source failure other than a short read is passed through.
+func TestReaderErrorClasses(t *testing.T) {
+	dek := testKey(1)
+	size, _ := CiphertextSize(10)
+	for name, try := range map[string]func() error{
+		"blob id with a space": func() error { _, err := NewReader(noIO{t}, size, 10, dek, Context{"a b", "k"}); return err },
+		"kind not ASCII":       func() error { _, err := NewReader(noIO{t}, size, 10, dek, Context{"b", "é"}); return err },
+		"negative length":      func() error { _, err := NewReader(noIO{t}, size, -1, dek, testCtx); return err },
+		"length over 2^40":     func() error { _, err := NewReader(noIO{t}, size, MaxPlaintext+1, dek, testCtx); return err },
+		"zero key":             func() error { _, err := NewReader(noIO{t}, size, 10, Key{}, testCtx); return err },
+		"unwrap bad blob id":   func() error { _, err := UnwrapDEK(dek, make([]byte, 60), "a b", [16]byte{}, 1); return err },
+	} {
+		if err := try(); err == nil || errors.Is(err, ErrAuth) {
+			t.Errorf("%s: %v, want a caller error", name, err)
+		}
+	}
+	if _, err := NewReader(brokenSource{}, size, 10, dek, testCtx); !errors.Is(err, errOutage) || errors.Is(err, ErrAuth) {
+		t.Errorf("source outage: %v, want it passed through", err)
 	}
 }

@@ -421,7 +421,7 @@ func TestAttackWriter(t *testing.T) {
 	}
 	// No reuse after Close.
 	var sink bytes.Buffer
-	w, _ := NewWriter(&sink, dek, testCtx, testKB)
+	w, _, _ := NewWriter(&sink, dek, testKB.LibraryID, testKB.KEKGeneration, testCtx)
 	w.Write([]byte("x"))
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
@@ -438,7 +438,7 @@ func TestAttackWriter(t *testing.T) {
 	}
 	// A context that is not printable ASCII is refused before any byte is written.
 	var none bytes.Buffer
-	if _, err := NewWriter(&none, dek, Context{BlobID: "has space", Kind: "k"}, testKB); err == nil || none.Len() != 0 {
+	if _, _, err := NewWriter(&none, dek, testKB.LibraryID, testKB.KEKGeneration, Context{BlobID: "has space", Kind: "k"}); err == nil || none.Len() != 0 {
 		t.Error("invalid context accepted")
 	}
 }
@@ -447,7 +447,7 @@ func TestAttackWriter(t *testing.T) {
 func TestAttackWriterMemory(t *testing.T) {
 	dek := testKey(47)
 	const l = 48 << 20
-	w, err := NewWriter(io.Discard, dek, testCtx, testKB)
+	w, _, err := NewWriter(io.Discard, dek, testKB.LibraryID, testKB.KEKGeneration, testCtx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -476,7 +476,7 @@ func TestAttackWriterMemory(t *testing.T) {
 func TestAttackWrapBytes(t *testing.T) {
 	kek, dek, root := testKey(50), testKey(51), testKey(52)
 	lib, rootID := [16]byte{1, 2, 3}, [16]byte{4, 5, 6}
-	kb, err := WrapDEK(kek, dek, "blob", lib, 5)
+	kb, err := wrapDEK(kek, dek, "blob", lib, 5)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -581,6 +581,6 @@ func TestAttackKeyFormatting(t *testing.T) {
 	check(err.Error())
 	_, err = UnwrapDEK(k, make([]byte, 60), "b", [16]byte{}, 1)
 	check(err.Error())
-	_, err = KeyFromBytes(k.b[:5])
+	_, err = KeyFromBytes(k.raw()[:5])
 	check(err.Error())
 }

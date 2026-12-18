@@ -8,11 +8,13 @@
 // window. The package is pure: it reads and writes bytes and knows
 // nothing of the catalog, the store or the keyring.
 //
-// The key block is not covered by any chunk tag. It is authenticated
-// only through the DEK wrap, whose associated data binds the blob id,
-// library id and KEK generation; normal reads take the DEK from the
-// catalog and skip the key block. Every writer draws a fresh salt: no
-// API accepts one from the caller or resumes sealing under an old header.
+// One DEK seals exactly one object: NewWriter draws the DEK and the salt
+// itself and returns the key block that wraps that DEK, so no API takes
+// a caller's DEK or salt for writing or resumes sealing under an old
+// header. The key block is not covered by any chunk tag. It is
+// authenticated only through the DEK wrap, whose associated data binds
+// the blob id, library id and KEK generation; normal reads take the DEK
+// from the catalog and skip the key block.
 package vault
 
 import (
@@ -54,7 +56,8 @@ const (
 // ErrAuth is the one error for ciphertext that does not open: a bad tag,
 // a header a v1 reader refuses, a size that does not match the plaintext
 // length, a truncated or extended object, the wrong key or context. A
-// caller cannot tell these apart, by design.
+// caller cannot tell these apart, by design. Caller errors and source
+// errors other than a short read are not ErrAuth.
 var ErrAuth = errors.New("vault: authentication failed")
 
 // Context binds an object's ciphertext to its place in the catalog.
@@ -172,18 +175,24 @@ func windowKey(dek Key, salt [SaltSize]byte, ctx []byte, w uint64) (Key, error) 
 	info = append(info, p[:]...)
 	info = append(info, ctx...)
 	info = binary.BigEndian.AppendUint64(info, w)
-	b, err := hkdf.Key(sha512.New384, dek.b[:], salt[:], string(info), KeySize)
+	if !dek.valid() {
+		return Key{}, errNoKey
+	}
+	b, err := hkdf.Key(sha512.New384, dek.raw()[:], salt[:], string(info), KeySize)
 	if err != nil {
 		return Key{}, fmt.Errorf("vault: window key: %w", err)
 	}
-	var k Key
-	copy(k.b[:], b)
+	k := newKeyBytes()
+	copy(k.raw()[:], b)
 	clear(b)
 	return k, nil
 }
 
 func newGCM(k Key) (cipher.AEAD, error) {
-	block, err := aes.NewCipher(k.b[:])
+	if !k.valid() {
+		return nil, errNoKey
+	}
+	block, err := aes.NewCipher(k.raw()[:])
 	if err != nil {
 		return nil, fmt.Errorf("vault: %w", err)
 	}

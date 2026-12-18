@@ -457,6 +457,58 @@
       "read_off": 0,
       "read_n": 100,
       "expect": "auth"
+    },
+    {
+      "name": "empty object, another DEK",
+      "base": "empty",
+      "dek": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+      "read_off": 0,
+      "read_n": 0,
+      "expect": "auth"
+    },
+    {
+      "name": "empty object, another blob id",
+      "base": "empty",
+      "blob_id": "11111111-1111-4111-8111-111111111101",
+      "read_off": 0,
+      "read_n": 0,
+      "expect": "auth"
+    },
+    {
+      "name": "empty object, another kind",
+      "base": "empty",
+      "kind": "artwork",
+      "read_off": 0,
+      "read_n": 0,
+      "expect": "auth"
+    },
+    {
+      "name": "empty object, flipped tag",
+      "base": "empty",
+      "edits": [
+        {
+          "op": "flip",
+          "offset": 131,
+          "mask": 1
+        }
+      ],
+      "read_off": 0,
+      "read_n": 0,
+      "expect": "auth"
+    },
+    {
+      "name": "empty object, flipped salt byte",
+      "base": "empty",
+      "edits": [
+        {
+          "op": "flip",
+          "offset": 20,
+          "mask": 1
+        }
+      ],
+      "read_off": 0,
+      "read_n": 0,
+      "expect": "auth"
     }
   ]
 }

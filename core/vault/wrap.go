@@ -42,12 +42,15 @@ func kekAD(libraryID [16]byte, generation uint32, rootKeyID [16]byte) []byte {
 
 func wrapKey(wrapping, k Key, ad []byte, nonce [NonceSize]byte) ([WrappedKeySize]byte, error) {
 	var out [WrappedKeySize]byte
+	if !k.valid() {
+		return out, errNoKey
+	}
 	aead, err := newGCM(wrapping)
 	if err != nil {
 		return out, err
 	}
 	copy(out[:NonceSize], nonce[:])
-	aead.Seal(out[NonceSize:NonceSize], nonce[:], k.b[:], ad)
+	aead.Seal(out[NonceSize:NonceSize], nonce[:], k.raw()[:], ad)
 	return out, nil
 }
 
@@ -58,25 +61,28 @@ func randomNonce() [NonceSize]byte {
 }
 
 func unwrapKey(wrapping Key, wrapped, ad []byte) (Key, error) {
-	var k Key
-	if len(wrapped) != WrappedKeySize {
-		return k, ErrAuth
-	}
 	aead, err := newGCM(wrapping)
 	if err != nil {
-		return k, err
+		return Key{}, err
 	}
-	if _, err := aead.Open(k.b[:0], wrapped[:NonceSize], wrapped[NonceSize:], ad); err != nil {
+	if len(wrapped) != WrappedKeySize {
+		return Key{}, ErrAuth
+	}
+	k := newKeyBytes()
+	if _, err := aead.Open(k.raw()[:0], wrapped[:NonceSize], wrapped[NonceSize:], ad); err != nil {
 		k.Zero()
 		return Key{}, ErrAuth
+	}
+	if !k.valid() {
+		return Key{}, errNoKey // a wrapped all-zero key is a bug upstream
 	}
 	return k, nil
 }
 
-// WrapDEK wraps a blob's DEK under its library's KEK of the given
-// generation and returns the key block the writer stores; its WrappedDEK
-// is also what the catalog keeps.
-func WrapDEK(kek, dek Key, blobID string, libraryID [16]byte, generation uint32) (KeyBlock, error) {
+// wrapDEK wraps a blob's DEK under its library's KEK of the given
+// generation and returns the key block the writer stores. Only NewWriter
+// (and the tests) call it, so a DEK is wrapped for exactly one object.
+func wrapDEK(kek, dek Key, blobID string, libraryID [16]byte, generation uint32) (KeyBlock, error) {
 	ad, err := dekAD(blobID, libraryID, generation)
 	if err != nil {
 		return KeyBlock{}, err

@@ -137,7 +137,7 @@ func keyOf(h string) Key {
 	return k
 }
 
-func hexKey(k Key) string { return hex.EncodeToString(k.b[:]) }
+func hexKey(k Key) string { return hex.EncodeToString(k.raw()[:]) }
 
 var (
 	vecKEK     = seq(0x40, 32)
@@ -296,6 +296,14 @@ func negativeVecs(objs map[string]objectVec) ([]negativeVec, error) {
 	for i := int64(0); i < paramsSize; i++ {
 		n = append(n, negativeVec{Name: fmt.Sprintf("header byte %d flipped", i), Base: "100 bytes", Edits: []editVec{{Op: "flip", Offset: i, Mask: 0x01}}, ReadN: 100})
 	}
+	// The empty object's one chunk authenticates it too.
+	n = append(n,
+		negativeVec{Name: "empty object, another DEK", Base: "empty", DEK: hex.EncodeToString(vecKEK)},
+		negativeVec{Name: "empty object, another blob id", Base: "empty", BlobID: objs["one byte"].BlobID},
+		negativeVec{Name: "empty object, another kind", Base: "empty", Kind: "artwork"},
+		negativeVec{Name: "empty object, flipped tag", Base: "empty", Edits: []editVec{{Op: "flip", Offset: PreambleSize + 3, Mask: 0x01}}},
+		negativeVec{Name: "empty object, flipped salt byte", Base: "empty", Edits: []editVec{{Op: "flip", Offset: 20, Mask: 0x01}}},
+	)
 	for i := range n {
 		if n[i].Expect == "" {
 			n[i].Expect = "auth"
