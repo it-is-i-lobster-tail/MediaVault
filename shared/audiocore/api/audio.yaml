@@ -2053,9 +2053,6 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
-  /admin/libraries/{id}/scan:
-    parameters:
-      - {$ref: '#/components/parameters/LibraryIdPath'}
   /admin/libraries/{id}/unmatched:
     parameters:
       - {$ref: '#/components/parameters/LibraryIdPath'}
@@ -2278,9 +2275,6 @@ paths:
         '403': {$ref: '#/components/responses/ForbiddenAdmin'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
-  /admin/podcasts/sources/{id}:
-    parameters:
-      - {name: id, in: path, required: true, schema: {$ref: '#/components/schemas/LibraryId'}}
   /admin/episodes/{id}/editions:
     parameters:
       - {$ref: '#/components/parameters/IdPath'}

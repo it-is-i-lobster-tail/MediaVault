@@ -1302,24 +1302,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/libraries/{id}/scan": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: components["parameters"]["LibraryIdPath"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/admin/libraries/{id}/unmatched": {
         parameters: {
             query?: never;
@@ -1487,24 +1469,6 @@ export interface paths {
         };
         /** Up to 100 most recent committed podcast import receipts */
         get: operations["listPodcastRuns"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/podcasts/sources/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: components["schemas"]["LibraryId"];
-            };
-            cookie?: never;
-        };
-        get?: never;
         put?: never;
         post?: never;
         delete?: never;

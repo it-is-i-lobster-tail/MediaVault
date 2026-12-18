@@ -295,6 +295,13 @@ func TestContractDocument(t *testing.T) {
 	if c.doc.Info.Version != audiocore.Version {
 		t.Errorf("info.version %q differs from audiocore.Version %q (GET /v1/admin/system)", c.doc.Info.Version, audiocore.Version)
 	}
+	// A path item without an operation is served by nothing, yet client
+	// generators and the console's walk of admin routes still see it.
+	for path, item := range c.doc.Paths.Map() {
+		if len(item.Operations()) == 0 {
+			t.Errorf("%s: path item without an operation", path)
+		}
+	}
 	ids := map[string]bool{}
 	for _, o := range c.ops {
 		label := o.method + " " + o.path
