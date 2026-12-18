@@ -64,6 +64,36 @@ func hexDigits(b []byte) bool {
 	return true
 }
 
+// separated returns the forms fmt prints a byte array in under the verbs
+// that put a separator between bytes: % x, % X and %#v (hex, "0xa0, 0xa1"),
+// %o, %b and the \x escapes of %q. A window of ASCII digits has no spaced
+// hex form: % x of any text holding those digits prints it.
+func separated(ni int, b []byte) []form {
+	var out []form
+	joined := func(sep string, f func(byte) string) string {
+		p := make([]string, len(b))
+		for i, c := range b {
+			p[i] = f(c)
+		}
+		return strings.Join(p, sep)
+	}
+	if !hexDigits(b) {
+		out = append(out, form{"spaced hex", ni, joined(" ", func(c byte) string { return fmt.Sprintf("%02x", c) })},
+			form{"spaced HEX", ni, joined(" ", func(c byte) string { return fmt.Sprintf("%02X", c) })})
+	}
+	out = append(out,
+		form{"hex list", ni, joined(", ", func(c byte) string { return fmt.Sprintf("%#x", c) })},
+		form{"hex list", ni, joined(" ", func(c byte) string { return fmt.Sprintf("%#x", c) })},
+		form{"binary", ni, joined(" ", func(c byte) string { return fmt.Sprintf("%b", c) })})
+	if o := joined(" ", func(c byte) string { return fmt.Sprintf("%o", c) }); !digitText(o) {
+		out = append(out, form{"octal", ni, o})
+	}
+	if q := strconv.Quote(string(b)); strings.Contains(q, `\x`) {
+		out = append(out, form{"escaped", ni, q[1 : len(q)-1]})
+	}
+	return out
+}
+
 // digitText reports whether text reads "30 31 32 33": the tokens % x
 // prints for the ASCII digits "0123", which a temporary directory's name
 // or a port puts in an error. A decimal or octal form of that shape cannot
@@ -114,6 +144,7 @@ func forms(needles ...[]byte) ([]form, []int) {
 					form{"HEX", ni, strings.ToUpper(hex.EncodeToString(hb))},
 				)
 			}
+			out = append(out, separated(ni, b)...)
 			if d := strings.Join(dec, " "); !digitText(d) {
 				out = append(out, form{"decimal", ni, d})
 			}

@@ -263,7 +263,7 @@ type digitsPrinter struct{}
 func (digitsPrinter) Format(f fmt.State, _ rune) { f.Write([]byte("30 31 32 33 34 35 36 37 38 39")) }
 
 // TestDigitTextIsNotDecimalLeak: spaced hex of digit text equals the
-// decimal form of bytes 30 to 39, and failed one run in a hundred in
+// decimal form of bytes 30 to 39 and the octal form of bytes 24 to 31, and failed one run in a hundred in
 // core/vault through a temporary directory's name. The neighbouring
 // windows keep their decimal form, so a printed byte slice is still found.
 func TestDigitTextIsNotDecimalLeak(t *testing.T) {
@@ -277,5 +277,21 @@ func TestDigitTextIsNotDecimalLeak(t *testing.T) {
 	NeverPrinted(r, "x", leakDecimal{needle}, needle)
 	if !r.has("(decimal)") {
 		t.Errorf("a printed byte slice was not found: %q", r.errors)
+	}
+}
+
+// TestSeparatedForms: the forms fmt prints a byte array in under %#v, % x,
+// %o, %b and %q are found; they went unseen while only the decimal form
+// with its brackets was looked for.
+func TestSeparatedForms(t *testing.T) {
+	needle := seqBytes(0xa0, 32)
+	var a [32]byte
+	copy(a[:], needle)
+	for _, verb := range []string{"%#v", "% x", "% X", "%#x", "%o", "%b", "%q", "%08b", "% #x"} {
+		out := fmt.Sprintf(verb, a)
+		fs, _ := forms(needle)
+		if _, ok := newMatcher(fs).find(out); !ok {
+			t.Errorf("%s of a byte array is not found: %.60q", verb, out)
+		}
 	}
 }
