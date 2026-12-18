@@ -1,7 +1,9 @@
 package vault
 
 import (
+	"bytes"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -90,5 +92,41 @@ func TestLoadKeyFileNeverHangs(t *testing.T) {
 		case <-time.After(2 * time.Second):
 			t.Errorf("%s: LoadKeyFile did not return", p)
 		}
+	}
+}
+
+// TestUnmadeReaderFailsClosed: a zero or nil Reader answers every ReadAt
+// with an error, never io.EOF (which would pass for an empty object), and
+// a section reader over it yields the error and no bytes; a real Reader
+// of an empty object still reads as empty with io.EOF.
+func TestUnmadeReaderFailsClosed(t *testing.T) {
+	for name, r := range map[string]*Reader{"nil": nil, "zero": {}} {
+		for _, off := range []int64{0, 1, 1 << 40} {
+			for _, n := range []int{0, 1, 100} {
+				got, err := r.ReadAt(make([]byte, n), off)
+				if err == nil || errors.Is(err, io.EOF) || got != 0 {
+					t.Errorf("%s ReadAt(len %d, off %d) = %d, %v", name, n, off, got, err)
+				}
+			}
+		}
+		b, err := io.ReadAll(io.NewSectionReader(r, 0, 100))
+		if err == nil || errors.Is(err, io.EOF) || len(b) != 0 {
+			t.Errorf("%s section reader: %d bytes, %v", name, len(b), err)
+		}
+		if name == "zero" && r.Size() != 0 {
+			t.Errorf("zero Reader Size %d", r.Size())
+		}
+	}
+	k := testKey(0x90)
+	obj := seal(t, k, testCtx, nil, 0)
+	rd, err := NewReader(bytes.NewReader(obj), int64(len(obj)), 0, k, testCtx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := rd.ReadAt(make([]byte, 4), 0); n != 0 || !errors.Is(err, io.EOF) {
+		t.Errorf("empty object: %d, %v", n, err)
+	}
+	if b, err := io.ReadAll(io.NewSectionReader(rd, 0, 100)); err != nil || len(b) != 0 {
+		t.Errorf("empty object section: %d, %v", len(b), err)
 	}
 }
