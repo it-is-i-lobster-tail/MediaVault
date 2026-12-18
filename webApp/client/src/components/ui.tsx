@@ -101,6 +101,7 @@ const messages: Record<string, string> = {
   email_taken: 'Another user already has that email address.',
   email_oidc_linked: 'A user who signs in through the identity provider cannot have a sign-in email.',
   last_admin: 'This would leave the server without an admin.',
+  edge_limit: 'This server already has an edge. This version runs one edge: delete it before adding another.',
   admin_exists: 'An admin already exists; the setup code is no longer needed.',
   invalid_setup_code: 'That setup code is wrong or has expired.',
   invalid_pairing_code: 'That pairing code is unknown, expired or already decided.',

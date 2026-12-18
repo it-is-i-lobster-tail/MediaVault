@@ -6,6 +6,7 @@ import { Downloads } from '../screens/Downloads';
 import { NotFound, Shell } from '../shell';
 import { AudioLibraries } from './AudioLibraries';
 import { Dashboard } from './Dashboard';
+import { Edge } from './Edge';
 import { Podcasts } from './Podcasts';
 import { System } from './System';
 import { UserDetail, Users } from './Users';
@@ -20,6 +21,7 @@ export const nav = [
   { to: '/admin/audio', label: 'Music and audiobooks' },
   { to: '/admin/podcasts', label: 'Podcasts' },
   { to: '/admin/downloads', label: 'Audio downloads' },
+  { to: '/admin/edge', label: 'Edge' },
   { to: '/admin/system', label: 'System' },
   { to: '/admin/audit', label: 'Audit' },
   { to: '/admin/account', label: 'Your account' },
@@ -58,6 +60,8 @@ export function route(path: string) {
       return <Podcasts />;
     case '/admin/downloads':
       return <Downloads />;
+    case '/admin/edge':
+      return <Edge />;
     case '/admin/system':
       return <System />;
     case '/admin/audit':
