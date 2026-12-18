@@ -8,17 +8,19 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 )
 
 var update = flag.Bool("update", false, "rewrite the vector files in testdata from the generators")
 
 // testKey is a fixed key for the vectors: byte i is seed+i.
-func testKey(seed byte) (Key, string) {
-	b := make([]byte, KeySize)
+func testKey(seed byte) (vault.Key, string) {
+	b := make([]byte, vault.KeySize)
 	for i := range b {
 		b[i] = seed + byte(i)
 	}
-	k, _ := NewKey(b)
+	k, _ := vault.KeyFromBytes(b)
 	return k, hex.EncodeToString(b)
 }
 
@@ -59,15 +61,15 @@ func readVectorFile(t *testing.T, name string, v any) {
 }
 
 // fileKeys turns a vector file's hex keys into keys.
-func fileKeys(t *testing.T, hexes map[string]string) map[string]Key {
+func fileKeys(t *testing.T, hexes map[string]string) map[string]vault.Key {
 	t.Helper()
-	keys := map[string]Key{}
+	keys := map[string]vault.Key{}
 	for name, h := range hexes {
 		b, err := hex.DecodeString(h)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if keys[name], err = NewKey(b); err != nil {
+		if keys[name], err = vault.KeyFromBytes(b); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -7,6 +7,8 @@ import (
 	"errors"
 	"slices"
 	"time"
+
+	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 )
 
 // Search passes. A pass lets an app search one service on one edge for
@@ -86,7 +88,7 @@ func sortedIDs(ids []string) ([][16]byte, bool) {
 // EncodePass makes a pass for edge edgeID with that edge's ticket key. It
 // refuses an expiry not in (now, now+PassLife] and a scope that does not
 // fit (ErrPassTooLarge).
-func EncodePass(p Pass, edgeKey Key, edgeID string, now time.Time) (string, error) {
+func EncodePass(p Pass, edgeKey vault.Key, edgeID string, now time.Time) (string, error) {
 	sc, okSv := serviceCode(p.Service)
 	sess, okS := parseUUID(p.Session)
 	aud, okE := parseUUID(edgeID)
@@ -97,8 +99,6 @@ func EncodePass(p Pass, edgeKey Key, edgeID string, now time.Time) (string, erro
 		return "", errors.New("edge: pass service has no search index")
 	case !okS || !okE || !okL || !okT:
 		return "", errors.New("edge: pass ids must be lower-case UUIDs")
-	case !edgeKey.set:
-		return "", errors.New("edge: pass key is missing")
 	case p.Expires <= now.UnixMilli() || p.Expires > now.Add(PassLife).UnixMilli():
 		return "", errors.New("edge: pass expiry must be within 5 minutes from now")
 	case p.Scope.AllLibraries && (len(libs) > 0 || len(titles) > 0):
@@ -122,7 +122,10 @@ func EncodePass(p Pass, edgeKey Key, edgeID string, now time.Time) (string, erro
 	for _, u := range titles {
 		b = append(b, u[:]...)
 	}
-	m := edgeKey.mac(labelSearchPassMAC, b, aud[:])
+	m, ok := mac(edgeKey, labelSearchPassMAC, b, aud[:])
+	if !ok {
+		return "", errors.New("edge: pass key is missing")
+	}
 	b = append(b, m[:]...)
 	return b64.EncodeToString(b), nil
 }
@@ -145,16 +148,16 @@ func readIDs(b []byte, n int) ([]string, bool) {
 // its ticket key: shape, MAC, service, expiry (allowing MaxClockSkew) and
 // access revision. It
 // returns the pass's content, scope included.
-func VerifyPass(s string, edgeKey Key, edgeID string, service Service, accessRevision uint64, now time.Time) (Pass, error) {
+func VerifyPass(s string, edgeKey vault.Key, edgeID string, service Service, accessRevision uint64, now time.Time) (Pass, error) {
 	aud, okE := parseUUID(edgeID)
 	wantSvc, okSv := serviceCode(service)
 	b, okB := decodeB64(s, passFixed, MaxPassBytes)
-	if !okB || !okE || !okSv || !edgeKey.set {
+	if !okB || !okE || !okSv {
 		return Pass{}, ErrInvalid
 	}
 	body := b[:len(b)-MACSize]
-	m := edgeKey.mac(labelSearchPassMAC, body, aud[:])
-	macOK := subtle.ConstantTimeCompare(m[:], b[len(body):]) == 1
+	m, okK := mac(edgeKey, labelSearchPassMAC, body, aud[:])
+	macOK := okK && subtle.ConstantTimeCompare(m[:], b[len(body):]) == 1
 	nl, nt := int(binary.BigEndian.Uint16(b[35:37])), int(binary.BigEndian.Uint16(b[37:39]))
 	if !macOK || b[0] != passVersion || b[1] != wantSvc || b[2]&^flagAllLibs != 0 || len(body) != passHeadSize+16*(nl+nt) {
 		return Pass{}, ErrInvalid

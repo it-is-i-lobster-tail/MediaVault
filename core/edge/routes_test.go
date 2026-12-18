@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 )
 
 // specOp is one operation of a spec, read with a line parser that relies
@@ -232,7 +234,7 @@ func TestEveryOperationIsClassified(t *testing.T) {
 	t.Logf("%d operations classified", n)
 }
 
-func mustKey(seed byte) Key {
+func mustKey(seed byte) vault.Key {
 	k, _ := testKey(seed)
 	return k
 }

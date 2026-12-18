@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 )
 
 // PassCheck is how a pass vector is verified (VerifyPass).
@@ -64,7 +66,7 @@ func vecID(kind byte, i int) string {
 
 // remac sets one byte of a pass and makes its MAC valid again, to show a
 // check other than the MAC refuses it.
-func remac(t *testing.T, s string, key Key, edgeID string, i int, v byte) string {
+func remac(t *testing.T, s string, key vault.Key, edgeID string, i int, v byte) string {
 	t.Helper()
 	b, err := b64.DecodeString(s)
 	if err != nil {
@@ -72,7 +74,7 @@ func remac(t *testing.T, s string, key Key, edgeID string, i int, v byte) string
 	}
 	b[i] = v
 	aud, _ := parseUUID(edgeID)
-	m := key.mac(labelSearchPassMAC, b[:len(b)-MACSize], aud[:])
+	m, _ := mac(key, labelSearchPassMAC, b[:len(b)-MACSize], aud[:])
 	copy(b[len(b)-MACSize:], m[:])
 	return b64.EncodeToString(b)
 }

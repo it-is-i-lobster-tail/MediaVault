@@ -42,16 +42,19 @@ Rules beyond the enumerations:
   (with `search: edge`), `upload: pass`, and under `serve`
   `on_miss: fetch`, `artwork: placed`.
 
-## Keys and MACs (`key.go`, `labels.go`)
+## Keys and MACs (`mac.go`, `labels.go`)
 
 Every MAC is HMAC-SHA-384 truncated to its first 16 bytes (128 bits),
 over a domain-separation label (ASCII, no length prefix; `labels.go` holds
 them all and a test refuses a repeat or a label that begins another)
 followed by the bytes named below. Comparison is constant-time. Keys are
-32 bytes, derived by the caller (the core's keyring from the key file's
-server secret; the edge receives its ticket key at enrolment) and passed
-in as `edge.Key`, which never prints its bytes. Every verification
-failure is the one error `ErrInvalid`.
+32 bytes, derived by the caller (on the core `vault.Keyring`'s
+`CoreTicketKey`, `CoreAudienceTicketKey` and `EdgeTicketKey`; the edge
+receives its ticket key at enrolment) and passed in as `vault.Key`, the
+one key holder: its bytes sit two pointers deep, so no verb and no shape
+prints them (`TestKeysNeverPrinted` checks with `core/secrettest`). An
+unset or zeroed key makes nothing and verifies nothing. Every
+verification failure is the one error `ErrInvalid`.
 
 ## Object ticket (`ticket.go`)
 

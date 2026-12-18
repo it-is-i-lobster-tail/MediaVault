@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 )
 
 const (
@@ -52,8 +54,8 @@ type TicketVectors struct {
 	Vectors []TicketVector    `json:"vectors"`
 }
 
-func vectorKeys() (map[string]Key, map[string]string) {
-	keys, hexes := map[string]Key{}, map[string]string{}
+func vectorKeys() (map[string]vault.Key, map[string]string) {
+	keys, hexes := map[string]vault.Key{}, map[string]string{}
 	for name, seed := range map[string]byte{"edge": 0x10, "other_edge": 0x40, "core": 0x70, "core_second": 0xa0} {
 		keys[name], hexes[name] = testKey(seed)
 	}
@@ -227,10 +229,10 @@ func TestEncodeTicketRefuses(t *testing.T) {
 			t.Errorf("%s: encoded", name)
 		}
 	}
-	if _, err := EncodeTicket(ok, Key{}, keys["core"], now); err == nil {
+	if _, err := EncodeTicket(ok, vault.Key{}, keys["core"], now); err == nil {
 		t.Error("encoded with a zero key")
 	}
-	if _, err := VerifyEdge("x", Key{}, vecEdgeID, 0, now); !errors.Is(err, ErrInvalid) {
+	if _, err := VerifyEdge("x", vault.Key{}, vecEdgeID, 0, now); !errors.Is(err, ErrInvalid) {
 		t.Error("verified with a zero key")
 	}
 }
@@ -247,14 +249,5 @@ func TestTicketMACsAreSeparated(t *testing.T) {
 	b, _ := b64.DecodeString(s)
 	if string(b[50:66]) == string(b[66:82]) {
 		t.Fatal("the two MACs are equal under one key")
-	}
-}
-
-func TestKeyNeverPrints(t *testing.T) {
-	k, h := testKey(0x10)
-	for _, s := range []string{k.String(), k.GoString()} {
-		if strings.Contains(s, h[:8]) || !strings.Contains(s, "redacted") {
-			t.Errorf("key prints as %q", s)
-		}
 	}
 }

@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 )
 
 // TestClockSkewSide: the allowance applies only to an expiry far in the
@@ -37,7 +39,7 @@ func TestClockSkewSide(t *testing.T) {
 					return err
 				}
 			}
-			_, err := VerifyCore(s, map[bool]Key{true: keys["edge"], false: keys["core_second"]}[aud != ""], keys["core"], aud, 0, verifierNow)
+			_, err := VerifyCore(s, map[bool]vault.Key{true: keys["edge"], false: keys["core_second"]}[aud != ""], keys["core"], aud, 0, verifierNow)
 			return err
 		}
 		// life+skew from the verifier's clock: accepted
@@ -46,7 +48,7 @@ func TestClockSkewSide(t *testing.T) {
 		}
 		// one ms more is refused (mint by a core 1 ms further ahead)
 		s, err := EncodeTicket(Ticket{Service: Video, Blob: vecBlob, Session: vecSession, Edge: aud, Expires: vecNowMS + life + skew + 1},
-			map[bool]Key{true: keys["edge"], false: keys["core_second"]}[aud != ""], keys["core"], verifierNow.Add(MaxClockSkew+time.Millisecond))
+			map[bool]vault.Key{true: keys["edge"], false: keys["core_second"]}[aud != ""], keys["core"], verifierNow.Add(MaxClockSkew+time.Millisecond))
 		if err != nil {
 			t.Fatal(err)
 		}

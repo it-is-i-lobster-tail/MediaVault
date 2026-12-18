@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 )
 
 // The cases in testdata/independent_cases.json were made by a second
@@ -47,7 +49,7 @@ type indepCases struct {
 	} `json:"passes"`
 }
 
-func loadIndep(t *testing.T) (indepCases, map[string]Key) {
+func loadIndep(t *testing.T) (indepCases, map[string]vault.Key) {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join("testdata", "independent_cases.json"))
 	if err != nil {
@@ -57,10 +59,10 @@ func loadIndep(t *testing.T) (indepCases, map[string]Key) {
 	if err := json.Unmarshal(b, &c); err != nil {
 		t.Fatal(err)
 	}
-	keys := map[string]Key{}
+	keys := map[string]vault.Key{}
 	for n, h := range c.Keys {
 		raw, _ := hex.DecodeString(h)
-		k, err := NewKey(raw)
+		k, err := vault.KeyFromBytes(raw)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -178,8 +180,8 @@ func TestPassSizeBoundary(t *testing.T) {
 }
 
 type holder struct {
-	K Key
-	P *Key
+	K vault.Key
+	P *vault.Key
 }
 
 // TestKeyNeverLeaks: the key's bytes appear in no formatting verb, in
@@ -206,12 +208,12 @@ func TestKeyNeverLeaks(t *testing.T) {
 		probe("Sprintf "+verb+" Key", fmt.Sprintf(verb, k))
 		probe("Sprintf "+verb+" *Key", fmt.Sprintf(verb, &k))
 		probe("Sprintf "+verb+" struct", fmt.Sprintf(verb, h2))
-		probe("Sprintf "+verb+" []Key", fmt.Sprintf(verb, []Key{k}))
-		probe("Sprintf "+verb+" map", fmt.Sprintf(verb, map[string]Key{"a": k}))
+		probe("Sprintf "+verb+" []Key", fmt.Sprintf(verb, []vault.Key{k}))
+		probe("Sprintf "+verb+" map", fmt.Sprintf(verb, map[string]vault.Key{"a": k}))
 	}
 	probe("Sprint", fmt.Sprint(k, &k, h2))
 	probe("Errorf", fmt.Errorf("x: %w %v", ErrInvalid, k).Error())
-	for _, v := range []any{k, &k, h2, []Key{k}} {
+	for _, v := range []any{k, &k, h2, []vault.Key{k}} {
 		b, err := json.Marshal(v)
 		if err != nil {
 			t.Fatal(err)
@@ -223,13 +225,13 @@ func TestKeyNeverLeaks(t *testing.T) {
 	var jb, tb bytes.Buffer
 	jl, tl := slog.New(slog.NewJSONHandler(&jb, nil)), slog.New(slog.NewTextHandler(&tb, nil))
 	for _, l := range []*slog.Logger{jl, tl} {
-		l.Info("m", "k", k, "kp", &k, "h", h2, slog.Any("a", k), slog.Group("g", slog.Any("k", k)), "ks", []Key{k})
+		l.Info("m", "k", k, "kp", &k, "h", h2, slog.Any("a", k), slog.Group("g", slog.Any("k", k)), "ks", []vault.Key{k})
 		l.With("k", k).Warn("w", "err", fmt.Errorf("%v", k))
 	}
 	probe("slog json", jb.String())
 	probe("slog text", tb.String())
 	// a zero key and a copy behave the same and never panic
-	_ = fmt.Sprintf("%#v %v", Key{}, Key{})
+	_ = fmt.Sprintf("%#v %v", vault.Key{}, vault.Key{})
 }
 
 // TestTypesCarryNoSecret: the exported content types hold no MAC and no key

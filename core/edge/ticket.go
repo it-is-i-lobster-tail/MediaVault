@@ -5,6 +5,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"time"
+
+	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 )
 
 // Object tickets. A ticket names one blob, one sign-in session, a service,
@@ -107,7 +109,7 @@ func audienceID(edge string) ([16]byte, bool) {
 // coreMACKey is the core's ticket key. It refuses an expiry not in
 // (now, now+MaxTicketLife]; the session's and the share's ends are the
 // caller's to apply first.
-func EncodeTicket(t Ticket, edgeMACKey, coreMACKey Key, now time.Time) (string, error) {
+func EncodeTicket(t Ticket, edgeMACKey, coreMACKey vault.Key, now time.Time) (string, error) {
 	sc, ok := serviceCode(t.Service)
 	blob, okB := parseUUID(t.Blob)
 	sess, okS := parseUUID(t.Session)
@@ -117,8 +119,6 @@ func EncodeTicket(t Ticket, edgeMACKey, coreMACKey Key, now time.Time) (string, 
 		return "", errors.New("edge: ticket service has no objects")
 	case !okB || !okS || !okA:
 		return "", errors.New("edge: ticket ids must be lower-case UUIDs")
-	case !edgeMACKey.set || !coreMACKey.set:
-		return "", errors.New("edge: ticket keys are missing")
 	case t.Expires <= now.UnixMilli() || t.Expires > now.Add(MaxTicketLife).UnixMilli():
 		return "", errors.New("edge: ticket expiry must be within 24 hours from now")
 	}
@@ -132,8 +132,11 @@ func EncodeTicket(t Ticket, edgeMACKey, coreMACKey Key, now time.Time) (string, 
 	copy(b[18:34], sess[:])
 	binary.BigEndian.PutUint64(b[34:42], uint64(t.Expires))
 	binary.BigEndian.PutUint64(b[42:50], t.AccessRevision)
-	em := edgeMACKey.mac(labelTicketEdgeMAC, b[:ticketBody], aud[:])
-	cm := coreMACKey.mac(labelTicketCoreMAC, b[:ticketBody], aud[:])
+	em, okE := mac(edgeMACKey, labelTicketEdgeMAC, b[:ticketBody], aud[:])
+	cm, okC := mac(coreMACKey, labelTicketCoreMAC, b[:ticketBody], aud[:])
+	if !okE || !okC {
+		return "", errors.New("edge: ticket keys are missing")
+	}
 	copy(b[50:66], em[:])
 	copy(b[66:82], cm[:])
 	return b64.EncodeToString(b[:]), nil
@@ -163,15 +166,16 @@ func parseTicket(s string) (b [TicketLen]byte, t Ticket, ok bool) {
 
 // checkTicket runs every check and only then decides, so a failure takes
 // about as long whichever check failed.
-func checkTicket(s string, edgeID string, wantEdgeAudience bool, edgeMACKey Key, coreMACKey *Key, accessRevision uint64, now time.Time) (Ticket, error) {
+func checkTicket(s string, edgeID string, wantEdgeAudience bool, edgeMACKey vault.Key, coreMACKey *vault.Key, accessRevision uint64, now time.Time) (Ticket, error) {
 	b, t, ok := parseTicket(s)
 	aud, okA := audienceID(edgeID)
-	ok = ok && okA && edgeMACKey.set && (coreMACKey == nil || coreMACKey.set)
-	ok = ok && (b[1]&audienceEdge != 0) == wantEdgeAudience
-	em := edgeMACKey.mac(labelTicketEdgeMAC, b[:ticketBody], aud[:])
+	ok = ok && okA && (b[1]&audienceEdge != 0) == wantEdgeAudience
+	em, okE := mac(edgeMACKey, labelTicketEdgeMAC, b[:ticketBody], aud[:])
+	ok = ok && okE
 	macOK := subtle.ConstantTimeCompare(em[:], b[50:66])
 	if coreMACKey != nil {
-		cm := coreMACKey.mac(labelTicketCoreMAC, b[:ticketBody], aud[:])
+		cm, okC := mac(*coreMACKey, labelTicketCoreMAC, b[:ticketBody], aud[:])
+		ok = ok && okC
 		macOK &= subtle.ConstantTimeCompare(cm[:], b[66:82])
 	}
 	ms := now.UnixMilli()
@@ -188,7 +192,7 @@ func checkTicket(s string, edgeID string, wantEdgeAudience bool, edgeMACKey Key,
 // ticket key: shape, edge MAC, audience, expiry (allowing MaxClockSkew)
 // and access revision. It
 // never needs the core's key, so it cannot check the core MAC.
-func VerifyEdge(s string, edgeKey Key, edgeID string, accessRevision uint64, now time.Time) (Ticket, error) {
+func VerifyEdge(s string, edgeKey vault.Key, edgeID string, accessRevision uint64, now time.Time) (Ticket, error) {
 	if edgeID == "" {
 		return Ticket{}, ErrInvalid
 	}
@@ -200,6 +204,6 @@ func VerifyEdge(s string, edgeKey Key, edgeID string, accessRevision uint64, now
 // edgeMACKey is then the core's second ticket key); with an edge's id it
 // checks that edge's ticket at a miss-fetch the edge forwarded
 // (edgeMACKey is then that edge's ticket key).
-func VerifyCore(s string, edgeMACKey, coreMACKey Key, edgeID string, accessRevision uint64, now time.Time) (Ticket, error) {
+func VerifyCore(s string, edgeMACKey, coreMACKey vault.Key, edgeID string, accessRevision uint64, now time.Time) (Ticket, error) {
 	return checkTicket(s, edgeID, edgeID != "", edgeMACKey, &coreMACKey, accessRevision, now)
 }
