@@ -236,15 +236,42 @@ paths:
       description: |
         The edge forwards the ticket an app presented. The core checks the
         ticket's core MAC (which the edge cannot make), that its audience is
-        this edge, its expiry, that the session is alive and that the
-        ticket's service is `serve` with `on_miss: fetch`. Every refusal is
-        the same 404. Single ranges are honoured.
+        this edge, its expiry and access revision, that the session is
+        alive, that the blob is committed and neither retired nor damaged,
+        and that the ticket's service is `serve` with `on_miss: fetch`.
+        Every refusal is the same 404. Single ranges are honoured.
+
+        Confirm on use: an object the edge fetched on a miss is not in the
+        inventory, so nothing else tells the edge when its blob is retired
+        or damaged. Before the edge serves such a copy that the core has
+        not confirmed in the last 5 minutes, it presents the ticket again
+        with `If-None-Match` naming the copy's digest (the ETag it was
+        sent). The core runs every check above and answers 304 (the copy
+        is still the object; confirmed for 5 minutes), or the uniform 404,
+        on which the edge deletes its copy. An ETag that names another
+        digest gets the object as usual. While the core cannot be reached
+        the edge serves what its own checks allow.
       parameters:
         - $ref: '#/components/parameters/TicketPath'
         - $ref: '#/components/parameters/Range'
+        - name: If-None-Match
+          in: header
+          description: |
+            The ETag of the copy the edge holds (`"<cipher digest>"`). When
+            it matches, the answer is 304 and `Range` is ignored.
+          schema:
+            type: string
+            maxLength: 200
       responses:
         '200':
           $ref: '#/components/responses/Object'
+        '304':
+          description: The copy named in `If-None-Match` is the object and every check passed.
+          headers:
+            ETag:
+              description: The cipher digest, as in `Object`.
+              schema:
+                type: string
         '206':
           $ref: '#/components/responses/ObjectRange'
         '401':
@@ -489,7 +516,10 @@ components:
       description: The whole ciphertext.
       headers:
         ETag:
-          description: Strong; the object's digest.
+          description: |
+            Strong: the cipher digest, the ciphertext's SHA-384 in
+            lower-case hex and in quotes (the value of
+            `X-MediaVault-Object-Digest`).
           schema:
             type: string
         X-MediaVault-Object-Size:
@@ -510,7 +540,10 @@ components:
       description: One range of the ciphertext.
       headers:
         ETag:
-          description: Strong; the object's digest.
+          description: |
+            Strong: the cipher digest, the ciphertext's SHA-384 in
+            lower-case hex and in quotes (the value of
+            `X-MediaVault-Object-Digest`).
           schema:
             type: string
         Content-Range:

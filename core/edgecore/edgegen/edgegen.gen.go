@@ -745,6 +745,10 @@ type GetInventoryObjectParams struct {
 type FetchEdgeMissParams struct {
 	// Range One byte range (`bytes=a-b`, `bytes=a-` or `bytes=-n`).
 	Range *Range `json:"Range,omitempty"`
+
+	// IfNoneMatch The ETag of the copy the edge holds (`"<cipher digest>"`). When
+	// it matches, the answer is 304 and `Range` is ignored.
+	IfNoneMatch *string `json:"If-None-Match,omitempty"`
 }
 
 // GetEdgePolicyParams defines parameters for GetEdgePolicy.
@@ -919,9 +923,21 @@ type ClientInterface interface {
 	//
 	// The edge forwards the ticket an app presented. The core checks the
 	// ticket's core MAC (which the edge cannot make), that its audience is
-	// this edge, its expiry, that the session is alive and that the
-	// ticket's service is `serve` with `on_miss: fetch`. Every refusal is
-	// the same 404. Single ranges are honoured.
+	// this edge, its expiry and access revision, that the session is
+	// alive, that the blob is committed and neither retired nor damaged,
+	// and that the ticket's service is `serve` with `on_miss: fetch`.
+	// Every refusal is the same 404. Single ranges are honoured.
+	//
+	// Confirm on use: an object the edge fetched on a miss is not in the
+	// inventory, so nothing else tells the edge when its blob is retired
+	// or damaged. Before the edge serves such a copy that the core has
+	// not confirmed in the last 5 minutes, it presents the ticket again
+	// with `If-None-Match` naming the copy's digest (the ETag it was
+	// sent). The core runs every check above and answers 304 (the copy
+	// is still the object; confirmed for 5 minutes), or the uniform 404,
+	// on which the edge deletes its copy. An ETag that names another
+	// digest gets the object as usual. While the core cannot be reached
+	// the edge serves what its own checks allow.
 	//
 	// Corresponds with GET /objects/{ticket} (the `FetchEdgeMiss` operationId).
 	FetchEdgeMiss(ctx context.Context, ticket TicketPath, params *FetchEdgeMissParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -1113,9 +1129,21 @@ func (c *Client) GetInventoryObject(ctx context.Context, objectID ObjectIDPath, 
 //
 // The edge forwards the ticket an app presented. The core checks the
 // ticket's core MAC (which the edge cannot make), that its audience is
-// this edge, its expiry, that the session is alive and that the
-// ticket's service is `serve` with `on_miss: fetch`. Every refusal is
-// the same 404. Single ranges are honoured.
+// this edge, its expiry and access revision, that the session is
+// alive, that the blob is committed and neither retired nor damaged,
+// and that the ticket's service is `serve` with `on_miss: fetch`.
+// Every refusal is the same 404. Single ranges are honoured.
+//
+// Confirm on use: an object the edge fetched on a miss is not in the
+// inventory, so nothing else tells the edge when its blob is retired
+// or damaged. Before the edge serves such a copy that the core has
+// not confirmed in the last 5 minutes, it presents the ticket again
+// with `If-None-Match` naming the copy's digest (the ETag it was
+// sent). The core runs every check above and answers 304 (the copy
+// is still the object; confirmed for 5 minutes), or the uniform 404,
+// on which the edge deletes its copy. An ETag that names another
+// digest gets the object as usual. While the core cannot be reached
+// the edge serves what its own checks allow.
 //
 // Corresponds with GET /objects/{ticket} (the `FetchEdgeMiss` operationId).
 func (c *Client) FetchEdgeMiss(ctx context.Context, ticket TicketPath, params *FetchEdgeMissParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -1496,6 +1524,17 @@ func NewFetchEdgeMissRequest(server string, ticket TicketPath, params *FetchEdge
 			}
 
 			req.Header.Set("Range", headerParam0)
+		}
+
+		if params.IfNoneMatch != nil {
+			var headerParam1 string
+
+			headerParam1, err = runtime.StyleParamWithOptions("simple", false, "If-None-Match", *params.IfNoneMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-None-Match", headerParam1)
 		}
 
 	}
@@ -1908,9 +1947,21 @@ type ClientWithResponsesInterface interface {
 	//
 	// The edge forwards the ticket an app presented. The core checks the
 	// ticket's core MAC (which the edge cannot make), that its audience is
-	// this edge, its expiry, that the session is alive and that the
-	// ticket's service is `serve` with `on_miss: fetch`. Every refusal is
-	// the same 404. Single ranges are honoured.
+	// this edge, its expiry and access revision, that the session is
+	// alive, that the blob is committed and neither retired nor damaged,
+	// and that the ticket's service is `serve` with `on_miss: fetch`.
+	// Every refusal is the same 404. Single ranges are honoured.
+	//
+	// Confirm on use: an object the edge fetched on a miss is not in the
+	// inventory, so nothing else tells the edge when its blob is retired
+	// or damaged. Before the edge serves such a copy that the core has
+	// not confirmed in the last 5 minutes, it presents the ticket again
+	// with `If-None-Match` naming the copy's digest (the ETag it was
+	// sent). The core runs every check above and answers 304 (the copy
+	// is still the object; confirmed for 5 minutes), or the uniform 404,
+	// on which the edge deletes its copy. An ETag that names another
+	// digest gets the object as usual. While the core cannot be reached
+	// the edge serves what its own checks allow.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -2264,6 +2315,11 @@ type FetchEdgeMissResponse206Headers struct {
 	XMediaVaultObjectSize   *int64
 }
 
+// FetchEdgeMissResponse304Headers the declared response headers of an HTTP 304 response for FetchEdgeMiss
+type FetchEdgeMissResponse304Headers struct {
+	ETag *string
+}
+
 // FetchEdgeMissResponse416Headers the declared response headers of an HTTP 416 response for FetchEdgeMiss
 type FetchEdgeMissResponse416Headers struct {
 	ContentRange *string
@@ -2280,6 +2336,8 @@ type FetchEdgeMissResponse struct {
 	Headers200 *FetchEdgeMissResponse200Headers
 	// Headers206 the parsed response headers for an HTTP 206 response
 	Headers206 *FetchEdgeMissResponse206Headers
+	// Headers304 the parsed response headers for an HTTP 304 response
+	Headers304 *FetchEdgeMissResponse304Headers
 	// Headers416 the parsed response headers for an HTTP 416 response
 	Headers416 *FetchEdgeMissResponse416Headers
 }
@@ -2719,9 +2777,21 @@ func (c *ClientWithResponses) GetInventoryObjectWithResponse(ctx context.Context
 //
 // The edge forwards the ticket an app presented. The core checks the
 // ticket's core MAC (which the edge cannot make), that its audience is
-// this edge, its expiry, that the session is alive and that the
-// ticket's service is `serve` with `on_miss: fetch`. Every refusal is
-// the same 404. Single ranges are honoured.
+// this edge, its expiry and access revision, that the session is
+// alive, that the blob is committed and neither retired nor damaged,
+// and that the ticket's service is `serve` with `on_miss: fetch`.
+// Every refusal is the same 404. Single ranges are honoured.
+//
+// Confirm on use: an object the edge fetched on a miss is not in the
+// inventory, so nothing else tells the edge when its blob is retired
+// or damaged. Before the edge serves such a copy that the core has
+// not confirmed in the last 5 minutes, it presents the ticket again
+// with `If-None-Match` naming the copy's digest (the ETag it was
+// sent). The core runs every check above and answers 304 (the copy
+// is still the object; confirmed for 5 minutes), or the uniform 404,
+// on which the edge deletes its copy. An ETag that names another
+// digest gets the object as usual. While the core cannot be reached
+// the edge serves what its own checks allow.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -3118,6 +3188,9 @@ func ParseFetchEdgeMissResponse(rsp *http.Response) (*FetchEdgeMissResponse, err
 	}
 
 	switch {
+	case rsp.StatusCode == 304:
+		break // No content-type
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest Unauthorized
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
@@ -3193,6 +3266,16 @@ func ParseFetchEdgeMissResponse(rsp *http.Response) (*FetchEdgeMissResponse, err
 			headers.XMediaVaultObjectSize = &value
 		}
 		response.Headers206 = &headers
+	case rsp.StatusCode == 304:
+		var headers FetchEdgeMissResponse304Headers
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = &value
+		}
+		response.Headers304 = &headers
 	case rsp.StatusCode == 416:
 		var headers FetchEdgeMissResponse416Headers
 		if values := rsp.Header.Values("Content-Range"); len(values) > 0 {
@@ -3668,6 +3751,25 @@ func (siw *ServerInterfaceWrapper) FetchEdgeMiss(w http.ResponseWriter, r *http.
 		}
 
 		params.Range = &Range
+
+	}
+
+	// ------------- Optional header parameter "If-None-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-None-Match")]; found {
+		var IfNoneMatch string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-None-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-None-Match", valueList[0], &IfNoneMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-None-Match", Err: err})
+			return
+		}
+
+		params.IfNoneMatch = &IfNoneMatch
 
 	}
 
@@ -4535,6 +4637,28 @@ func (response FetchEdgeMiss206ApplicationOctetStreamResponse) VisitFetchEdgeMis
 	}
 	_, err := io.Copy(w, response.Body)
 	return err
+}
+
+type FetchEdgeMiss304ResponseHeaders struct {
+	ETag *string
+}
+
+type FetchEdgeMiss304Response struct {
+	Headers FetchEdgeMiss304ResponseHeaders
+}
+
+func (response FetchEdgeMiss304Response) VisitFetchEdgeMissResponse(w http.ResponseWriter) error {
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	w.WriteHeader(304)
+	return nil
 }
 
 type FetchEdgeMiss401ApplicationProblemPlusJSONResponse struct {
