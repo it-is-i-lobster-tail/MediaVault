@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ApiError } from '../api/client';
+import type { Paged } from '../hooks';
 
 /** Bidirectional embedding and isolate controls (U+202A–202E, U+2066–2069). */
 const BIDI_CONTROLS = /[\u202A-\u202E\u2066-\u2069]/g;
@@ -285,6 +286,36 @@ export function Table({ caption, head, children, empty }: { caption: string; hea
         </tbody>
       </table>
     </div>
+  );
+}
+
+/** The button under a paged list that reads its next page. */
+export function LoadMore({ list }: { list: Pick<Paged<unknown>, 'hasMore' | 'loadingMore' | 'loadMore'> }) {
+  if (!list.hasMore) return null;
+  return (
+    <button type="button" className="secondary" disabled={list.loadingMore} onClick={list.loadMore}>
+      {list.loadingMore ? 'Loading…' : 'Load more'}
+    </button>
+  );
+}
+
+/**
+ * A paged list as a table, in every state: off on this server (with
+ * `what`), loading, failed (with a retry), empty, and more to load.
+ */
+export function ResourceTable<T>({ list, caption, head, empty, what, children }: { list: Paged<T>; caption: string; head: ReactNode[]; empty?: string; what?: string; children: (item: T) => ReactNode }) {
+  if (what && list.notAvailable) return <NotAvailable what={what} />;
+  return (
+    <>
+      <ErrorNote error={list.error} onRetry={list.reload} />
+      {list.loading && !list.items && <Loading />}
+      {list.items && (
+        <Table caption={caption} head={head} empty={empty}>
+          {list.items.map(children)}
+        </Table>
+      )}
+      <LoadMore list={list} />
+    </>
   );
 }
 

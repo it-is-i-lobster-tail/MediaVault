@@ -1,29 +1,25 @@
 import { useState, type FormEvent } from 'react';
-import { api, unwrap, type Schemas } from '../api/client';
-import { ErrorNote, Field, Loading, Name, NotAvailable, plain, Page, Section, Table } from '../components/ui';
-import { useAction, useLoad } from '../hooks';
+import { api, unwrap } from '../api/client';
+import { Field, Name, NotAvailable, plain, Page, ResourceTable, Section } from '../components/ui';
+import { usePaged } from '../hooks';
 
 export function Audit() {
   const [input, setInput] = useState('');
   const [q, setQ] = useState('');
-  const [extra, setExtra] = useState<Schemas['AuditEntry'][]>([]);
-  const [next, setNext] = useState<string>();
-  const first = useLoad(async () => {
-    const r = unwrap(await api.GET('/admin/audit', { params: { query: q ? { q, limit: 50 } : { limit: 50 } } }));
-    setExtra([]);
-    setNext(r.next_cursor || undefined);
-    return r;
-  }, [q]);
-  const more = useAction(async (cursor: string) => unwrap(await api.GET('/admin/audit', { params: { query: q ? { q, cursor, limit: 50 } : { cursor, limit: 50 } } })));
+  const list = usePaged(
+    async (cursor) => unwrap(await api.GET('/admin/audit', { params: { query: { ...(q ? { q } : {}), ...(cursor ? { cursor } : {}), limit: 50 } } })),
+    (p) => p.entries,
+    [q],
+  );
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setQ(input.trim());
   };
-  const entries = [...(first.data?.entries ?? []), ...extra];
+  const n = list.items?.length ?? 0;
   return (
     <Page title="Audit">
       <Section title="Administrative history">
-        {first.notAvailable ? (
+        {list.notAvailable ? (
           <NotAvailable what="The audit log" />
         ) : (
           <>
@@ -33,13 +29,11 @@ export function Audit() {
                 Search
               </button>
             </form>
-            {first.loading && !first.data && <Loading />}
-            <ErrorNote error={first.error ?? more.error} onRetry={first.reload} />
             <p className="muted small" role="status">
-              {first.data ? `${entries.length}${next ? '+' : ''} entr${entries.length === 1 ? 'y' : 'ies'}${q ? ` matching “${plain(q)}”` : ''}` : ''}
+              {list.items ? `${n}${list.hasMore ? '+' : ''} entr${n === 1 ? 'y' : 'ies'}${q ? ` matching “${plain(q)}”` : ''}` : ''}
             </p>
-            <Table caption="Audit entries, newest first" head={['When (UTC)', 'Actor', 'Operation', 'Target']} empty={q ? 'No entries match.' : 'No entries yet.'}>
-              {entries.map((a) => (
+            <ResourceTable list={list} caption="Audit entries, newest first" head={['When (UTC)', 'Actor', 'Operation', 'Target']} empty={q ? 'No entries match.' : 'No entries yet.'}>
+              {(a) => (
                 <tr key={a.id}>
                   <td>{a.created_at.replace('T', ' ').replace('Z', '')}</td>
                   <td>
@@ -52,24 +46,8 @@ export function Audit() {
                     <Name>{a.target}</Name>
                   </td>
                 </tr>
-              ))}
-            </Table>
-            {next && (
-              <button
-                type="button"
-                className="secondary"
-                disabled={more.busy}
-                onClick={async () => {
-                  const r = await more.run(next);
-                  if (r) {
-                    setExtra((x) => [...x, ...r.entries]);
-                    setNext(r.next_cursor || undefined);
-                  }
-                }}
-              >
-                Load more
-              </button>
-            )}
+              )}
+            </ResourceTable>
           </>
         )}
       </Section>
