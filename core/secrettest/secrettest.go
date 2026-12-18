@@ -8,9 +8,10 @@
 // %p, %v of a pointer and %b, %o, %d, %x of one print an address as
 // digits, and the heap's hex digits spell "abcd" often enough that the
 // raw form would match an address, not a leak, in some runs and not in
-// others (the decimal form has one such window too, see forms). Its hex, decimal and base64 forms stay, as does the raw form
-// of every other window. A needle left with no raw form at all is
-// refused, since nothing of it could be told from an address.
+// others. The decimal form has one such window too (see digitText).
+// Its hex, decimal and base64 forms stay, as does the raw form of every
+// other window. A needle left with no raw form at all is refused, since
+// nothing of it could be told from an address.
 package secrettest
 
 import (
@@ -30,11 +31,17 @@ import (
 // any Window consecutive bytes, in any form, is a leak.
 const Window = 4
 
-// HexWindow is the shortest run looked for in hex. It is longer than
-// Window because %p, %v and %x of a pointer print its address as hex
-// digits: with a randomised heap base 8 hex digits (4 bytes) of a needle
-// matched an address in roughly one run in a thousand across a package's
-// tests, 10 digits (5 bytes) in about one in a million.
+// HexWindow is the shortest run looked for in hex anywhere in a text. It
+// is longer than Window because %p, %v and %x of a pointer print its
+// address as hex digits. With a randomised heap base an address is 12
+// digits, so a 4-byte window (8 digits) can sit inside one by chance, and
+// across the hundreds of addresses a package's tests print that is likely
+// enough to fail a run now and then; a 5-byte window (10 digits) almost
+// never can. A 4-byte window in hex still counts when its 8 digits stand
+// alone, with no hex digit before or after: the data segment's addresses
+// are 6 or 7 digits and the heap's 10 to 12, so none is an 8-digit token,
+// and a four-byte key fingerprint printed by itself is the likeliest real
+// leak of this kind.
 const HexWindow = 5
 
 // Verbs are the format strings every shape is printed with: every verb
@@ -51,17 +58,22 @@ type form struct {
 	kind   string
 	needle int
 	text   string
+	alone  bool // matches only with no hex digit on either side
 }
 
 // hexDigits reports whether b is only ASCII hex digits, a run an address
 // can spell.
 func hexDigits(b []byte) bool {
 	for _, c := range b {
-		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
+		if !isHexDigit(c) {
 			return false
 		}
 	}
 	return true
+}
+
+func isHexDigit(c byte) bool {
+	return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F'
 }
 
 // separated returns the forms fmt prints a byte array in under the verbs
@@ -78,18 +90,18 @@ func separated(ni int, b []byte) []form {
 		return strings.Join(p, sep)
 	}
 	if !hexDigits(b) {
-		out = append(out, form{"spaced hex", ni, joined(" ", func(c byte) string { return fmt.Sprintf("%02x", c) })},
-			form{"spaced HEX", ni, joined(" ", func(c byte) string { return fmt.Sprintf("%02X", c) })})
+		out = append(out, form{kind: "spaced hex", needle: ni, text: joined(" ", func(c byte) string { return fmt.Sprintf("%02x", c) })},
+			form{kind: "spaced HEX", needle: ni, text: joined(" ", func(c byte) string { return fmt.Sprintf("%02X", c) })})
 	}
 	out = append(out,
-		form{"hex list", ni, joined(", ", func(c byte) string { return fmt.Sprintf("%#x", c) })},
-		form{"hex list", ni, joined(" ", func(c byte) string { return fmt.Sprintf("%#x", c) })},
-		form{"binary", ni, joined(" ", func(c byte) string { return fmt.Sprintf("%b", c) })})
+		form{kind: "hex list", needle: ni, text: joined(", ", func(c byte) string { return fmt.Sprintf("%#x", c) })},
+		form{kind: "hex list", needle: ni, text: joined(" ", func(c byte) string { return fmt.Sprintf("%#x", c) })},
+		form{kind: "binary", needle: ni, text: joined(" ", func(c byte) string { return fmt.Sprintf("%b", c) })})
 	if o := joined(" ", func(c byte) string { return fmt.Sprintf("%o", c) }); !digitText(o) {
-		out = append(out, form{"octal", ni, o})
+		out = append(out, form{kind: "octal", needle: ni, text: o})
 	}
 	if q := strconv.Quote(string(b)); strings.Contains(q, `\x`) {
-		out = append(out, form{"escaped", ni, q[1 : len(q)-1]})
+		out = append(out, form{kind: "escaped", needle: ni, text: q[1 : len(q)-1]})
 	}
 	return out
 }
@@ -134,19 +146,25 @@ func forms(needles ...[]byte) ([]form, []int) {
 				dec[j] = strconv.Itoa(int(c))
 			}
 			if !hexDigits(b) {
-				out = append(out, form{"raw", ni, string(b)})
+				out = append(out, form{kind: "raw", needle: ni, text: string(b)})
 				raw = true
 			}
 			if len(n)-i >= HexWindow || len(n) < HexWindow && i == 0 && len(b) == len(n) {
 				hb := n[i:min(i+HexWindow, len(n))]
 				out = append(out,
-					form{"hex", ni, hex.EncodeToString(hb)},
-					form{"HEX", ni, strings.ToUpper(hex.EncodeToString(hb))},
+					form{kind: "hex", needle: ni, text: hex.EncodeToString(hb)},
+					form{kind: "HEX", needle: ni, text: strings.ToUpper(hex.EncodeToString(hb))},
+				)
+			}
+			if len(b) == Window && len(n) >= HexWindow {
+				out = append(out,
+					form{kind: "hex", needle: ni, text: hex.EncodeToString(b), alone: true},
+					form{kind: "HEX", needle: ni, text: strings.ToUpper(hex.EncodeToString(b)), alone: true},
 				)
 			}
 			out = append(out, separated(ni, b)...)
 			if d := strings.Join(dec, " "); !digitText(d) {
-				out = append(out, form{"decimal", ni, d})
+				out = append(out, form{kind: "decimal", needle: ni, text: d})
 			}
 		}
 		if !raw {
@@ -163,12 +181,12 @@ func forms(needles ...[]byte) ([]form, []int) {
 			for shift := 0; shift < 3 && shift < len(n); shift++ {
 				s := enc.e.EncodeToString(n[shift:])
 				if len(n)-shift < 6 {
-					out = append(out, form{enc.kind, ni, s})
+					out = append(out, form{kind: enc.kind, needle: ni, text: s})
 					continue
 				}
 				full := (len(n) - shift) / 3 * 4 // characters of whole groups
 				for i := 0; i+8 <= full; i += 4 {
-					out = append(out, form{enc.kind, ni, s[i : i+8]})
+					out = append(out, form{kind: enc.kind, needle: ni, text: s[i : i+8]})
 				}
 			}
 		}
@@ -275,9 +293,13 @@ func (m matcher) find(s string) (form, bool) {
 	}
 	for i := 0; i+Window <= len(s); i++ {
 		for _, f := range m.byPrefix[s[i:i+Window]] {
-			if strings.HasPrefix(s[i:], f.text) {
-				return f, true
+			if !strings.HasPrefix(s[i:], f.text) {
+				continue
 			}
+			if f.alone && (i > 0 && isHexDigit(s[i-1]) || i+len(f.text) < len(s) && isHexDigit(s[i+len(f.text)])) {
+				continue
+			}
+			return f, true
 		}
 	}
 	return form{}, false

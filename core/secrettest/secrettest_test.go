@@ -295,3 +295,32 @@ func TestSeparatedForms(t *testing.T) {
 		}
 	}
 }
+
+// TestFourByteFingerprintStandingAlone: eight hex digits of a needle count
+// when no hex digit touches them, at either end of a text too, and not
+// inside a longer run such as a 12-digit address; a whole key in hex is
+// found through its 5-byte windows.
+func TestFourByteFingerprintStandingAlone(t *testing.T) {
+	needle := seqBytes(0xa0, 32)
+	fs, _ := forms(needle)
+	m := newMatcher(fs)
+	fp := fmt.Sprintf("%x", needle[:4])
+	for _, tc := range []struct {
+		name, text string
+		found      bool
+	}{
+		{"in a call", "Key(" + fp + ")", true},
+		{"at the start", fp + " is the id", true},
+		{"at the end", "id " + fp, true},
+		{"alone", fp, true},
+		{"upper case", "Key(" + strings.ToUpper(fp) + ")", true},
+		{"inside an address", "0x" + fp + "0123", false},
+		{"after address digits", "0xc0" + fp, false},
+		{"before address digits", fp + "9f", false},
+		{"whole key in hex", fmt.Sprintf("%x", needle), true},
+	} {
+		if _, ok := m.find(tc.text); ok != tc.found {
+			t.Errorf("%s: found = %v, want %v: %q", tc.name, ok, tc.found, tc.text)
+		}
+	}
+}
