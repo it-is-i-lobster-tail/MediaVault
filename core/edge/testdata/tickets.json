@@ -172,13 +172,65 @@
       "valid": false
     },
     {
-      "name": "expiry more than 24 hours ahead of the verifier's clock",
+      "name": "expiry 24 hours plus the clock skew ahead of the verifier's clock",
       "ticket": "AYE-fJobXS9KbosMnR4vOktcnIt6bV5PQyGP7cuph2VDIQAAAaJlwuCAAAAAAAAAACrs7QltznAOz5ydhWVlmXz1l33dFHN1dKpy6yFwMTmgJQ",
       "check": {
         "by": "edge",
         "edge_id": "6f1d2c3b-4a59-4e8f-9d7c-0b1a2c3d4e5f",
         "edge_key": "edge",
-        "now_ms": 1796917199999,
+        "now_ms": 1796917140000,
+        "access_revision": 42
+      },
+      "valid": true,
+      "fields": {
+        "service": "video",
+        "blob": "3e7c9a1b-5d2f-4a6e-8b0c-9d1e2f3a4b5c",
+        "session": "9c8b7a6d-5e4f-4321-8fed-cba987654321",
+        "edge": "6f1d2c3b-4a59-4e8f-9d7c-0b1a2c3d4e5f",
+        "expires_ms": 1797003600000,
+        "access_revision": 42
+      }
+    },
+    {
+      "name": "expiry 24 hours plus the clock skew ahead, at the core",
+      "ticket": "AQI-fJobXS9KbosMnR4vOktcnIt6bV5PQyGP7cuph2VDIQAAAaJlwuCAAAAAAAAAACoQWtbRhKrm522Tef2RHyF2SoEoxqgr1OXokvfl2QgM-w",
+      "check": {
+        "by": "core",
+        "edge_id": "",
+        "edge_key": "core_second",
+        "now_ms": 1796917140000,
+        "access_revision": 42
+      },
+      "valid": true,
+      "fields": {
+        "service": "music",
+        "blob": "3e7c9a1b-5d2f-4a6e-8b0c-9d1e2f3a4b5c",
+        "session": "9c8b7a6d-5e4f-4321-8fed-cba987654321",
+        "edge": "",
+        "expires_ms": 1797003600000,
+        "access_revision": 42
+      }
+    },
+    {
+      "name": "expiry 1 ms more than 24 hours plus the clock skew ahead",
+      "ticket": "AYE-fJobXS9KbosMnR4vOktcnIt6bV5PQyGP7cuph2VDIQAAAaJlwuCAAAAAAAAAACrs7QltznAOz5ydhWVlmXz1l33dFHN1dKpy6yFwMTmgJQ",
+      "check": {
+        "by": "edge",
+        "edge_id": "6f1d2c3b-4a59-4e8f-9d7c-0b1a2c3d4e5f",
+        "edge_key": "edge",
+        "now_ms": 1796917139999,
+        "access_revision": 42
+      },
+      "valid": false
+    },
+    {
+      "name": "expiry 1 ms more than 24 hours plus the clock skew ahead, at the core",
+      "ticket": "AQI-fJobXS9KbosMnR4vOktcnIt6bV5PQyGP7cuph2VDIQAAAaJlwuCAAAAAAAAAACoQWtbRhKrm522Tef2RHyF2SoEoxqgr1OXokvfl2QgM-w",
+      "check": {
+        "by": "core",
+        "edge_id": "",
+        "edge_key": "core_second",
+        "now_ms": 1796917139999,
         "access_revision": 42
       },
       "valid": false

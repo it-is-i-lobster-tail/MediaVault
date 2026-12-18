@@ -21,10 +21,11 @@ import (
 // over MaxPassBytes is not minted (ErrPassTooLarge): the user's search is
 // then at the core.
 //
-// Verifying: every failure is ErrInvalid. A pass minted under an access
-// revision older than the edge's current one is refused like an expired
-// one (the app asks the core for a new pass, which drops a revoked
-// share); one minted under a newer revision is accepted.
+// Verifying: an expiry up to PassLife plus MaxClockSkew ahead of the
+// edge's clock is accepted. Every failure is ErrInvalid. A pass minted
+// under an access revision older than the edge's current one is refused
+// like an expired one (the app asks the core for a new pass, which drops
+// a revoked share); one minted under a newer revision is accepted.
 
 // PassLife is how long a pass lives at most.
 const PassLife = 5 * time.Minute
@@ -141,7 +142,8 @@ func readIDs(b []byte, n int) ([]string, bool) {
 }
 
 // VerifyPass is the edge's check of a pass for service on edge edgeID with
-// its ticket key: shape, MAC, service, expiry and access revision. It
+// its ticket key: shape, MAC, service, expiry (allowing MaxClockSkew) and
+// access revision. It
 // returns the pass's content, scope included.
 func VerifyPass(s string, edgeKey Key, edgeID string, service Service, accessRevision uint64, now time.Time) (Pass, error) {
 	aud, okE := parseUUID(edgeID)
@@ -168,7 +170,7 @@ func VerifyPass(s string, edgeKey Key, edgeID string, service Service, accessRev
 	}
 	ms := now.UnixMilli()
 	if !okL || !okT || (p.Scope.AllLibraries && nl+nt > 0) ||
-		p.Expires <= ms || p.Expires > now.Add(PassLife).UnixMilli() || p.AccessRevision < accessRevision {
+		p.Expires <= ms || p.Expires > now.Add(PassLife+MaxClockSkew).UnixMilli() || p.AccessRevision < accessRevision {
 		return Pass{}, ErrInvalid
 	}
 	return p, nil

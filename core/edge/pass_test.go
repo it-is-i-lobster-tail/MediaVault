@@ -106,7 +106,8 @@ func passVectors(t *testing.T) PassVectors {
 		{Name: "one millisecond before expiry", Pass: scopedP, Check: with(func(c *PassCheck) { c.NowMS = exp - 1 }), Valid: true, Fields: &scoped},
 		{Name: "minted under a newer access revision than the edge knows", Pass: scopedP, Check: with(func(c *PassCheck) { c.AccessRevision = 41 }), Valid: true, Fields: &scoped},
 		{Name: "expired", Pass: scopedP, Check: with(func(c *PassCheck) { c.NowMS = exp })},
-		{Name: "expiry more than 5 minutes ahead of the edge's clock", Pass: scopedP, Check: with(func(c *PassCheck) { c.NowMS = vecNowMS - 1 })},
+		{Name: "expiry 5 minutes plus the clock skew ahead of the edge's clock", Pass: scopedP, Check: with(func(c *PassCheck) { c.NowMS = vecNowMS - int64(MaxClockSkew/time.Millisecond) }), Valid: true, Fields: &scoped},
+		{Name: "expiry 1 ms more than 5 minutes plus the clock skew ahead", Pass: scopedP, Check: with(func(c *PassCheck) { c.NowMS = vecNowMS - int64(MaxClockSkew/time.Millisecond) - 1 })},
 		{Name: "minted under an older access revision", Pass: scopedP, Check: with(func(c *PassCheck) { c.AccessRevision = 43 })},
 		{Name: "another edge, with its own key", Pass: scopedP, Check: with(func(c *PassCheck) { c.EdgeID, c.EdgeKey = vecOtherEdgeID, "other_edge" })},
 		{Name: "another edge's id, with this edge's key", Pass: scopedP, Check: with(func(c *PassCheck) { c.EdgeID = vecOtherEdgeID })},
@@ -183,7 +184,7 @@ func TestPassVectors(t *testing.T) {
 		if want := v.Fields.pass(); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: got %+v, want %+v", v.Name, got, want)
 		}
-		if s, err := EncodePass(v.Fields.pass(), keys[v.Check.EdgeKey], v.Check.EdgeID, now); err != nil || s != v.Pass {
+		if s, err := EncodePass(v.Fields.pass(), keys[v.Check.EdgeKey], v.Check.EdgeID, time.UnixMilli(v.Fields.ExpiresMS-1)); err != nil || s != v.Pass {
 			t.Errorf("%s: encodes to %.40q, %v", v.Name, s, err)
 		}
 		if len(v.Pass) > MaxPassTextLen {

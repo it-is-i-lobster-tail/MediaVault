@@ -618,8 +618,17 @@ components:
 
     EdgePolicyState:
       type: object
-      required: [policy, access_revision]
+      required: [policy, access_revision, core_time]
       properties:
+        core_time:
+          type: integer
+          format: int64
+          description: |
+            The core's clock when it answered (after any `wait_ms`), unix
+            milliseconds. The edge takes its own clock when the answer
+            arrives minus this as its clock offset and reports it
+            (`EdgeReport.clock_offset_ms`); tickets and passes allow 60
+            seconds of skew, and the console warns above 30.
         policy:
           $ref: '#/components/schemas/EdgePolicy'
         access_revision:
@@ -707,6 +716,13 @@ components:
           type: integer
           format: int64
           description: The policy revision the edge applies.
+        clock_offset_ms:
+          type: integer
+          format: int64
+          description: |
+            The edge's clock minus the core's, in milliseconds, measured at
+            the last policy answer with a body (`core_time`); absent until
+            the edge has had one. Positive: the edge is ahead.
         version:
           type: string
           maxLength: 64

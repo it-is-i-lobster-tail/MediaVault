@@ -119,13 +119,39 @@
       "valid": false
     },
     {
-      "name": "expiry more than 5 minutes ahead of the edge's clock",
+      "name": "expiry 5 minutes plus the clock skew ahead of the edge's clock",
       "pass": "AQEAnIt6bV5PQyGP7cuph2VDIQAAAaJlkIXgAAAAAAAAACoAAgABoQAAAAAAQACAAAAAAAAAAaEAAAAAAEAAgAAAAAAAAAKyAAAAAABAAIAAAAAAAAAHnp3fN1tl-BvnJ75-D2zP8g",
       "check": {
         "edge_id": "6f1d2c3b-4a59-4e8f-9d7c-0b1a2c3d4e5f",
         "edge_key": "edge",
         "service": "video",
-        "now_ms": 1796999999999,
+        "now_ms": 1796999940000,
+        "access_revision": 42
+      },
+      "valid": true,
+      "fields": {
+        "service": "video",
+        "session": "9c8b7a6d-5e4f-4321-8fed-cba987654321",
+        "expires_ms": 1797000300000,
+        "access_revision": 42,
+        "all_libraries": false,
+        "libraries": [
+          "a1000000-0000-4000-8000-000000000001",
+          "a1000000-0000-4000-8000-000000000002"
+        ],
+        "titles": [
+          "b2000000-0000-4000-8000-000000000007"
+        ]
+      }
+    },
+    {
+      "name": "expiry 1 ms more than 5 minutes plus the clock skew ahead",
+      "pass": "AQEAnIt6bV5PQyGP7cuph2VDIQAAAaJlkIXgAAAAAAAAACoAAgABoQAAAAAAQACAAAAAAAAAAaEAAAAAAEAAgAAAAAAAAAKyAAAAAABAAIAAAAAAAAAHnp3fN1tl-BvnJ75-D2zP8g",
+      "check": {
+        "edge_id": "6f1d2c3b-4a59-4e8f-9d7c-0b1a2c3d4e5f",
+        "edge_key": "edge",
+        "service": "video",
+        "now_ms": 1796999939999,
         "access_revision": 42
       },
       "valid": false

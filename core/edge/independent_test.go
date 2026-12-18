@@ -69,6 +69,12 @@ func loadIndep(t *testing.T) (indepCases, map[string]Key) {
 	return c, keys
 }
 
+// skewRuling lists the cases made before the clock-skew ruling
+// (architecture 18.12): an expiry 1 ms past the life is within the 60 s
+// a verifier now allows, so those are valid. The boundary itself is in
+// the vector files (life + skew valid, 1 ms more refused).
+var skewRuling = map[string]bool{"exp=now+86400001": true, "exp=now+86400001 core": true, "exp now+300001": true}
+
 func TestIndependentTickets(t *testing.T) {
 	c, keys := loadIndep(t)
 	valid := 0
@@ -80,7 +86,7 @@ func TestIndependentTickets(t *testing.T) {
 		} else {
 			_, err = VerifyCore(v.Ticket, keys[v.Key], keys["core"], v.EdgeID, v.Rev, now)
 		}
-		if (err == nil) != v.Valid {
+		if (err == nil) != (v.Valid || skewRuling[v.Name]) {
 			t.Errorf("%s: Go says err=%v, the independent implementation says valid=%v", v.Name, err, v.Valid)
 		}
 		if err != nil && err != ErrInvalid {
@@ -97,7 +103,7 @@ func TestIndependentPasses(t *testing.T) {
 	c, keys := loadIndep(t)
 	for _, v := range c.Passes {
 		_, err := VerifyPass(v.Pass, keys[v.Key], v.EdgeID, Service(v.Service), v.Rev, time.UnixMilli(v.Now))
-		if (err == nil) != v.Valid {
+		if (err == nil) != (v.Valid || skewRuling[v.Name]) {
 			t.Errorf("%s: Go says err=%v, the independent implementation says valid=%v", v.Name, err, v.Valid)
 		}
 		if err != nil && err != ErrInvalid {

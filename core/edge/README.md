@@ -78,8 +78,8 @@ and unused trailing bits zero, so each value has one spelling.
   the core MAC, which only the core can make, so a ticket with a valid
   edge MAC and a forged core MAC passes at the edge and fails at the
   core's miss-fetch (`VerifyCore` with the edge's id and key).
-- Refused: an expiry at or before now, an expiry more than 24 hours after
-  now, and an access revision older than the verifier's current one (a
+- Refused: an expiry at or before now, an expiry more than 24 hours plus
+  60 seconds (`MaxClockSkew`) after now, and an access revision older than the verifier's current one (a
   revoked share stops working at once: the client asks the core again). A
   newer access revision than the verifier knows is accepted (an edge that
   has not synced yet).
@@ -96,6 +96,18 @@ checked and whether it is valid; negative cases change each field, the
 length, the audience, the key, the time and the access revision).
 `go test ./core/edge -run Vectors -update` regenerates both vector files;
 the tests fail when a file differs from what the code makes.
+
+## Clocks
+
+A verifier (`VerifyEdge`, `VerifyCore`, `VerifyPass`) accepts an expiry
+up to the allowed life plus `MaxClockSkew` (60 seconds) ahead of its own
+clock, so a core whose clock is a little ahead of its edge's does not
+make fresh tickets and passes invalid there. The encoders keep the plain
+life: `EncodeTicket` refuses more than 24 hours, `EncodePass` more than 5
+minutes. The policy answer on the link carries the core's time
+(`core_time`); the edge reports its clock minus the core's
+(`clock_offset_ms`), and the console warns above 30 seconds. The vector
+files hold both boundaries: life plus skew is valid, 1 ms more is not.
 
 ## Route classes (`routes.go`)
 
@@ -149,7 +161,8 @@ big-endian. The app treats it as opaque and sends it only in the body of
   core.
 - `VerifyPass(pass, key, edge id, service, access revision, now)` refuses,
   with the one `ErrInvalid`: a bad shape or MAC, another edge, another
-  service, an expiry at or before now or more than 5 minutes after now,
+  service, an expiry at or before now or more than 5 minutes plus 60
+  seconds (`MaxClockSkew`) after now,
   and an access revision older than the edge's current one (the app asks
   the core for a new pass). A newer access revision is accepted.
 - Minting (the core): the expiry is the earlier of 5 minutes from now and

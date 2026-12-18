@@ -82,6 +82,7 @@ func ticketVectors(t *testing.T) TicketVectors {
 	byCoreForEdge := TicketCheck{By: "core", EdgeID: vecEdgeID, EdgeKey: "edge", NowMS: vecNowMS, AccessRevision: 42}
 	byCore := TicketCheck{By: "core", EdgeKey: "core_second", NowMS: vecNowMS, AccessRevision: 42}
 	with := func(c TicketCheck, f func(*TicketCheck)) TicketCheck { f(&c); return c }
+	lifeSkewMS := int64((MaxTicketLife + MaxClockSkew) / time.Millisecond)
 
 	v := []TicketVector{
 		{Name: "edge audience, checked by the edge", Ticket: edgeT, Check: byEdge, Valid: true, Fields: &edgeF},
@@ -95,7 +96,10 @@ func ticketVectors(t *testing.T) TicketVectors {
 		{Name: "wrong core key", Ticket: coreT, Check: with(byCore, func(c *TicketCheck) { c.EdgeKey = "edge" })},
 		{Name: "one millisecond before expiry", Ticket: edgeT, Check: with(byEdge, func(c *TicketCheck) { c.NowMS = exp - 1 }), Valid: true, Fields: &edgeF},
 		{Name: "expired", Ticket: edgeT, Check: with(byEdge, func(c *TicketCheck) { c.NowMS = exp })},
-		{Name: "expiry more than 24 hours ahead of the verifier's clock", Ticket: edgeT, Check: with(byEdge, func(c *TicketCheck) { c.NowMS = exp - int64(MaxTicketLife/time.Millisecond) - 1 })},
+		{Name: "expiry 24 hours plus the clock skew ahead of the verifier's clock", Ticket: edgeT, Check: with(byEdge, func(c *TicketCheck) { c.NowMS = exp - lifeSkewMS }), Valid: true, Fields: &edgeF},
+		{Name: "expiry 24 hours plus the clock skew ahead, at the core", Ticket: coreT, Check: with(byCore, func(c *TicketCheck) { c.NowMS = exp - lifeSkewMS }), Valid: true, Fields: &coreF},
+		{Name: "expiry 1 ms more than 24 hours plus the clock skew ahead", Ticket: edgeT, Check: with(byEdge, func(c *TicketCheck) { c.NowMS = exp - lifeSkewMS - 1 })},
+		{Name: "expiry 1 ms more than 24 hours plus the clock skew ahead, at the core", Ticket: coreT, Check: with(byCore, func(c *TicketCheck) { c.NowMS = exp - lifeSkewMS - 1 })},
 		{Name: "minted under an older access revision", Ticket: edgeT, Check: with(byEdge, func(c *TicketCheck) { c.AccessRevision = 43 })},
 		{Name: "minted under an older access revision, at the core", Ticket: coreT, Check: with(byCore, func(c *TicketCheck) { c.AccessRevision = 43 })},
 		{Name: "minted under a newer access revision than the edge knows", Ticket: edgeT, Check: with(byEdge, func(c *TicketCheck) { c.AccessRevision = 41 }), Valid: true, Fields: &edgeF},
@@ -177,7 +181,10 @@ func TestTicketVectors(t *testing.T) {
 		// The fields encode to the ticket, except where a vector changed
 		// a byte the edge cannot check.
 		if !strings.HasPrefix(v.Name, "changed ") {
-			if s, err := EncodeTicket(v.Fields.ticket(), keys[v.Check.EdgeKey], keys["core"], now); err != nil || s != v.Ticket {
+			// Encoding does not depend on the clock, only its range check
+			// does; the skew vectors' clocks are outside the encoder's range.
+			at := time.UnixMilli(v.Fields.ExpiresMS - 1)
+			if s, err := EncodeTicket(v.Fields.ticket(), keys[v.Check.EdgeKey], keys["core"], at); err != nil || s != v.Ticket {
 				t.Errorf("%s: encodes to %q, %v", v.Name, s, err)
 			}
 		}

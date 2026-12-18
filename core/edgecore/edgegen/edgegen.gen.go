@@ -377,6 +377,13 @@ type EdgePolicyState struct {
 	// refuses tickets and search passes minted under an older one.
 	AccessRevision int64 `json:"access_revision"`
 
+	// CoreTime The core's clock when it answered (after any `wait_ms`), unix
+	// milliseconds. The edge takes its own clock when the answer
+	// arrives minus this as its clock offset and reports it
+	// (`EdgeReport.clock_offset_ms`); tickets and passes allow 60
+	// seconds of skew, and the console warns above 30.
+	CoreTime int64 `json:"core_time"`
+
 	// Policy The edge's policy: one document per edge, edited by an admin, with
 	// a new `revision` on every change. Decoding is strict (a member not
 	// defined here is refused) and every problem is reported at once,
@@ -390,6 +397,11 @@ type EdgePolicyState struct {
 type EdgeReport struct {
 	// AppliedRevision The policy revision the edge applies.
 	AppliedRevision int64 `json:"applied_revision"`
+
+	// ClockOffsetMs The edge's clock minus the core's, in milliseconds, measured at
+	// the last policy answer with a body (`core_time`); absent until
+	// the edge has had one. Positive: the edge is ahead.
+	ClockOffsetMs *int64 `json:"clock_offset_ms,omitempty"`
 
 	// Errors The most recent errors, newest first.
 	Errors     []EdgeErrorReport     `json:"errors"`

@@ -22,16 +22,25 @@ import (
 // the access; the access revision is core/access's global revision at
 // the time.
 //
-// Verifying: every failure is ErrInvalid, the same for a malformed,
-// forged, expired or other audience's ticket, so the object route answers
-// one uniform 404. A ticket minted under an access revision older than
+// Verifying: an expiry up to MaxTicketLife plus MaxClockSkew ahead of
+// the verifier's clock is accepted. Every failure is ErrInvalid, the
+// same for a malformed, forged, expired or other audience's ticket, so
+// the object route answers one uniform 404. A ticket minted under an access revision older than
 // the verifier's current one is refused (a revoked share stops working at
 // once; the client asks the core again); one minted under a newer
 // revision than the verifier knows is accepted (an edge that has not
 // synced yet).
 
-// MaxTicketLife bounds a ticket's expiry from now.
+// MaxTicketLife bounds a ticket's expiry from now when it is minted.
 const MaxTicketLife = 24 * time.Hour
+
+// MaxClockSkew is how far a verifier's clock may be behind the minting
+// core's: a verifier accepts an expiry up to the allowed life plus this
+// ahead of its own clock, so a core a little ahead of its edge does not
+// make fresh tickets and passes invalid there. The encoders keep the
+// plain life. The core tells the edge its time in every policy answer
+// and the edge reports the difference.
+const MaxClockSkew = 60 * time.Second
 
 // TicketLen is a ticket's length in bytes; its text form is TicketTextLen
 // characters of unpadded base64url.
@@ -166,7 +175,7 @@ func checkTicket(s string, edgeID string, wantEdgeAudience bool, edgeMACKey Key,
 		macOK &= subtle.ConstantTimeCompare(cm[:], b[66:82])
 	}
 	ms := now.UnixMilli()
-	ok = ok && macOK == 1 && t.Expires > ms && t.Expires <= now.Add(MaxTicketLife).UnixMilli() &&
+	ok = ok && macOK == 1 && t.Expires > ms && t.Expires <= now.Add(MaxTicketLife+MaxClockSkew).UnixMilli() &&
 		t.AccessRevision >= accessRevision
 	if !ok {
 		return Ticket{}, ErrInvalid
@@ -176,7 +185,8 @@ func checkTicket(s string, edgeID string, wantEdgeAudience bool, edgeMACKey Key,
 }
 
 // VerifyEdge is the edge's check of a ticket for edge edgeID with its
-// ticket key: shape, edge MAC, audience, expiry and access revision. It
+// ticket key: shape, edge MAC, audience, expiry (allowing MaxClockSkew)
+// and access revision. It
 // never needs the core's key, so it cannot check the core MAC.
 func VerifyEdge(s string, edgeKey Key, edgeID string, accessRevision uint64, now time.Time) (Ticket, error) {
 	if edgeID == "" {
