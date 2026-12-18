@@ -409,7 +409,7 @@ paths:
       summary: Start registering a passkey for the signed-in user.
       description: |
         Returns WebAuthn creation options (a discoverable credential is
-        required, user verification preferred, no attestation, the user's
+        required, user verification required, no attestation, the user's
         existing passkeys excluded) and a ceremony id, valid 5 minutes, used
         once by `finishPasskeyRegistration` by the same user. An account
         holds at most 20 passkeys (409 `passkey_limit`). A session that was
@@ -1179,7 +1179,7 @@ components:
           description: Always `required`.
         user_verification:
           type: string
-          description: Always `preferred`.
+          description: Always `required`.
         attestation:
           type: string
           description: Always `none`.
@@ -1243,7 +1243,7 @@ components:
           format: int64
         user_verification:
           type: string
-          description: Always `preferred`.
+          description: Always `required`.
 
     PasskeySignInStartResponse:
       type: object

@@ -373,7 +373,8 @@ can quote the address). Passkeys: the relying party id is the host of `MEDIAVAUL
 and the only origin its origin, so they need https and a host name (an IP
 address is refused; `http://localhost:PORT` for development) and are off
 otherwise (`passkeys_disabled`). Discoverable credentials, user verification
-preferred, attestation none, at most 20 per account; ceremonies (5 minutes,
+required (a registration or assertion without the UV flag is refused),
+attestation none, at most 20 per account; ceremonies (5 minutes,
 single use: deleted before verification) live in `passkey_ceremonies`, never
 in a cookie, capped at 10000 live per kind (sign-in, registration), 20
 sign-in ceremonies per network (IPv4 address or IPv6 /56; behind a proxy

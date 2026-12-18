@@ -310,7 +310,7 @@ type PasskeyCreationOptions struct {
 	UserID          string `json:"user_id"`
 	UserName        string `json:"user_name"`
 
-	// UserVerification Always `preferred`.
+	// UserVerification Always `required`.
 	UserVerification string `json:"user_verification"`
 }
 
@@ -369,7 +369,7 @@ type PasskeyRequestOptions struct {
 	RpID      string `json:"rp_id"`
 	TimeoutMs int64  `json:"timeout_ms"`
 
-	// UserVerification Always `preferred`.
+	// UserVerification Always `required`.
 	UserVerification string `json:"user_verification"`
 }
 
@@ -1050,7 +1050,7 @@ type ClientInterface interface {
 	// StartPasskeyRegistration Start registering a passkey for the signed-in user.
 	//
 	// Returns WebAuthn creation options (a discoverable credential is
-	// required, user verification preferred, no attestation, the user's
+	// required, user verification required, no attestation, the user's
 	// existing passkeys excluded) and a ceremony id, valid 5 minutes, used
 	// once by `finishPasskeyRegistration` by the same user. An account
 	// holds at most 20 passkeys (409 `passkey_limit`). A session that was
@@ -1731,7 +1731,7 @@ func (c *Client) FinishPasskeyRegistration(ctx context.Context, body FinishPassk
 // StartPasskeyRegistration Start registering a passkey for the signed-in user.
 //
 // Returns WebAuthn creation options (a discoverable credential is
-// required, user verification preferred, no attestation, the user's
+// required, user verification required, no attestation, the user's
 // existing passkeys excluded) and a ceremony id, valid 5 minutes, used
 // once by `finishPasskeyRegistration` by the same user. An account
 // holds at most 20 passkeys (409 `passkey_limit`). A session that was
@@ -3333,7 +3333,7 @@ type ClientWithResponsesInterface interface {
 	// StartPasskeyRegistrationWithResponse Start registering a passkey for the signed-in user.
 	//
 	// Returns WebAuthn creation options (a discoverable credential is
-	// required, user verification preferred, no attestation, the user's
+	// required, user verification required, no attestation, the user's
 	// existing passkeys excluded) and a ceremony id, valid 5 minutes, used
 	// once by `finishPasskeyRegistration` by the same user. An account
 	// holds at most 20 passkeys (409 `passkey_limit`). A session that was
@@ -5464,7 +5464,7 @@ func (c *ClientWithResponses) FinishPasskeyRegistrationWithResponse(ctx context.
 // StartPasskeyRegistrationWithResponse Start registering a passkey for the signed-in user.
 //
 // Returns WebAuthn creation options (a discoverable credential is
-// required, user verification preferred, no attestation, the user's
+// required, user verification required, no attestation, the user's
 // existing passkeys excluded) and a ceremony id, valid 5 minutes, used
 // once by `finishPasskeyRegistration` by the same user. An account
 // holds at most 20 passkeys (409 `passkey_limit`). A session that was

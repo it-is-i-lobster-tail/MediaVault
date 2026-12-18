@@ -248,7 +248,7 @@ export interface paths {
         /**
          * Start registering a passkey for the signed-in user.
          * @description Returns WebAuthn creation options (a discoverable credential is
-         *     required, user verification preferred, no attestation, the user's
+         *     required, user verification required, no attestation, the user's
          *     existing passkeys excluded) and a ceremony id, valid 5 minutes, used
          *     once by `finishPasskeyRegistration` by the same user. An account
          *     holds at most 20 passkeys (409 `passkey_limit`). A session that was
@@ -718,7 +718,7 @@ export interface components {
             exclude_credentials: components["schemas"]["PasskeyDescriptor"][];
             /** @description Always `required`. */
             resident_key: string;
-            /** @description Always `preferred`. */
+            /** @description Always `required`. */
             user_verification: string;
             /** @description Always `none`. */
             attestation: string;
@@ -752,7 +752,7 @@ export interface components {
             rp_id: string;
             /** Format: int64 */
             timeout_ms: number;
-            /** @description Always `preferred`. */
+            /** @description Always `required`. */
             user_verification: string;
         };
         PasskeySignInStartResponse: {

@@ -284,17 +284,55 @@ func TestX6PasskeySignInVariants(t *testing.T) {
 	if err := try(x6get{count: 6}); err != nil {
 		t.Fatalf("counter 6 after refused attempts: %v", err)
 	}
-	// Without user verification (UV flag off) is accepted: it is only
-	// "preferred" by design.
-	if err := try(x6get{flags: passkeytest.FlagUP, count: 7}); err != nil {
-		t.Errorf("UV off with verification preferred: %v", err)
-	}
 	// Backup eligibility is fixed at registration: a later assertion that
 	// claims it is refused.
 	if err := try(x6get{flags: passkeytest.FlagUP | passkeytest.FlagUV | passkeytest.FlagBE, count: 8}); !errors.Is(err, auth.ErrPasskeyFailed) {
 		t.Errorf("backup eligibility flipped after registration: %v", err)
 	}
 	_ = ua
+}
+
+// TestPasskeySignInWithoutUVRefused: user verification is required. Options
+// ask for it, and a registration or an assertion whose authenticator data
+// lacks the UV flag (presence alone: a security key without a PIN) is
+// refused, with no passkey stored and no session started.
+func TestPasskeySignInWithoutUVRefused(t *testing.T) {
+	ctx := context.Background()
+	e, ua, _, pa, _ := x6Two(t)
+	a, _ := passkeytest.New(pkOrigin)
+	if err := x6Reg(t, e, pa, a, x6reg{flags: passkeytest.FlagUP | passkeytest.FlagAT}); !errors.Is(err, auth.ErrPasskeyFailed) {
+		t.Fatalf("registration without UV: %v, want ErrPasskeyFailed", err)
+	}
+	if list, _ := e.s.ListPasskeys(ctx, pa.UserID); len(list) != 0 {
+		t.Fatalf("%d passkeys stored by a registration without UV", len(list))
+	}
+	_, ropts, err := e.s.PasskeyRegisterStart(ctx, pa)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ropts.UserVerification != "required" {
+		t.Errorf("registration options ask for user verification %q", ropts.UserVerification)
+	}
+
+	a, _ = registerPasskey(t, e.s, pa)
+	_, sopts, err := e.s.PasskeySignInStart(ctx, "192.0.2.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sopts.UserVerification != "required" {
+		t.Errorf("sign-in options ask for user verification %q", sopts.UserVerification)
+	}
+	a.Flags = 0 // user present only
+	if _, err := passkeySignIn(e.s, a); !errors.Is(err, auth.ErrPasskeyFailed) {
+		t.Fatalf("sign-in without UV: %v, want ErrPasskeyFailed", err)
+	}
+	if devs, _ := e.s.ListDevices(ctx, ua.ID); len(devs) != 1 {
+		t.Fatalf("%d devices after a refused sign-in, want only the email one", len(devs))
+	}
+	a.Flags = passkeytest.FlagUV
+	if ts, err := passkeySignIn(e.s, a); err != nil || ts.UserID != ua.ID {
+		t.Fatalf("sign-in with UV: %+v %v", ts, err)
+	}
 }
 
 func TestX6PasskeyCounterZeroRules(t *testing.T) {
