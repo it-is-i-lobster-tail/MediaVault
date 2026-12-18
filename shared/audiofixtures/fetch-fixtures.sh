@@ -12,7 +12,7 @@
 # fatal. Everything lands in shared/audiofixtures/cache/ (git-ignored):
 #
 #   downloads/<source>/...                 verified originals, never modified
-#   libraries/{music-main,books-main}/     library roots + .neptone-library
+#   libraries/{music-main,books-main}/     library roots + .mediavault-library
 #   libraries/{mixed,mixed-music}/         ONE library "mixed": audiobook primary
 #                                          root + separate music root (siblings)
 #   podcasts/bundles/<batch>/              offline RSS bundles (podcasts/docs/podcast-ingest.md)
@@ -126,7 +126,7 @@ PY
 }
 
 # ------------------------------------------------------------------ helpers --
-sentinel() { mkdir -p "$1"; printf '%s\n' "$2" >"$1/.neptone-library"; }
+sentinel() { mkdir -p "$1"; printf '%s\n' "$2" >"$1/.mediavault-library"; }
 
 # ffmetadata with one chapter per input file, titles from $titles[].
 chapters_for() { # out title author narrator file...
@@ -400,7 +400,7 @@ build_synthetic() {
     d=$pb/synthetic-gen$gen
     mkdir -p "$d/audio"
     ff -f lavfi -i "sine=frequency=$((400 + gen * 100)):duration=3" -c:a libmp3lame "$d/audio/episode-$gen.mp3"
-    printf '<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0"><channel><title>Neptone Synthetic Podcast</title><item><guid isPermaLink="false">synthetic-episode-%s</guid><title>Synthetic episode %s</title><pubDate>Sat, 1%s Dec 2026 12:00:00 +0000</pubDate><enclosure url="https://offline.invalid/episode-%s.mp3" type="audio/mpeg" length="1"/></item></channel></rss>\n' "$gen" "$gen" "$gen" "$gen" >"$d/feed.xml"
+    printf '<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0"><channel><title>MediaVault Synthetic Podcast</title><item><guid isPermaLink="false">synthetic-episode-%s</guid><title>Synthetic episode %s</title><pubDate>Sat, 1%s Dec 2026 12:00:00 +0000</pubDate><enclosure url="https://offline.invalid/episode-%s.mp3" type="audio/mpeg" length="1"/></item></channel></rss>\n' "$gen" "$gen" "$gen" "$gen" >"$d/feed.xml"
     printf '{"version":1,"source":"librivox-community","generation":%s,"feed":"feed.xml","audio":{"synthetic-episode-%s":"audio/episode-%s.mp3"}}\n' "$gen" "$gen" "$gen" >"$d/offline.json"
   done
   rm -rf "$work"

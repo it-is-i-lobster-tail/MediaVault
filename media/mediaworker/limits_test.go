@@ -226,7 +226,7 @@ func TestNoVideoAndImageSources(t *testing.T) {
 		}
 	}
 	// Audio-only containers outside the demuxer allowlist (mp3, flac) are
-	// unsupported by design: cuemarkd is a video server. m4a is the mov
+	// unsupported by design: MediaVault is a video server. m4a is the mov
 	// demuxer, which is allowed.
 	if r := e.probe("films", "audio.m4a"); r.Code != 200 {
 		t.Errorf("probe audio.m4a: %d %.150s", r.Code, r.Body)

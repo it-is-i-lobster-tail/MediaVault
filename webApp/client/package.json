@@ -12,7 +12,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
     "lint": "eslint --max-warnings 0 .",
     "test": "vitest run",
-    "gen:api": "openapi-typescript ../../shared/audiocore/api/neptone.yaml -o src/api/audio.d.ts && openapi-typescript ../../video/api/cuemarkd.yaml -o src/api/video.d.ts && openapi-typescript ../../core/api/core.yaml -o src/api/core.d.ts",
+    "gen:api": "openapi-typescript ../../shared/audiocore/api/audio.yaml -o src/api/audio.d.ts && openapi-typescript ../../video/api/video.yaml -o src/api/video.d.ts && openapi-typescript ../../core/api/core.yaml -o src/api/core.d.ts",
     "check:api": "node scripts/check-api-drift.mjs"
   },
   "dependencies": {

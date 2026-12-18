@@ -16,7 +16,7 @@ import (
 //   - Timeline. The filter graph moves frames onto the protocol timeline
 //     first (setpts by minus the container's start time; -copyts keeps the
 //     file's own times up to there), so every later time in the vector is a
-//     planned time as cuemarkd sent it, and the encoder, the keyframe list
+//     planned time as MediaVault sent it, and the encoder, the keyframe list
 //     and the muxer all see protocol times. -output_ts_offset is not used.
 //   - Keyframes. x264 makes no keyframe of its own (keyint=infinite,
 //     scenecut=0); the only ones are the run's first frame and those forced
@@ -293,7 +293,7 @@ func transcodeArgs(o transcodeOptions) []string {
 }
 
 // pickH264Level is the level x264 is told to write, as a level number:
-// worker.PickH264Level, the table cuemarkd's CODECS strings are computed
+// worker.PickH264Level, the table MediaVault's CODECS strings are computed
 // from, so the playlist names the level the stream carries.
 func pickH264Level(w, h int, fps float64, maxRate, bufSize int) string {
 	return worker.H264LevelName(worker.PickH264Level(w, h, fps, maxRate, bufSize))

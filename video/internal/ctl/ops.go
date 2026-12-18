@@ -6,11 +6,11 @@ import "sort"
 const (
 	classPublic = "public" // security: []
 	classUser   = "user"   // bearerAuth
-	classAdmin  = "admin"  // adminAuth, x-cuemarkd-admin
+	classAdmin  = "admin"  // adminAuth, x-mediavault-admin
 )
 
 // operation is one row of an API's operation table. TestOperationsMatchSpec
-// keeps the tables in step with api/cuemarkd.yaml and the core API's
+// keeps the tables in step with api/video.yaml and the core API's
 // core.yaml, so `check access` covers every route.
 type operation struct {
 	id, method, path, class string
@@ -87,7 +87,7 @@ var videoOperations = []operation{
 	{id: "getPerson", method: "GET", path: "/people/{person_id}", class: classUser},
 	{id: "listGenres", method: "GET", path: "/genres", class: classUser},
 	{id: "listStudios", method: "GET", path: "/studios", class: classUser},
-	{id: "search", method: "GET", path: "/search", class: classUser, query: "q=cuemarkdctl"},
+	{id: "search", method: "GET", path: "/search", class: classUser, query: "q=mediavaultctl"},
 	{id: "getArtwork", method: "GET", path: "/artwork/{artwork_id}/{size}", class: classUser},
 	{id: "setItemProgress", method: "PUT", path: "/items/{item_id}/progress", class: classUser, body: true},
 	{id: "createPlaySession", method: "POST", path: "/playback/sessions", class: classUser, body: true},

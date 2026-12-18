@@ -22,7 +22,7 @@ func start(t *testing.T, o mailtest.Options, cfg mail.Config) (*mailtest.Server,
 	t.Cleanup(srv.Close)
 	cfg.Addr, cfg.RootCAs = srv.Addr, srv.Pool
 	if cfg.From == "" {
-		cfg.From = "cueMarkD <noreply@example.com>"
+		cfg.From = "MediaVault <noreply@example.com>"
 	}
 	var logs syncBuf
 	s, err := mail.New(cfg, slog.New(slog.NewTextHandler(&logs, nil)))

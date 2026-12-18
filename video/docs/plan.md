@@ -2,21 +2,19 @@
 
 Dec 12, 2026 · Brendon
 
-> This plan uses the old working name cuemark. The name in code is cueMarkD.
-
-Build a new Go video server, working name cuemark, with Jellyfin's core features but its own design, backend only for now. Its one API is built for a single native SwiftUI app for iOS, iPadOS, macOS and tvOS that comes later; no Jellyfin app or Infuse will connect. Untrusted media is parsed and transcoded in a separate worker pod that has no database, secrets or network, using an NVIDIA GPU. Estimated size of version 1: about 20,000 lines of hand-written Go and about 900 lines of Helm chart, in seven phases, each with a check you can run before the app exists.
+Build a new Go video server, MediaVault, with Jellyfin's core features but its own design, backend only for now. Its one API is built for a single native SwiftUI app for iOS, iPadOS, macOS and tvOS that comes later; no Jellyfin app or Infuse will connect. Untrusted media is parsed and transcoded in a separate worker pod that has no database, secrets or network, using an NVIDIA GPU. Estimated size of version 1: about 20,000 lines of hand-written Go and about 900 lines of Helm chart, in seven phases, each with a check you can run before the app exists.
 
 Built from Jellyfin's server at main (Dec 11, 2026), the Jellyfin review, and the AudioBookShelf plan, whose libraries, security model, chart and upgrade rules this plan reuses. Line counts are estimates.
 
 ## Decided
 
-- **No Jellyfin compatibility (Dec 12).** cuemark has only its own API. Infuse, Swiftfin and other Jellyfin apps won't work with it.
+- **No Jellyfin compatibility (Dec 12).** MediaVault has only its own API. Infuse, Swiftfin and other Jellyfin apps won't work with it.
 - **Client (Dec 12).** One native SwiftUI app for iOS, iPadOS, macOS and tvOS, built later. The API is designed for it.
 - **Deployment (Dec 12).** A Helm chart.
 - **Transcoding (Dec 12).** Built in, with direct play first.
 - **GPU (Dec 12).** NVIDIA.
 - **Sign-in (Dec 12).** Native OIDC first. Without OIDC, an account signs in with a passkey or a one-time code sent by email. There are no passwords.
-- **Player (Dec 12).** AVPlayer, Apple's own player. cuemark repackages MKV files and DTS or TrueHD audio into HLS on the fly, copying the video, so the app keeps HDR, Dolby Vision, AirPlay, picture in picture and frame-rate matching.
+- **Player (Dec 12).** AVPlayer, Apple's own player. MediaVault repackages MKV files and DTS or TrueHD audio into HLS on the fly, copying the video, so the app keeps HDR, Dolby Vision, AirPlay, picture in picture and frame-rate matching.
 - **Live updates (Dec 12).** Server-sent events (SSE), with no extra Go dependency.
 
 ## Goal and non-goals
@@ -31,7 +29,7 @@ The goal is a video server you could put behind a reverse proxy without worrying
 - Text subtitles as WebVTT tracks inside the HLS stream, which AVPlayer shows natively.
 - Resume points, played state, favourites, continue watching, next up and latest additions, synced live between devices.
 - Users with per-library access. Sign-in with OIDC, passkeys or emailed codes, and code pairing for Apple TV.
-- cuemark's API, defined in one OpenAPI spec that generates the Go server interface and the Swift client.
+- MediaVault's API, defined in one OpenAPI spec that generates the Go server interface and the Swift client.
 - A CLI for admin work and testing: users, libraries, scans, devices, and the test flows below.
 - Hardened distroless images and a Helm chart.
 
@@ -47,7 +45,7 @@ The goal is a video server you could put behind a reverse proxy without worrying
 
 ## API for the SwiftUI app
 
-One versioned API at /api/v1, written first as api/cuemark.yaml. oapi-codegen turns it into the Go server interface, and Apple's swift-openapi-generator turns it into the app's typed Swift client, so neither side hand-writes request code. CI builds the generated Swift package on every change, so the spec never drifts into something the app can't use.
+One versioned API at /api/v1, written first as api/video.yaml. oapi-codegen turns it into the Go server interface, and Apple's swift-openapi-generator turns it into the app's typed Swift client, so neither side hand-writes request code. CI builds the generated Swift package on every change, so the spec never drifts into something the app can't use.
 
 | Area | What it covers |
 | --- | --- |
@@ -71,11 +69,11 @@ One versioned API at /api/v1, written first as api/cuemark.yaml. oapi-codegen tu
 
 ## Architecture
 
-Split by trust. One Go server, cuemark, holds users, libraries, metadata, progress and the API, and serves direct-play bytes itself. Everything that opens a media file runs in the media worker.
+Split by trust. One Go server, MediaVault, holds users, libraries, metadata, progress and the API, and serves direct-play bytes itself. Everything that opens a media file runs in the media worker.
 
-- **cuemark.** Core services, the API, signed-URL checks and the CLI.
-- **Media worker (cuemark-media).** A second Go binary with ffprobe and ffmpeg. It probes files, extracts subtitles and artwork, makes image sizes, and runs repackaging and transcode jobs. It has read-only media, a size-limited scratch volume, the NVIDIA GPU, no database, no secrets and no outbound network.
-- **Playback flow.** cuemark decides how a file should play. For HLS it sends the worker a typed job (file, tracks, target codecs, bitrate, start time), and the worker writes segments to its scratch volume. Segment requests go to cuemark, which checks the signature and fetches them from the worker over the internal network. Stopping playback, or no requests for 60 seconds, ends the job.
+- **mediavault-video.** Core services, the API, signed-URL checks and the CLI.
+- **Media worker (mediavault-media).** A second Go binary with ffprobe and ffmpeg. It probes files, extracts subtitles and artwork, makes image sizes, and runs repackaging and transcode jobs. It has read-only media, a size-limited scratch volume, the NVIDIA GPU, no database, no secrets and no outbound network.
+- **Playback flow.** MediaVault decides how a file should play. For HLS it sends the worker a typed job (file, tracks, target codecs, bitrate, start time), and the worker writes segments to its scratch volume. Segment requests go to MediaVault, which checks the signature and fetches them from the worker over the internal network. Stopping playback, or no requests for 60 seconds, ends the job.
 - **Later.** The SwiftUI app, optionally a web app, and the metadata fetcher pod.
 
 **Database.** SQLite in WAL mode with sqlc-generated queries. Tables are users, OIDC links, passkeys, email codes, devices and sessions; libraries and folders; media files with probe data and stable file IDs; items (movies, series, seasons, episodes, videos, channels); people, genres and studios; artwork; subtitles; user data; play sessions; and one full-text search index. Migrations are numbered SQL files embedded in the binary.
@@ -115,24 +113,24 @@ Six direct runtime dependencies, two maintained by the Go team. Everything else 
 | Live updates, NFO, info.json, logs | net/http, encoding/xml, encoding/json, log/slog | Standard library |
 | Media | ffprobe and ffmpeg in the worker | No Go media or image library |
 
-sqlc, oapi-codegen, staticcheck and govulncheck are pinned as tool lines in go.mod, so they never enter the binary. Tokens are 32 random bytes stored as SHA-256 hashes, so no JWT library is needed for cuemark's own tokens.
+sqlc, oapi-codegen, staticcheck and govulncheck are pinned as tool lines in go.mod, so they never enter the binary. Tokens are 32 random bytes stored as SHA-256 hashes, so no JWT library is needed for MediaVault's own tokens.
 
 ## Sign-in
 
 No passwords anywhere. Every account signs in with OIDC, a passkey or an emailed code.
 
 - **OIDC (primary).** Authorization code with PKCE, the flow Apple apps run with ASWebAuthenticationSession. Redirects must match an exact list: the app's universal link or custom scheme, and a loopback address for the CLI. Accounts link by the provider's subject claim, never by email. An optional group claim grants admin.
-- **Passkeys.** WebAuthn with the server's domain as the relying party. cuemark serves the apple-app-site-association file that lets the app use passkeys for that domain. Each account can hold several.
+- **Passkeys.** WebAuthn with the server's domain as the relying party. MediaVault serves the apple-app-site-association file that lets the app use passkeys for that domain. Each account can hold several.
 - **Email codes.** 8 digits, valid 10 minutes, single use, stored hashed, five tries, and rate limited per address and per IP. The answer is the same whether or not the address has an account. The only outbound connection this adds is to the SMTP relay.
-- **Apple TV.** tvOS has no browser for OIDC, so the TV shows a short code that is approved from the app on a phone that is already signed in. cuemark implements this itself, so it works with any identity provider.
+- **Apple TV.** tvOS has no browser for OIDC, so the TV shows a short code that is approved from the app on a phone that is already signed in. MediaVault implements this itself, so it works with any identity provider.
 - **Tokens.** Access tokens last 15 minutes. Refresh tokens last 30 days and rotate on every use; reusing an old one revokes the whole session. Signing out, or revoking a device, closes its event stream at once.
-- **First admin.** cuemark prints a one-time setup code to its log, valid 30 minutes, or `cuemark user create --admin` with an email address or an OIDC subject.
+- **First admin.** MediaVault prints a one-time setup code to its log, valid 30 minutes, or `mediavault-video user create --admin` with an email address or an OIDC subject.
 
 ## Security model
 
 Every weak default found in the Jellyfin review has a fixed answer here, each with a test that fails if it regresses.
 
-| Area | cuemark | Jellyfin 10.11 |
+| Area | MediaVault | Jellyfin 10.11 |
 | --- | --- | --- |
 | Route access | Deny by default; a short public list, checked by a test that walks every route | Opt-in attribute per route; 16 media routes open |
 | Item IDs | Random UUIDs | MD5 of type and file path |
@@ -156,20 +154,20 @@ The chart passes the Kubernetes restricted Pod Security Standard as shipped and 
 
 - **Pods.** Non-root UID 65532, RuntimeDefault seccomp, no privilege escalation, read-only root filesystem, all capabilities dropped, no service account token.
 - **GPU.** The worker requests nvidia.com/gpu through the NVIDIA device plugin and uses the nvidia runtime class, so it never runs privileged. The driver libraries come from the node; the image stays small.
-- **Storage.** A ReadWriteOnce volume for cuemark's database and artwork, media mounted read-only into both pods, and a size-limited emptyDir for transcode scratch.
-- **Network.** Default deny. cuemark accepts traffic from the ingress controller and may reach the worker, DNS, the OIDC issuer and the SMTP relay. The worker accepts traffic only from cuemark and reaches nothing.
+- **Storage.** A ReadWriteOnce volume for MediaVault's database and artwork, media mounted read-only into both pods, and a size-limited emptyDir for transcode scratch.
+- **Network.** Default deny. MediaVault accepts traffic from the ingress controller and may reach the worker, DNS, the OIDC issuer and the SMTP relay. The worker accepts traffic only from MediaVault and reaches nothing.
 - **Secrets.** The OIDC client secret, the URL-signing key and the SMTP credentials come from existing Kubernetes Secrets, mounted as files.
-- **Shape.** cuemark runs one replica with the Recreate strategy. The worker can scale when transcoding load needs it, within the GPU's limit on concurrent NVENC sessions.
+- **Shape.** MediaVault runs one replica with the Recreate strategy. The worker can scale when transcoding load needs it, within the GPU's limit on concurrent NVENC sessions.
 - **Supply chain and upgrades.** Digest-pinned images, cosign signatures, SBOMs, reproducible builds, Renovate for Go toolchain bumps (patch releases within 2 days, feature releases within 4 weeks), govulncheck on every change and nightly, and a weekly build against the next Go release candidate.
-- **Resource targets.** Under 40 MB of memory idle for cuemark, direct play through sendfile so bytes skip Go's memory, GOMEMLIMIT at 90% of the limit. The worker image is about 60 MB without drivers.
+- **Resource targets.** Under 40 MB of memory idle for MediaVault, direct play through sendfile so bytes skip Go's memory, GOMEMLIMIT at 90% of the limit. The worker image is about 60 MB without drivers.
 
 ## How each phase is checked without the app
 
-- **cuemarkctl, the test client.** The CLI doubles as an end-to-end client. It signs in, browses, starts play sessions, reports progress and listens to the event stream, scripted the way the app will use the API. Each phase adds its flows to a suite that runs in CI against the fixture library.
+- **mediavaultctl, the test client.** The CLI doubles as an end-to-end client. It signs in, browses, starts play sessions, reports progress and listens to the event stream, scripted the way the app will use the API. Each phase adds its flows to a suite that runs in CI against the fixture library.
 - **Safari and QuickTime as the player.** Safari and QuickTime Player on a Mac or iPhone play HLS through AVFoundation, the same engine as AVPlayer. Opening a signed playback URL there is a faithful stand-in for the app's player.
-- **Apple's HLS tools.** mediastreamvalidator and hlsreport check every playlist and segment cuemark produces against Apple's rules.
+- **Apple's HLS tools.** mediastreamvalidator and hlsreport check every playlist and segment MediaVault produces against Apple's rules.
 - **The generated Swift client.** CI builds it from the spec on every change.
-- **Real sign-in.** cuemarkctl login uses OIDC with a loopback redirect, the way gh does.
+- **Real sign-in.** mediavaultctl login uses OIDC with a loopback redirect, the way gh does.
 - **What waits for the app.** Apple TV playback, Apple TV pairing on a real TV, and passkeys registered from an Apple device are checked once the app exists. Until then they are tested with simulated clients.
 
 ## Testing
@@ -184,14 +182,14 @@ The chart passes the Kubernetes restricted Pod Security Standard as shipped and 
 
 Seven phases. Sizes are new hand-written Go; tests and generated code are excluded.
 
-**Phase 0: Groundwork (about 1,200 lines of test tooling).** Repository, CLAUDE.md with the dependency and testing rules, CI with the reproducible-build check, the fixture generator, the first draft of api/cuemark.yaml, and the Swift client build.
+**Phase 0: Groundwork (about 1,200 lines of test tooling).** Repository, CLAUDE.md with the dependency and testing rules, CI with the reproducible-build check, the fixture generator, the first draft of api/video.yaml, and the Swift client build.
 - Check: two CI builds of an empty server produce identical binaries, and the Swift client package builds from the spec.
 
 **Phase 1: Core, OIDC, scan and browse (about 9,500).** Schema and migrations, OIDC sign-in with refresh tokens, the setup code, the scan framework with movie, show and YouTube classifiers, naming rules, NFO and info.json, the worker for probes and artwork, home, browse, search and admin routes, and the CLI.
-- Check: cuemarkctl login signs in through the identity provider; cuemarkctl browses every library, filter and search on the fixture library and on a real library mounted read-only; the scan report finds no misgrouped shows; the access matrix passes; the worker can't reach the network or the database.
+- Check: mediavaultctl login signs in through the identity provider; mediavaultctl browses every library, filter and search on the fixture library and on a real library mounted read-only; the scan report finds no misgrouped shows; the access matrix passes; the worker can't reach the network or the database.
 
 **Phase 2: Direct play, repackaging and progress (about 4,000).** Play sessions, signed URLs, direct play with Range and sendfile, HLS repackaging of MKV with audio conversion, WebVTT subtitle renditions, progress, continue watching, next up, and the event stream.
-- Check: every MP4 and MKV fixture clip plays with seeking in Safari on a Mac and an iPhone from a signed URL, with its subtitles and audio tracks; mediastreamvalidator passes; progress reported by cuemarkctl on one device shows up live in cuemarkctl's event stream on another.
+- Check: every MP4 and MKV fixture clip plays with seeking in Safari on a Mac and an iPhone from a signed URL, with its subtitles and audio tracks; mediastreamvalidator passes; progress reported by mediavaultctl on one device shows up live in mediavaultctl's event stream on another.
 
 **Phase 3: Transcoding in software (about 2,500).** The capability-based decision, video transcoding, a bitrate ladder, seeking inside a transcode, and cleanup.
 - Check: an AV1 or high-bitrate HEVC clip, played with capabilities that can't take it, transcodes to H.264 that Safari plays and seeks; a bandwidth limit triggers a lower bitrate; no ffmpeg process remains a minute after playback stops; the playback matrix passes.
@@ -203,7 +201,7 @@ Seven phases. Sizes are new hand-written Go; tests and generated code are exclud
 - Check: the chart installs on a kind cluster under the restricted Pod Security Standard, upgrades cleanly from the previous release with the test suite rerun, and the worker is confirmed isolated in the cluster.
 
 **Phase 6: Passkeys, email codes, pairing and watching (about 2,700).** Passkey registration and sign-in with the association file, email codes, Apple TV pairing, a debounced file watcher, and scheduled scans.
-- Check: cuemarkctl registers and uses a passkey through a software authenticator; an email code reaches a real mailbox and signs in once and only once; cuemarkctl acting as a TV gets a pairing code that cuemarkctl on a second device approves; a new file appears in the event stream without a manual scan.
+- Check: mediavaultctl registers and uses a passkey through a software authenticator; an email code reaches a real mailbox and signs in once and only once; mediavaultctl acting as a TV gets a pairing code that mediavaultctl on a second device approves; a new file appears in the event stream without a manual scan.
 
 **After version 1.** The metadata fetcher pod for TMDB, trickplay thumbnails, HDR tone mapping for SDR screens, PGS subtitle burn-in, Dolby Vision profile 7 conversion, and a web app if wanted.
 

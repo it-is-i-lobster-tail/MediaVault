@@ -1,6 +1,6 @@
-# Neptone API conventions
+# MediaVault audio API conventions
 
-Applies to every operation in [`api/neptone.yaml`](../api/neptone.yaml). Operations marked `x-neptone-status: planned` follow these rules when they ship; until then they return `404 not_found`.
+Applies to every operation in [`api/audio.yaml`](../api/audio.yaml). Operations marked `x-mediavault-status: planned` follow these rules when they ship; until then they return `404 not_found`.
 
 ## Identifiers
 
@@ -37,7 +37,7 @@ Every state-changing listener operation accepts `Idempotency-Key: <UUID>` (v4 or
 
 ## Errors
 
-Every JSON error is a `Problem`: `{"code": "...", "request_id": "..."}`. `request_id` equals the `X-Request-ID` header; include it in bug reports. Each error response in the contract lists its possible codes in `x-neptone-error-codes`; `ProblemCode` enumerates all of them. Decode `code` as an open string and map it to `ProblemCode` with a fallback, so new codes never break old clients. Branch on `code`, not on the HTTP status alone (several 409s exist per operation).
+Every JSON error is a `Problem`: `{"code": "...", "request_id": "..."}`. `request_id` equals the `X-Request-ID` header; include it in bug reports. Each error response in the contract lists its possible codes in `x-mediavault-error-codes`; `ProblemCode` enumerates all of them. Decode `code` as an open string and map it to `ProblemCode` with a fallback, so new codes never break old clients. Branch on `code`, not on the HTTP status alone (several 409s exist per operation).
 
 Errors any operation can return: `401 unauthenticated` (no access token, or one that is unknown, signed out or of a disabled account), `401 token_expired` (refresh it at `/core/v1` and retry), `403 forbidden` (an `/admin` operation, and the account is not an admin), `503 auth_unavailable` (retry), `400 invalid_request` (URL over the route's query bound, 2048 bytes unless noted, or a 400-byte path), `404 not_found` (unknown route, or an item outside your grants: invisible items are indistinguishable from absent ones), `429 request_limit` (600 requests/minute/device), `500 internal_error`. Every error has a JSON body.
 
@@ -61,16 +61,16 @@ Numbers are target kbps. A lossy source is never transcoded above 90% of its own
 ## Ranges and streaming
 
 - Audio routes take `?profile=` (default `original`) and one byte range per request (`Range: bytes=a-b`, `bytes=a-`, `bytes=-n`). Multiple ranges → `416 single_range_only`.
-- **Complete representations** (the original, a cached transcode, every download file): `Accept-Ranges: bytes`, known `Content-Length`, strong SHA-256 `ETag`, `206` with `Content-Range: bytes a-b/total` for ranges. `X-Neptone-Representation-State: cached`.
-- **Uncached transcodes** start promptly as a live stream: `200`, `Transfer-Encoding: chunked`, **no `Content-Length`, no `ETag`, `Accept-Ranges: none`**, `X-Neptone-Representation-State: streaming`. A `Range` starting at byte 0 is ignored (full stream). A range starting later returns `409 representation_not_ready` with `Retry-After`; the client can wait, play `original`, or poll the representations until `ready`. A live stream is for playback only: never store it as a download.
-- `X-Neptone-Profile` names the profile actually served. A server that predates transcoding ignores `profile` and omits the header, which means `original`. Transcoded responses also carry `X-Neptone-Representation-Ready` (whether a complete copy is cached), `X-Neptone-Duration-MS`, `X-Neptone-Media-Revision` and, on live streams, `X-Neptone-Start-Time` and the trailer `X-Neptone-Representation-Final` (`ready` when the stream ended with a complete copy cached, else `pending`).
-- `?t=<seconds>` (up to 3 decimals) starts a live transcode at that position, for seeking into an uncached profile: `X-Neptone-Start-Time` says where it started. `t` with `profile=original` is `400 t_requires_transcode`; beyond the duration is `400 start_out_of_range`. A profile the source cannot offer is `409 profile_unavailable`; a full transcoder is `429 transcode_limit` with `Retry-After`.
+- **Complete representations** (the original, a cached transcode, every download file): `Accept-Ranges: bytes`, known `Content-Length`, strong SHA-256 `ETag`, `206` with `Content-Range: bytes a-b/total` for ranges. `X-MediaVault-Representation-State: cached`.
+- **Uncached transcodes** start promptly as a live stream: `200`, `Transfer-Encoding: chunked`, **no `Content-Length`, no `ETag`, `Accept-Ranges: none`**, `X-MediaVault-Representation-State: streaming`. A `Range` starting at byte 0 is ignored (full stream). A range starting later returns `409 representation_not_ready` with `Retry-After`; the client can wait, play `original`, or poll the representations until `ready`. A live stream is for playback only: never store it as a download.
+- `X-MediaVault-Profile` names the profile actually served. A server that predates transcoding ignores `profile` and omits the header, which means `original`. Transcoded responses also carry `X-MediaVault-Representation-Ready` (whether a complete copy is cached), `X-MediaVault-Duration-MS`, `X-MediaVault-Media-Revision` and, on live streams, `X-MediaVault-Start-Time` and the trailer `X-MediaVault-Representation-Final` (`ready` when the stream ended with a complete copy cached, else `pending`).
+- `?t=<seconds>` (up to 3 decimals) starts a live transcode at that position, for seeking into an uncached profile: `X-MediaVault-Start-Time` says where it started. `t` with `profile=original` is `400 t_requires_transcode`; beyond the duration is `400 start_out_of_range`. A profile the source cannot offer is `409 profile_unavailable`; a full transcoder is `429 transcode_limit` with `Retry-After`.
 - Streams count toward 4 concurrent per device and 64 in total (`429 stream_limit`), and are cut immediately when the device signs out or loses access (`403 stream_ended`) or its grants change.
 - Download files (`/me/downloads/{id}/files/{fileId}`) are always complete: known length, ranges, ETag = `sha256`. Confirm held files with `POST /me/downloads/{id}/confirm`. Downloaded files stay playable offline indefinitely: there is no offline time limit. Sign-out still applies on contact: once the device reconnects, a signed-out device is refused and downloads whose access was revoked become `stale` (`access_revoked`), and the client deletes them.
 
 ## Permanent creation identity
 
-A server returning `Neptone-Durable-Creates: 1` on `GET /v1/me` supports
+A server returning `X-MediaVault-Durable-Creates: 1` on `GET /v1/me` supports
 `POST /v1/me/durable/bookmarks` and `POST /v1/me/durable/playlists`.
 Persist the selected route, UUID and payload before the first send. Every
 retry must use the same route, key and payload, including across upgrades.

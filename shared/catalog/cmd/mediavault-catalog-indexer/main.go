@@ -90,7 +90,7 @@ func readConfig(path string) (config, error) {
 }
 
 func run(ctx context.Context) int {
-	library := flag.String("library", "", "single library ID; otherwise read NEPTONE_CONFIG")
+	library := flag.String("library", "", "single library ID; otherwise read MEDIAVAULT_AUDIO_CONFIG")
 	root := flag.String("root", "", "absolute library root")
 	exchange := flag.String("exchange", "", "absolute shared exchange directory")
 	ffprobe := flag.String("ffprobe", "/usr/bin/ffprobe", "absolute path to pinned local-media ffprobe")
@@ -118,7 +118,7 @@ func run(ctx context.Context) int {
 			return 2
 		}
 		var err error
-		cfg, err = readConfig(os.Getenv("NEPTONE_CONFIG"))
+		cfg, err = readConfig(os.Getenv("MEDIAVAULT_AUDIO_CONFIG"))
 		if err != nil {
 			log.Print(err)
 			return 2

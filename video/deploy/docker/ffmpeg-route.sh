@@ -1,5 +1,5 @@
 #!/bin/sh
-# Test-only (the gotest stage of cuemarkd-media.Dockerfile): installed as
+# Test-only (the gotest stage of mediavault-media.Dockerfile): installed as
 # ffmpeg and ffprobe ahead of Debian's on PATH, it sends the worker's own
 # runs to the image's trimmed build and everything else (the tests' fixture
 # generation, their encoder checks and their output checks) to Debian's

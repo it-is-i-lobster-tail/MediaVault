@@ -12,7 +12,7 @@ func TestLoadDatabase(t *testing.T) {
 	if err := os.WriteFile(url, []byte("postgres://u:pw9f3x@db.example.com/cm?sslmode=verify-full\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	pg := map[string]string{"CUEMARKD_DATABASE": "postgres", "CUEMARKD_POSTGRES_URL_FILE": url}
+	pg := map[string]string{"MEDIAVAULT_DATABASE": "postgres", "MEDIAVAULT_POSTGRES_URL_FILE": url}
 	with := func(base map[string]string, kv ...string) map[string]string {
 		m := map[string]string{}
 		for k, v := range base {
@@ -31,16 +31,16 @@ func TestLoadDatabase(t *testing.T) {
 	}{
 		{"default sqlite", nil, Database{Kind: DatabaseSQLite, PQC: PQCPrefer}, ""},
 		{"postgres", pg, Database{Kind: DatabasePostgres, PostgresURL: "postgres://u:pw9f3x@db.example.com/cm?sslmode=verify-full", PQC: PQCPrefer}, ""},
-		{"postgres upper case", with(pg, "CUEMARKD_DATABASE", "Postgres"), Database{Kind: DatabasePostgres, PostgresURL: "postgres://u:pw9f3x@db.example.com/cm?sslmode=verify-full", PQC: PQCPrefer}, ""},
-		{"pqc prefer", with(pg, "CUEMARKD_POSTGRES_PQC", "prefer"), Database{Kind: DatabasePostgres, PostgresURL: "postgres://u:pw9f3x@db.example.com/cm?sslmode=verify-full", PQC: PQCPrefer}, ""},
-		{"pqc require", with(pg, "CUEMARKD_POSTGRES_PQC", "require"), Database{Kind: DatabasePostgres, PostgresURL: "postgres://u:pw9f3x@db.example.com/cm?sslmode=verify-full", PQC: PQCRequire}, ""},
-		{"pqc unknown", with(pg, "CUEMARKD_POSTGRES_PQC", "always"), Database{}, "CUEMARKD_POSTGRES_PQC"},
-		{"pqc require with sqlite", map[string]string{"CUEMARKD_POSTGRES_PQC": "require"}, Database{}, "CUEMARKD_POSTGRES_PQC"},
-		{"unknown kind", map[string]string{"CUEMARKD_DATABASE": "mysql"}, Database{}, "CUEMARKD_DATABASE"},
-		{"postgres without url", map[string]string{"CUEMARKD_DATABASE": "postgres"}, Database{}, "CUEMARKD_POSTGRES_URL_FILE"},
-		{"url with sqlite", map[string]string{"CUEMARKD_POSTGRES_URL_FILE": url}, Database{}, "CUEMARKD_POSTGRES_URL_FILE"},
-		{"plain url refused", with(pg, "CUEMARKD_POSTGRES_URL", "postgres://x"), Database{}, "CUEMARKD_POSTGRES_URL"},
-		{"missing url file", with(pg, "CUEMARKD_POSTGRES_URL_FILE", url+".nope"), Database{}, "CUEMARKD_POSTGRES_URL_FILE"},
+		{"postgres upper case", with(pg, "MEDIAVAULT_DATABASE", "Postgres"), Database{Kind: DatabasePostgres, PostgresURL: "postgres://u:pw9f3x@db.example.com/cm?sslmode=verify-full", PQC: PQCPrefer}, ""},
+		{"pqc prefer", with(pg, "MEDIAVAULT_POSTGRES_PQC", "prefer"), Database{Kind: DatabasePostgres, PostgresURL: "postgres://u:pw9f3x@db.example.com/cm?sslmode=verify-full", PQC: PQCPrefer}, ""},
+		{"pqc require", with(pg, "MEDIAVAULT_POSTGRES_PQC", "require"), Database{Kind: DatabasePostgres, PostgresURL: "postgres://u:pw9f3x@db.example.com/cm?sslmode=verify-full", PQC: PQCRequire}, ""},
+		{"pqc unknown", with(pg, "MEDIAVAULT_POSTGRES_PQC", "always"), Database{}, "MEDIAVAULT_POSTGRES_PQC"},
+		{"pqc require with sqlite", map[string]string{"MEDIAVAULT_POSTGRES_PQC": "require"}, Database{}, "MEDIAVAULT_POSTGRES_PQC"},
+		{"unknown kind", map[string]string{"MEDIAVAULT_DATABASE": "mysql"}, Database{}, "MEDIAVAULT_DATABASE"},
+		{"postgres without url", map[string]string{"MEDIAVAULT_DATABASE": "postgres"}, Database{}, "MEDIAVAULT_POSTGRES_URL_FILE"},
+		{"url with sqlite", map[string]string{"MEDIAVAULT_POSTGRES_URL_FILE": url}, Database{}, "MEDIAVAULT_POSTGRES_URL_FILE"},
+		{"plain url refused", with(pg, "MEDIAVAULT_POSTGRES_URL", "postgres://x"), Database{}, "MEDIAVAULT_POSTGRES_URL"},
+		{"missing url file", with(pg, "MEDIAVAULT_POSTGRES_URL_FILE", url+".nope"), Database{}, "MEDIAVAULT_POSTGRES_URL_FILE"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

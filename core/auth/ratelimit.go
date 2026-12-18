@@ -161,7 +161,7 @@ func ClientIP(r *http.Request, trusted []netip.Prefix) netip.Addr {
 // ForwardedByUntrusted reports whether r carries X-Forwarded-For from a
 // direct peer outside trusted: ClientIP ignored the header and took the
 // peer as the client, which behind a proxy missing from
-// CUEMARKD_TRUSTED_PROXIES makes every client look like the proxy.
+// MEDIAVAULT_TRUSTED_PROXIES makes every client look like the proxy.
 func ForwardedByUntrusted(r *http.Request, trusted []netip.Prefix) bool {
 	if len(r.Header.Values("X-Forwarded-For")) == 0 {
 		return false

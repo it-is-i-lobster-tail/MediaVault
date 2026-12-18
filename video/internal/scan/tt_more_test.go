@@ -98,7 +98,7 @@ func TestSubtitleRowsAreStableAcrossRescans(t *testing.T) {
 }
 
 // TestEmbeddedTitleSurvivesRescansAndNFOOrder: a film keeps the title of
-// its folder over an embedded one (cuemark API note 19), stably across
+// its folder over an embedded one (CueMark API note 19), stably across
 // rescans; an NFO beats both.
 func TestEmbeddedTitleSurvivesRescansAndNFOOrder(t *testing.T) {
 	e := ttNew(t)

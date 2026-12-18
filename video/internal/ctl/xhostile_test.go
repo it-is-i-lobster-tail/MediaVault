@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-// Hostile-server tests: whatever a server hands out, cuemarkdctl keeps the
+// Hostile-server tests: whatever a server hands out, mediavaultctl keeps the
 // account token and the signature to the server and prefix they belong to,
 // reads and loops a bounded amount, and prints no credential.
 
@@ -544,7 +544,7 @@ func TestXLoginOpensOnlyWebURLs(t *testing.T) {
 			opened := make(chan string, 4)
 			var out, errb bytes.Buffer
 			env := Env{Stdout: &out, Stderr: &errb, ConfigDir: f.cfg,
-				Getenv:      func(k string) string { return map[string]string{"CUEMARKDCTL_SERVER": f.srv.URL}[k] },
+				Getenv:      func(k string) string { return map[string]string{"MEDIAVAULT_CTL_SERVER": f.srv.URL}[k] },
 				OpenBrowser: func(s string) error { opened <- s; return nil }}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
@@ -617,7 +617,7 @@ func TestXConfigDirRuleAndModes(t *testing.T) {
 		var out, errb bytes.Buffer
 		e := Env{Stdout: &out, Stderr: &errb,
 			Getenv: func(k string) string {
-				if k == "CUEMARKDCTL_SERVER" {
+				if k == "MEDIAVAULT_CTL_SERVER" {
 					return f.srv.URL
 				}
 				return env[k]
@@ -641,7 +641,7 @@ func TestXConfigDirRuleAndModes(t *testing.T) {
 	if r := run(map[string]string{"XDG_CONFIG_HOME": xdg}, "login"); r.code != 0 {
 		t.Fatalf("login: %s", r.stderr)
 	}
-	pf := filepath.Join(xdg, "cuemarkdctl", "default.json")
+	pf := filepath.Join(xdg, "mediavaultctl", "default.json")
 	st, err := os.Stat(pf)
 	if err != nil {
 		t.Fatalf("profile not under XDG_CONFIG_HOME: %v", err)
@@ -663,13 +663,13 @@ func TestXConfigDirRuleAndModes(t *testing.T) {
 		t.Fatalf("login 2: %s", r.stderr)
 	}
 	want, _ := os.UserConfigDir()
-	if _, err := os.Stat(filepath.Join(want, "cuemarkdctl", "second.json")); err != nil {
+	if _, err := os.Stat(filepath.Join(want, "mediavaultctl", "second.json")); err != nil {
 		t.Errorf("relative XDG_CONFIG_HOME: profile not in %s: %v", want, err)
 	}
 	if _, err := os.Stat("rel/dir"); err == nil {
 		t.Error("a relative XDG_CONFIG_HOME was used")
 	}
-	if st, err := os.Stat(filepath.Join(want, "cuemarkdctl", "second.json")); err == nil && st.Mode().Perm() != 0o600 {
+	if st, err := os.Stat(filepath.Join(want, "mediavaultctl", "second.json")); err == nil && st.Mode().Perm() != 0o600 {
 		t.Errorf("mode %v", st.Mode().Perm())
 	}
 	// 3. Neither: no HOME at all is an error, not a file in the cwd.

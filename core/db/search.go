@@ -9,7 +9,7 @@ import (
 // unicode61 tokenizer (remove_diacritics 2) splits text into words of
 // letters and digits, lower-cases them and removes diacritics. Postgres's
 // own text search would tokenize by the server's locale and needs the
-// unaccent extension for diacritics, so cuemarkd makes the words itself,
+// unaccent extension for diacritics, so MediaVault makes the words itself,
 // here, the same way on both sides of a search: SearchTerms for the text
 // stored in a row's terms (a tsvector built from the words as they are),
 // SearchWord for each word of a query.

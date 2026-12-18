@@ -135,9 +135,9 @@ export const system: Schemas['AdminSystem'] = {
     { id: 'pods', kinds: [], roots: [], counts: [{ kind: 'podcast_episodes', count: 300 }, { kind: 'podcast_shows', count: 6 }] },
   ],
   config: {
-    state_dir: '/var/lib/neptone/state',
-    exchange_dir: '/var/lib/neptone/exchange',
-    scratch_dir: '/var/lib/neptone/scratch',
+    state_dir: '/var/lib/mediavault/state',
+    exchange_dir: '/var/lib/mediavault/exchange',
+    scratch_dir: '/var/lib/mediavault/scratch',
     podcasts: { sources: 6, max_bytes: 2 ** 30 },
   },
 };

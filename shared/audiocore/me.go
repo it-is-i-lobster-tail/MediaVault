@@ -6,7 +6,7 @@ import "net/http"
 // it may read and the server's limits and capabilities. Who the caller is
 // (name, sign-in methods, devices) is the account directory's /core/v1/me.
 func (a *App) me(w http.ResponseWriter, r *http.Request, p Principal) error {
-	w.Header().Set("Neptone-Durable-Creates", "1")
+	w.Header().Set("X-MediaVault-Durable-Creates", "1")
 	rows, e := a.db.QueryContext(r.Context(), "SELECT library_id FROM grants WHERE account_id=? ORDER BY library_id", p.AccountID)
 	if e != nil {
 		return e

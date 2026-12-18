@@ -37,7 +37,7 @@ import (
 //     requested (dropLocked), as for any download job, so a downloader
 //     that asks again for a segment whose transfer failed finds it.
 //
-// A worker restart loses the cache and every job; cuemarkd re-creates a
+// A worker restart loses the cache and every job; MediaVault re-creates a
 // job on its next request (job_not_found), and encoding resumes from
 // there.
 

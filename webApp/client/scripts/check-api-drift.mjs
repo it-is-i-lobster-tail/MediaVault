@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const specs = {
-  audio: '../../shared/audiocore/api/neptone.yaml',
-  video: '../../video/api/cuemarkd.yaml',
+  audio: '../../shared/audiocore/api/audio.yaml',
+  video: '../../video/api/video.yaml',
   core: '../../core/api/core.yaml',
 };
 

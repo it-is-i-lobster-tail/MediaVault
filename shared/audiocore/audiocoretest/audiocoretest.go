@@ -50,7 +50,7 @@ func New(t testing.TB, mods func() []audiocore.Module) *Fixture {
 			t.Fatal(e)
 		}
 	}
-	if e := os.WriteFile(c.Libraries["demo"]+"/.neptone-library", []byte("demo"), 0600); e != nil {
+	if e := os.WriteFile(c.Libraries["demo"]+"/.mediavault-library", []byte("demo"), 0600); e != nil {
 		t.Fatal(e)
 	}
 	database, e := db.OpenTest(context.Background(), d+"/state/mediavault.db")

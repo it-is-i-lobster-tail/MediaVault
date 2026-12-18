@@ -81,7 +81,7 @@ func TestSecLinkingIsPerIssuer(t *testing.T) {
 	is2.Now = e1.clk.now
 	cfg := auth.DefaultConfig()
 	cfg.Issuer, cfg.ClientID, cfg.ClientSecret = is2.URL, is2.ClientID, is2.ClientSecret
-	cfg.CallbackURL = "https://cuemarkd.example/auth/oidc/callback"
+	cfg.CallbackURL = "https://mediavault.example/auth/oidc/callback"
 	cfg.Redirects = []string{"http://127.0.0.1/callback"}
 	cfg.HTTPClient = is2.Client()
 	s2, err := auth.New(e1.db, cfg, e1.clk.now, nil)
@@ -220,7 +220,7 @@ func TestSecDisabledUserCannotSignIn(t *testing.T) {
 
 func TestSecAdminGroup(t *testing.T) {
 	ctx := context.Background()
-	const grp = "cuemarkd-admins"
+	const grp = "mediavault-admins"
 	isAdmin := func(e *env, ts auth.TokenSet) bool {
 		t.Helper()
 		return e.principal(ts).IsAdmin
@@ -264,7 +264,7 @@ func TestSecAdminGroup(t *testing.T) {
 	})
 	t.Run("lookalike group names", func(t *testing.T) {
 		e := newEnv(t, envOpts{mut: func(c *auth.Config) { c.AdminGroup = grp }})
-		for i, g := range []string{"CueMarkD-Admins", "cuemarkd-admins ", " cuemarkd-admins", "cuemarkd-admins-evil", "xcuemarkd-admins", "cuemarkd-admin", "cuemarkd-admins\x00"} {
+		for i, g := range []string{"MediaVault-Admins", "mediavault-admins ", " mediavault-admins", "mediavault-admins-evil", "xmediavault-admins", "mediavault-admin", "mediavault-admins\x00"} {
 			if ts := e.login("u"+string(rune('a'+i)), map[string]any{"groups": []string{g}}, ""); isAdmin(e, ts) {
 				t.Errorf("group %q granted admin", g)
 			}

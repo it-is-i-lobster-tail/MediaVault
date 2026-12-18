@@ -60,32 +60,32 @@ metadata:
   namespace: {{ .Release.Namespace | quote }}
   labels:
     {{- include "mediavault.labels" (dict "ctx" $ "component" "media") | nindent 4 }}
-# Every CUEMARKD_* variable of cuemarkd-media. The worker has no secrets.
+# Every MEDIAVAULT_* variable of mediavault-media. The worker has no secrets.
 # An empty value is the worker's default.
 data:
-  CUEMARKD_MEDIA_LISTEN: {{ printf ":%d" (int $w.port) | quote }}
-  CUEMARKD_MEDIA_ROOTS: {{ include "mediavault.mediaRoots" . | quote }}
-  CUEMARKD_MEDIA_SCRATCH: "/scratch"
-  CUEMARKD_MEDIA_MAX_CONCURRENT: {{ $maxConc | quote }}
-  CUEMARKD_MEDIA_MAX_INTERACTIVE: {{ include "mediavault.str" $c.maxInteractive | quote }}
-  CUEMARKD_MEDIA_MAX_HLS_JOBS: {{ include "mediavault.str" $c.maxHLSJobs | quote }}
-  CUEMARKD_MEDIA_DOWNLOAD_MAX_JOBS: {{ include "mediavault.str" $c.maxDownloadJobs | quote }}
-  CUEMARKD_MEDIA_HLS_SCRATCH_BYTES: {{ toString $perJob | quote }}
-  CUEMARKD_MEDIA_HLS_TOTAL_SCRATCH_BYTES: {{ toString $total | quote }}
-  CUEMARKD_MEDIA_MAX_TRANSCODES: {{ include "mediavault.str" $c.maxTranscodes | quote }}
-  CUEMARKD_MEDIA_X264_PRESET: {{ $c.x264Preset | default "" | quote }}
-  CUEMARKD_MEDIA_DOWNLOAD_MAX_ENCODES: {{ include "mediavault.str" $c.maxDownloadEncodes | quote }}
-  CUEMARKD_MEDIA_DOWNLOAD_X265_PRESET: {{ $c.downloadX265Preset | default "" | quote }}
-  CUEMARKD_MEDIA_DOWNLOAD_CRF_HIGH: {{ include "mediavault.str" $c.downloadCRFHigh | quote }}
-  CUEMARKD_MEDIA_DOWNLOAD_CRF_MEDIUM: {{ include "mediavault.str" $c.downloadCRFMedium | quote }}
-  CUEMARKD_MEDIA_DOWNLOAD_CRF_LOW: {{ include "mediavault.str" $c.downloadCRFLow | quote }}
-  CUEMARKD_MEDIA_DOWNLOAD_MAXRATE_HIGH: {{ include "mediavault.int" $c.downloadMaxRateHigh | quote }}
-  CUEMARKD_MEDIA_DOWNLOAD_MAXRATE_MEDIUM: {{ include "mediavault.int" $c.downloadMaxRateMedium | quote }}
-  CUEMARKD_MEDIA_DOWNLOAD_MAXRATE_LOW: {{ include "mediavault.int" $c.downloadMaxRateLow | quote }}
-  CUEMARKD_MEDIA_DOWNLOAD_CACHE_BYTES: {{ ternary (toString $cache) "" (gt $cache 0) | quote }}
-  CUEMARKD_MEDIA_HWACCEL: {{ $hw | quote }}
-  CUEMARKD_MEDIA_MAX_GPU_TRANSCODES: {{ ternary (include "mediavault.str" $c.maxGPUTranscodes) "" (eq $w.gpu.enabled true) | quote }}
-  CUEMARKD_MEDIA_NVENC_PRESET: {{ ternary ($c.nvencPreset | default "") "" (and (eq $w.gpu.enabled true) $nvidia) | quote }}
-  CUEMARKD_MEDIA_VAAPI_DEVICE: {{ ternary ($c.vaapiDevice | default "") "" (and (eq $w.gpu.enabled true) (not $nvidia)) | quote }}
-  CUEMARKD_FFMPEG: {{ $c.ffmpeg | default "/usr/local/bin/ffmpeg" | quote }}
-  CUEMARKD_FFPROBE: {{ $c.ffprobe | default "/usr/local/bin/ffprobe" | quote }}
+  MEDIAVAULT_MEDIA_LISTEN: {{ printf ":%d" (int $w.port) | quote }}
+  MEDIAVAULT_MEDIA_ROOTS: {{ include "mediavault.mediaRoots" . | quote }}
+  MEDIAVAULT_MEDIA_SCRATCH: "/scratch"
+  MEDIAVAULT_MEDIA_MAX_CONCURRENT: {{ $maxConc | quote }}
+  MEDIAVAULT_MEDIA_MAX_INTERACTIVE: {{ include "mediavault.str" $c.maxInteractive | quote }}
+  MEDIAVAULT_MEDIA_MAX_HLS_JOBS: {{ include "mediavault.str" $c.maxHLSJobs | quote }}
+  MEDIAVAULT_MEDIA_DOWNLOAD_MAX_JOBS: {{ include "mediavault.str" $c.maxDownloadJobs | quote }}
+  MEDIAVAULT_MEDIA_HLS_SCRATCH_BYTES: {{ toString $perJob | quote }}
+  MEDIAVAULT_MEDIA_HLS_TOTAL_SCRATCH_BYTES: {{ toString $total | quote }}
+  MEDIAVAULT_MEDIA_MAX_TRANSCODES: {{ include "mediavault.str" $c.maxTranscodes | quote }}
+  MEDIAVAULT_MEDIA_X264_PRESET: {{ $c.x264Preset | default "" | quote }}
+  MEDIAVAULT_MEDIA_DOWNLOAD_MAX_ENCODES: {{ include "mediavault.str" $c.maxDownloadEncodes | quote }}
+  MEDIAVAULT_MEDIA_DOWNLOAD_X265_PRESET: {{ $c.downloadX265Preset | default "" | quote }}
+  MEDIAVAULT_MEDIA_DOWNLOAD_CRF_HIGH: {{ include "mediavault.str" $c.downloadCRFHigh | quote }}
+  MEDIAVAULT_MEDIA_DOWNLOAD_CRF_MEDIUM: {{ include "mediavault.str" $c.downloadCRFMedium | quote }}
+  MEDIAVAULT_MEDIA_DOWNLOAD_CRF_LOW: {{ include "mediavault.str" $c.downloadCRFLow | quote }}
+  MEDIAVAULT_MEDIA_DOWNLOAD_MAXRATE_HIGH: {{ include "mediavault.int" $c.downloadMaxRateHigh | quote }}
+  MEDIAVAULT_MEDIA_DOWNLOAD_MAXRATE_MEDIUM: {{ include "mediavault.int" $c.downloadMaxRateMedium | quote }}
+  MEDIAVAULT_MEDIA_DOWNLOAD_MAXRATE_LOW: {{ include "mediavault.int" $c.downloadMaxRateLow | quote }}
+  MEDIAVAULT_MEDIA_DOWNLOAD_CACHE_BYTES: {{ ternary (toString $cache) "" (gt $cache 0) | quote }}
+  MEDIAVAULT_MEDIA_HWACCEL: {{ $hw | quote }}
+  MEDIAVAULT_MEDIA_MAX_GPU_TRANSCODES: {{ ternary (include "mediavault.str" $c.maxGPUTranscodes) "" (eq $w.gpu.enabled true) | quote }}
+  MEDIAVAULT_MEDIA_NVENC_PRESET: {{ ternary ($c.nvencPreset | default "") "" (and (eq $w.gpu.enabled true) $nvidia) | quote }}
+  MEDIAVAULT_MEDIA_VAAPI_DEVICE: {{ ternary ($c.vaapiDevice | default "") "" (and (eq $w.gpu.enabled true) (not $nvidia)) | quote }}
+  MEDIAVAULT_MEDIA_FFMPEG: {{ $c.ffmpeg | default "/usr/local/bin/ffmpeg" | quote }}
+  MEDIAVAULT_MEDIA_FFPROBE: {{ $c.ffprobe | default "/usr/local/bin/ffprobe" | quote }}

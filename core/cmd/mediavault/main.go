@@ -52,10 +52,10 @@ func run(args []string, getenv func(string) string, stderr io.Writer) error {
 	// The audio side still reads its JSON configuration file; without one
 	// music, audiobooks and podcasts are off.
 	var acfg *audioserver.Config
-	if path := getenv("NEPTONE_CONFIG"); path != "" {
+	if path := getenv("MEDIAVAULT_AUDIO_CONFIG"); path != "" {
 		c, err := audioserver.LoadConfig(path)
 		if err != nil {
-			return fmt.Errorf("NEPTONE_CONFIG: %w", err)
+			return fmt.Errorf("MEDIAVAULT_AUDIO_CONFIG: %w", err)
 		}
 		acfg = &c
 	}
@@ -75,7 +75,7 @@ func run(args []string, getenv func(string) string, stderr io.Writer) error {
 	defer stop()
 	ln, err := net.Listen("tcp", vcfg.Listen)
 	if err != nil {
-		return fmt.Errorf("CUEMARKD_LISTEN: %w", err)
+		return fmt.Errorf("MEDIAVAULT_LISTEN: %w", err)
 	}
 	return serve(ctx, ln, vcfg, acfg, web, log)
 }
@@ -99,14 +99,14 @@ func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audios
 		if as, err = audioserver.Open(*acfg, vs.DB()); err != nil {
 			stop()
 			vs.Close(context.Background())
-			return fmt.Errorf("NEPTONE_CONFIG: %w", err)
+			return fmt.Errorf("MEDIAVAULT_AUDIO_CONFIG: %w", err)
 		}
 		vs.Auth().BeforeSessionsEnd(as.SessionsEnding)
 		audioH = as.Handler(tokenCheck(vs.Auth()))
 		go func() { defer close(audioBg); as.Run(ctx) }()
 	} else {
 		close(audioBg)
-		log.Info("NEPTONE_CONFIG is not set: music, audiobooks and podcasts are off")
+		log.Info("MEDIAVAULT_AUDIO_CONFIG is not set: music, audiobooks and podcasts are off")
 	}
 
 	hs := &http.Server{
@@ -154,7 +154,7 @@ func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audios
 // the web app is on, every other path to its pages. Browser sessions
 // (core/websession) apply to all three APIs alike. The audio API is told
 // the client's address as the video API works it out: X-Forwarded-For
-// only from CUEMARKD_TRUSTED_PROXIES.
+// only from MEDIAVAULT_TRUSTED_PROXIES.
 func routes(videoH, audioH, web http.Handler, trusted []netip.Prefix) http.Handler {
 	apis := websession.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.URL.Path, "/v1/") {

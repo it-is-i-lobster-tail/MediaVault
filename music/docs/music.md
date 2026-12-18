@@ -6,7 +6,7 @@ this). Libraries stay the authorization boundary: every catalog query joins the
 account's grants, and an ID outside them is `404 not_found`, never `403`.
 
 Request and response shapes follow the planned music and account schemas in
-`api/neptone.yaml` and the rules in `docs/api-conventions.md`;
+`api/audio.yaml` and the rules in `docs/api-conventions.md`;
 `music/contract_test.go` validates every music response against those
 schemas, with undeclared fields rejected. Deviations are listed at the end.
 
@@ -29,13 +29,13 @@ covers both):
 - Only `music` can be an additional root, and only on a library whose primary
   kind is not music. Roots must be absolute, clean, and must not overlap one
   another or the service directories.
-- Every root holds its own `.neptone-library` sentinel naming the library.
+- Every root holds its own `.mediavault-library` sentinel naming the library.
 - `ffmpeg` (optional, absolute, default `/usr/bin/ffmpeg`) is used by the API
   to resize artwork and by the indexer (`-ffmpeg`) to extract embedded
   pictures. Both run confined like ffprobe: the file as fd 3, `-protocol_whitelist file`,
   a format whitelist, a clean environment, a timeout and bounded output.
 - The indexer reads the same `library_kinds`/`library_roots` keys from
-  `NEPTONE_CONFIG`, or scans one root with `-library ID -root DIR -kind music`.
+  `MEDIAVAULT_AUDIO_CONFIG`, or scans one root with `-library ID -root DIR -kind music`.
 
 Manifests: a primary root publishes `<id>.json`; an additional music root
 publishes `<id>.music.json`. The API imports every root of a library each
@@ -47,9 +47,9 @@ music root are tracked under the scan key `<id>.music`.
 
 Connection limits: the main listener accepts at most `max_connections`
 (default 128) concurrent connections and `max_new_connections_per_second`
-(default 32) new ones. Each `neptone-player` run is one TLS connection, so
+(default 32) new ones. Each client run is one TLS connection, so
 scripts either pace single calls (the pilots sleep 50 ms) or send many requests
-over one connection with `neptone-player … batch -`, which reads JSON lines
+over one connection with a client in batch mode, which reads JSON lines
 `{"method","path","body"?,"headers"?}` (headers limited to `If-Match`,
 `If-None-Match`, `Idempotency-Key`, `Range`) and prints one
 `{"status","etag","replayed","body"}` line per request.
@@ -185,7 +185,7 @@ Catalog responses carry a strong `ETag` and answer `If-None-Match` with 304.
 | `GET /genres?library=` | `{genres: [Genre], next_cursor}` |
 | `GET /music/tracks?ids=a,b&library=&artist=&album=&genre=&year…&favourite=&sort=` | `{tracks: [MusicTrack], next_cursor}`; `ids` (≤100) also returns unavailable tracks, for resolving playlists and queues |
 | `GET /music/tracks/{id}` | `MusicTrack` |
-| `GET /music/tracks/{id}/audio?version=&profile=` | the default version's bytes with ranges; `Content-Type` from the container, `X-Neptone-Profile: original`, `X-Neptone-Representation-State: cached`; `version` mismatch `409 media_revision_changed`; any profile but `original` is `409 profile_unavailable` until the transcoding package sets `Module.Profiles` |
+| `GET /music/tracks/{id}/audio?version=&profile=` | the default version's bytes with ranges; `Content-Type` from the container, `X-MediaVault-Profile: original`, `X-MediaVault-Representation-State: cached`; `version` mismatch `409 media_revision_changed`; any profile but `original` is `409 profile_unavailable` until the transcoding package sets `Module.Profiles` |
 | `GET /me/playlists?sort=name|updated` · `POST /me/playlists` | `{playlists: [PlaylistSummary], next_cursor}` · `201 Playlist` with `Location` and `ETag` |
 | `GET|PUT|DELETE /me/playlists/{id}` | `Playlist` (entries hold `{entry_id, track_id, added_at, available}`) · `PUT {name, description, track_ids?}` · `204` |
 | `POST /me/playlists/{id}/items` `{track_ids, index?}` · `POST …/items/remove` `{entry_ids}` · `PUT …/items/order` `{entry_ids}` · `POST …/items/move` `{entry_id, before|after}` | `Playlist`; order must name every entry once, else `409 playlist_order_mismatch` |
@@ -301,7 +301,7 @@ and stale-write refusal, favourites, ratings, queue, plays and home, a rename
 keeping identity and playlist entries, the change feed, and grant/revocation
 isolation for a second account, continue listening, playlist search, the
 music root in admin scans and `batch -` over one connection.
-`NEPTONE_MUSIC_FIXTURES=<dir>` copies an open-licensed corpus into the music
+`MEDIAVAULT_TEST_MUSIC_FIXTURES=<dir>` copies an open-licensed corpus into the music
 root instead of generating media. It runs in `make pilots`.
 
 `make test-corpus` (CORPUS_SET=real by default, `synthetic` works too) runs

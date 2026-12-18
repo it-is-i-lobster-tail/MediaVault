@@ -12,7 +12,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/ctl"
 )
 
-// x4Ctl signs cuemarkdctl in as Alice against the test server.
+// x4Ctl signs mediavaultctl in as Alice against the test server.
 func x4Ctl(t *testing.T) (*env, func(args ...string) (int, string, string)) {
 	t.Helper()
 	e := newEnv(t, envOpts{limits: noLimits()})

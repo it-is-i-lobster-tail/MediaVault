@@ -42,9 +42,9 @@ func strict(doc *openapi3.T) {
 }
 
 // TestResponsesMatchContract validates music responses against the planned
-// schemas of shared/audiocore/api/neptone.yaml.
+// schemas of shared/audiocore/api/audio.yaml.
 func TestResponsesMatchContract(t *testing.T) {
-	doc, e := openapi3.NewLoader().LoadFromFile("../shared/audiocore/api/neptone.yaml")
+	doc, e := openapi3.NewLoader().LoadFromFile("../shared/audiocore/api/audio.yaml")
 	if e != nil {
 		t.Fatal(e)
 	}

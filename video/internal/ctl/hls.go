@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-// A deliberately small HLS playlist reader: enough to walk cuemarkd's own
+// A deliberately small HLS playlist reader: enough to walk MediaVault's own
 // playlists from the multivariant playlist to every rendition, init
 // segment, media segment and subtitle file, and to check the tags the
 // server promises. It is not a general-purpose parser.
@@ -62,8 +62,8 @@ func (p *hlsMediaPlaylist) Duration() float64 {
 	return d
 }
 
-// Caps on a playlist cuemarkdctl will read: its size and the length of one
-// line. cuemarkd's lines are well under a kilobyte.
+// Caps on a playlist mediavaultctl will read: its size and the length of one
+// line. MediaVault's lines are well under a kilobyte.
 const (
 	maxPlaylist     = 8 << 20
 	maxPlaylistLine = 64 << 10
@@ -273,7 +273,7 @@ func parseMediaPlaylist(b []byte) (*hlsMediaPlaylist, error) {
 	return p, nil
 }
 
-// lint checks a media playlist against what cuemarkd promises: VOD, version
+// lint checks a media playlist against what MediaVault promises: VOD, version
 // 7, independent segments, an init segment, an end list, and a target
 // duration no shorter than any segment (rounded to the nearest second, as
 // RFC 8216 4.3.3.1 allows).

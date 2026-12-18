@@ -53,8 +53,8 @@ func (m *fakeMailer) last(to string) string {
 }
 
 const (
-	pkRPID   = "cuemarkd.test"
-	pkOrigin = "https://cuemarkd.test"
+	pkRPID   = "mediavault.test"
+	pkOrigin = "https://mediavault.test"
 )
 
 type signinEnv struct {
@@ -91,7 +91,7 @@ func newSigninEnv(t *testing.T, mut func(*auth.Config)) *signinEnv {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { d.Close() })
-	pk, err := passkey.New(passkey.Config{RPID: pkRPID, RPName: "cueMarkD", Origin: pkOrigin})
+	pk, err := passkey.New(passkey.Config{RPID: pkRPID, RPName: "MediaVault", Origin: pkOrigin})
 	if err != nil {
 		t.Fatal(err)
 	}

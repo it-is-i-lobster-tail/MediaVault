@@ -16,7 +16,7 @@ import (
 
 // Image subtitles (PGS, VobSub) go to the client as they are, for it to
 // draw: the worker extracts an embedded track (or reads a sidecar pair)
-// once, cuemarkd keeps the result in the subtitle cache next to the WebVTT
+// once, MediaVault keeps the result in the subtitle cache next to the WebVTT
 // conversions, keyed the same way by the source's size and mtime, and
 // serves it as a file. They are offered in direct and HLS sessions alike,
 // on the session's timeline (the part's file, starting at 0).

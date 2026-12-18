@@ -177,20 +177,20 @@ exactly as before.
 | `t` with `original` (or a passthrough `flac`) | `400 t_requires_transcode` | |
 | `t` ≥ duration | `400 start_out_of_range` | |
 | Valid profile the file does not offer | `409 profile_unavailable` | |
-| Passthrough (`original`, native-row `flac` of a FLAC source) | as the original | `X-Neptone-Representation-State: cached`, `X-Neptone-Profile` |
-| Cached representation, no `t` or `t=0` | `200`/`206`/`304`/`412`/`416` exactly like originals | `Accept-Ranges: bytes`, `Content-Length`, strong `ETag` = quoted SHA-256 of the bytes, `If-Range`, `If-None-Match`, `If-Match`; `X-Neptone-Representation-State: cached`; with `t=0` also `X-Neptone-Start-Time: 0.000` (the cached file starts at the source start, so it is served as is) |
-| Uncached, no `Range` or a range starting at byte 0 | `200` live | chunked; **no** `Content-Length`, **no** `ETag`; `Accept-Ranges: none`; `Cache-Control: no-store`; `X-Neptone-Representation-State: streaming`; `X-Neptone-Representation-Ready: false`; `X-Neptone-Start-Time: 0.000`; trailer `X-Neptone-Representation-Final: ready|pending` on a complete stream |
+| Passthrough (`original`, native-row `flac` of a FLAC source) | as the original | `X-MediaVault-Representation-State: cached`, `X-MediaVault-Profile` |
+| Cached representation, no `t` or `t=0` | `200`/`206`/`304`/`412`/`416` exactly like originals | `Accept-Ranges: bytes`, `Content-Length`, strong `ETag` = quoted SHA-256 of the bytes, `If-Range`, `If-None-Match`, `If-Match`; `X-MediaVault-Representation-State: cached`; with `t=0` also `X-MediaVault-Start-Time: 0.000` (the cached file starts at the source start, so it is served as is) |
+| Uncached, no `Range` or a range starting at byte 0 | `200` live | chunked; **no** `Content-Length`, **no** `ETag`; `Accept-Ranges: none`; `Cache-Control: no-store`; `X-MediaVault-Representation-State: streaming`; `X-MediaVault-Representation-Ready: false`; `X-MediaVault-Start-Time: 0.000`; trailer `X-MediaVault-Representation-Final: ready|pending` on a complete stream |
 | Uncached, `Range` starting after byte 0 (no `t`) | `409 representation_not_ready` | `Retry-After: 5`; background completion has been started |
 | `Range: bytes=-0` (zero-length suffix) | `416 range_not_satisfiable` | cached or not |
-| Any request with `t` > 0 (cached or not) | `200` live from `t` | as live above; `X-Neptone-Start-Time` = the actual source time of output position 0 (seconds, 3 decimals); `X-Neptone-Representation-Ready: true` when a complete cached file exists (the client may switch to it with ranges) |
+| Any request with `t` > 0 (cached or not) | `200` live from `t` | as live above; `X-MediaVault-Start-Time` = the actual source time of output position 0 (seconds, 3 decimals); `X-MediaVault-Representation-Ready: true` when a complete cached file exists (the client may switch to it with ranges) |
 | The encoder refuses or fails before the first 32 KiB of output | `409 encode_failed` (or `409 output_verification_failed` when the whole output was produced but misses the source duration) | never `500`; the failure is remembered (below) |
 | The same profile failed deterministically within the last 10 minutes | `409 encode_failed` / `409 output_verification_failed` | the encode is not re-run |
 | `uncached_original_only` set, or a row without a live form, and uncached | `409 representation_not_ready` | `Retry-After: 5` |
 | Live slots exhausted | `429 transcode_limit` | `Retry-After: 5` |
 
-Always on profile responses: `X-Neptone-Profile` (served profile),
-`X-Neptone-Media-Revision` (source digest the bytes derive from),
-`X-Neptone-Duration-MS` (source duration). `HEAD` returns the same status
+Always on profile responses: `X-MediaVault-Profile` (served profile),
+`X-MediaVault-Media-Revision` (source digest the bytes derive from),
+`X-MediaVault-Duration-MS` (source duration). `HEAD` returns the same status
 and headers a `GET` would, answered from the plan: it never starts an
 encoder, queues a job or takes a live slot (uncached profiles and `t`
 included).
@@ -203,7 +203,7 @@ the verification tolerance (max(100 ms, 0.1%) — a truncated or corrupt
 source the decoder skipped over) counts as a failure. Any failure after the
 status line was sent aborts the response (HTTP/2 stream reset, or the
 HTTP/1.1 connection closed before the terminating chunk): the client sees a
-transport error and **no** `X-Neptone-Representation-Final` trailer. The
+transport error and **no** `X-MediaVault-Representation-Final` trailer. The
 trailer is only sent on a complete stream, so its absence means failure;
 `ready|pending` only says whether the cached file exists yet.
 
@@ -251,8 +251,8 @@ All routes are listener routes on the calling device.
   matching `If-None-Match` without `wait` is `304`.
 - `GET /v1/me/downloads/{id}/files/{fileId}`: a complete file with ranges,
   `Content-Length`, `ETag` = quoted `sha256`, `If-Range`;
-  `X-Neptone-Representation-State: cached`, `X-Neptone-Profile`,
-  `X-Neptone-Media-Revision`. `409 download_not_ready` (with
+  `X-MediaVault-Representation-State: cached`, `X-MediaVault-Profile`,
+  `X-MediaVault-Media-Revision`. `409 download_not_ready` (with
   `Retry-After`) while queued/transcoding/failed, `409
   media_revision_changed` when stale.
 - `POST /v1/me/downloads/{id}/confirm` body `{"files":[{"file_id","sha256"}]}`
@@ -406,7 +406,7 @@ Metrics: `transcode_jobs_{queued,completed,failed,cancelled,requeued}`,
 
 ```json
 "transcode": {
-  "cache_dir": "/var/cache/neptone/transcode",
+  "cache_dir": "/var/cache/mediavault/transcode",
   "cache_max_bytes": 107374182400,
   "ffmpeg": "/usr/bin/ffmpeg",
   "ffprobe": "/usr/bin/ffprobe",
@@ -456,7 +456,7 @@ results.
 
 This is the tested configuration: `make test-linux` and `make pilots` run in
 the toolbox image, which carries this exact build at `/usr/bin/ffmpeg` and
-`/usr/bin/ffprobe` (`NEPTONE_FFMPEG`/`NEPTONE_FFPROBE` name it for the
+`/usr/bin/ffprobe` (`MEDIAVAULT_TEST_AUDIO_FFMPEG`/`MEDIAVAULT_TEST_AUDIO_FFPROBE` name it for the
 tests). The server under test, the indexer and the transcode pilot use it;
 Debian's full ffmpeg (first on `PATH` in the toolbox) only synthesizes and
 analyses the test media, because MP3, Vorbis, ALAC and 24-bit sources need
@@ -485,18 +485,18 @@ album download at `flac` takes lossy tracks as their `original`.
   confirm, pins), paging, idempotency, authorization, stale, eviction,
   restart requeue, disk full, concurrency under `-race`.
 - Real ffmpeg (`TestReal*`, Linux reference image; set
-  `NEPTONE_REQUIRE_FFMPEG=1` to fail instead of skip): 13 synthesized sources
+  `MEDIAVAULT_TEST_REQUIRE_FFMPEG=1` to fail instead of skip): 13 synthesized sources
   through every offered profile and every row, verified with ffprobe as
   described above, live seek accuracy, first bytes on a two-hour source
   (about 40 ms from 0 and 100 ms from 1.5 h), and an end-to-end HTTP
   download and live stream.
 - Contract (`shared/audioserver/contracttest`): every representations, transcoded
   audio, downloads and admin transcodes/downloads operation through its
-  success and error statuses, validated against `api/neptone.yaml`.
+  success and error statuses, validated against `api/audio.yaml`.
 
 ## Deviations from the API contract
 
-The contract (`api/neptone.yaml`) now describes what is built: Opus-in-MP4
+The contract (`api/audio.yaml`) now describes what is built: Opus-in-MP4
 and FLAC-in-MP4 defaults, `?t=`, the streaming headers and trailer, the 409
 and 429 codes, stale-with-reason, playlist snapshots, `GET /me`
 transcoding and device holdings. Remaining differences:

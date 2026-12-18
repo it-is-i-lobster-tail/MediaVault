@@ -593,7 +593,7 @@ func (m *Module) podQueue(w http.ResponseWriter, r *http.Request, p principal) e
 func (m *Module) podAudio(w http.ResponseWriter, r *http.Request, p principal) error {
 	if audiocore.ProfileRequested(r) {
 		// Transcoded profiles keep the edition contract: ?edition= is
-		// checked and X-Neptone-Edition names the edition the bytes derive from.
+		// checked and X-MediaVault-Edition names the edition the bytes derive from.
 		var edition string
 		var avail bool
 		e := m.app.Read().QueryRowContext(r.Context(), `SELECT coalesce(d.id,''),coalesce(b.present,0)
@@ -608,7 +608,7 @@ func (m *Module) podAudio(w http.ResponseWriter, r *http.Request, p principal) e
 		if want := r.URL.Query().Get("edition"); want != "" && want != edition {
 			return problem{Status: 409, Code: "edition_confirmation_required"}
 		}
-		w.Header().Set("X-Neptone-Edition", edition)
+		w.Header().Set("X-MediaVault-Edition", edition)
 		return m.app.ServeProfile(w, r, p, audiocore.MediaRef{Kind: audiocore.KindPodcast, ID: r.PathValue("id")})
 	}
 	return m.app.ServeAudio(w, r, p, func(ctx context.Context) (audiocore.Stream, error) {
@@ -635,7 +635,7 @@ func (m *Module) podAudio(w http.ResponseWriter, r *http.Request, p principal) e
 		m.podStreams[path]++
 		unavailable := problem{Status: 409, Code: "episode_audio_unavailable"}
 		return audiocore.Stream{Root: m.app.C.Podcasts.Store, Path: path, Digest: digest, Codec: codec, Size: size, MTimeNS: mtime,
-			Header: map[string]string{"X-Neptone-Edition": edition}, RootFailed: unavailable, OpenFailed: unavailable,
+			Header: map[string]string{"X-MediaVault-Edition": edition}, RootFailed: unavailable, OpenFailed: unavailable,
 			Release: func() {
 				m.podStreams[path]--
 				if m.podStreams[path] == 0 {

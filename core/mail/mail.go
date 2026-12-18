@@ -1,4 +1,4 @@
-// Package mail sends cuemarkd's one kind of email, the sign-in code, through
+// Package mail sends MediaVault's one kind of email, the sign-in code, through
 // the configured SMTP relay with net/smtp. Messages wait in a bounded
 // in-memory queue served by one sender goroutine; a full queue drops the
 // message. The relay is the only outbound connection this package makes,
@@ -56,8 +56,8 @@ type Config struct {
 	Timeout time.Duration
 	// QueueSize bounds the queue; zero means 100.
 	QueueSize int
-	// ServerName names cuemarkd in the message's text and Message-ID
-	// domain; empty means "cueMarkD".
+	// ServerName names MediaVault in the message's text and Message-ID
+	// domain; empty means "MediaVault".
 	ServerName string
 }
 
@@ -110,7 +110,7 @@ func New(cfg Config, log *slog.Logger) (*Sender, error) {
 		cfg.QueueSize = 100
 	}
 	if cfg.ServerName == "" {
-		cfg.ServerName = "cueMarkD"
+		cfg.ServerName = "MediaVault"
 	}
 	return &Sender{cfg: cfg, from: from, host: host, log: log, queue: make(chan job, cfg.QueueSize)}, nil
 }
@@ -347,7 +347,7 @@ func (s *Sender) message(to *mail.Address, code string, validFor time.Duration) 
 	}
 	var id [12]byte
 	_, _ = rand.Read(id[:])
-	domain := "cuemarkd.invalid"
+	domain := "mediavault.invalid"
 	if _, d, ok := strings.Cut(s.from.Address, "@"); ok && d != "" {
 		domain = d
 	}

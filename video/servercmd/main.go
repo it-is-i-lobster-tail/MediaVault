@@ -1,6 +1,6 @@
 // Package servercmd is the server's command line: `serve` runs the API, and
 // a few local admin subcommands work directly on the database (for the
-// first admin, backups, or when the API is not reachable). cuemarkd, the
+// first admin, backups, or when the API is not reachable). MediaVault, the
 // video server alone, and mediavault, the one server, are both this
 // command line with their own serve.
 package servercmd
@@ -39,14 +39,14 @@ var Version = ""
 
 // prog names the running command in messages; serveCmd is its serve.
 var (
-	prog     = "cuemarkd"
+	prog     = "mediavault-video"
 	serveCmd = serve
 )
 
 // ServeFunc runs a server until it is told to stop.
 type ServeFunc func(args []string, getenv func(string) string, stderr io.Writer) error
 
-// Run is the cuemarkd command.
+// Run is the mediavault-video command.
 func Run(args []string, getenv func(string) string, stdout, stderr io.Writer) int {
 	return run(args, getenv, stdout, stderr)
 }
@@ -94,7 +94,7 @@ func buildVersion() string {
 	return "dev-" + rev
 }
 
-const usage = `usage: cuemarkd [COMMAND]
+const usage = `usage: mediavault-video [COMMAND]
 
 commands:
   serve                     run the server (the default)
@@ -104,21 +104,21 @@ commands:
   backup --out DIR [--keep N]
                             copy the database (SQLite or Postgres, safe beside a
                             running server) into DIR as the SQLite file
-                            cuemarkd-<UTC time>.db, verify it, copy the generated
+                            mediavault-<UTC time>.db, verify it, copy the generated
                             URL-signing key, keep the newest N (7)
   restore --from FILE       load a backup file into the configured database, which
                             must be empty (a new SQLite file or a Postgres database
-                            without cuemarkd's tables), then migrate it; with the
+                            without MediaVault's tables), then migrate it; with the
                             server stopped
   version                   print the version
-  healthcheck               exit 0 if the server on CUEMARKD_LISTEN answers /api/v1/healthz
+  healthcheck               exit 0 if the server on MEDIAVAULT_LISTEN answers /api/v1/healthz
 
-Configuration comes from CUEMARKD_* environment variables.
+Configuration comes from MEDIAVAULT_* environment variables.
 `
 
 // usageText is the usage under the running command's name.
 func usageText() string {
-	return strings.Replace(usage, "usage: cuemarkd ", "usage: "+prog+" ", 1)
+	return strings.Replace(usage, "usage: mediavault-video ", "usage: "+prog+" ", 1)
 }
 
 func run(args []string, getenv func(string) string, stdout, stderr io.Writer) int {
@@ -226,7 +226,7 @@ func serve(args []string, getenv func(string) string, stderr io.Writer) error {
 	log := newLogger(cfg, stderr)
 	slog.SetDefault(log)
 	ver := buildVersion()
-	log.Info("cuemarkd starting", "version", ver, "config", cfg)
+	log.Info("mediavault-video starting", "version", ver, "config", cfg)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
@@ -255,9 +255,9 @@ func serve(args []string, getenv func(string) string, stderr io.Writer) error {
 		// Close waits for the background jobs, which end with ctx.
 		stop()
 		s.Close(context.Background())
-		return fmt.Errorf("CUEMARKD_LISTEN: cannot listen on %s: %w", cfg.Listen, unwrapOpErr(err))
+		return fmt.Errorf("MEDIAVAULT_LISTEN: cannot listen on %s: %w", cfg.Listen, unwrapOpErr(err))
 	}
-	log.Info("cuemarkd listening", "addr", ln.Addr().String())
+	log.Info("mediavault-video listening", "addr", ln.Addr().String())
 	errc := make(chan error, 1)
 	go func() { errc <- hs.Serve(ln) }()
 
@@ -268,7 +268,7 @@ func serve(args []string, getenv func(string) string, stderr io.Writer) error {
 		stop()
 	case <-ctx.Done():
 	}
-	log.Info("cuemarkd shutting down")
+	log.Info("mediavault-video shutting down")
 	shutCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	// Event streams never finish on their own; end them so that Shutdown
@@ -305,7 +305,7 @@ func userCmd(args []string, getenv func(string) string, stdout, stderr io.Writer
 		fs.StringVar(&name, "display-name", "", "display name (default: the email address)")
 		fs.StringVar(&email, "email", "", "email address")
 		fs.BoolVar(&admin, "admin", false, "make the user an admin")
-		fs.StringVar(&subject, "oidc-subject", "", "pre-link to this subject at CUEMARKD_OIDC_ISSUER")
+		fs.StringVar(&subject, "oidc-subject", "", "pre-link to this subject at MEDIAVAULT_OIDC_ISSUER")
 		fs.BoolVar(&all, "all-libraries", false, "grant access to every library")
 		fs.BoolVar(&noDownload, "no-downloads", false, "do not let the user create download grants")
 	}
@@ -408,16 +408,16 @@ func userCmd(args []string, getenv func(string) string, stdout, stderr io.Writer
 const healthcheckTimeout = 2 * time.Second
 
 // healthcheck is for container probes in an image without a shell or curl.
-// It passes only when the listener answers with cuemarkd's health JSON, so
+// It passes only when the listener answers with MediaVault's health JSON, so
 // another service on the port does not look healthy.
 func healthcheck(getenv func(string) string) error {
-	listen := getenv("CUEMARKD_LISTEN")
+	listen := getenv("MEDIAVAULT_LISTEN")
 	if listen == "" {
 		listen = ":8080"
 	}
 	host, port, err := net.SplitHostPort(listen)
 	if err != nil {
-		return fmt.Errorf("CUEMARKD_LISTEN: %w", err)
+		return fmt.Errorf("MEDIAVAULT_LISTEN: %w", err)
 	}
 	switch host {
 	case "", "0.0.0.0":
@@ -442,7 +442,7 @@ func healthcheck(getenv func(string) string) error {
 		return fmt.Errorf("healthz: %s", resp.Status)
 	}
 	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
-		return fmt.Errorf("healthz: not a cuemarkd health response (Content-Type %q)", ct)
+		return fmt.Errorf("healthz: not a MediaVault health response (Content-Type %q)", ct)
 	}
 	var h struct {
 		Status string `json:"status"`
@@ -450,7 +450,7 @@ func healthcheck(getenv func(string) string) error {
 	dec := json.NewDecoder(io.LimitReader(resp.Body, 4096))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&h); err != nil || h.Status != "ok" {
-		return errors.New("healthz: not a cuemarkd health response")
+		return errors.New("healthz: not a MediaVault health response")
 	}
 	return nil
 }
@@ -465,7 +465,7 @@ func unwrapOpErr(err error) error {
 	return err
 }
 
-// backupConfig is what `cuemarkd backup` reads of the server's
+// backupConfig is what `mediavault-video backup` reads of the server's
 // configuration: only the data directory, where the URL-signing key lives
 // and which database to copy (with Postgres, its connection string). It
 // runs in its own pod beside the server, so it must not need (or read)
@@ -483,11 +483,11 @@ type backupConfig struct {
 
 func loadBackupConfig(getenv func(string) string) (backupConfig, error) {
 	var c backupConfig
-	switch d := strings.TrimSpace(getenv("CUEMARKD_DATA_DIR")); {
+	switch d := strings.TrimSpace(getenv("MEDIAVAULT_DATA_DIR")); {
 	case d == "":
-		return c, &config.Error{Var: "CUEMARKD_DATA_DIR", Msg: "required"}
+		return c, &config.Error{Var: "MEDIAVAULT_DATA_DIR", Msg: "required"}
 	case !filepath.IsAbs(d):
-		return c, &config.Error{Var: "CUEMARKD_DATA_DIR", Msg: fmt.Sprintf("%q is not an absolute path", d)}
+		return c, &config.Error{Var: "MEDIAVAULT_DATA_DIR", Msg: fmt.Sprintf("%q is not an absolute path", d)}
 	default:
 		c.DataDir = filepath.Clean(d)
 	}
@@ -497,7 +497,7 @@ func loadBackupConfig(getenv func(string) string) (backupConfig, error) {
 	}
 	c.Database = d
 	c.KeyFile = playback.KeyFile
-	if f := strings.TrimSpace(getenv("CUEMARKD_URL_SIGNING_KEY_FILE")); f != "" {
+	if f := strings.TrimSpace(getenv("MEDIAVAULT_URL_SIGNING_KEY_FILE")); f != "" {
 		c.KeyFile = ""
 		// A key file the operator placed inside the data directory is
 		// copied like the generated one.

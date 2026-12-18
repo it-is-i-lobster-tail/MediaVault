@@ -15,11 +15,11 @@ import (
 // Transcoding on a real GPU. These tests run only on a machine with one
 // and an ffmpeg built for it, and only when asked for:
 //
-//	CUEMARKD_TEST_GPU=nvidia go test -count=1 -run 'GPUReal|NVIDIAReal' ./media/mediaworker/
-//	CUEMARKD_TEST_GPU=vaapi ...         (Intel or AMD on Linux, /dev/dri)
-//	CUEMARKD_TEST_GPU=videotoolbox ...  (Apple silicon on macOS)
+//	MEDIAVAULT_TEST_GPU=nvidia go test -count=1 -run 'GPUReal|NVIDIAReal' ./media/mediaworker/
+//	MEDIAVAULT_TEST_GPU=vaapi ...         (Intel or AMD on Linux, /dev/dri)
+//	MEDIAVAULT_TEST_GPU=videotoolbox ...  (Apple silicon on macOS)
 //
-// (CUEMARKD_TEST_NVIDIA=1 is CUEMARKD_TEST_GPU=nvidia.) They hold GPU jobs
+// (MEDIAVAULT_TEST_NVIDIA=1 is MEDIAVAULT_TEST_GPU=nvidia.) They hold GPU jobs
 // to the contract of a transcode (see hls_transcode_test.go) on both
 // decode paths; the NVIDIAReal tests are NVIDIA's alone.
 
@@ -30,8 +30,8 @@ type realGPU struct{ mode, encoder string }
 // needRealGPU skips unless the environment asks for the GPU tests.
 func needRealGPU(t *testing.T) realGPU {
 	t.Helper()
-	v := os.Getenv("CUEMARKD_TEST_GPU")
-	if v == "" && os.Getenv("CUEMARKD_TEST_NVIDIA") == "1" {
+	v := os.Getenv("MEDIAVAULT_TEST_GPU")
+	if v == "" && os.Getenv("MEDIAVAULT_TEST_NVIDIA") == "1" {
 		v = HWAccelNVIDIA
 	}
 	var g realGPU
@@ -43,7 +43,7 @@ func needRealGPU(t *testing.T) realGPU {
 	case HWAccelVideoToolbox:
 		g = realGPU{HWAccelVideoToolbox, worker.HLSEncoderVideoToolbox}
 	default:
-		t.Skip("set CUEMARKD_TEST_GPU to nvidia, vaapi or videotoolbox on a machine with that GPU")
+		t.Skip("set MEDIAVAULT_TEST_GPU to nvidia, vaapi or videotoolbox on a machine with that GPU")
 	}
 	needTools(t)
 	return g

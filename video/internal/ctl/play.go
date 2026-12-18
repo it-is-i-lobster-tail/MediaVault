@@ -45,7 +45,7 @@ func cmdPlay(c *cmdCtx, args []string) error {
 	if err := check(r, err); err != nil {
 		return err
 	}
-	if r, err = replaceGoneGPU(c, cl, req, r, func(s string) { fmt.Fprintln(c.env.Stderr, "cuemarkdctl: "+s) }); err != nil {
+	if r, err = replaceGoneGPU(c, cl, req, r, func(s string) { fmt.Fprintln(c.env.Stderr, "mediavaultctl: "+s) }); err != nil {
 		return err
 	}
 	if err := c.emit(r, nil, func() { c.playSession(r.JSON201) }); err != nil {

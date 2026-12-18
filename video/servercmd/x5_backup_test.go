@@ -22,7 +22,7 @@ func x5Data(t *testing.T, rows int) string {
 	t.Helper()
 	ctx := context.Background()
 	data := t.TempDir()
-	d, err := db.Open(ctx, filepath.Join(data, "cuemarkd.db"))
+	d, err := db.Open(ctx, filepath.Join(data, "mediavault.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func x5Dbs(t *testing.T, dir string) []string {
 
 func TestX5BackupFlags(t *testing.T) {
 	data := x5Data(t, 1)
-	env := map[string]string{"CUEMARKD_DATA_DIR": data}
+	env := map[string]string{"MEDIAVAULT_DATA_DIR": data}
 	for _, tc := range []struct {
 		name string
 		args func(out string) []string
@@ -120,20 +120,20 @@ func TestX5BackupRelativeOut(t *testing.T) {
 	defer os.Chdir(wd)
 	os.Mkdir("rel", 0o700)
 	os.Mkdir("rel2", 0o700)
-	stdout, stderr, code := runCmd(map[string]string{"CUEMARKD_DATA_DIR": data}, "backup", "--out", "rel")
+	stdout, stderr, code := runCmd(map[string]string{"MEDIAVAULT_DATA_DIR": data}, "backup", "--out", "rel")
 	if code != 0 {
 		t.Fatalf("exit %d %q %q", code, stdout, stderr)
 	}
 	if len(x5Dbs(t, filepath.Join(base, "rel"))) != 1 {
 		t.Errorf("not in rel: %v", stdout)
 	}
-	if !regexp.MustCompile(`backup: ` + regexp.QuoteMeta(base) + `|backup: /.*/rel/cuemarkd-`).MatchString(stdout) {
+	if !regexp.MustCompile(`backup: ` + regexp.QuoteMeta(base) + `|backup: /.*/rel/mediavault-`).MatchString(stdout) {
 		t.Errorf("path in output is not absolute: %q", stdout)
 	}
 	// ".." and the data directory spelled with a trailing slash and a link.
 	link := filepath.Join(t.TempDir(), "d")
 	os.Symlink(data, link)
-	_, stderr, code = runCmd(map[string]string{"CUEMARKD_DATA_DIR": link + "/"}, "backup", "--out", "../"+filepath.Base(base)+"/rel2")
+	_, stderr, code = runCmd(map[string]string{"MEDIAVAULT_DATA_DIR": link + "/"}, "backup", "--out", "../"+filepath.Base(base)+"/rel2")
 	if code != 0 {
 		t.Errorf("symlinked data dir with a trailing slash: exit %d %q", code, stderr)
 	}
@@ -143,9 +143,9 @@ func TestX5BackupNeverPrintsTheKey(t *testing.T) {
 	data := x5Data(t, 3)
 	out := t.TempDir()
 	env := map[string]string{
-		"CUEMARKD_DATA_DIR":                data,
-		"CUEMARKD_OIDC_CLIENT_SECRET_FILE": filepath.Join(data, "url-signing.key"),
-		"CUEMARKD_URL_SIGNING_KEY_FILE":    filepath.Join(data, "url-signing.key"),
+		"MEDIAVAULT_DATA_DIR":                data,
+		"MEDIAVAULT_OIDC_CLIENT_SECRET_FILE": filepath.Join(data, "url-signing.key"),
+		"MEDIAVAULT_URL_SIGNING_KEY_FILE":    filepath.Join(data, "url-signing.key"),
 	}
 	for _, args := range [][]string{{"backup", "--out", out}, {"backup", "--out", out}, {"backup", "--out", filepath.Join(out, "no")}, {"backup", "--keep", "x", "--out", out}} {
 		stdout, stderr, _ := runCmd(env, args...)
@@ -167,7 +167,7 @@ func TestX5BackupSIGTERM(t *testing.T) {
 	}
 	ctx := context.Background()
 	data := x5Data(t, 1)
-	d, err := db.Open(ctx, filepath.Join(data, "cuemarkd.db"))
+	d, err := db.Open(ctx, filepath.Join(data, "mediavault.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +181,7 @@ func TestX5BackupSIGTERM(t *testing.T) {
 	for _, delay := range []time.Duration{20 * time.Millisecond, 60 * time.Millisecond, 120 * time.Millisecond, 250 * time.Millisecond, 500 * time.Millisecond} {
 		out := t.TempDir()
 		cmd := exec.Command(os.Args[0], "-test.run=^$", "--", "backup", "--out", out)
-		cmd.Env = []string{helperEnv + "=1", "CUEMARKD_DATA_DIR=" + data}
+		cmd.Env = []string{helperEnv + "=1", "MEDIAVAULT_DATA_DIR=" + data}
 		var se bytes.Buffer
 		cmd.Stderr = &se
 		if err := cmd.Start(); err != nil {

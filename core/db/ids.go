@@ -10,7 +10,7 @@ import (
 )
 
 // NewID returns a random UUIDv4 in lower-case textual form, the shape of
-// every id cuemarkd mints.
+// every id MediaVault mints.
 func NewID() string {
 	var b [16]byte
 	_, _ = rand.Read(b[:]) // crypto/rand.Read never fails (Go 1.24+)

@@ -1,7 +1,7 @@
-# cueMarkD
+# MediaVault
 
-The product is cueMarkD; the server binary is `cuemarkd`. (The GitHub repository
-is still named CewMarkD; the module path already uses the final name.)
+The product is MediaVault; this is its video service, and its standalone server
+binary is `mediavault-video` (the combined server is `core/cmd/mediavault`).
 
 A Go video server with its own API, built for one future native SwiftUI app
 (iOS, iPadOS, macOS, tvOS). No Jellyfin compatibility, no web app. Admin is the
@@ -12,9 +12,9 @@ Three binaries:
 
 | Binary | Role |
 | --- | --- |
-| `cmd/cuemarkd` | The server: users, libraries, metadata, the API, direct-play bytes. `cuemarkd serve`, plus local admin subcommands such as `cuemarkd user create --admin`. |
-| `cmd/cuemarkd-media` | The media worker. The only process that opens media files with ffprobe/ffmpeg. No database, no secrets, no outbound network. |
-| `cmd/cuemarkdctl` | The CLI: admin commands and the scripted test client that stands in for the app. Talks only to the public API. |
+| `cmd/mediavault-video` | The server: users, libraries, metadata, the API, direct-play bytes. `mediavault-video serve`, plus local admin subcommands such as `mediavault-video user create --admin`. |
+| `cmd/mediavault-media` | The media worker. The only process that opens media files with ffprobe/ffmpeg. No database, no secrets, no outbound network. |
+| `cmd/mediavaultctl` | The CLI: admin commands and the scripted test client that stands in for the app. Talks only to the public API. |
 
 ## Rules
 
@@ -31,7 +31,7 @@ say-so; do not run `go get` for anything else.
 - `github.com/oapi-codegen/runtime` (support code for the generated API)
 - `github.com/go-webauthn/webauthn` (in use since phase 6, imported only by
   `core/passkey`; neither it nor the modules it brought may be imported
-  anywhere else, and `cuemarkdctl` depends on none of them: structural tests
+  anywhere else, and `mediavaultctl` depends on none of them: structural tests
   in `core/passkey` and `internal/ctl` check both, deriving "the modules
   it brought" from `go list -deps` (the modules `core/passkey` builds
   with that no other package's direct external imports pull in), always
@@ -46,7 +46,7 @@ Build tools are `tool` lines in go.mod and run as `go tool sqlc`,
 `go tool oapi-codegen`, `go tool staticcheck`, `go tool govulncheck`.
 
 ### Trust boundary
-- Media files are untrusted. Only `cuemarkd-media` parses them. `cuemarkd` may
+- Media files are untrusted. Only `mediavault-media` parses them. `mediavault-video` may
   `stat`, list directories, read small sidecar text files (NFO, info.json,
   subtitles) with a size cap, and stream bytes for direct play; it never
   decodes media or images.
@@ -60,14 +60,14 @@ Build tools are `tool` lines in go.mod and run as `go tool sqlc`,
   it `security: []`; a test walks every route and fails on any unauthenticated
   access outside that list.
 - No passwords anywhere. Tokens are 32 random bytes from `crypto/rand`, stored
-  only as SHA-256 hashes, compared in constant time. No JWTs for cuemarkd's own
+  only as SHA-256 hashes, compared in constant time. No JWTs for MediaVault's own
   tokens. No account token ever appears in a URL.
 - No special trust for local addresses. `X-Forwarded-For` is honoured only from
-  `CUEMARKD_TRUSTED_PROXIES`; one from any other peer is ignored and logs
+  `MEDIAVAULT_TRUSTED_PROXIES`; one from any other peer is ignored and logs
   a warning naming the variable (at most once an hour, never the header's
   value). The chart refuses an Ingress without `server.trustedProxies`
   unless `server.allowUntrustedProxy: true`.
-- Outbound connections from cuemarkd: the worker, the OIDC issuer, the SMTP
+- Outbound connections from MediaVault: the worker, the OIDC issuer, the SMTP
   relay (email sign-in codes), and the Postgres server when configured.
   Nothing else.
 
@@ -81,8 +81,8 @@ Build tools are `tool` lines in go.mod and run as `go tool sqlc`,
 - The schema lives in `core/db/migrations/NNNN_name.sql`, numbered without
   gaps, embedded in the binary. Never edit a migration that has shipped; add a
   new one. Until v0.1 is tagged, `0001_init.sql` may still be edited.
-- Two databases, chosen by `CUEMARKD_DATABASE`: SQLite (the default, the
-  file in the data directory) and PostgreSQL 18 (`CUEMARKD_POSTGRES_URL_FILE`).
+- Two databases, chosen by `MEDIAVAULT_DATABASE`: SQLite (the default, the
+  file in the data directory) and PostgreSQL 18 (`MEDIAVAULT_POSTGRES_URL_FILE`).
   Every migration has a Postgres twin of the same name in
   `core/db/migrations_postgres/` (a test checks the names match); a new
   migration needs both. The Postgres schema keeps SQLite's shapes: text
@@ -114,10 +114,10 @@ Build tools are `tool` lines in go.mod and run as `go tool sqlc`,
   handshake offers the hybrid ML-KEM groups first (`core/db/pqc.go`
   sets them explicitly, whatever Go's defaults or GODEBUG say), the
   server logs the agreed group at start-up, and
-  `CUEMARKD_POSTGRES_PQC=require` refuses any connection, plain text
+  `MEDIAVAULT_POSTGRES_PQC=require` refuses any connection, plain text
   included, that did not agree one (checked on every new connection).
   `TestPostgresPQC` proves it against a TLS Postgres 18 named by
-  `CUEMARKD_TEST_POSTGRES_TLS_URL` (sslmode=require, a superuser: it
+  `MEDIAVAULT_TEST_POSTGRES_TLS_URL` (sslmode=require, a superuser: it
   changes `ssl_groups`).
 - SQL is plain `.sql` files compiled by sqlc. `auth`, `library` and
   `playback` each have a `sqlc.yaml` and `queries/*.sql` and generate into
@@ -137,7 +137,7 @@ Build tools are `tool` lines in go.mod and run as `go tool sqlc`,
   Keep write transactions short; never hold one across a worker call or file
   I/O, and never call `db.Tx`, or anything that writes, inside one: the gate
   is not re-entrant. `busy_timeout` (5 s) is only for another process
-  (`cuemarkd backup`). Best-effort "last seen" writes on hot read paths
+  (`mediavault-video backup`). Best-effort "last seen" writes on hot read paths
   (auth's device touch, play-session media and API touches) use `db.TryTx`
   with a 250 ms wait and are skipped when the gate is busy. A panic in a Tx
   callback rolls back before the gate is released. Migrations read the
@@ -145,12 +145,12 @@ Build tools are `tool` lines in go.mod and run as `go tool sqlc`,
   file agree. On Postgres the gate stays, and each write Tx also takes a
   transaction-level advisory lock (`pg_advisory_xact_lock`, keyed by the
   schema) with a 5 s `lock_timeout`, so writers in other processes (a
-  second server, `cuemarkd restore`) take turns as well.
+  second server, `mediavault-video restore`) take turns as well.
 
 ### API
-- `api/cuemarkd.yaml` (OpenAPI 3.0) is the source of truth, written before the
+- `api/video.yaml` (OpenAPI 3.0) is the source of truth, written before the
   code. `go generate ./internal/api/...` produces `internal/api/apigen`
-  (strict server interface, models, and the client `cuemarkdctl` uses). Never edit
+  (strict server interface, models, and the client `mediavaultctl` uses). Never edit
   generated files. Apple's swift-openapi-generator must be able to consume the
   spec, so keep it to plain 3.0 features: no `oneOf` without a discriminator,
   no `anyOf`, named schemas for every object, an `operationId` on every
@@ -173,7 +173,7 @@ Build tools are `tool` lines in go.mod and run as `go tool sqlc`,
 ### Testing
 - `go test ./...` must pass without network access and without a GPU. Tests
   that need ffmpeg/ffprobe skip when the binaries are missing.
-- The suite runs on both databases: with `CUEMARKD_TEST_POSTGRES_URL` set
+- The suite runs on both databases: with `MEDIAVAULT_TEST_POSTGRES_URL` set
   (a `postgres://` URL to a Postgres 18 the tests may create schemas in),
   `db.OpenMemory`, `db.OpenTest` and the e2e suite's binaries each get a
   fresh schema, dropped afterwards; unset, everything is SQLite. Tests
@@ -186,7 +186,7 @@ Build tools are `tool` lines in go.mod and run as `go tool sqlc`,
   fuzz targets for the naming parser, NFO and info.json readers.
 - The fixture library is generated (`go run ./tools/fixtures -out <dir>`),
   never committed. End-to-end tests (`test/e2e`) drive the real binaries
-  through `cuemarkdctl` flows against it, with a fake OIDC issuer and a fake
+  through `mediavaultctl` flows against it, with a fake OIDC issuer and a fake
   SMTP relay (`core/mail/mailtest`) in the test process.
 - Skips are for the environment only (no ffmpeg, `-short`, not Linux, running
   as root). A known-bad case is fixed, or documented as by design and turned
@@ -196,10 +196,10 @@ Build tools are `tool` lines in go.mod and run as `go tool sqlc`,
 ## Package map
 
 ```
-api/cuemarkd.yaml             the API spec
-cmd/cuemarkd  cmd/cuemarkd-media  cmd/cuemarkdctl
+api/video.yaml             the API spec
+cmd/mediavault-video  cmd/mediavault-media  cmd/mediavaultctl
 servercmd/       the server's command line (serve, user, backup, restore,
-                 version, healthcheck): cmd/cuemarkd runs it as it is,
+                 version, healthcheck): cmd/mediavault-video runs it as it is,
                  core/cmd/mediavault with its own serve
 internal/
   config/        env-based configuration for all three binaries
@@ -214,7 +214,7 @@ internal/
   passkey/       the only importer of the WebAuthn library: registration and
                  assertion ceremonies; its types stay inside
   passkey/passkeytest/  a software authenticator (stdlib only) for tests and
-                 for cuemarkdctl, labelled as a test client's, not a real one
+                 for mediavaultctl, labelled as a test client's, not a real one
   mail/          the SMTP sender of sign-in codes (net/smtp, bounded queue)
   mail/mailtest/ fake SMTP relay for tests
   watch/         file watcher (inotify on Linux, polling) and scheduled scans
@@ -226,7 +226,7 @@ internal/
   metadata/      pure: Kodi NFO, yt-dlp info.json, sidecar discovery (local
                  artwork, external subtitles)
   (worker and mediaworker live in ../media: media/worker, media/mediaworker)
-  worker/        the cuemarkd<->worker protocol types and the HTTP client
+  worker/        the MediaVault<->worker protocol types and the HTTP client
   mediaworker/   the worker's server side: ffprobe/ffmpeg invocations, HLS jobs
   scan/          the scan framework and the movie, show and YouTube classifiers
   playback/      play sessions, the playback decision, signed URLs, segment
@@ -239,44 +239,44 @@ internal/
                  core/authapi) on the core HTTP host (core/httpapi:
                  middleware, route classes, problems)
   api/apigen/    generated
-  ctl/           cuemarkdctl commands (uses apigen's client)
-  backup/        `cuemarkd backup`: VACUUM INTO (in a private work directory),
+  ctl/           mediavaultctl commands (uses apigen's client)
+  backup/        `mediavault-video backup`: VACUUM INTO (in a private work directory),
                  or from Postgres a SQLite file copied from one snapshot;
                  integrity check, key copy, all or nothing,
                  pruning (os.Root on the output directory)
 tools/fixtures/  fixture library generator
 test/e2e/        end-to-end suite over the built binaries
-deploy/docker/   the worker image (cuemarkd-media with its ffmpeg); the server
+deploy/docker/   the worker image (mediavault-media with its ffmpeg); the server
                  image is core/deploy/docker (mediavault)
 ../core/deploy/chart/mediavault/  the Helm chart
 deploy/test/     render goldens, the docker smoke, the kind cluster test
-                 (kind.sh), the passkey test under https://cuemarkd.test
+                 (kind.sh), the passkey test under https://mediavault.test
                  (passkey.sh) and their test-only images and drivers
 clients/swift/   Swift package generated from the spec (CI build check)
 ```
 
 Dependency direction: `api` -> `auth`, `library`, `scan`, `playback`,
 `events`; `auth` -> `passkey`, `mail` (only `mail.ValidAddress`; sending
-goes through an interface that `cmd/cuemarkd` fills with `mail`);
+goes through an interface that `cmd/mediavault-video` fills with `mail`);
 `playback` -> `auth`, `library`, `worker`; `scan` -> `library`,
 `naming`, `metadata`, `worker`; `watch` -> `library`, `scan`, `naming`;
 `mediaworker` -> `worker`; `ctl` -> `api/apigen`, `passkey/passkeytest`; everything ->
-`db`/`config` as needed; `backup` imports nothing from cuemarkd (`cmd/cuemarkd`
+`db`/`config` as needed; `backup` imports nothing from MediaVault (`cmd/mediavault-video`
 gives it paths). `naming`, `metadata` and `events` import nothing
-from cuemarkd. `cmd/cuemarkd` wires the hooks (auth and scan to events and
+from MediaVault. `cmd/mediavault-video` wires the hooks (auth and scan to events and
 playback; playback to events).
 
 ## Design decisions
 
-**Configuration.** `CUEMARKD_*` environment variables; every problem is
+**Configuration.** `MEDIAVAULT_*` environment variables; every problem is
 reported at once, one line naming its variable. A secret comes only from the
 file named by `<VAR>_FILE` and is a `config.Secret`, which prints `[redacted]`
 in every format; only `Reveal()` returns it. Media roots are named:
-`CUEMARKD_MEDIA_ROOTS=films=/media/films,tv=/media/tv`; the same names are
-configured on cuemarkd and the worker, and a library folder is `(root, relative
+`MEDIAVAULT_MEDIA_ROOTS=films=/media/films,tv=/media/tv`; the same names are
+configured on MediaVault and the worker, and a library folder is `(root, relative
 path)`, so no absolute path is stored or sent.
 
-**Worker protocol.** JSON over HTTP on the cluster-internal network, cuemarkd to
+**Worker protocol.** JSON over HTTP on the cluster-internal network, MediaVault to
 worker only. `POST /v1/probe {root, path}` returns a typed `ProbeResult`;
 `POST /v1/image {root, path, source, frame_at_ms, widths}` returns JPEGs. The
 worker resolves `(root, path)` through `os.Root`, enforces a per-job time
@@ -292,30 +292,30 @@ code (a non-JSON reply included) is treated like `CodeProtocol`: retryable
 `worker_unavailable`, never a verdict on the file. The client turns a redirect or
 a malformed answer into `CodeProtocol` (`IsProtocolError`): the worker is
 broken, not the file. The worker works only inside
-`<CUEMARKD_MEDIA_SCRATCH>/cuemarkd-media`, which it empties at start-up.
+`<MEDIAVAULT_MEDIA_SCRATCH>/mediavault-media`, which it empties at start-up.
 
-**OIDC broker.** cuemarkd is the OIDC client (code + PKCE toward the issuer).
+**OIDC broker.** MediaVault is the OIDC client (code + PKCE toward the issuer).
 A client calls `POST /auth/oidc/start` with its redirect URI (exact-match
 allowlist; `http://127.0.0.1:<any port>/callback` for the CLI), its S256
-challenge and device details, and opens the returned URL. After cuemarkd's
+challenge and device details, and opens the returned URL. After MediaVault's
 `/auth/oidc/callback` it finds or creates the user by `(issuer, subject)`,
 never by email, and redirects to the client with a one-time code redeemed at
 `POST /auth/oidc/exchange`. New users have no library access and no email
 (the issuer's email claim is never copied). With an admin group configured
-(`CUEMARKD_OIDC_ADMIN_GROUP`), an OIDC user's admin status is whatever their
+(`MEDIAVAULT_OIDC_ADMIN_GROUP`), an OIDC user's admin status is whatever their
 last OIDC sign-in's groups claim said (never demoting the last admin): a
 group change or a user disabled at the issuer takes effect at their next
 OIDC sign-in, and until then their passkeys and paired devices keep
-working. An admin disables the user in cuemarkd to cut access at once:
+working. An admin disables the user in MediaVault to cut access at once:
 that ends their sessions and refuses every sign-in method.
 
 **Tokens.** Access 15 minutes, refresh 30 days, rotated on every use. The
 previous refresh hash is kept; presenting it again revokes the session.
 One session per device.
 
-**First admin.** While no admin exists, `cuemarkd serve` logs a one-time setup
+**First admin.** While no admin exists, `mediavault-video serve` logs a one-time setup
 code valid 30 minutes. A signed-in user (any sign-in method) redeems it at
-`POST /setup/claim` to become admin. Or run `cuemarkd user create --admin
+`POST /setup/claim` to become admin. Or run `mediavault-video user create --admin
 --email <addr>` (or `--oidc-subject <sub>`, which needs the issuer configured)
 against the database directly.
 
@@ -336,7 +336,7 @@ id, passkey names and display names refuse control and format characters
 which some scripts need, are allowed) and invalid UTF-8; an issuer's
 name claim has them stripped. Public routes: email start/verify, passkey start/finish, pair
 start/poll, and `/.well-known/apple-app-site-association` (outside
-`/api/v1`, 404 unless `CUEMARKD_APPLE_APP_IDS`). Email codes: 8 digits
+`/api/v1`, 404 unless `MEDIAVAULT_APPLE_APP_IDS`). Email codes: 8 digits
 uniform from `crypto/rand`, 10 minutes. A start answers 202 with a
 `request_id` (32 random bytes, base64url; only its SHA-256 is stored) and
 every start is its own row, keyed by that hash, holding the normalised
@@ -346,7 +346,7 @@ in constant time), and nothing depends on the client's IP. Consumed in the
 transaction that creates the session, dead after 5 wrong tries on its row;
 a used or dead row stays 24 h as a tombstone (counted by the ceilings).
 Codes are stored only as HMAC-SHA256 under the auth key
-(`CUEMARKD_AUTH_KEY_FILE`, else `<data dir>/auth.key`, 0600, generated once)
+(`MEDIAVAULT_AUTH_KEY_FILE`, else `<data dir>/auth.key`, 0600, generated once)
 because 8 digits fall to an offline search of a plain hash. A start does the
 same work for an unknown address (a row with a random HMAC, a stand-in of
 equal cost for the message, no mail) and answers the same 202 with an
@@ -363,12 +363,12 @@ those mails do land in the owner's mailbox; a code the owner already holds
 still works (no one else can read, burn or block it), and the ways out are
 a passkey, another sign-in method, or an admin. Guessing is bounded by the
 codes: at most 30 a day, 5 tries each, 150 guesses a day per address
-against 10^8. `cuemarkdctl login --email` keeps the id in memory; entering
+against 10^8. `mediavaultctl login --email` keeps the id in memory; entering
 the code later is `login --email ADDR --request-id ID --code N`. Mail goes through one sender goroutine with a
 bounded queue (full: dropped and logged without the address), STARTTLS or
 implicit TLS, the certificate verified, never plain text; a failed
 delivery logs only the step and the relay's status code (the relay's text
-can quote the address). Passkeys: the relying party id is the host of `CUEMARKD_PUBLIC_URL`
+can quote the address). Passkeys: the relying party id is the host of `MEDIAVAULT_PUBLIC_URL`
 and the only origin its origin, so they need https and a host name (an IP
 address is refused; `http://localhost:PORT` for development) and are off
 otherwise (`passkeys_disabled`). Discoverable credentials, user verification
@@ -376,7 +376,7 @@ preferred, attestation none, at most 20 per account; ceremonies (5 minutes,
 single use: deleted before verification) live in `passkey_ceremonies`, never
 in a cookie, capped at 10000 live per kind (sign-in, registration), 20
 sign-in ceremonies per network (IPv4 address or IPv6 /56; behind a proxy
-missing from `CUEMARKD_TRUSTED_PROXIES` every client is one network, so the
+missing from `MEDIAVAULT_TRUSTED_PROXIES` every client is one network, so the
 20 are server-wide) and 20 registrations per user; a session started by
 pairing cannot register a passkey (403 `paired_session_cannot_register`,
 start and finish); a signature counter that does not move forward refuses the
@@ -389,13 +389,13 @@ limited per user and per IP (10, then one per 30 s) and for all callers
 together (100, then one per second), never killing the pairing; any
 signed-in user who knows a code may deny it. Lookup shows the requesting
 IP and time; the TV's session belongs to the approving user as a new
-device, admin rights included (`cuemarkdctl pair approve` warns an admin
+device, admin rights included (`mediavaultctl pair approve` warns an admin
 and asks unless `--yes`; without `--yes` and with no terminal on standard
 input it is a usage error), and a session that was itself
-started by pairing cannot approve (403 `paired_session_cannot_approve`). cuemarkdctl's passkey
+started by pairing cannot approve (403 `paired_session_cannot_approve`). mediavaultctl's passkey
 is `passkeytest` with its key in `<profile>.passkey.json` (0600): a test
 client's authenticator; profile names match `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`
-and may not end in `.passkey` (any case). Everything cuemarkdctl prints
+and may not end in `.passkey` (any case). Everything mediavaultctl prints
 passes a filter that drops control characters, line separators and bidi
 controls. Not proven here: a real mailbox, passkeys from an
 Apple device, pairing on a real TV.
@@ -418,14 +418,14 @@ each with a test:
 - A vanished file is marked missing and deleted only by a later scan that
   still cannot find it; a scan nobody asked for (trigger `watch` or
   `schedule`) deletes it only once it has been missing for
-  `CUEMARKD_SCAN_MISSING_GRACE` (24h; reported `missing_grace` until then),
+  `MEDIAVAULT_VIDEO_SCAN_MISSING_GRACE` (24h; reported `missing_grace` until then),
   while manual and forced scans delete on the second scan as before. A
   folder that cannot be opened, or a directory that was not fully read,
   never causes a deletion.
 - A folder that held files and now holds no video is `folder_unavailable`:
   nothing in it changes. If 90% or more of 20+ files vanish at once they are
   `mass_missing`: marked missing, never deleted. A forced scan
-  (`{"force": true}`, `cuemarkdctl admin scan start --force`) lifts these two
+  (`{"force": true}`, `mediavaultctl admin scan start --force`) lifts these two
   brakes, never the others.
 - A file that fails its probe never costs an existing item its identity or
   users' state; only items this scan created are dropped.
@@ -444,7 +444,7 @@ deletions wait for the missing grace (see Scanning), and the scan's end
 reaches the event stream as `library.changed`. `auto` is inotify through
 `syscall` on Linux (one instance per library; watches added on directory
 handles opened through `os.Root`, as `/proc/self/fd/N`; directory links not
-followed) plus a slow poll (10 x `CUEMARKD_WATCH_POLL_INTERVAL`) as the net
+followed) plus a slow poll (10 x `MEDIAVAULT_VIDEO_WATCH_POLL_INTERVAL`) as the net
 for NFS servers changed by other clients. A watch descriptor names a
 directory, not a path: each has one current path and a parent watch; a walk
 meeting a watched directory under a new path moves it and its subtree there
@@ -461,17 +461,17 @@ watched (a queue over 4096 rebuilds as after an overflow). An overflow drops the
 watches and rebuilds them in the background (counts as a change); one
 during a rebuild or within 30 s of it backs off (2 s doubling to 5 min,
 polled meanwhile). A library inotify cannot fully cover
-(`CUEMARKD_WATCH_MAX_DIRS`, kernel limits, no `/proc`), every library under
+(`MEDIAVAULT_VIDEO_WATCH_MAX_DIRS`, kernel limits, no `/proc`), every library under
 `poll`, and everything off Linux is polled at the poll interval by hashing
 each directory's entries (name, type, size, mtime; lstat only). At most two
 libraries build their watches at once. A change marks the library dirty;
-after `CUEMARKD_WATCH_QUIET` without one, or max(10 x quiet, 5 min) after
+after `MEDIAVAULT_VIDEO_WATCH_QUIET` without one, or max(10 x quiet, 5 min) after
 the first change not covered, one scan starts; changes during it start
 another; refused because another scan runs, it retries after the quiet
 period; building a watch counts an mtime newer than the last scan as a
 change, dated at a stable per-library offset within min(10 x quiet, 5 min)
 so a restart does not start every changed library's scan at once.
-`CUEMARKD_SCAN_INTERVAL` (24h, 0 off) gives each library a stable slot in
+`MEDIAVAULT_VIDEO_SCAN_INTERVAL` (24h, 0 off) gives each library a stable slot in
 the period, skipped when a done, queued or running scan (read from `scans`)
 started within the period less min(period/10, 1 h) (a scan time after the
 slot is a clock error and does not count) or while a scan of it runs; a
@@ -513,7 +513,7 @@ with the token in the path (HLS relative URIs drop queries): expiry plus an
 HMAC-SHA256 over the session id and expiry, signed once at creation with
 expiry created_at + 24 h (the session's cap), never refreshed. They are
 paths: a client behind a path prefix appends them to its own base URL. The
-key is `CUEMARKD_URL_SIGNING_KEY_FILE` or one generated into
+key is `MEDIAVAULT_URL_SIGNING_KEY_FILE` or one generated into
 `<data dir>/url-signing.key`. These routes are registered by hand with the
 route class `Signed`: no Authorization header is read, and every failure to
 resolve a URL (bad signature, expired, ended or revoked session) is the same
@@ -534,7 +534,7 @@ and ends the response once it has ended.
 (`playback`, `download*.go`, table `downloads`) authorises one device to
 fetch one file as HLS through `/api/v1/dl/{id}/{token}/<resource>`, a
 second `Signed` route with the play route's resources minus `file`. The
-token is an HMAC over the id only (domain `cuemarkd-download-v1`, 43
+token is an HMAC over the id only (domain `mediavault-video-download-v1`, 43
 characters), so the URL survives renewal; the grant's plan stores its
 segment plan and job ids, so every playlist and URI stays the same for its
 life. It is resolved to a `playback.Session` with `download` set and served
@@ -573,10 +573,10 @@ encoded job's init request starts a real run, never a one-frame one
 (libx265 gives a lone frame a garbage decoding time); CRF, preset and
 range are copied from the worker's health into the plan. Such a grant is `ready` once its plan is
 stored, and a segment request is held (the worker answers busy while it
-encodes) until encoded. Encodes take `CUEMARKD_MEDIA_DOWNLOAD_MAX_ENCODES`
+encodes) until encoded. Encodes take `MEDIAVAULT_MEDIA_DOWNLOAD_MAX_ENCODES`
 slots, a pool apart from both transcode pools with a first-come line and
 30 s turns, run at nice 10, and fill an optional encode-ahead cache
-(`CUEMARKD_MEDIA_DOWNLOAD_CACHE_BYTES`; 0 = the 5-segment lookahead):
+(`MEDIAVAULT_MEDIA_DOWNLOAD_CACHE_BYTES`; 0 = the 5-segment lookahead):
 past the lookahead of the newest request a job encodes only while its
 share and the cache have room for its next segment (its largest so far
 plus a quarter, at most the per-segment bound), so nothing is encoded to
@@ -595,7 +595,7 @@ an `If-Range` naming it. The size bound is `worker.EncodedMaxBytes`
 (maxrate x duration plus a VBV buffer per segment, 3% and box overhead);
 the estimate (source rate x pixel ratio^0.75, x 0.6 for codecs older than
 HEVC, held between 0.6 x the peak and the peak) never exceeds it.
-`encoded_segments` is cuemarkd's memory of served segments plus the
+`encoded_segments` is MediaVault's memory of served segments plus the
 worker's job status (only live grants, forgotten when one ends, least
 recently changed dropped when full); a verdict on `v0` fails the grant
 `encode_failed` while the worker offers an encoder; a create refused by
@@ -637,7 +637,7 @@ write transaction, and stores them by file size and mtime
 without a current index is indexed on demand: one worker call per file
 (interactive priority) under the service's lifetime, shared by every
 request that needs it; a request waits up to 10 s and is then told
-`preparing` (cuemarkdctl retries, bounded), and the index completes in the
+`preparing` (mediavaultctl retries, bounded), and the index completes in the
 background. The index also records the bytes of each keyframe interval
 (`gop_bytes`, migration 0004), from which the copy variant's BANDWIDTH is
 the busiest planned segment's rate plus 3% for fMP4 boxes (segments under
@@ -646,7 +646,7 @@ them (stored before, `gop_bytes` NULL) gives the old 1.5x-average estimate,
 is rebuilt in the background when its master playlist is served, and is
 rebuilt by the next scan of its library (after the probe step, the same
 worker calls). An index measured without them stores an empty value, so
-nothing rebuilds it again. No lock is held across a worker call. cuemarkd cuts at the
+nothing rebuilds it again. No lock is held across a worker call. MediaVault cuts at the
 first keyframe at least 6 s after the previous cut and serves the
 playlists itself; audio renditions use the video's cut times. The
 multivariant playlist has one audio group (one NAME per track, one
@@ -670,13 +670,13 @@ decision converts up front an audio rendition starting more than 0.5 s
 after the video or ending more than 0.5 s before it; the switch above
 remains for probes stored without these fields. A gap in the middle of a
 copied audio stream is not detected at all. Each
-(session, rendition) has a worker job id minted by cuemarkd. The worker
+(session, rendition) has a worker job id minted by MediaVault. The worker
 runs one ffmpeg per job, lazily, from the requested segment on, restarting
 it at a far seek, keeping a bounded window of segments, and drops a job
 after 60 s idle or when its ffmpeg fails. A dropped job stays registered
 (counting against the job cap) until its ffmpeg is reaped and its scratch
 directory deleted; a request for it meanwhile waits, so `job_not_found`
-always means its files are gone. On `job_not_found` cuemarkd
+always means its files are gone. On `job_not_found` MediaVault
 re-creates the job once and retries; a rendition the worker then refuses as
 broken is remembered for 30 s so a player does not start
 an ffmpeg per segment request. Times are presentation times with the file's
@@ -727,7 +727,7 @@ VBV bound on the shortest planned segment, at most 6 s and at least 1 s
 (peak plus buffer over it: 6.33 Mb/s for the 4 Mb/s rung over 6 s) plus
 the largest audio rate, AVERAGE-BANDWIDTH the target
 plus it. The worker (`args_transcode.go` says how) encodes with libx264 at
-`CUEMARKD_MEDIA_X264_PRESET` with no keyframe of its own: the only ones
+`MEDIAVAULT_MEDIA_X264_PRESET` with no keyframe of its own: the only ones
 are IDR frames forced at the planned starts, so runs started anywhere
 splice and write identical init segments; it deinterlaces (bwdif, one
 frame out per frame in) then rotates in its own filter graph, writes no
@@ -740,13 +740,13 @@ the job's own) and else waits 2 s and answers busy; the init is kept for
 the job's life. A transcode job's lookahead is 5
 segments: a run that has filled it is stopped (not paused) and restarted
 when the player comes near, its output polled at 5 Hz, so a minute after
-the last request no ffmpeg runs. At most `CUEMARKD_MEDIA_MAX_TRANSCODES`
+the last request no ffmpeg runs. At most `MEDIAVAULT_MEDIA_MAX_TRANSCODES`
 transcoding runs exist at once; a run takes a free slot, its job's
 previous run's, or that of an idle run of another variant of the same
 play session (a player switching variants is not refused because of its
 own earlier variant; a slot taken from a run is free again only once that
 run is reaped); otherwise the worker answers busy, a retryable 503
-`worker_unavailable` that is never remembered (cuemarkdctl retries it,
+`worker_unavailable` that is never remembered (mediavaultctl retries it,
 bounded). The worker's start-up check requires libx264 and the filters it
 uses, and reads its decoders once into a fixed table: a job for a codec
 it cannot decode is `CodeUnsupported` at create.
@@ -758,7 +758,7 @@ macOS), fixed per play session (`VideoPlan.Encoder`, `encoder` in the
 API; a transcode plan stored without one is software). Encoders write
 different parameter sets, so a rendition must never change encoder while
 a player may hold its init, and jobs are re-created all the time. At
-session create, and only for a transcode, cuemarkd reads the worker's
+session create, and only for a transcode, MediaVault reads the worker's
 health (`video.hw_encoder`, `video.hw_slots`, the GPU pool's size; a
 worker that sends only the older `video.nvenc` fields reads as nvenc,
 and the worker still fills them when its encoder is NVENC, so either
@@ -780,25 +780,25 @@ or segment; not busy, not unavailable) it is remembered 30 s like any
 rendition, every new transcode is software for 30 s and that file's for
 10 minutes (bounded, in memory), and a health answer read before the
 failure is not cached over it; the client starts a new session, which is
-software. cuemarkdctl `play` and `check playback` do that once, by
+software. mediavaultctl `play` and `check playback` do that once, by
 themselves, and say so: for a hardware session they fetch the first
 variant's init before anything else.
 The worker (`gpu.go`, `args_hw.go`) settles on one hardware encoder for
-its life. `CUEMARKD_MEDIA_HWACCEL=auto` (the default) tries the backends
+its life. `MEDIAVAULT_MEDIA_HWACCEL=auto` (the default) tries the backends
 its ffmpeg and OS have, in order (NVENC; VA-API on Linux, low-power
 entry point first, the one Arc and recent Intel iGPUs have, then the
 full one, the one AMD has; VideoToolbox on macOS), and offers the first
 whose start-up encode, using exactly the job encoder options, succeeds;
 `nvidia`, `vaapi` and `videotoolbox` name one and make a failed check a
 start-up error, and `none` never looks. VA-API uses
-`CUEMARKD_MEDIA_VAAPI_DEVICE` (a `/dev/dri/renderD<N>` path) or the
+`MEDIAVAULT_MEDIA_VAAPI_DEVICE` (a `/dev/dri/renderD<N>` path) or the
 first render node. A failed hardware run re-runs the check (at most
 every 30 s); while it fails, health says no hardware encoder and
 hardware creates are `CodeUnsupported`, and health requests re-check at
 most every 60 s (each trigger keeping its own gap, never two checks at
 once); on a host where it has never passed that gap doubles up to 1 h and
 the failures log at debug. A failed `-hwaccels` listing costs only the GPU
-decode path. Hardware runs take one of `CUEMARKD_MEDIA_MAX_GPU_TRANSCODES`
+decode path. Hardware runs take one of `MEDIAVAULT_MEDIA_MAX_GPU_TRANSCODES`
 slots, a pool separate from the software one: no run takes or stops a run
 from the other pool. A run decodes on the GPU (NVDEC then `scale_cuda`,
 VA-API then `scale_vaapi`) only for a fixed table of codecs and 4:2:0
@@ -821,8 +821,8 @@ Intel (iHD) and AMD (radeonsi) VA-API drivers; the chart's
 `worker.gpu.vendor` (nvidia, intel, amd) picks the device plugin
 resource and, for VA-API, the render group. Every argument list has a
 golden; `gpu_real_test.go` checks the real thing when
-`CUEMARKD_TEST_GPU` is `nvidia`, `vaapi` or `videotoolbox`
-(`CUEMARKD_TEST_NVIDIA=1` still means nvidia), and until it has passed
+`MEDIAVAULT_TEST_GPU` is `nvidia`, `vaapi` or `videotoolbox`
+(`MEDIAVAULT_TEST_NVIDIA=1` still means nvidia), and until it has passed
 on such a host each hardware path is unproven on hardware.
 
 **Subtitles.** Text subtitles (embedded subrip, ass, ssa, webvtt, mov_text;
@@ -871,8 +871,8 @@ event), a ping every 20 s. The stream outlives access-token expiry while
 the auth session is valid.
 
 **Deployment.** Two images, both distroless nonroot 65532 with no shell:
-`mediavault` (static; the one server, `cuemarkdctl` and the web app's
-build; `core/deploy/docker`) and `cuemarkd-media`
+`mediavault` (static; the one server, `mediavaultctl` and the web app's
+build; `core/deploy/docker`) and `mediavault-media`
 (the worker plus an ffmpeg built from pinned sources, checksummed or, for
 x264, checked by git commit and tree hash; x265 4.1 is built 8-bit and
 10-bit in one library, with `--disable-everything` and
@@ -902,13 +902,13 @@ read at start (`rolloutToken` restarts pods). The sign-in and watch values
 ranges; a relay with the server's
 policy on needs `networkPolicy.smtp.cidrs` holding its port (or
 `extraEgress`), and a non-empty app list makes the Ingress route
-`/.well-known/apple-app-site-association` when its path is not `/`. Backups are `cuemarkd backup`
+`/.well-known/apple-app-site-association` when its path is not `/`. Backups are `mediavault-video backup`
 (a CronJob pinned to the server's node, data claim mounted, verified copy,
 pruned by name; the server pod holds the backup claim unmounted so it binds
 at install); artwork and subtitle caches are not backed up, a scan rebuilds
 them, nor is `auth.key` (it voids only codes under 10 minutes old). A
 backup is always a SQLite file: from Postgres it is copied (`db.Copy`)
-from one `REPEATABLE READ READ ONLY` snapshot. Restore is stop, `cuemarkd
+from one `REPEATABLE READ READ ONLY` snapshot. Restore is stop, `mediavault-video
 restore --from FILE` (into an empty database of either kind, then
 migrated forward; never overwrites), start. With `database.type:
 postgres` the chart mounts the URL Secret into the server and the backup

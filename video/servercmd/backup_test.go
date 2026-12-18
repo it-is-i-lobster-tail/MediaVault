@@ -19,10 +19,10 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 )
 
-// helperEnv makes the test binary act as cuemarkd: TestMain runs the
+// helperEnv makes the test binary act as MediaVault: TestMain runs the
 // command line after "--" and exits, so a test can run the real
 // subcommand in a process of its own.
-const helperEnv = "CUEMARKD_TEST_AS_CUEMARKD"
+const helperEnv = "MEDIAVAULT_TEST_AS_VIDEO"
 
 func TestMain(m *testing.M) {
 	if os.Getenv(helperEnv) == "1" {
@@ -38,9 +38,9 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// cuemarkdProcess runs `cuemarkd args...` as a separate process with env
+// videoProcess runs `mediavault-video args...` as a separate process with env
 // as its whole environment.
-func cuemarkdProcess(ctx context.Context, env []string, args ...string) (stdout, stderr string, code int, err error) {
+func videoProcess(ctx context.Context, env []string, args ...string) (stdout, stderr string, code int, err error) {
 	cmd := exec.CommandContext(ctx, os.Args[0], append([]string{"-test.run=^$", "--"}, args...)...)
 	cmd.Env = append([]string{helperEnv + "=1"}, env...)
 	var o, e bytes.Buffer
@@ -70,10 +70,10 @@ func addPair(ctx context.Context, d *sql.DB) error {
 	})
 }
 
-var backupOut = regexp.MustCompile(`^backup: (/\S+/cuemarkd-[0-9]{8}T[0-9]{6}Z\.db) \(\d+ bytes, schema version (\d+), integrity ok\); url-signing key copied to \S+; pruned (\d+)\n$`)
+var backupOut = regexp.MustCompile(`^backup: (/\S+/mediavault-[0-9]{8}T[0-9]{6}Z\.db) \(\d+ bytes, schema version (\d+), integrity ok\); url-signing key copied to \S+; pruned (\d+)\n$`)
 
 // TestBackupProcessBesideServer is the deployment's case: the server's
-// connection pool keeps writing in this process while `cuemarkd backup`
+// connection pool keeps writing in this process while `mediavault-video backup`
 // runs in another process on the same data directory (the CronJob's pod
 // beside the server's). Each backup must be a verified, consistent
 // snapshot, the writers must not fail, and retention must hold.
@@ -83,8 +83,8 @@ func TestBackupProcessBesideServer(t *testing.T) {
 	}
 	ctx := context.Background()
 	data, out := t.TempDir(), t.TempDir()
-	// The server's own open, as `cuemarkd serve` does it (WAL mode).
-	d, err := db.Open(ctx, filepath.Join(data, "cuemarkd.db"))
+	// The server's own open, as `mediavault-video serve` does it (WAL mode).
+	d, err := db.Open(ctx, filepath.Join(data, "mediavault.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,15 +119,15 @@ func TestBackupProcessBesideServer(t *testing.T) {
 	// Settings the backup does not use, including a secret file that is not
 	// mounted in the backup's pod, must not stop it.
 	env := []string{
-		"CUEMARKD_DATA_DIR=" + data,
-		"CUEMARKD_OIDC_ISSUER=https://id.example.com",
-		"CUEMARKD_OIDC_CLIENT_SECRET_FILE=/nonexistent/secret",
-		"CUEMARKD_MEDIA_ROOTS=films=/nonexistent/films",
+		"MEDIAVAULT_DATA_DIR=" + data,
+		"MEDIAVAULT_OIDC_ISSUER=https://id.example.com",
+		"MEDIAVAULT_OIDC_CLIENT_SECRET_FILE=/nonexistent/secret",
+		"MEDIAVAULT_MEDIA_ROOTS=films=/nonexistent/films",
 	}
 	var backups []string
 	for i := range 4 {
 		before := commits.Load()
-		stdout, stderr, code, err := cuemarkdProcess(ctx, env, "backup", "--out", out, "--keep", "3")
+		stdout, stderr, code, err := videoProcess(ctx, env, "backup", "--out", out, "--keep", "3")
 		if err != nil || code != 0 {
 			stop.Store(true)
 			wg.Wait()
@@ -210,12 +210,12 @@ func TestBackupCommandErrors(t *testing.T) {
 		code int
 		want string
 	}{
-		{"no out", map[string]string{"CUEMARKD_DATA_DIR": data}, []string{"backup"}, 2, "cuemarkd: backup: --out is required"},
-		{"bad keep", map[string]string{"CUEMARKD_DATA_DIR": data}, []string{"backup", "--out", out, "--keep", "0"}, 2, "cuemarkd: backup: --keep 0: want 1 or more"},
-		{"extra arg", map[string]string{"CUEMARKD_DATA_DIR": data}, []string{"backup", "--out", out, "x"}, 2, "cuemarkd: backup takes no arguments"},
-		{"no data dir", map[string]string{}, []string{"backup", "--out", out}, 2, "cuemarkd: CUEMARKD_DATA_DIR: required"},
-		{"relative data dir", map[string]string{"CUEMARKD_DATA_DIR": "data"}, []string{"backup", "--out", out}, 2, `cuemarkd: CUEMARKD_DATA_DIR: "data" is not an absolute path`},
-		{"no database", map[string]string{"CUEMARKD_DATA_DIR": data}, []string{"backup", "--out", out}, 1, "cuemarkd: backup: no database at " + filepath.Join(data, "cuemarkd.db")},
+		{"no out", map[string]string{"MEDIAVAULT_DATA_DIR": data}, []string{"backup"}, 2, "mediavault-video: backup: --out is required"},
+		{"bad keep", map[string]string{"MEDIAVAULT_DATA_DIR": data}, []string{"backup", "--out", out, "--keep", "0"}, 2, "mediavault-video: backup: --keep 0: want 1 or more"},
+		{"extra arg", map[string]string{"MEDIAVAULT_DATA_DIR": data}, []string{"backup", "--out", out, "x"}, 2, "mediavault-video: backup takes no arguments"},
+		{"no data dir", map[string]string{}, []string{"backup", "--out", out}, 2, "mediavault-video: MEDIAVAULT_DATA_DIR: required"},
+		{"relative data dir", map[string]string{"MEDIAVAULT_DATA_DIR": "data"}, []string{"backup", "--out", out}, 2, `mediavault-video: MEDIAVAULT_DATA_DIR: "data" is not an absolute path`},
+		{"no database", map[string]string{"MEDIAVAULT_DATA_DIR": data}, []string{"backup", "--out", out}, 1, "mediavault-video: backup: no database at " + filepath.Join(data, "mediavault.db")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			stdout, stderr, code := runCmd(tc.env, tc.args...)
@@ -238,7 +238,7 @@ func TestBackupCommandErrors(t *testing.T) {
 func TestBackupKeyOutsideDataDir(t *testing.T) {
 	ctx := context.Background()
 	data, out, secrets := t.TempDir(), t.TempDir(), t.TempDir()
-	d, err := db.Open(ctx, filepath.Join(data, "cuemarkd.db"))
+	d, err := db.Open(ctx, filepath.Join(data, "mediavault.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +252,7 @@ func TestBackupKeyOutsideDataDir(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(data, "url-signing.key"), bytes.Repeat([]byte("g"), 32), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	stdout, stderr, code := runCmd(map[string]string{"CUEMARKD_DATA_DIR": data, "CUEMARKD_URL_SIGNING_KEY_FILE": keyPath}, "backup", "--out", out)
+	stdout, stderr, code := runCmd(map[string]string{"MEDIAVAULT_DATA_DIR": data, "MEDIAVAULT_URL_SIGNING_KEY_FILE": keyPath}, "backup", "--out", out)
 	if code != 0 || !strings.Contains(stdout, "url-signing key is configured outside the data directory, not copied") {
 		t.Fatalf("exit %d stdout %q stderr %q", code, stdout, stderr)
 	}
@@ -272,7 +272,7 @@ func TestBackupKeyOutsideDataDir(t *testing.T) {
 func TestServeRefusesNewerSchema(t *testing.T) {
 	ctx := context.Background()
 	data := t.TempDir()
-	path := filepath.Join(data, "cuemarkd.db")
+	path := filepath.Join(data, "mediavault.db")
 	d, err := db.Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
@@ -287,20 +287,20 @@ func TestServeRefusesNewerSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, stderr, code := runCmd(map[string]string{
-		"CUEMARKD_DATA_DIR":   data,
-		"CUEMARKD_LISTEN":     "127.0.0.1:0",
-		"CUEMARKD_LOG_FORMAT": "text",
+		"MEDIAVAULT_DATA_DIR":   data,
+		"MEDIAVAULT_LISTEN":     "127.0.0.1:0",
+		"MEDIAVAULT_LOG_FORMAT": "text",
 	}, "serve")
 	if code != 1 {
 		t.Fatalf("exit %d, want 1; stderr:\n%s", code, stderr)
 	}
 	lines := strings.Split(strings.TrimSpace(stderr), "\n")
 	last := lines[len(lines)-1]
-	want := fmt.Sprintf("cuemarkd: open database: db: database is at schema version %d but this binary knows only %d; refusing to run an older binary", newer, db.HeadVersion())
+	want := fmt.Sprintf("mediavault-video: open database: db: database is at schema version %d but this binary knows only %d; refusing to run an older binary", newer, db.HeadVersion())
 	if !strings.HasPrefix(last, want) {
 		t.Errorf("last line %q\nwant prefix %q", last, want)
 	}
-	if strings.Contains(stderr, "cuemarkd listening") {
+	if strings.Contains(stderr, "mediavault-video listening") {
 		t.Error("the server listened")
 	}
 	after, err := os.ReadFile(path)
@@ -321,7 +321,7 @@ func TestLoadBackupConfigKeyPlace(t *testing.T) {
 		{"relative/key", ""},
 	} {
 		c, err := loadBackupConfig(func(k string) string {
-			return map[string]string{"CUEMARKD_DATA_DIR": "/data", "CUEMARKD_URL_SIGNING_KEY_FILE": tc.keyFile}[k]
+			return map[string]string{"MEDIAVAULT_DATA_DIR": "/data", "MEDIAVAULT_URL_SIGNING_KEY_FILE": tc.keyFile}[k]
 		})
 		if err != nil || c.KeyFile != tc.want {
 			t.Errorf("key file %q: copied as %q, %v; want %q", tc.keyFile, c.KeyFile, err, tc.want)

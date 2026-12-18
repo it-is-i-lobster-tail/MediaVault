@@ -117,7 +117,7 @@ type pageOf[T any] struct {
 	NextCursor *string `json:"next_cursor"`
 }
 
-// listAll runs `cuemarkdctl --json ARGS... --all` for a list command.
+// listAll runs `mediavaultctl --json ARGS... --all` for a list command.
 func listAll[T any](st *stack, profile string, args ...string) []T {
 	st.t.Helper()
 	var p pageOf[T]

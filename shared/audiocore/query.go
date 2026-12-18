@@ -46,8 +46,8 @@ func StrictQuery(raw string, allowed ...string) (url.Values, error) {
 func Fold(s string) string { return strings.ToLower(s) }
 
 func init() {
-	// neptone_fold(text) exposes Fold to SQL (SQLite's lower() is ASCII-only).
-	sqlite.MustRegisterDeterministicScalarFunction("neptone_fold", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+	// mediavault_fold(text) exposes Fold to SQL (SQLite's lower() is ASCII-only).
+	sqlite.MustRegisterDeterministicScalarFunction("mediavault_fold", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
 		switch v := args[0].(type) {
 		case string:
 			return Fold(v), nil
@@ -56,7 +56,7 @@ func init() {
 		case nil:
 			return nil, nil
 		}
-		return nil, errors.New("neptone_fold: text expected")
+		return nil, errors.New("mediavault_fold: text expected")
 	})
 }
 

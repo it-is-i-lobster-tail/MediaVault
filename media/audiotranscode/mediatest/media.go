@@ -17,23 +17,23 @@ import (
 )
 
 // Tools locates the ffmpeg and ffprobe under test (the server runs them):
-// NEPTONE_FFMPEG and NEPTONE_FFPROBE, else PATH. In the Linux toolbox those
+// MEDIAVAULT_TEST_AUDIO_FFMPEG and MEDIAVAULT_TEST_AUDIO_FFPROBE, else PATH. In the Linux toolbox those
 // name the production static build. When a tool or a component the server
 // needs is missing the test is skipped loudly, or fails when
-// NEPTONE_REQUIRE_FFMPEG=1 (set in the Linux reference run).
+// MEDIAVAULT_TEST_REQUIRE_FFMPEG=1 (set in the Linux reference run).
 func Tools(t testing.TB) (ffmpeg, ffprobe string) {
 	t.Helper()
-	ffmpeg, ffprobe = find(t, "NEPTONE_FFMPEG", "ffmpeg"), find(t, "NEPTONE_FFPROBE", "ffprobe")
+	ffmpeg, ffprobe = find(t, "MEDIAVAULT_TEST_AUDIO_FFMPEG", "ffmpeg"), find(t, "MEDIAVAULT_TEST_AUDIO_FFPROBE", "ffprobe")
 	need(t, ffmpeg, []string{"libopus", " aac ", " flac "}, []string{" mp4 ", " ogg ", " flac ", " caf "})
 	return ffmpeg, ffprobe
 }
 
 // Lab locates the ffmpeg and ffprobe that synthesize and analyse test media
-// (NEPTONE_LAB_FFMPEG and NEPTONE_LAB_FFPROBE, else PATH). They need source
+// (MEDIAVAULT_TEST_AUDIO_LAB_FFMPEG and MEDIAVAULT_TEST_AUDIO_LAB_FFPROBE, else PATH). They need source
 // encoders the production build leaves out (MP3, Vorbis, ALAC, 24-bit PCM).
 func Lab(t testing.TB) (ffmpeg, ffprobe string) {
 	t.Helper()
-	ffmpeg, ffprobe = find(t, "NEPTONE_LAB_FFMPEG", "ffmpeg"), find(t, "NEPTONE_LAB_FFPROBE", "ffprobe")
+	ffmpeg, ffprobe = find(t, "MEDIAVAULT_TEST_AUDIO_LAB_FFMPEG", "ffmpeg"), find(t, "MEDIAVAULT_TEST_AUDIO_LAB_FFPROBE", "ffprobe")
 	need(t, ffmpeg, []string{"libopus", " aac ", " flac ", "libmp3lame", " alac ", "libvorbis", "pcm_s24le"},
 		[]string{" mp4 ", " ipod ", " ogg ", " flac ", " wav ", " mp3 "})
 	return ffmpeg, ffprobe
@@ -42,7 +42,7 @@ func Lab(t testing.TB) (ffmpeg, ffprobe string) {
 func missing(t testing.TB, format string, args ...any) {
 	t.Helper()
 	msg := "SKIPPING REAL-FFMPEG TEST: " + fmt.Sprintf(format, args...)
-	if os.Getenv("NEPTONE_REQUIRE_FFMPEG") == "1" {
+	if os.Getenv("MEDIAVAULT_TEST_REQUIRE_FFMPEG") == "1" {
 		t.Fatal(msg)
 	}
 	t.Skip(msg)
@@ -128,7 +128,7 @@ func Synth(t testing.TB, ffmpeg, dir string, s Spec) string {
 	if s.Chapters || s.Tags {
 		meta := filepath.Join(dir, s.Name+".meta")
 		var b strings.Builder
-		b.WriteString(";FFMETADATA1\ntitle=Synth " + s.Name + "\nartist=Neptone Test\nREPLAYGAIN_TRACK_GAIN=-6.50 dB\n")
+		b.WriteString(";FFMETADATA1\ntitle=Synth " + s.Name + "\nartist=MediaVault Test\nREPLAYGAIN_TRACK_GAIN=-6.50 dB\n")
 		for i, c := range Chapters {
 			if !s.Chapters {
 				break
@@ -282,7 +282,7 @@ func (p Probe) Tag(name string) string {
 	return ""
 }
 
-// decoded returns path itself, or, when NEPTONE_FFMPEG names the build under
+// decoded returns path itself, or, when MEDIAVAULT_TEST_AUDIO_FFMPEG names the build under
 // test, a FLAC of path's first audio stream decoded by that build. Analysis
 // then uses the production demuxers and decoders (honouring edit lists the
 // way they write them) while the lab ffmpeg only reads lossless FLAC: an
@@ -290,7 +290,7 @@ func (p Probe) Tag(name string) string {
 // fragmented MP4.
 func decoded(t testing.TB, path string) string {
 	t.Helper()
-	bin := os.Getenv("NEPTONE_FFMPEG")
+	bin := os.Getenv("MEDIAVAULT_TEST_AUDIO_FFMPEG")
 	if bin == "" {
 		return path
 	}

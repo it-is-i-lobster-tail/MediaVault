@@ -22,7 +22,7 @@ import (
 
 // Real-encoder tests. They need ffmpeg/ffprobe with libopus, aac, flac and
 // (for synthesizing sources) libmp3lame, alac and libvorbis. Without them
-// they skip loudly; NEPTONE_REQUIRE_FFMPEG=1 turns the skip into a failure.
+// they skip loudly; MEDIAVAULT_TEST_REQUIRE_FFMPEG=1 turns the skip into a failure.
 
 type realSource struct {
 	spec  mediatest.Spec

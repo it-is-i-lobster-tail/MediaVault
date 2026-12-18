@@ -38,7 +38,7 @@ func x6SignedWithKey(t *testing.T) *signinFake {
 
 func TestX6PasskeyStateFilePermsAndNoLeftovers(t *testing.T) {
 	s := x6SignedWithKey(t)
-	dir := filepath.Join(s.cfg, "cuemarkdctl")
+	dir := filepath.Join(s.cfg, "mediavaultctl")
 	for i := range 3 {
 		if r := s.runIn("", "login", "--passkey"); r.code != 0 {
 			t.Fatalf("sign-in %d: %s", i, r.stderr)
@@ -73,7 +73,7 @@ func TestX6PasskeyStateFilePermsAndNoLeftovers(t *testing.T) {
 
 func TestX6PasskeyCorruptStateFile(t *testing.T) {
 	s := x6SignedWithKey(t)
-	kp := filepath.Join(s.cfg, "cuemarkdctl", "default.passkey.json")
+	kp := filepath.Join(s.cfg, "mediavaultctl", "default.passkey.json")
 	good, err := os.ReadFile(kp)
 	if err != nil {
 		t.Fatal(err)
@@ -118,7 +118,7 @@ func TestX6PasskeyCorruptStateFile(t *testing.T) {
 // or if it is, the error names the file so it can be removed.
 func TestX6PasskeyRegisterOverCorruptFileSaysWhere(t *testing.T) {
 	s := x6SignedWithKey(t)
-	kp := filepath.Join(s.cfg, "cuemarkdctl", "default.passkey.json")
+	kp := filepath.Join(s.cfg, "mediavaultctl", "default.passkey.json")
 	if err := os.WriteFile(kp, []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestX6ProfilesAreIsolated(t *testing.T) {
 		t.Fatal(r.stderr)
 	}
 	// Logging the other profile out leaves the first one's tokens and key.
-	if _, err := os.Stat(filepath.Join(s.cfg, "cuemarkdctl", "default.passkey.json")); err != nil {
+	if _, err := os.Stat(filepath.Join(s.cfg, "mediavaultctl", "default.passkey.json")); err != nil {
 		t.Errorf("default's key: %v", err)
 	}
 	if p := s.readProfile(); p.RefreshToken == "" {
@@ -158,7 +158,7 @@ func TestX6ProfilesAreIsolated(t *testing.T) {
 // profile "a"'s passkey file.
 func TestX6ProfileNamesCannotCollideWithKeyFiles(t *testing.T) {
 	s := x6SignedWithKey(t)
-	dir := filepath.Join(s.cfg, "cuemarkdctl")
+	dir := filepath.Join(s.cfg, "mediavaultctl")
 	keyBefore, err := os.ReadFile(filepath.Join(dir, "default.passkey.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -216,7 +216,7 @@ func TestX6NoSecretsInAnyOutput(t *testing.T) {
 		}
 	}
 	// The key file's private key is never printed by a listing either.
-	kb, _ := os.ReadFile(filepath.Join(s.cfg, "cuemarkdctl", "default.passkey.json"))
+	kb, _ := os.ReadFile(filepath.Join(s.cfg, "mediavaultctl", "default.passkey.json"))
 	for _, r := range all {
 		for _, line := range strings.Fields(string(kb)) {
 			if len(line) > 40 && strings.Contains(r.stdout+r.stderr, strings.Trim(line, `",`)) {
@@ -266,12 +266,12 @@ func TestX6ServerTextIsFilteredInOutput(t *testing.T) {
 // leave no profile, no half-written one and no temporary file.
 func TestX6PairStartInterruptedLeavesNoProfile(t *testing.T) {
 	s := newSigninFake(t)
-	dir := filepath.Join(s.cfg, "cuemarkdctl")
+	dir := filepath.Join(s.cfg, "mediavaultctl")
 	ctx, cancel := context.WithCancel(context.Background())
 	var out, errb strings.Builder
 	env := Env{Stdout: &out, Stderr: &errb, Stdin: strings.NewReader(""), ConfigDir: s.cfg,
 		Getenv: func(k string) string {
-			if k == "CUEMARKDCTL_SERVER" {
+			if k == "MEDIAVAULT_CTL_SERVER" {
 				return s.base()
 			}
 			return ""
@@ -337,7 +337,7 @@ func TestX6PairStartDeniedExpiredAndTimeoutLeaveNoProfile(t *testing.T) {
 		if r.code == 0 {
 			t.Errorf("%s: exit 0", st)
 		}
-		if _, err := os.Stat(filepath.Join(s.cfg, "cuemarkdctl", "default.json")); err == nil {
+		if _, err := os.Stat(filepath.Join(s.cfg, "mediavaultctl", "default.json")); err == nil {
 			t.Errorf("%s: a profile was written", st)
 		}
 		noSecrets(t, r)

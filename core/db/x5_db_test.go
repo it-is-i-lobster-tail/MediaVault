@@ -31,7 +31,7 @@ func x5Panics(fn func()) (v any) {
 // A panic inside fn must release the gate and roll the transaction back,
 // so the next writer is neither blocked nor refused.
 func TestX5PanicInTxFile(t *testing.T) {
-	d, err := Open(context.Background(), filepath.Join(t.TempDir(), "cuemarkd.db"))
+	d, err := Open(context.Background(), filepath.Join(t.TempDir(), "mediavault.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -299,7 +299,7 @@ func TestX5HistoryTampering(t *testing.T) {
 		{"renumbered", `UPDATE schema_migrations SET version = HEADV + 1 WHERE version = 1`, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "cuemarkd.db")
+			path := filepath.Join(t.TempDir(), "mediavault.db")
 			d, err := Open(ctx, path)
 			if err != nil {
 				t.Fatal(err)
@@ -327,7 +327,7 @@ func TestX5HistoryTampering(t *testing.T) {
 
 func TestX5ConcurrentOpenFresh(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "cuemarkd.db")
+	path := filepath.Join(t.TempDir(), "mediavault.db")
 	var wg sync.WaitGroup
 	errs := make(chan error, 8)
 	dbs := make(chan *sql.DB, 8)
@@ -382,7 +382,7 @@ func TestX5ConcurrentOpenTwoProcesses(t *testing.T) {
 		t.Skip("-short")
 	}
 	dir := t.TempDir()
-	path := filepath.Join(dir, "cuemarkd.db")
+	path := filepath.Join(dir, "mediavault.db")
 	start := filepath.Join(dir, "go")
 	var cmds []*exec.Cmd
 	var outs []*strings.Builder
@@ -469,7 +469,7 @@ func TestX5OpenExistingNeverCreatesOrMigrates(t *testing.T) {
 func TestX5ReadOnlyLeavesNoSidecars(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
-	path := filepath.Join(dir, "cuemarkd.db")
+	path := filepath.Join(dir, "mediavault.db")
 	d, err := Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
@@ -546,7 +546,7 @@ func TestX5PathsWithURICharacters(t *testing.T) {
 			if err := os.Mkdir(dir, 0o700); err != nil {
 				t.Fatal(err)
 			}
-			path := filepath.Join(dir, "cuemarkd.db")
+			path := filepath.Join(dir, "mediavault.db")
 			d, err := Open(ctx, path)
 			if err != nil {
 				t.Fatalf("Open: %v", err)

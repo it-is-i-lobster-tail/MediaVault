@@ -2,7 +2,7 @@
 
 Status: Stages A and B are built: grants, `highest`, options and
 estimates, the signed `/dl/` route, revocation, offline progress `at`,
-`may_download`, `cuemarkdctl download` (Stage A), and the encoded levels
+`may_download`, `mediavaultctl download` (Stage A), and the encoded levels
 `high`, `medium` and `low` as software HEVC (libx265) with their own
 worker pool and encode-ahead cache (Stage B). Hardware HEVC is not built.
 Where the build differs from the plan below is listed under "Stage A as
@@ -47,7 +47,7 @@ a device deletes it and its grants (`ON DELETE CASCADE` on `device_id`).
 **Token: an HMAC over the download id only.** Apple's downloader resumes by
 URL, so the URL may never change while the grant lives, and renewal moves
 the expiry; the expiry therefore cannot be inside the token as it is for
-play URLs. `token = base64url(HMAC-SHA256(key, "cuemarkd-download-v1\x00" ||
+play URLs. `token = base64url(HMAC-SHA256(key, "mediavault-video-download-v1\x00" ||
 download_id))` (43 characters), with the existing URL signing key. The
 domain-separation prefix keeps a download token from ever verifying as a
 play token or the reverse. Verification: HMAC first in constant time (no
@@ -82,8 +82,8 @@ request), `file_changed` (the grant stores the file's size and mtime at
 creation; a scan that sees them change, or a signed request that finds them
 different, revokes), `file_removed` (file or item deleted by a scan),
 `downloads_disabled` (an admin sets `may_download: false`, or the server
-starts with `CUEMARKD_DOWNLOADS=false`). Removing a level from
-`CUEMARKD_DOWNLOADS_LEVELS` or turning lossy HDR off does not touch existing
+starts with `MEDIAVAULT_VIDEO_DOWNLOADS=false`). Removing a level from
+`MEDIAVAULT_VIDEO_DOWNLOADS_LEVELS` or turning lossy HDR off does not touch existing
 grants. Each revocation sends `download.changed` after the commit.
 
 **Levels.** `highest` copies the video by the play-session copy rules
@@ -106,7 +106,7 @@ source with `dynamic_range: sdr` or a client lacking the range in `hdr` are
 SDR becomes Main 8-bit. Every unavailable reason except `video_unsupported`
 is 422 `download_level_unavailable` at create, the reason in `detail`
 (the Problem schema allows no extra members; options gives the enum).
-`not_permitted` means the level is not in `CUEMARKD_DOWNLOADS_LEVELS`.
+`not_permitted` means the level is not in `MEDIAVAULT_VIDEO_DOWNLOADS_LEVELS`.
 Order of reasons when several apply: `not_permitted`, `above_source`,
 `video_unsupported`, `needs_tone_mapping`, `hdr_disabled`,
 `encoder_unavailable`.
@@ -129,7 +129,7 @@ track; `[]` = none; a key for a track that is neither is 400.
 `part_offset_ms`, `next_media_file_id` as in `PlaySession`. Without
 `media_file_id` the first part of the first version (not the resume part).
 
-**Limits and permissions.** At most `CUEMARKD_DOWNLOADS_MAX_PER_DEVICE`
+**Limits and permissions.** At most `MEDIAVAULT_VIDEO_DOWNLOADS_MAX_PER_DEVICE`
 grants per device in `preparing`/`ready` (409 `download_limit`, the
 `passkey_limit` convention; checked in the insert's transaction). Per-user
 `users.may_download` (default 1; `User`, `AdminUser`, create/update user);
@@ -139,14 +139,14 @@ options and renew (the `*_disabled` convention); list, get and delete keep
 working. Renewing a final grant is 409 `download_ended`.
 
 **Encoding, cache and priority (worker).** One worker job per (grant,
-rendition), job ids minted by cuemarkd as for play. Encoded levels use the
+rendition), job ids minted by MediaVault as for play. Encoded levels use the
 fixed 6-second segment plan of transcodes (tail under 3 s folded in), so
 `total_segments` is known at create and the playlists can be served before
 encoding. Download encodes have their own pool
-(`CUEMARKD_MEDIA_DOWNLOAD_MAX_ENCODES`), never take or stop a live playback
+(`MEDIAVAULT_MEDIA_DOWNLOAD_MAX_ENCODES`), never take or stop a live playback
 slot, and run their ffmpeg at a lower CPU priority (setpriority on the child)
-so live transcodes win. With a cache (`CUEMARKD_MEDIA_DOWNLOAD_CACHE_BYTES`
-> 0, under `<scratch>/cuemarkd-media`) a job encodes ahead while the device
+so live transcodes win. With a cache (`MEDIAVAULT_MEDIA_DOWNLOAD_CACHE_BYTES`
+> 0, under `<scratch>/mediavault-media`) a job encodes ahead while the device
 is away; when the cache is full it pauses (stop, restart at the next
 segment, like the transcode lookahead). A segment a device is waiting for is
 always encoded, whatever the cache holds, so one grant's backlog cannot
@@ -224,7 +224,7 @@ change sent without `at` is never skipped.
    `TestDownloadAuthHookKeepsPlaySessionsSeparate`),
    `internal/api/downloads_test.go` (`TestDownloadIndependentOfPlaySessions`,
    over HTTP with the event stream), and end to end in
-   `test/e2e/step_downloads_test.go` (a full `cuemarkdctl download fetch`
+   `test/e2e/step_downloads_test.go` (a full `mediavaultctl download fetch`
    running while the same device starts and stops play sessions).
 3. **"Unknown" audio renditions.** The multivariant playlist always writes
    `NAME` (from the stream's title, else its language, else its format) and
@@ -238,14 +238,14 @@ change sent without `at` is never skipped.
    (`Plan.Segments`), and its job ids are stored too, so the playlists and
    every segment URI are the same for the grant's whole life, across server
    restarts and a rebuilt keyframe index. The token is an HMAC over the id
-   only, so renewal keeps the URL. `cuemarkdctl download fetch` checks that
+   only, so renewal keeps the URL. `mediavaultctl download fetch` checks that
    the multivariant playlist reads the same before and after a full fetch,
    and the e2e test compares two full fetches byte for byte.
 
 5. **Idle grants filled the worker's download jobs** (found by an
    independent tester). Preparation created a worker job for every copied
    audio rendition and left it; the worker's download job cap
-   (`CUEMARKD_MEDIA_DOWNLOAD_MAX_JOBS`, 6) is shared by every grant and an
+   (`MEDIAVAULT_MEDIA_DOWNLOAD_MAX_JOBS`, 6) is shared by every grant and an
    idle job lived 5 minutes, so a few grants made and not yet fetched
    made a grant that was being fetched answer 503 `worker_unavailable`
    after the 30 s hold, which fails the app's download; and the busy
@@ -260,7 +260,7 @@ change sent without `at` is never skipped.
      recently requested *idle* download job: no request for
      `DownloadEvictAfter` (20 s, above the downloader's ~10 s re-ask), no
      request in progress, no run producing. The evicted grant's next
-     request finds `job_not_found` and cuemarkd re-creates the job, which
+     request finds `job_not_found` and MediaVault re-creates the job, which
      resumes at the segment asked for. Play sessions' jobs are never
      evicted for downloads (their caps are separate).
    - Only a cap full of jobs in use answers busy. `busy` is now
@@ -345,14 +345,14 @@ change sent without `at` is never skipped.
      failures with an outside cause (killed by a signal, the OOM killer
      included; stopped by SIGTERM; out of disk, memory or descriptors; an
      init mismatch; a short segment) up to 5 times, then the job fails
-     `CodeInternal`, which cuemarkd treats as an outage (the grant stays);
+     `CodeInternal`, which MediaVault treats as an outage (the grant stays);
      other failures only after 3 runs in a row fail at the same segment.
      Progress past that segment starts the count again. A worker that lost
      its encoder (no `downloads` block in health) refusing a create is a
      retryable 503 `worker_unavailable`, held on the download route, never
      a 422 or a verdict. Tests: `TestEncodeRetryRules`,
      `TestOutsideFailure`, `TestEncodedGrantWorkerWithoutEncoder`.
-   - *cuemarkd's `encoded_segments` memory* only grew and was cleared
+   - *MediaVault's `encoded_segments` memory* only grew and was cleared
      wholesale at 10000 entries; it is now forgotten when a grant ends
      (delete, expiry, revocation, failure), only live ready grants are
      remembered, and a full map drops its least recently changed entry.
@@ -408,7 +408,7 @@ Where the build differs from the plan above, and why:
   source layout onto standard 5.1), else stereo. Bit rate: 64 kb/s a
   channel, at least 128 kb/s, at most 512 kb/s.
 - **Worker download jobs** (`HLSJobRequest.Download`): their own job cap,
-  `CUEMARKD_MEDIA_DOWNLOAD_MAX_JOBS` (default 6, with the same per-group
+  `MEDIAVAULT_MEDIA_DOWNLOAD_MAX_JOBS` (default 6, with the same per-group
   allowance as play sessions), so downloads never take a player's jobs and
   play sessions never starve downloads; their start-up probe uses the
   worker's ordinary pool, not the interactive one players wait on; they
@@ -424,7 +424,7 @@ Where the build differs from the plan above, and why:
 - **Events.** `download.changed` is sent when a grant becomes `ready`,
   fails or is revoked. Expiry sends none (as planned) and neither does
   `deleteDownload` (the caller's own action, on its own device).
-- **`cuemarkd user set-downloads ID true|false`** and
+- **`mediavault-video user set-downloads ID true|false`** and
   `user create --no-downloads` manage `may_download` locally; a running
   server ends the user's grants at its next sweep or the next request.
 - **Signing key.** A grant's token uses the URL-signing key; replacing it
@@ -480,7 +480,7 @@ Where the encoded levels differ from the plan above, and why:
   the worker image during a download may change the bytes of later
   segments of that download.
 - **Pool and fair waiting.** Download encodes take one of
-  `CUEMARKD_MEDIA_DOWNLOAD_MAX_ENCODES` slots, separate from both
+  `MEDIAVAULT_MEDIA_DOWNLOAD_MAX_ENCODES` slots, separate from both
   transcode pools: they never take or stop a live run, and live runs
   never take theirs. A request that needs a run and finds no free slot
   waits in line (first come, first served) instead of being told busy;
@@ -488,7 +488,7 @@ Where the encoded levels differ from the plan above, and why:
   when someone waits in line and nobody waits on it, so every grant being
   fetched gets turns. The encode's ffmpeg runs at nice 10 (the whole
   process group), so live transcodes win the CPU.
-- **Cache.** With `CUEMARKD_MEDIA_DOWNLOAD_CACHE_BYTES` 0 a job encodes
+- **Cache.** With `MEDIAVAULT_MEDIA_DOWNLOAD_CACHE_BYTES` 0 a job encodes
   the transcode lookahead (5 segments) past its newest request and stops.
   With a cache, each live encoded job may hold its fair share (the cache
   divided among them) and goes past that lookahead only while its share
@@ -504,12 +504,12 @@ Where the encoded levels differ from the plan above, and why:
   keep-behind), not 10 as planned: the downloader re-asks only the
   segment it is fetching, so 8 is ample.
 - **Worker restart.** The worker loses its jobs and cache; the next
-  request of a grant gets `job_not_found`, cuemarkd re-creates the job
+  request of a grant gets `job_not_found`, MediaVault re-creates the job
   from the stored plan, and encoding resumes at the segment asked for.
-- **`encoded_segments`** is held in cuemarkd's memory (no migration): the
+- **`encoded_segments`** is held in MediaVault's memory (no migration): the
   longest run of segments from the start that were served or that the
   worker reports stored (`GET /v1/hls/jobs/{id}/status`, asked for within
-  1 s when a grant is read). After a cuemarkd restart it counts only what
+  1 s when a grant is read). After a MediaVault restart it counts only what
   the worker still holds until segments are served again, so it can go
   down; the client must not treat it as the device's progress.
 - **`encode_failed`.** A verdict on the `v0` encode (unsupported or
@@ -566,7 +566,7 @@ Where the encoded levels differ from the plan above, and why:
 - **Image.** The worker image builds libx265 4.1 (8-bit and 10-bit in one
   library) into ffmpeg; it is GPL like x264. Its checksum was taken from
   the one download site reachable here; the image was not built here.
-- **CLI.** `cuemarkdctl download fetch` checks that the variant's CODECS
+- **CLI.** `mediavaultctl download fetch` checks that the variant's CODECS
   match the init segment's `hvcC`, copied HEVC (`highest`) included; `check downloads` holds every level of
   an item to its option (refused with its reason, or fetched whole, an
   encoded grant ready at once, its estimate under its ceiling); `admin
@@ -580,7 +580,7 @@ Where the encoded levels differ from the plan above, and why:
   per HEVC stream (`-show_data` of its extradata): from an hvcC's header
   as it is, since ffmpeg's MP4 muxer writes that header unchanged into
   the copy's hvcC, or from Annex B VPS and SPS combined as the muxer
-  combines them. cuemarkd names exactly that in CODECS
+  combines them. MediaVault names exactly that in CODECS
   (`HEVCConfig.Codecs`), play sessions included. A probe without it
   falls back to the old assumptions with `90`; migration 0007 has the
   next scan probe again every file whose stored probe has HEVC video
@@ -635,19 +635,19 @@ Where the encoded levels differ from the plan above, and why:
 
 | Variable | Binary | Default | Meaning |
 | --- | --- | --- | --- |
-| `CUEMARKD_DOWNLOADS` | server | `true` | Downloads offered at all |
-| `CUEMARKD_DOWNLOADS_LEVELS` | server | `highest,high,medium,low` | Levels offered |
-| `CUEMARKD_DOWNLOADS_LOSSY_HDR` | server | `true` | Encoded levels of HDR sources (`hdr_disabled` when false) |
-| `CUEMARKD_DOWNLOADS_MAX_PER_DEVICE` | server | `200` | Live grants per device (1 to 10000) |
-| `CUEMARKD_DOWNLOADS_LIFETIME` | server | `720h` | Grant life from creation or renewal (1h to 8760h) |
-| `CUEMARKD_MEDIA_DOWNLOAD_MAX_JOBS` | worker | `6` | HLS jobs of download grants, apart from play sessions' (built in Stage A) |
-| `CUEMARKD_MEDIA_DOWNLOAD_MAX_ENCODES` | worker | `1` | Simultaneous download encodes, 1 to 16 (a worker whose libx265 check fails offers none: encoded levels `encoder_unavailable`) |
-| `CUEMARKD_MEDIA_DOWNLOAD_CACHE_BYTES` | worker | `0` | Encode-ahead cache; 0 = encode only while fetching, else at least 64 MiB |
-| `CUEMARKD_MEDIA_DOWNLOAD_X265_PRESET` | worker | `fast` | libx265 preset (an x265 preset name) |
-| `CUEMARKD_MEDIA_DOWNLOAD_CRF_HIGH` / `_MEDIUM` / `_LOW` | worker | `20` / `19` / `19` | x265 CRF per level, 1 to 51 |
-| `CUEMARKD_MEDIA_DOWNLOAD_MAXRATE_HIGH` / `_MEDIUM` / `_LOW` | worker | `25000000` / `10000000` / `5000000` | Bit-rate ceiling, bits/s, 1000000 to 240000000; VBV buffer 1.5 s of it |
+| `MEDIAVAULT_VIDEO_DOWNLOADS` | server | `true` | Downloads offered at all |
+| `MEDIAVAULT_VIDEO_DOWNLOADS_LEVELS` | server | `highest,high,medium,low` | Levels offered |
+| `MEDIAVAULT_VIDEO_DOWNLOADS_LOSSY_HDR` | server | `true` | Encoded levels of HDR sources (`hdr_disabled` when false) |
+| `MEDIAVAULT_VIDEO_DOWNLOADS_MAX_PER_DEVICE` | server | `200` | Live grants per device (1 to 10000) |
+| `MEDIAVAULT_VIDEO_DOWNLOADS_LIFETIME` | server | `720h` | Grant life from creation or renewal (1h to 8760h) |
+| `MEDIAVAULT_MEDIA_DOWNLOAD_MAX_JOBS` | worker | `6` | HLS jobs of download grants, apart from play sessions' (built in Stage A) |
+| `MEDIAVAULT_MEDIA_DOWNLOAD_MAX_ENCODES` | worker | `1` | Simultaneous download encodes, 1 to 16 (a worker whose libx265 check fails offers none: encoded levels `encoder_unavailable`) |
+| `MEDIAVAULT_MEDIA_DOWNLOAD_CACHE_BYTES` | worker | `0` | Encode-ahead cache; 0 = encode only while fetching, else at least 64 MiB |
+| `MEDIAVAULT_MEDIA_DOWNLOAD_X265_PRESET` | worker | `fast` | libx265 preset (an x265 preset name) |
+| `MEDIAVAULT_MEDIA_DOWNLOAD_CRF_HIGH` / `_MEDIUM` / `_LOW` | worker | `20` / `19` / `19` | x265 CRF per level, 1 to 51 |
+| `MEDIAVAULT_MEDIA_DOWNLOAD_MAXRATE_HIGH` / `_MEDIUM` / `_LOW` | worker | `25000000` / `10000000` / `5000000` | Bit-rate ceiling, bits/s, 1000000 to 240000000; VBV buffer 1.5 s of it |
 
-Separate from live playback's `CUEMARKD_MEDIA_X264_PRESET`. The chart gets
+Separate from live playback's `MEDIAVAULT_MEDIA_X264_PRESET`. The chart gets
 matching values (`server.downloads.*`; the worker's are
 `worker.config.maxDownloadEncodes`, `downloadX265Preset`,
 `downloadCRFHigh`/`Medium`/`Low`, `downloadMaxRateHigh`/`Medium`/`Low` and
@@ -679,7 +679,7 @@ the encoder must keep up with the device.
 - Encoded levels answer `encoder_unavailable` (options) and 422
   `download_level_unavailable` (create).
 - `events`: `download.changed`.
-- `cuemarkdctl download options|create|list|get|renew|delete|fetch`
+- `mediavaultctl download options|create|list|get|renew|delete|fetch`
   (fetch walks the playlists like `check playback`); e2e over the fixtures
   (fetch all, revoke on sign-out, `file_changed`, limit, `at` ordering);
   access matrix, conformance, uniform signed 404s, golden playlists.

@@ -3,7 +3,7 @@
 // YouTube ids and sidecar flags.
 //
 // The package is pure. It never touches the filesystem and imports nothing
-// from cuemarkd. Inputs are slash-separated relative paths or single path
+// from MediaVault. Inputs are slash-separated relative paths or single path
 // elements taken from untrusted file names, so every function is total: it
 // returns a zero result instead of panicking on any input, including invalid
 // UTF-8, and it examines at most MaxElemBytes of each path element.

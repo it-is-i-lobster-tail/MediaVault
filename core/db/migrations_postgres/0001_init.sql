@@ -44,7 +44,7 @@ LANGUAGE sql IMMUTABLE PARALLEL SAFE
 AS $$ SELECT CASE WHEN val IS NULL THEN acc WHEN acc IS NULL THEN val ELSE acc || sep || val END $$;
 CREATE AGGREGATE group_concat(text, text) (SFUNC = cm_group_concat_step, STYPE = text);
 
--- printf(fmt, n, ...) for the conversions cuemarkd's sort keys use: %d and
+-- printf(fmt, n, ...) for the conversions MediaVault's sort keys use: %d and
 -- %f with an optional 0 flag, width and precision, and %%. A NULL argument
 -- prints as 0, as in SQLite. The browse indexes below are built on it, so
 -- it is IMMUTABLE.
@@ -402,7 +402,7 @@ CREATE INDEX scan_entries_scan ON scan_entries(scan_id, id);
 
 -- SQLite's FTS5 table, as a table with a tsvector. rowid is the FTS5
 -- rowid (search_refs.doc_id), under the same name so statements that
--- address a row by it read alike. terms is computed by cuemarkd, not by a
+-- address a row by it read alike. terms is computed by MediaVault, not by a
 -- Postgres text search configuration, so it tokenizes as the FTS5 table's
 -- unicode61 tokenizer does whatever the server's locale (db.SearchTerms):
 -- words of letters and digits, lower-cased, Latin diacritics removed;
@@ -582,9 +582,9 @@ LANGUAGE sql IMMUTABLE PARALLEL SAFE
 AS $$ SELECT cm_group_concat_step(acc, val, ',') $$;
 CREATE AGGREGATE group_concat(text) (SFUNC = cm_group_concat_comma, STYPE = text);
 
--- neptone_fold(s): Unicode simple lower-casing, the function the SQLite
+-- mediavault_fold(s): Unicode simple lower-casing, the function the SQLite
 -- connection registers from Go (shared/audiocore.Fold).
-CREATE FUNCTION neptone_fold(s text) RETURNS text
+CREATE FUNCTION mediavault_fold(s text) RETURNS text
 LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
 AS $$ SELECT lower(s COLLATE pg_c_utf8) $$;
 

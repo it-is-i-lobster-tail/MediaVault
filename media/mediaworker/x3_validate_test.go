@@ -47,7 +47,7 @@ func TestX3ValidateBounds(t *testing.T) {
 	ok("step 10 s", func(r *worker.HLSJobRequest) { r.SegmentStartsMS = []int64{0, 10000, 20000} })
 	ok("two segments", func(r *worker.HLSJobRequest) { r.SegmentStartsMS = []int64{0, 6000} })
 	ok("deinterlace", func(r *worker.HLSJobRequest) { r.Video.Deinterlace = true })
-	ok("the longest plan cuemarkd makes", func(r *worker.HLSJobRequest) {
+	ok("the longest plan MediaVault makes", func(r *worker.HLSJobRequest) {
 		r.SegmentStartsMS = make([]int64, worker.MaxHLSSegments)
 		for i := range r.SegmentStartsMS {
 			r.SegmentStartsMS[i] = int64(i) * 6000

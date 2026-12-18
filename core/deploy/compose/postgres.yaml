@@ -9,11 +9,11 @@
 services:
   server: &postgres
     environment:
-      CUEMARKD_DATABASE: postgres
-      CUEMARKD_POSTGRES_URL_FILE: /run/mediavault/secrets/postgres-url
+      MEDIAVAULT_DATABASE: postgres
+      MEDIAVAULT_POSTGRES_URL_FILE: /run/mediavault/secrets/postgres-url
       # `require` refuses a database link that is not TLS with a hybrid
       # post-quantum key exchange; `prefer` connects either way and warns.
-      CUEMARKD_POSTGRES_PQC: ${MEDIAVAULT_POSTGRES_PQC:-prefer}
+      MEDIAVAULT_POSTGRES_PQC: ${MEDIAVAULT_POSTGRES_PQC:-prefer}
 
   backup:
     <<: *postgres

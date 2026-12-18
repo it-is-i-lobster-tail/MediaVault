@@ -44,12 +44,12 @@ func TestWatchNeverDestroysAnUnmountedLibrary(t *testing.T) {
 	}
 	cfg, err := config.LoadServer(func(k string) string {
 		return map[string]string{
-			"CUEMARKD_DATA_DIR":            data,
-			"CUEMARKD_MEDIA_ROOTS":         "m=" + media,
-			"CUEMARKD_WATCH":               "poll",
-			"CUEMARKD_WATCH_POLL_INTERVAL": "1s",
-			"CUEMARKD_WATCH_QUIET":         "200ms",
-			"CUEMARKD_SCAN_INTERVAL":       "0",
+			"MEDIAVAULT_DATA_DIR":                  data,
+			"MEDIAVAULT_MEDIA_ROOTS":               "m=" + media,
+			"MEDIAVAULT_VIDEO_WATCH":               "poll",
+			"MEDIAVAULT_VIDEO_WATCH_POLL_INTERVAL": "1s",
+			"MEDIAVAULT_VIDEO_WATCH_QUIET":         "200ms",
+			"MEDIAVAULT_VIDEO_SCAN_INTERVAL":       "0",
 		}[k]
 	})
 	if err != nil {

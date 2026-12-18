@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// Watch modes (CUEMARKD_WATCH).
+// Watch modes (MEDIAVAULT_VIDEO_WATCH).
 const (
 	// WatchAuto uses inotify on Linux, with a slow poll of every library as
 	// a net for changes inotify cannot see (an NFS server changed by other
@@ -73,12 +73,12 @@ func loadWatch(get func(string) string, add func(error)) Watch {
 		ScanInterval: DefaultScanInterval,
 		MissingGrace: DefaultScanMissingGrace,
 	}
-	switch v := get("CUEMARKD_WATCH"); v {
+	switch v := get("MEDIAVAULT_VIDEO_WATCH"); v {
 	case "":
 	case WatchAuto, WatchPoll, WatchOff:
 		w.Mode = v
 	default:
-		add(errf("CUEMARKD_WATCH", "want auto, poll or off, got %q", v))
+		add(errf("MEDIAVAULT_VIDEO_WATCH", "want auto, poll or off, got %q", v))
 	}
 	duration := func(name string, dst *time.Duration, min, max time.Duration, zeroOK bool) {
 		v := get(name)
@@ -103,14 +103,14 @@ func loadWatch(get func(string) string, add func(error)) Watch {
 			*dst = d
 		}
 	}
-	duration("CUEMARKD_WATCH_POLL_INTERVAL", &w.PollInterval, MinWatchPollInterval, 0, false)
-	duration("CUEMARKD_WATCH_QUIET", &w.Quiet, 0, MaxWatchQuiet, true)
-	duration("CUEMARKD_SCAN_INTERVAL", &w.ScanInterval, MinScanInterval, 0, true)
-	duration("CUEMARKD_SCAN_MISSING_GRACE", &w.MissingGrace, 0, MaxScanMissingGrace, true)
-	if v := get("CUEMARKD_WATCH_MAX_DIRS"); v != "" {
+	duration("MEDIAVAULT_VIDEO_WATCH_POLL_INTERVAL", &w.PollInterval, MinWatchPollInterval, 0, false)
+	duration("MEDIAVAULT_VIDEO_WATCH_QUIET", &w.Quiet, 0, MaxWatchQuiet, true)
+	duration("MEDIAVAULT_VIDEO_SCAN_INTERVAL", &w.ScanInterval, MinScanInterval, 0, true)
+	duration("MEDIAVAULT_VIDEO_SCAN_MISSING_GRACE", &w.MissingGrace, 0, MaxScanMissingGrace, true)
+	if v := get("MEDIAVAULT_VIDEO_WATCH_MAX_DIRS"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 0 || n > MaxWatchMaxDirs {
-			add(errf("CUEMARKD_WATCH_MAX_DIRS", "want an integer from 0 to %d, got %q", MaxWatchMaxDirs, v))
+			add(errf("MEDIAVAULT_VIDEO_WATCH_MAX_DIRS", "want an integer from 0 to %d, got %q", MaxWatchMaxDirs, v))
 		} else {
 			w.MaxDirs = n
 		}

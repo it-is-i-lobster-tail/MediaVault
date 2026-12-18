@@ -13,12 +13,12 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api"
 )
 
-// specRoutes reads api/cuemarkd.yaml with a deliberately simple line parser,
+// specRoutes reads api/video.yaml with a deliberately simple line parser,
 // independent of the generated code, and returns "METHOD /api/v1/path" ->
 // class for every operation.
 func specRoutes(t *testing.T) map[string]api.Class {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("..", "..", "api", "cuemarkd.yaml"))
+	b, err := os.ReadFile(filepath.Join("..", "..", "api", "video.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}

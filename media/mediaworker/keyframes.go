@@ -104,7 +104,7 @@ func (s *Server) keyframes(ctx context.Context, dir string, req worker.Keyframes
 	// A file without a declared duration (Matroska written to a pipe, a
 	// live capture), or one whose declaration ends before its own last
 	// keyframe, gets the end of the last packet the scan saw: the segment
-	// plan needs to know where the stream ends, and cuemarkd refuses a
+	// plan needs to know where the stream ends, and MediaVault refuses a
 	// keyframe after it.
 	if kp.sawEnd {
 		end := ceilDiv(kp.endUS-startUS, 1000)

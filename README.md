@@ -9,10 +9,10 @@ audiobooks and podcasts). This repository is the backend and the web app.
 | Directory | What it holds |
 | --- | --- |
 | `core/` | What every product runs on: sign-in and accounts (`core/auth`, `core/passkey`, `core/mail`), the database layer and its schema (`core/db`), the strict TLS front door (`core/frontdoor`), the `mediavault` server binary (`core/cmd/mediavault`) and its image and Compose files (`core/deploy`). See `core/README.md`. |
-| `video/` | The video product (formerly CueMarkD): `video/server` (what the combined server mounts), `cuemarkd`, `cuemarkdctl`, libraries, scanning, playback, its API spec and tests. Its rules are in `video/CLAUDE.md`. |
-| `music/`, `audiobooks/`, `podcasts/` | The three audio products (formerly NeptoneD's modules), each with its own docs. `podcasts/` also holds the feed collector (`podcasts/feed`, the only part with outbound network access), its TLS profile (`podcasts/collectortls`) and the collector and indexer tools (`podcasts/cmd`). |
+| `video/` | The video service: `video/server` (what the combined server mounts), `mediavault-video`, `mediavaultctl`, libraries, scanning, playback, its API spec and tests. Its rules are in `video/CLAUDE.md`. |
+| `music/`, `audiobooks/`, `podcasts/` | The three audio services, each with its own docs. `podcasts/` also holds the feed collector (`podcasts/feed`, the only part with outbound network access), its TLS profile (`podcasts/collectortls`) and the collector and indexer tools (`podcasts/cmd`). |
 | `media/` | Media processing any product can use: `media/audiotranscode` (audio transcoding, e.g. FLAC to AAC or MP3), `media/worker` (the media worker's protocol and client) and `media/mediaworker` (the worker itself: ffprobe and ffmpeg, video transcoding and remuxing, HLS). |
-| `shared/` | Code more than one product uses, one folder per thing: `shared/audiocore` (the `/v1` API host of the three audio products, its spec `shared/audiocore/api/neptone.yaml` and conventions in `shared/audiocore/docs`), `shared/audioserver` (the three products composed, as `mediavault` mounts them, and the contract tests), `shared/catalog` (library scanning and manifests, with the `neptone-indexer` tool), `shared/downloads`, `shared/audiofixtures` (the pinned test corpus) and `shared/fuzzsmoke`. |
+| `shared/` | Code more than one product uses, one folder per thing: `shared/audiocore` (the `/v1` API host of the three audio products, its spec `shared/audiocore/api/audio.yaml` and conventions in `shared/audiocore/docs`), `shared/audioserver` (the three products composed, as `mediavault` mounts them, and the contract tests), `shared/catalog` (library scanning and manifests, with the `mediavault-catalog-indexer` tool), `shared/downloads`, `shared/audiofixtures` (the pinned test corpus) and `shared/fuzzsmoke`. |
 | `webApp/` | The browser app. `webApp/client` (React) builds two pages, the admin console under `/admin` and minimal media pages (`/video`, `/music`, `/audiobooks`, `/podcasts`); `webApp/host` is the Go handler that serves the build from the one server. |
 
 One Go module (`github.com/it-is-i-lobster-tail/mediavault`, Go 1.27.5)
@@ -40,8 +40,8 @@ Both apps use one passkey relying party (the public URL's host) and one
 redirect allowlist, so list both:
 
 ```sh
-CUEMARKD_OIDC_REDIRECTS=http://127.0.0.1/callback,cuemark://auth/callback,neptone://auth/callback
-CUEMARKD_APPLE_APP_IDS=TEAMID.<cuemark bundle id>,TEAMID.<neptone bundle id>
+MEDIAVAULT_OIDC_REDIRECTS=http://127.0.0.1/callback,cuemark://auth/callback,neptone://auth/callback
+MEDIAVAULT_APPLE_APP_IDS=TEAMID.<cuemark bundle id>,TEAMID.<neptone bundle id>
 ```
 
 With `MEDIAVAULT_WEB_DIR` naming a build of `webApp/client`, the same
@@ -52,12 +52,12 @@ only as `HttpOnly` cookies (`core/websession`; the rules are in
 `core/api/core.yaml` under "Browser sessions"). The identity provider
 sends a browser back to `<origin>/auth/callback` (media pages) or
 `<origin>/admin/auth/callback` (console), so both belong in
-`CUEMARKD_OIDC_REDIRECTS`. Build the pages with
+`MEDIAVAULT_OIDC_REDIRECTS`. Build the pages with
 `npm --prefix webApp/client ci && npm --prefix webApp/client run build`
 (output in `webApp/client/dist`).
 
-It reads the video settings (`CUEMARKD_*`, including `CUEMARKD_LISTEN`
-and `CUEMARKD_TRUSTED_PROXIES`) and, when `NEPTONE_CONFIG` names one, the
+It reads the video settings (`MEDIAVAULT_*`, including `MEDIAVAULT_LISTEN`
+and `MEDIAVAULT_TRUSTED_PROXIES`) and, when `MEDIAVAULT_AUDIO_CONFIG` names one, the
 audio configuration file; without it `/v1` answers 404. Everything is in
 one database, SQLite or PostgreSQL 18, with one set of users and devices
 (`shared/audiocore/docs/storage.md`); libraries and library access are
@@ -89,9 +89,9 @@ server's name.
 
 ## Apple clients
 
-- CueMark generates its client from `video/api/cuemarkd.yaml`
+- CueMark generates its client from `video/api/video.yaml`
   (`Scripts/sync-spec.sh` in the CueMark repository copies it).
-- Neptone generates from `shared/audiocore/api/neptone.yaml` and
+- Neptone generates from `shared/audiocore/api/audio.yaml` and
   `core/api/core.yaml`. The app still has to move from device
   certificates to this sign-in; until it does it cannot talk to this
   server.

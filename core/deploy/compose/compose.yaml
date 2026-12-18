@@ -78,14 +78,14 @@ services:
       - path: ./mediavault.env
         required: false
     environment:
-      CUEMARKD_DATA_DIR: /data
-      CUEMARKD_LISTEN: ":8080"
-      CUEMARKD_PUBLIC_URL: ${MEDIAVAULT_PUBLIC_URL:?set MEDIAVAULT_PUBLIC_URL in .env}
-      CUEMARKD_SERVER_NAME: ${MEDIAVAULT_SERVER_NAME:-MediaVault}
-      CUEMARKD_WORKER_URL: http://media:8081
-      CUEMARKD_MEDIA_ROOTS: media=/media
+      MEDIAVAULT_DATA_DIR: /data
+      MEDIAVAULT_LISTEN: ":8080"
+      MEDIAVAULT_PUBLIC_URL: ${MEDIAVAULT_PUBLIC_URL:?set MEDIAVAULT_PUBLIC_URL in .env}
+      MEDIAVAULT_SERVER_NAME: ${MEDIAVAULT_SERVER_NAME:-MediaVault}
+      MEDIAVAULT_MEDIA_URL: http://media:8081
+      MEDIAVAULT_MEDIA_ROOTS: media=/media
       # The front door is the only peer whose X-Forwarded-For counts.
-      CUEMARKD_TRUSTED_PROXIES: ${MEDIAVAULT_EDGE_FRONTDOOR:-172.30.99.2}
+      MEDIAVAULT_TRUSTED_PROXIES: ${MEDIAVAULT_EDGE_FRONTDOOR:-172.30.99.2}
       # The Go heap's ceiling. Not a container limit: files the server
       # reads (artwork) stay in the page cache, which a container limit
       # would cap along with the heap.
@@ -114,7 +114,7 @@ services:
       setup: {condition: service_completed_successfully}
     command: ["backup", "--out", "/backups"]
     environment:
-      CUEMARKD_DATA_DIR: /data
+      MEDIAVAULT_DATA_DIR: /data
     tmpfs: ["/tmp:mode=0700,uid=65532,gid=65532"]
     volumes:
       - ${MEDIAVAULT_DATA_DIR:-data}:/data
@@ -125,17 +125,17 @@ services:
   # secrets, and no way out: `inside` has no route off the machine.
   media:
     <<: *hardening
-    image: ${MEDIAVAULT_MEDIA_IMAGE:-cuemarkd-media:dev}
+    image: ${MEDIAVAULT_MEDIA_IMAGE:-mediavault-media:dev}
     user: "65532:65532"
     # ffmpeg is the part that can grow: a hard cap, more for several
     # transcodes at once.
-    mem_limit: ${MEDIAVAULT_WORKER_MEMORY:-4g}
+    mem_limit: ${MEDIAVAULT_MEDIA_MEMORY:-4g}
     depends_on:
       setup: {condition: service_completed_successfully}
     environment:
-      CUEMARKD_MEDIA_LISTEN: ":8081"
-      CUEMARKD_MEDIA_ROOTS: media=/media
-      CUEMARKD_MEDIA_SCRATCH: /scratch
+      MEDIAVAULT_MEDIA_LISTEN: ":8081"
+      MEDIAVAULT_MEDIA_ROOTS: media=/media
+      MEDIAVAULT_MEDIA_SCRATCH: /scratch
     tmpfs: ["/tmp:mode=0700,uid=65532,gid=65532"]
     volumes:
       - ${MEDIAVAULT_SCRATCH_DIR:-scratch}:/scratch

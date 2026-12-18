@@ -7,7 +7,7 @@ generate:
   strict-server: true
   client: true
   # embedded-spec is off: it imports kin-openapi at runtime. The spec is
-  # embedded dependency-free by package cuemarkd/api (api/spec.go).
+  # embedded dependency-free by package video/api (api/spec.go).
 compatibility:
   # Puts BearerAuthScopes / AdminAuthScopes on the request context for
   # operations that need them, so middleware can tell public, signed-in and

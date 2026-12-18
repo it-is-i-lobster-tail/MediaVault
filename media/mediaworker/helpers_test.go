@@ -20,7 +20,7 @@ import (
 )
 
 // canary is planted outside every media root; it must never be echoed.
-const canary = "CUEMARKD-OUTSIDE-CANARY-4f9a1c"
+const canary = "MEDIAVAULT-OUTSIDE-CANARY-4f9a1c"
 
 func needTools(t *testing.T) {
 	t.Helper()

@@ -7,7 +7,7 @@ import (
 
 // The H.264 level of a transcode is chosen in one place, here, because two
 // processes must agree on it: the worker writes it into the stream (x264's
-// -level) and cuemarkd names it in the multivariant playlist's CODECS
+// -level) and MediaVault names it in the multivariant playlist's CODECS
 // before any stream exists. A player that is told one level and given
 // another may refuse the variant.
 
@@ -25,7 +25,7 @@ type H264Level struct {
 	MaxBR, MaxCPB int
 }
 
-// H264Levels starts at 3.0, which every device that plays cuemarkd's HLS
+// H264Levels starts at 3.0, which every device that plays MediaVault's HLS
 // takes.
 var H264Levels = []H264Level{
 	{30, 40500, 1620, 10000, 10000},

@@ -39,8 +39,8 @@ func setup(t *testing.T, mut func(*auth.Config)) (*auth.Service, *oidctest.Issue
 	cfg.Issuer = is.URL
 	cfg.ClientID = is.ClientID
 	cfg.ClientSecret = is.ClientSecret
-	cfg.CallbackURL = "https://cuemarkd.example/auth/oidc/callback"
-	cfg.Redirects = []string{"http://127.0.0.1/callback", "cuemarkd://auth"}
+	cfg.CallbackURL = "https://mediavault.example/auth/oidc/callback"
+	cfg.Redirects = []string{"http://127.0.0.1/callback", "mediavaultctl://auth"}
 	cfg.HTTPClient = is.Client()
 	if mut != nil {
 		mut(&cfg)
@@ -92,9 +92,9 @@ func signIn(t *testing.T, s *auth.Service, is *oidctest.Issuer, deviceID string)
 
 func TestOIDCFlow(t *testing.T) {
 	ctx := context.Background()
-	s, is, _ := setup(t, func(c *auth.Config) { c.AdminGroup = "cuemarkd-admins" })
+	s, is, _ := setup(t, func(c *auth.Config) { c.AdminGroup = "mediavault-admins" })
 	is.SetIdentity(map[string]any{"sub": "alice", "preferred_username": "alice", "email": "Alice@Example.com",
-		"email_verified": true, "groups": []string{"cuemarkd-admins"}})
+		"email_verified": true, "groups": []string{"mediavault-admins"}})
 
 	ts := signIn(t, s, is, "")
 	p, err := s.Authenticate(ctx, ts.AccessToken)
@@ -141,7 +141,7 @@ func TestOIDCFlow(t *testing.T) {
 
 	// A redirect not on the list is refused; the loopback rule is port-only.
 	_, ch := oidctest.PKCE()
-	for _, bad := range []string{"http://127.0.0.1:1/other", "http://localhost:5/callback", "cuemarkd://auth2", "https://127.0.0.1/callback"} {
+	for _, bad := range []string{"http://127.0.0.1:1/other", "http://localhost:5/callback", "mediavaultctl://auth2", "https://127.0.0.1/callback"} {
 		_, err := s.OIDCStart(ctx, auth.StartParams{RedirectURI: bad, CodeChallenge: ch, CodeChallengeMethod: "S256", DeviceName: "x", DevicePlatform: "cli"})
 		if !errors.Is(err, auth.ErrRedirectNotAllowed) {
 			t.Errorf("redirect %q: %v", bad, err)

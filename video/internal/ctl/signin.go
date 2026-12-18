@@ -21,11 +21,11 @@ import (
 //
 // The passkey commands use passkeytest, a software authenticator for tests:
 // its private key sits in a file next to the profile and it verifies nobody.
-// cuemarkdctl is a scripted test client and says so; a real passkey lives
+// mediavaultctl is a scripted test client and says so; a real passkey lives
 // in the app, on the device's own authenticator.
 
 // signInFailed turns a 401 from a sign-in route into an authError that says
-// what failed, without the "run cuemarkdctl login" hint of an expired
+// what failed, without the "run mediavaultctl login" hint of an expired
 // session (the person is in the middle of signing in).
 func signInFailed(what string, err error) error {
 	var pe *ProblemError
@@ -107,7 +107,7 @@ func (s *store) loadKey() (*keyFile, error) {
 	}
 	var k keyFile
 	if err := json.Unmarshal(b, &k); err != nil || k.Auth == nil {
-		return nil, fmt.Errorf("read passkey %s: not a cuemarkdctl passkey file", s.keyPath())
+		return nil, fmt.Errorf("read passkey %s: not a mediavaultctl passkey file", s.keyPath())
 	}
 	return &k, nil
 }
@@ -140,7 +140,7 @@ func loginPasskey(c *cmdCtx, st *store, base string, cl *coregen.ClientWithRespo
 		return err
 	}
 	if k == nil {
-		return authError{fmt.Sprintf("profile %q holds no passkey: sign in another way and run `cuemarkdctl passkey register`", c.g.profile)}
+		return authError{fmt.Sprintf("profile %q holds no passkey: sign in another way and run `mediavaultctl passkey register`", c.g.profile)}
 	}
 	if k.Server != base {
 		return authError{fmt.Sprintf("profile %q's passkey belongs to %s, not %s", c.g.profile, k.Server, base)}
@@ -226,7 +226,7 @@ func passkeyRegister(c *cmdCtx, args []string) error {
 		mine := passkeytest.B64(old.Auth.CredentialID)
 		for _, d := range o.ExcludeCredentials {
 			if d.ID == mine {
-				return fmt.Errorf("profile %q's passkey (%s) is already registered on this account; `cuemarkdctl passkey remove %s` first to replace it",
+				return fmt.Errorf("profile %q's passkey (%s) is already registered on this account; `mediavaultctl passkey remove %s` first to replace it",
 					c.g.profile, old.PasskeyID, old.PasskeyID)
 			}
 		}
@@ -261,13 +261,13 @@ func passkeyRegister(c *cmdCtx, args []string) error {
 		var pe *ProblemError
 		if errors.As(err, &pe) && pe.Problem.Code == "passkey_failed" {
 			// Still signed in: not an authError, and not the "run
-			// cuemarkdctl login" hint of a 401.
+			// mediavaultctl login" hint of a 401.
 			return fmt.Errorf("register the passkey: %s (a passkey works only when --server is the server's public URL; this profile uses %s)", pe, origin)
 		}
 		return fmt.Errorf("register the passkey: %w", err)
 	}
 	if err := s.st.saveKey(&keyFile{Server: s.base, PasskeyID: f.JSON201.ID, Auth: a}); err != nil {
-		return fmt.Errorf("%w (the server holds passkey %s now; remove it with `cuemarkdctl passkey remove %s`)", err, f.JSON201.ID, f.JSON201.ID)
+		return fmt.Errorf("%w (the server holds passkey %s now; remove it with `mediavaultctl passkey remove %s`)", err, f.JSON201.ID, f.JSON201.ID)
 	}
 	if c.g.json {
 		c.printJSON(f.Body)
@@ -342,7 +342,7 @@ func formatUserCode(s string) string {
 func pairStart(c *cmdCtx, args []string) error {
 	fs := c.flags("pair start")
 	host, _ := os.Hostname()
-	name := fs.String("device-name", host+" (cuemarkdctl TV)", "device name shown in the approver's device list")
+	name := fs.String("device-name", host+" (mediavaultctl TV)", "device name shown in the approver's device list")
 	platform := fs.String("platform", string(coregen.DevicePlatformTvos), "device platform: ios|ipados|macos|tvos|cli|other")
 	timeout := fs.Duration("timeout", 0, "give up after this long (default: when the code expires)")
 	if _, err := parse(fs, args, 0, 0); err != nil {
@@ -366,7 +366,7 @@ func pairStart(c *cmdCtx, args []string) error {
 	expires := time.Duration(r.JSON200.ExpiresInMs) * time.Millisecond
 	interval := max(time.Duration(r.JSON200.IntervalMs)*time.Millisecond, time.Second)
 	fmt.Fprintf(c.env.Stderr, "To sign this device in, approve this code on a signed-in device:\n\n  %s\n\n"+
-		"(cuemarkdctl pair approve %s). It expires in %s. Waiting...\n", code, code, expires)
+		"(mediavaultctl pair approve %s). It expires in %s. Waiting...\n", code, code, expires)
 	wait := expires + interval
 	if *timeout > 0 {
 		wait = *timeout

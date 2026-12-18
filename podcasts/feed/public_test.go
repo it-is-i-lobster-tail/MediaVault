@@ -157,7 +157,7 @@ func assertClean(t *testing.T, r *http.Request, wantQuery string) {
 			t.Errorf("forbidden header %s sent to %s", k, r.Host)
 		}
 	}
-	if got := r.Header.Get("User-Agent"); got != "NeptoneD-collector/"+Version {
+	if got := r.Header.Get("User-Agent"); got != "MediaVault-Podcasts-Collector/"+Version {
 		t.Errorf("user agent %q", got)
 	}
 	if r.TLS == nil || len(r.TLS.PeerCertificates) != 0 {

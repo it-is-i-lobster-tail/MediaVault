@@ -20,7 +20,7 @@ import (
 // format start_time is subtracted). Keyframe times, segment start times and
 // the media timestamps inside the produced segments all use that timeline:
 // the first sample of segment n carries the time SegmentStartsMS[n] (to
-// within one frame for video, one audio frame for audio). cuemarkd builds the
+// within one frame for video, one audio frame for audio). MediaVault builds the
 // playlists from the same numbers, so they must agree with the media.
 
 // API paths added in phase 2.
@@ -42,7 +42,7 @@ const (
 // Error codes added in phase 2.
 const (
 	// CodeJobNotFound: no such HLS job (never created, idle-expired,
-	// deleted, failed, or the worker restarted). cuemarkd re-creates the job
+	// deleted, failed, or the worker restarted). MediaVault re-creates the job
 	// with the same request and retries once.
 	//
 	// A job whose ffmpeg fails (a stall, a broken file, a segment that does
@@ -104,7 +104,7 @@ type KeyframesResult struct {
 	DurationMS int64 `json:"duration_ms"`
 	// GOPBytes, when present, has one entry per TimesMS: the bytes of the
 	// stream's packets from that keyframe up to the next (decode order).
-	// cuemarkd measures segment peaks from it for the variant's BANDWIDTH.
+	// MediaVault measures segment peaks from it for the variant's BANDWIDTH.
 	GOPBytes []int64 `json:"gop_bytes,omitempty"`
 }
 
@@ -253,7 +253,7 @@ type HLSVideo struct {
 	Deinterlace bool `json:"deinterlace,omitempty"`
 	// Encoder is HLSEncoderSoftware (also when empty) or a hardware
 	// encoder (HardwareEncoders). Encoders write different parameter
-	// sets, so their init segments differ: cuemarkd fixes the encoder for
+	// sets, so their init segments differ: MediaVault fixes the encoder for
 	// a play session and sends the same one on every create, and the
 	// worker obeys or refuses, never substituting another. With a hardware
 	// encoder every guarantee of a transcode holds as with software,
@@ -362,12 +362,12 @@ type HLSJobRequest struct {
 	// download job is a CodeBadRequest.
 	//
 	// An HLSVideoHEVC job encodes on a pool of its own
-	// (CUEMARKD_MEDIA_DOWNLOAD_MAX_ENCODES): a segment request that needs
+	// (MEDIAVAULT_MEDIA_DOWNLOAD_MAX_ENCODES): a segment request that needs
 	// an encode and finds no free slot waits in line for one, first come
 	// first served, up to the worker's segment wait, instead of being
 	// answered busy; an encode that has held its slot for a while gives
 	// it up to the next in line once no request waits on it. With a
-	// download cache (CUEMARKD_MEDIA_DOWNLOAD_CACHE_BYTES) the job goes on
+	// download cache (MEDIAVAULT_MEDIA_DOWNLOAD_CACHE_BYTES) the job goes on
 	// encoding ahead of the requests, without any request, while its fair
 	// share of the cache allows, and keeps what it encoded until it is
 	// requested; without one it encodes a few segments ahead.
@@ -553,7 +553,7 @@ func (c *Client) Subtitles(ctx context.Context, req SubtitlesRequest) (*Subtitle
 	return &res, nil
 }
 
-// HLSCreate creates job id (a UUID chosen by cuemarkd). Creating an existing
+// HLSCreate creates job id (a UUID chosen by MediaVault). Creating an existing
 // job with an equal request succeeds; with a different one it is CodeConflict.
 // The reply must name the job (in canonical form) and the planned number of
 // segments; any other answer is a CodeProtocol error.
@@ -731,7 +731,7 @@ func (c *Client) HLSDelete(ctx context.Context, id string) error {
 }
 
 // IsJobNotFound reports whether err says the HLS job does not exist on the
-// worker, in which case cuemarkd re-creates it.
+// worker, in which case MediaVault re-creates it.
 func IsJobNotFound(err error) bool {
 	var we *Error
 	return errors.As(err, &we) && we.Code == CodeJobNotFound

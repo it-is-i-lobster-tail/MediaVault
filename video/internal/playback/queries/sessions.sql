@@ -97,7 +97,7 @@ WHERE id = sqlc.arg(id) AND ended_at IS NULL AND master_served = 0;
 
 -- name: CountLiveGPUPlaySessions :one
 -- Live play sessions pinned to a hardware encoder, other than the device's
--- own (which the create about to be made ends): the GPU slots cuemarkd has
+-- own (which the create about to be made ends): the GPU slots MediaVault has
 -- promised. A plan stores its encoder at $.video.encoder, absent for a
 -- copy (NULL, which no comparison counts).
 SELECT COUNT(*) FROM play_sessions

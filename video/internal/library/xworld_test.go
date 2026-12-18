@@ -70,7 +70,7 @@ func xDump(v any) string {
 // xOpenFile opens a file-backed (WAL) database and store.
 func xOpenFile(t testing.TB) (*sql.DB, *library.Store, *librarytest.Clock) {
 	t.Helper()
-	d, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "cuemarkd.db"))
+	d, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "mediavault.db"))
 	if err != nil {
 		t.Fatalf("open file db: %v", err)
 	}

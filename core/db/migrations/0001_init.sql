@@ -66,7 +66,7 @@ CREATE INDEX sessions_user ON sessions(user_id);
 CREATE TABLE oidc_flows (
     state_hash        BLOB PRIMARY KEY,
     nonce             TEXT NOT NULL,
-    idp_verifier      TEXT NOT NULL,   -- cuemarkd's PKCE verifier toward the IdP
+    idp_verifier      TEXT NOT NULL,   -- MediaVault's PKCE verifier toward the IdP
     client_redirect   TEXT NOT NULL,   -- already validated against the exact list
     client_state      TEXT NOT NULL,
     client_challenge  TEXT NOT NULL,   -- S256 challenge from the client
@@ -99,8 +99,8 @@ CREATE TABLE libraries (
     updated_at INTEGER NOT NULL
 ) STRICT;
 
--- root names a media root configured on both cuemarkd and the worker
--- (CUEMARKD_MEDIA_ROOTS); path is relative to it ('.' for the whole root).
+-- root names a media root configured on both MediaVault and the worker
+-- (MEDIAVAULT_MEDIA_ROOTS); path is relative to it ('.' for the whole root).
 CREATE TABLE library_folders (
     id         TEXT PRIMARY KEY,
     library_id TEXT NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
@@ -272,7 +272,7 @@ CREATE TABLE item_studios (
 CREATE INDEX item_studios_studio ON item_studios(studio_id);
 
 -- One row per image (an item's poster, a person's photo). The three sizes
--- are files on cuemarkd's data volume: artwork/<id[0:2]>/<id>-{s,m,l}.jpg.
+-- are files on MediaVault's data volume: artwork/<id[0:2]>/<id>-{s,m,l}.jpg.
 -- etag is the SHA-256 of the source bytes, hex.
 CREATE TABLE artwork (
     id         TEXT PRIMARY KEY,

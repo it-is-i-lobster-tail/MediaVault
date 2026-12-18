@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Pinned open-licensed fixture corpus for NeptoneD. Fetched by shared/audiofixtures/fetch-fixtures.sh into shared/audiofixtures/cache/ (git-ignored); never commit the media.",
+  "description": "Pinned open-licensed fixture corpus for MediaVault's audio tests. Fetched by shared/audiofixtures/fetch-fixtures.sh into shared/audiofixtures/cache/ (git-ignored); never commit the media.",
   "download_budget_bytes": 300000000,
   "sources": [
     {

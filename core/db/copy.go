@@ -56,7 +56,7 @@ func Copy(ctx context.Context, src Querier, from Dialect, dst *sql.DB) (CopyResu
 		return res, err
 	}
 	if srcVersion == 0 {
-		return res, errors.New("db: copy: the source has no schema_migrations table: not a cuemarkd database")
+		return res, errors.New("db: copy: the source has no schema_migrations table: not a MediaVault database")
 	}
 	if srcVersion != dstVersion {
 		return res, fmt.Errorf("db: copy: the source is at schema version %d and the destination at %d", srcVersion, dstVersion)
@@ -156,13 +156,13 @@ func Snapshot(ctx context.Context, d *sql.DB, fn func(tx *sql.Tx) error) error {
 	return fn(tx)
 }
 
-// Tables lists cuemarkd's tables in d, sorted by name: on SQLite without
+// Tables lists MediaVault's tables in d, sorted by name: on SQLite without
 // its own tables and the FTS5 shadow tables. Tests walk the schema with it.
 func Tables(ctx context.Context, d *sql.DB) ([]string, error) {
 	return listTables(ctx, d, DialectOf(d))
 }
 
-// listTables lists the cuemarkd tables of d (SQLite's own and the FTS5
+// listTables lists the MediaVault tables of d (SQLite's own and the FTS5
 // table's shadow tables left out), in name order.
 func listTables(ctx context.Context, d Querier, dialect Dialect) ([]string, error) {
 	// Without the FTS5 tables' shadow tables, and without the two search

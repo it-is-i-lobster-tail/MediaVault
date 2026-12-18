@@ -83,7 +83,7 @@ type jsonNum struct {
 	ok bool
 }
 
-// infoRaw lists only the fields cuemarkd uses; everything else (formats,
+// infoRaw lists only the fields MediaVault uses; everything else (formats,
 // comments, thumbnails) is skipped without being decoded.
 type infoRaw struct {
 	Type, ID, Title, FullTitle, Description         string

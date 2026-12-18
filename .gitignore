@@ -32,7 +32,6 @@ go.work.sum
 # Editor/IDE
 # .idea/
 # .vscode/
-# Neptone backend runtime and credentials
 # Build output and local pilot/runtime files
 /bin/
 /dist/
@@ -57,10 +56,6 @@ go.work.sum
 *.local.json
 
 # stray local builds at the repo root
-/neptone-api
-/neptone-indexer
-/neptone-pki
-/neptone-player
-/neptone-console
-/neptone-podcast-collector
-/neptone-podcast-indexer
+/mediavault-catalog-indexer
+/mediavault-podcasts-collector
+/mediavault-podcasts-indexer

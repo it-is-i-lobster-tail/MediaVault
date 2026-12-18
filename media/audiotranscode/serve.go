@@ -17,13 +17,13 @@ import (
 
 // Response headers of profile requests (see docs/transcoding.md).
 const (
-	HeaderProfile       = "X-Neptone-Profile"              // profile actually served
-	HeaderState         = "X-Neptone-Representation-State" // cached (complete file) | streaming (live)
-	HeaderReady         = "X-Neptone-Representation-Ready" // live: true when a complete cached file exists now
-	HeaderReadyFinal    = "X-Neptone-Representation-Final" // trailer of a live response: ready | pending
-	HeaderStart         = "X-Neptone-Start-Time"           // live: seconds of source time at output position 0
-	HeaderDuration      = "X-Neptone-Duration-MS"          // source duration
-	HeaderMediaRevision = "X-Neptone-Media-Revision"       // source digest the bytes derive from
+	HeaderProfile       = "X-MediaVault-Profile"              // profile actually served
+	HeaderState         = "X-MediaVault-Representation-State" // cached (complete file) | streaming (live)
+	HeaderReady         = "X-MediaVault-Representation-Ready" // live: true when a complete cached file exists now
+	HeaderReadyFinal    = "X-MediaVault-Representation-Final" // trailer of a live response: ready | pending
+	HeaderStart         = "X-MediaVault-Start-Time"           // live: seconds of source time at output position 0
+	HeaderDuration      = "X-MediaVault-Duration-MS"          // source duration
+	HeaderMediaRevision = "X-MediaVault-Media-Revision"       // source digest the bytes derive from
 )
 
 var startPattern = regexp.MustCompile(`^[0-9]{1,6}(\.[0-9]{1,3})?$`)

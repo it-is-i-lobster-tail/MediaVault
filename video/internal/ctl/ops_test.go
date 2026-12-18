@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// specOperations scans api/cuemarkd.yaml line by line (no YAML parser in the
+// specOperations scans api/video.yaml line by line (no YAML parser in the
 // standard library). It relies only on the spec's two-space indentation:
 // paths at 2, methods at 4, operation keys at 6.
 func specOperations(t *testing.T, file string) map[string]operation {
@@ -52,7 +52,7 @@ func specOperations(t *testing.T, file string) map[string]operation {
 				cur.id = strings.TrimSpace(strings.TrimPrefix(trim, "operationId:"))
 			case trim == "security: []":
 				cur.class = classPublic
-			case trim == "x-cuemarkd-admin: true":
+			case trim == "x-mediavault-admin: true":
 				cur.class = classAdmin
 			case trim == "requestBody:":
 				cur.body = true
@@ -74,7 +74,7 @@ func TestOperationsMatchSpec(t *testing.T) {
 		table []operation
 		min   int
 	}{
-		{"../../api/cuemarkd.yaml", videoOperations, 40},
+		{"../../api/video.yaml", videoOperations, 40},
 		{"../../../core/api/core.yaml", coreOperations, 20},
 	} {
 		spec := specOperations(t, c.file)

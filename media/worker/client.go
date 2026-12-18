@@ -14,10 +14,10 @@ import (
 
 // Error codes in a worker error body.
 const (
-	// CodeBadRequest: the request itself is invalid (a cuemarkd bug).
+	// CodeBadRequest: the request itself is invalid (a MediaVault bug).
 	CodeBadRequest = "bad_request"
 	// CodeMethodNotAllowed: a known route was called with the wrong HTTP
-	// method (a cuemarkd bug). Sent with status 405 and an Allow header.
+	// method (a MediaVault bug). Sent with status 405 and an Allow header.
 	CodeMethodNotAllowed = "method_not_allowed"
 	// CodeNotFound: the root, the file or the requested picture does not exist.
 	CodeNotFound = "not_found"
@@ -133,13 +133,13 @@ type Client struct {
 }
 
 // NewClient returns a client for the worker at baseURL (for example
-// "http://cuemarkd-media:8081"). A nil hc uses http.DefaultTransport; callers
+// "http://mediavault-media:8081"). A nil hc uses http.DefaultTransport; callers
 // should bound requests with ctx rather than hc.Timeout, since image jobs
 // may legitimately take a while.
 //
 // The client never follows redirects, whatever hc's CheckRedirect says: the
-// worker is the only host cuemarkd talks to for media, so a redirect (which a
-// worker parsing hostile media must never be able to send cuemarkd to
+// worker is the only host MediaVault talks to for media, so a redirect (which a
+// worker parsing hostile media must never be able to send MediaVault to
 // another host with) is a protocol error.
 func NewClient(baseURL string, hc *http.Client) *Client {
 	var own http.Client

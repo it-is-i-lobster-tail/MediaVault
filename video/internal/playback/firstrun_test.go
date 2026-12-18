@@ -84,7 +84,7 @@ func TestMasterBandwidthMeasured(t *testing.T) {
 	}
 }
 
-// TestTrackMenuNames: readable NAMEs (cuemark API note 23).
+// TestTrackMenuNames: readable NAMEs (CueMark API note 23).
 func TestTrackMenuNames(t *testing.T) {
 	audio := []AudioPlan{
 		{Stream: 1, Codec: "dts", Profile: "DTS-HD MA", Channels: 6, Language: "eng"},

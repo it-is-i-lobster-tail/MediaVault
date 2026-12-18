@@ -1,4 +1,4 @@
-// Command cuemarkdctl is the cuemarkd command-line client: admin commands and the
+// Command mediavaultctl is the MediaVault command-line client: admin commands and the
 // scripted end-to-end checks. See internal/ctl.
 package main
 

@@ -167,8 +167,8 @@ jobs:
       - name: Compare SHA-256 sums
         working-directory: .
         run: |
-          (cd first/video/bin && sha256sum cuemarkd cuemarkd-media cuemarkdctl) > "$RUNNER_TEMP/first.sum"
-          (cd second/elsewhere/video/bin && sha256sum cuemarkd cuemarkd-media cuemarkdctl) > "$RUNNER_TEMP/second.sum"
+          (cd first/video/bin && sha256sum mediavault-video mediavault-media mediavaultctl) > "$RUNNER_TEMP/first.sum"
+          (cd second/elsewhere/video/bin && sha256sum mediavault-video mediavault-media mediavaultctl) > "$RUNNER_TEMP/second.sum"
           cat "$RUNNER_TEMP/first.sum"
           diff "$RUNNER_TEMP/first.sum" "$RUNNER_TEMP/second.sum"
 
@@ -176,7 +176,7 @@ jobs:
     # Both images for the runner's platform, with the worker's ffmpeg built
     # from source (cached between runs), then deploy/test/images-smoke.sh:
     # the hardened containers together, the worker's start-up check and a
-    # cuemarkdctl smoke (probe, artwork, direct play, HLS copy, software
+    # mediavaultctl smoke (probe, artwork, direct play, HLS copy, software
     # transcode); then the mediaworker tests against the image's ffmpeg.
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -193,35 +193,35 @@ jobs:
           load: true
           cache-from: type=gha,scope=ci-mediavault
           cache-to: type=gha,mode=max,scope=ci-mediavault
-      - name: cuemarkd-media image
+      - name: mediavault-media image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: video/deploy/docker/cuemarkd-media.Dockerfile
+          file: video/deploy/docker/mediavault-media.Dockerfile
           build-args: VERSION=ci-${{ github.sha }}
-          tags: cuemarkd-media:ci
+          tags: mediavault-media:ci
           load: true
-          cache-from: type=gha,scope=ci-cuemarkd-media
-          cache-to: type=gha,mode=max,scope=ci-cuemarkd-media
+          cache-from: type=gha,scope=ci-mediavault-media
+          cache-to: type=gha,mode=max,scope=ci-mediavault-media
       - name: Image sizes
         run: docker image ls --format '{{.Repository}}:{{.Tag}} {{.Size}}' | grep ':ci '
       - name: Smoke
-        run: deploy/test/images-smoke.sh mediavault:ci cuemarkd-media:ci
+        run: deploy/test/images-smoke.sh mediavault:ci mediavault-media:ci
       - name: mediaworker tests on the image's ffmpeg
         # The gotest stage: reuses the cached ffmpeg stage; fails if a test
         # fails with the worker on this ffmpeg.
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: video/deploy/docker/cuemarkd-media.Dockerfile
+          file: video/deploy/docker/mediavault-media.Dockerfile
           target: gotest
-          cache-from: type=gha,scope=ci-cuemarkd-media
+          cache-from: type=gha,scope=ci-mediavault-media
 
   passkey:
     # Passkeys end to end under a real host name (WebAuthn refuses IP
-    # addresses): the cuemarkd image behind a TLS proxy as
-    # https://cuemarkd.test on an internal Docker network, email sign-in
-    # through a fake relay, cuemarkdctl's software authenticator from a
+    # addresses): the MediaVault image behind a TLS proxy as
+    # https://mediavault.test on an internal Docker network, email sign-in
+    # through a fake relay, mediavaultctl's software authenticator from a
     # second container (deploy/test/passkey.sh).
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -237,7 +237,7 @@ jobs:
           tags: mediavault:ci
           load: true
           cache-from: type=gha,scope=ci-mediavault
-      - name: Passkeys under cuemarkd.test
+      - name: Passkeys under mediavault.test
         run: deploy/test/passkey.sh mediavault:ci
 
   chart:
@@ -246,7 +246,7 @@ jobs:
     # the restricted Pod Security Standard: install of the previous release
     # (the newest v* tag; this commit until one exists), smoke, upgrade to
     # this commit, smoke again with the data checked, isolation probes, a backup. helm, kubectl and
-    # kind come from the cuemarkd-k8s-tools image, not the runner's, so the
+    # kind come from the mediavault-k8s-tools image, not the runner's, so the
     # renders match the goldens (Helm 4) and a local run uses the same
     # versions. The images are built here with the images job's cache.
     runs-on: ubuntu-latest
@@ -268,7 +268,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: video/deploy/test/k8s-tools
-          tags: cuemarkd-k8s-tools
+          tags: mediavault-k8s-tools
           load: true
           cache-from: type=gha,scope=ci-k8s-tools
           cache-to: type=gha,mode=max,scope=ci-k8s-tools
@@ -290,17 +290,17 @@ jobs:
           tags: mediavault:ci
           load: true
           cache-from: type=gha,scope=ci-mediavault
-      - name: cuemarkd-media image
+      - name: mediavault-media image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: video/deploy/docker/cuemarkd-media.Dockerfile
+          file: video/deploy/docker/mediavault-media.Dockerfile
           build-args: VERSION=ci-${{ github.sha }}
-          tags: cuemarkd-media:ci
+          tags: mediavault-media:ci
           load: true
           # The ffmpeg stage is most of the job's time on a cold cache.
-          cache-from: type=gha,scope=ci-cuemarkd-media
-          cache-to: type=gha,mode=max,scope=ci-cuemarkd-media
+          cache-from: type=gha,scope=ci-mediavault-media
+          cache-to: type=gha,mode=max,scope=ci-mediavault-media
       - name: mediavault image, previous release
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -310,24 +310,24 @@ jobs:
           tags: mediavault:ci-prev
           load: true
           cache-from: type=gha,scope=ci-mediavault
-      - name: cuemarkd-media image, previous release
+      - name: mediavault-media image, previous release
         # Same Dockerfile, so the ffmpeg stage comes from the build above.
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ${{ runner.temp }}/prev
-          file: ${{ runner.temp }}/prev/video/deploy/docker/cuemarkd-media.Dockerfile
+          file: ${{ runner.temp }}/prev/video/deploy/docker/mediavault-media.Dockerfile
           build-args: VERSION=ci-prev-${{ steps.prev.outputs.commit }}
-          tags: cuemarkd-media:ci-prev
+          tags: mediavault-media:ci-prev
           load: true
-          cache-from: type=gha,scope=ci-cuemarkd-media
+          cache-from: type=gha,scope=ci-mediavault-media
       - name: Cluster test
         env:
           KIND_PREBUILT: "1"
-          KIND_TOOLS_IMAGE: cuemarkd-k8s-tools
+          KIND_TOOLS_IMAGE: mediavault-k8s-tools
           SERVER_IMAGE: mediavault:ci
-          WORKER_IMAGE: cuemarkd-media:ci
+          WORKER_IMAGE: mediavault-media:ci
           PREV_SERVER_IMAGE: mediavault:ci-prev
-          PREV_WORKER_IMAGE: cuemarkd-media:ci-prev
+          PREV_WORKER_IMAGE: mediavault-media:ci-prev
         run: deploy/test/kind.sh
 
   swift-client:
@@ -337,8 +337,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Copy the spec into the target
-        # api/cuemarkd.yaml is the one source of truth; the copy is not committed.
-        run: cp api/cuemarkd.yaml clients/swift/Sources/CueMarkDClient/openapi.yaml
+        # api/video.yaml is the one source of truth; the copy is not committed.
+        run: cp api/video.yaml clients/swift/Sources/MediaVaultVideoClient/openapi.yaml
       - name: swift build
         working-directory: video/clients/swift
         run: |

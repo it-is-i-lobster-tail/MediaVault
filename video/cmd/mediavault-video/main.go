@@ -1,4 +1,4 @@
-// Command cuemarkd is the video server on its own: `cuemarkd serve` runs
+// Command mediavault-video is the video server on its own: `mediavault-video serve` runs
 // the API, and the admin subcommands of video/servercmd work directly on
 // the database.
 package main

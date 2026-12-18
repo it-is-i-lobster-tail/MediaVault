@@ -24,7 +24,7 @@ import (
 //     or ran out of disk or memory; the worker's own scratch or muxing went
 //     wrong) is retried up to encodeTransientTries times at the same
 //     segment. If it persists the job fails with CodeInternal, which
-//     cuemarkd treats as a worker outage, not as a verdict: the grant
+//     MediaVault treats as a worker outage, not as a verdict: the grant
 //     stays, and its next request re-creates the job.
 //   - Any other failure (ffmpeg's error exit, a malformed or misplaced
 //     segment) is retried up to encodeVerdictTries times at the same

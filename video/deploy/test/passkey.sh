@@ -6,20 +6,20 @@
 #
 # WebAuthn refuses IP addresses as relying party ids, and the e2e suite can
 # only use http://localhost. Here everything runs in Docker on one internal
-# network (no way out): cuemarkd (the image under test) answers as
-# https://cuemarkd.test through a TLS-terminating proxy (passkey-tools, with
-# a test CA made at run time), so the relying party id is cuemarkd.test and
-# the origin https://cuemarkd.test. The proxy also answers as other.test,
+# network (no way out): MediaVault (the image under test) answers as
+# https://mediavault.test through a TLS-terminating proxy (passkey-tools, with
+# a test CA made at run time), so the relying party id is mediavault.test and
+# the origin https://mediavault.test. The proxy also answers as other.test,
 # a name the server never configured. Email sign-in goes through a fake SMTP
-# relay in the container whose network namespace cuemarkd shares; the codes
-# reach cuemarkdctl through a pipe, never a terminal or this script's output.
-# cuemarkdctl (from the image under test) runs in two client containers that
+# relay in the container whose network namespace MediaVault shares; the codes
+# reach mediavaultctl through a pipe, never a terminal or this script's output.
+# mediavaultctl (from the image under test) runs in two client containers that
 # trust the test CA through SSL_CERT_FILE. Its authenticator is the software
 # test authenticator (passkeytest), not a platform authenticator.
 #
-# Checks: server info and the sign-in options name cuemarkd.test; the
+# Checks: server info and the sign-in options name mediavault.test; the
 # apple-app-site-association file lists the configured app; the first admin
-# (cuemarkd user create --admin --email) signs in by email code; passkey
+# (mediavault user create --admin --email) signs in by email code; passkey
 # register, list, sign out, login --passkey, an authenticated call; from
 # other.test a registration is refused, and so is a sign-in with the same
 # key claiming the other origin; passkey remove, after which login --passkey
@@ -31,11 +31,11 @@ SERVER_IMAGE=${1:-mediavault:dev}
 cd "$(dirname "$0")/../.."
 
 P=cmpasskey-$$
-TOOLS=cuemarkd-passkey-tools:$P
+TOOLS=mediavault-passkey-tools:$P
 NET=$P-net
-HOST=cuemarkd.test
+HOST=mediavault.test
 OTHER=other.test
-APP=ABCDE12345.app.cuemarkd.test
+APP=ABCDE12345.app.mediavault.test
 ADMIN=olive@example.test
 SECONDS=0
 
@@ -87,19 +87,19 @@ done
 
 harden=(--read-only --cap-drop ALL --security-opt no-new-privileges --user 65532:65532 --pids-limit 256 --tmpfs /tmp:size=16m,mode=1777)
 server_env=(
-	-e CUEMARKD_DATA_DIR=/data
-	-e CUEMARKD_LISTEN=0.0.0.0:8080
-	-e CUEMARKD_PUBLIC_URL="https://$HOST"
-	-e CUEMARKD_TRUSTED_PROXIES="$SUBNET"
-	-e CUEMARKD_SMTP_ADDR="$SMTP_ADDR"
-	-e "CUEMARKD_SMTP_FROM=cueMarkD <cuemarkd@example.test>"
-	-e CUEMARKD_SMTP_CA_FILE=/shared/smtp-ca.pem
-	-e CUEMARKD_APPLE_APP_IDS="$APP"
-	-e CUEMARKD_WATCH=off
-	-e CUEMARKD_SCAN_INTERVAL=0
+	-e MEDIAVAULT_DATA_DIR=/data
+	-e MEDIAVAULT_LISTEN=0.0.0.0:8080
+	-e MEDIAVAULT_PUBLIC_URL="https://$HOST"
+	-e MEDIAVAULT_TRUSTED_PROXIES="$SUBNET"
+	-e MEDIAVAULT_SMTP_ADDR="$SMTP_ADDR"
+	-e "MEDIAVAULT_SMTP_FROM=MediaVault <mediavault@example.test>"
+	-e MEDIAVAULT_SMTP_CA_FILE=/shared/smtp-ca.pem
+	-e MEDIAVAULT_APPLE_APP_IDS="$APP"
+	-e MEDIAVAULT_VIDEO_WATCH=off
+	-e MEDIAVAULT_VIDEO_SCAN_INTERVAL=0
 )
 
-step "first admin (cuemarkd user create --admin --email) and the server"
+step "first admin (mediavault user create --admin --email) and the server"
 docker run --rm --network "container:$P-backend" "${harden[@]}" -v "$P-data:/data" -v "$P-shared:/shared:ro" \
 	"${server_env[@]}" "$SERVER_IMAGE" user create --admin --email "$ADMIN" >/dev/null
 docker run -d --name "$P-server" --network "container:$P-backend" "${harden[@]}" \
@@ -110,7 +110,7 @@ for _ in $(seq 60); do
 	sleep 0.5
 done
 docker exec "$P-server" /mediavault healthcheck >/dev/null 2>&1 || fail "the server is not healthy"
-grep -q '"passkeys enabled".*"rp_id":"cuemarkd.test"' <<<"$(logs "$P-server")" || fail "the server did not enable passkeys for $HOST"
+grep -q '"passkeys enabled".*"rp_id":"mediavault.test"' <<<"$(logs "$P-server")" || fail "the server did not enable passkeys for $HOST"
 
 step "TLS proxy as $HOST and $OTHER"
 docker run -d --name "$P-proxy" --network "$NET" --network-alias "$HOST" --network-alias "$OTHER" \
@@ -119,17 +119,17 @@ docker run -d --name "$P-proxy" --network "$NET" --network-alias "$HOST" --netwo
 
 client() { # name server
 	docker create --name "$P-$1" --network "$NET" --user 65532:65532 \
-		-e HOME=/tmp -e XDG_CONFIG_HOME=/tmp/cfg -e SSL_CERT_FILE=/shared/ca.pem -e CUEMARKDCTL_SERVER="$2" \
+		-e HOME=/tmp -e XDG_CONFIG_HOME=/tmp/cfg -e SSL_CERT_FILE=/shared/ca.pem -e MEDIAVAULT_CTL_SERVER="$2" \
 		-v "$P-shared:/shared" "$TOOLS" sleep infinity >/dev/null
 	docker create --name "$P-ctl" "$SERVER_IMAGE" >/dev/null
-	docker cp "$P-ctl:/cuemarkdctl" - | docker cp - "$P-$1:/usr/local/bin/"
+	docker cp "$P-ctl:/mediavaultctl" - | docker cp - "$P-$1:/usr/local/bin/"
 	docker rm "$P-ctl" >/dev/null
 	docker start "$P-$1" >/dev/null
 }
 client client "https://$HOST"
 client client2 "https://$OTHER"
-ctl() { docker exec "$P-client" cuemarkdctl "$@"; }
-ctl2() { docker exec "$P-client2" cuemarkdctl "$@"; }
+ctl() { docker exec "$P-client" mediavaultctl "$@"; }
+ctl2() { docker exec "$P-client2" mediavaultctl "$@"; }
 jget() { docker exec -i "$P-client" passkey-tools jsonget -path "$1"; }
 for _ in $(seq 60); do
 	docker exec "$P-client" curl -fsS -o /dev/null --cacert /shared/ca.pem "https://$HOST/api/v1/healthz" 2>/dev/null && break
@@ -148,7 +148,7 @@ expect_fail() {
 
 # login_email CONTAINER: the admin signs in with the code the relay got.
 login_email() {
-	docker exec "$1" sh -c "rm -f '/shared/codes/$ADMIN'; passkey-tools waitcode -file '/shared/codes/$ADMIN' | cuemarkdctl login --email '$ADMIN' --device-name '$1'"
+	docker exec "$1" sh -c "rm -f '/shared/codes/$ADMIN'; passkey-tools waitcode -file '/shared/codes/$ADMIN' | mediavaultctl login --email '$ADMIN' --device-name '$1'"
 }
 
 step "server info, sign-in options and apple-app-site-association"
@@ -186,9 +186,9 @@ echo "whoami and admin status work"
 step "the other origin ($OTHER) is refused"
 out=$(login_email "$P-client2" 2>&1) || fail "login --email at $OTHER: $out"
 expect_fail 1 passkey_failed ctl2 passkey register
-docker exec "$P-client" cat /tmp/cfg/cuemarkdctl/default.passkey.json |
-	docker exec -i "$P-client2" sh -c 'umask 077; cat > /tmp/cfg/cuemarkdctl/default.passkey.json'
-docker exec "$P-client2" passkey-tools reorigin -file /tmp/cfg/cuemarkdctl/default.passkey.json -server "https://$OTHER" -origin "https://$OTHER"
+docker exec "$P-client" cat /tmp/cfg/mediavaultctl/default.passkey.json |
+	docker exec -i "$P-client2" sh -c 'umask 077; cat > /tmp/cfg/mediavaultctl/default.passkey.json'
+docker exec "$P-client2" passkey-tools reorigin -file /tmp/cfg/mediavaultctl/default.passkey.json -server "https://$OTHER" -origin "https://$OTHER"
 expect_fail 3 passkey_failed ctl2 login --passkey
 
 step "passkey remove, then login --passkey fails"
@@ -199,21 +199,21 @@ expect_fail 3 passkey_failed ctl login --passkey
 step "a public URL with an IP address: passkeys off"
 docker run -d --name "$P-ipholder" --network "$NET" --user 65532:65532 "$TOOLS" sleep infinity >/dev/null
 IP=$(docker inspect -f "{{(index .NetworkSettings.Networks \"$NET\").IPAddress}}" "$P-ipholder")
-ip_env=(-e CUEMARKD_DATA_DIR=/data -e CUEMARKD_LISTEN=0.0.0.0:8080 -e CUEMARKD_WATCH=off -e CUEMARKD_SCAN_INTERVAL=0)
+ip_env=(-e MEDIAVAULT_DATA_DIR=/data -e MEDIAVAULT_LISTEN=0.0.0.0:8080 -e MEDIAVAULT_VIDEO_WATCH=off -e MEDIAVAULT_VIDEO_SCAN_INTERVAL=0)
 rc=0
 out=$(docker run --rm --network "container:$P-ipholder" "${harden[@]}" -v "$P-data2:/data" "${ip_env[@]}" \
-	-e CUEMARKD_PUBLIC_URL="http://$IP:8080" "$SERVER_IMAGE" 2>&1) || rc=$?
-[ "$rc" != 0 ] && grep -q CUEMARKD_PUBLIC_URL <<<"$out" || fail "plain http to $IP was accepted (exit $rc)"
-echo "CUEMARKD_PUBLIC_URL=http://$IP:8080 refused at start-up (exit $rc)"
+	-e MEDIAVAULT_PUBLIC_URL="http://$IP:8080" "$SERVER_IMAGE" 2>&1) || rc=$?
+[ "$rc" != 0 ] && grep -q MEDIAVAULT_PUBLIC_URL <<<"$out" || fail "plain http to $IP was accepted (exit $rc)"
+echo "MEDIAVAULT_PUBLIC_URL=http://$IP:8080 refused at start-up (exit $rc)"
 docker run -d --name "$P-ipserver" --network "container:$P-ipholder" "${harden[@]}" -v "$P-data2:/data" "${ip_env[@]}" \
-	-e CUEMARKD_PUBLIC_URL="https://$IP" "$SERVER_IMAGE" >/dev/null
+	-e MEDIAVAULT_PUBLIC_URL="https://$IP" "$SERVER_IMAGE" >/dev/null
 for _ in $(seq 60); do
 	docker exec "$P-ipserver" /mediavault healthcheck >/dev/null 2>&1 && break
 	sleep 0.5
 done
 [ "$(ctl --server "http://$IP:8080" --json server info | jget sign_in.passkey)" = false ] || fail "https://$IP reports passkeys on"
 grep -q '"passkeys are off".*IP address' <<<"$(logs "$P-ipserver")" || fail "no log line saying why passkeys are off"
-echo "CUEMARKD_PUBLIC_URL=https://$IP: passkeys off (the host is an IP address)"
+echo "MEDIAVAULT_PUBLIC_URL=https://$IP: passkeys off (the host is an IP address)"
 
 # Nothing above printed a code or a token; make sure the logs did not
 # either. The codes the relay received are in /shared/seen-codes, which only

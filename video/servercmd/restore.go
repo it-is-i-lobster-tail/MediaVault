@@ -23,10 +23,10 @@ import (
 
 const restoreLine = "restore --from FILE"
 
-// restoreCmd loads a backup (a SQLite file written by `cuemarkd backup`,
+// restoreCmd loads a backup (a SQLite file written by `mediavault-video backup`,
 // from either database) into the configured database, then migrates it to
 // this binary's schema. The target must be empty: a SQLite file that does
-// not exist yet, or a Postgres database without cuemarkd's tables (or with
+// not exist yet, or a Postgres database without MediaVault's tables (or with
 // them all empty at the backup's schema version, as a failed restore
 // leaves them). Nothing is ever overwritten. Run it with the server
 // stopped.
@@ -109,14 +109,14 @@ func openRestoreTarget(ctx context.Context, cfg backupConfig, version int) (rest
 			return restoreTarget{}, err
 		}
 		if v != 0 && v != version {
-			return restoreTarget{}, fmt.Errorf("the postgres database already holds cuemarkd's schema (version %d); restore loads only into an empty database", v)
+			return restoreTarget{}, fmt.Errorf("the postgres database already holds MediaVault's schema (version %d); restore loads only into an empty database", v)
 		}
 		d, err := db.OpenPostgresAt(ctx, dsn, version, server.PGOptions(cfg.Database)...)
 		return restoreTarget{db: d, name: "the postgres database"}, err
 	}
 	path := config.Server{DataDir: cfg.DataDir}.DBPath()
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
-		return restoreTarget{}, fmt.Errorf("CUEMARKD_DATA_DIR: %w", err)
+		return restoreTarget{}, fmt.Errorf("MEDIAVAULT_DATA_DIR: %w", err)
 	}
 	switch st, err := os.Lstat(path); {
 	case errors.Is(err, fs.ErrNotExist):
@@ -160,7 +160,7 @@ func migrateRestored(ctx context.Context, cfg backupConfig) (int, error) {
 }
 
 // restoreKey puts the backup's copy of the generated URL-signing key
-// (cuemarkd-<time>.url-signing.key beside the file) into the data
+// (mediavault-<time>.url-signing.key beside the file) into the data
 // directory when the data directory has none, and says what it did. The
 // key only signs play-session URLs, which live 24 hours: without it the
 // server makes a new one and only URLs handed out before the backup stop

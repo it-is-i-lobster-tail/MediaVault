@@ -10,7 +10,7 @@ import (
 // connection.
 type connKey struct{}
 
-// ConnContext is the http.Server ConnContext hook of cuemarkd's listener. It
+// ConnContext is the http.Server ConnContext hook of MediaVault's listener. It
 // lets a direct-play response read its connection's send queue: with
 // sendfile the byte count only moves once a whole piece has gone into the
 // kernel, and the kernel takes a piece only when half of its send buffer is

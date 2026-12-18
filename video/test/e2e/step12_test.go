@@ -20,7 +20,7 @@ import (
 // Phase 6: sign-in without a browser (email codes, passkeys, pairing), the
 // file watcher, and a server with no OIDC at all.
 
-// bgCtl is a cuemarkdctl run in the background: a command that waits (a
+// bgCtl is a mediavaultctl run in the background: a command that waits (a
 // login asking for a code, a TV polling, an event stream).
 type bgCtl struct {
 	st      *stack
@@ -36,7 +36,7 @@ type bgCtl struct {
 func (st *stack) startCtl(profile string, args ...string) *bgCtl {
 	st.t.Helper()
 	b := &bgCtl{st: st, profile: profile, done: make(chan struct{})}
-	b.cmd = exec.Command(filepath.Join(binDir, "cuemarkdctl"), append([]string{"--profile", profile}, args...)...)
+	b.cmd = exec.Command(filepath.Join(binDir, "mediavaultctl"), append([]string{"--profile", profile}, args...)...)
 	b.cmd.Env = st.ctlEnvFor(profile)
 	b.cmd.Stdout, b.cmd.Stderr = &b.out, &b.errb
 	in, err := b.cmd.StdinPipe()
@@ -85,7 +85,7 @@ func (b *bgCtl) waitOutput(re *regexp.Regexp, d time.Duration) (string, bool) {
 }
 
 // finish waits for the command to end (killing it after d) and records its
-// output like any cuemarkdctl run.
+// output like any mediavaultctl run.
 func (b *bgCtl) finish(d time.Duration) ctlRes {
 	select {
 	case <-b.done:
@@ -130,7 +130,7 @@ func (st *stack) mailCode(t *testing.T, addr string) string {
 	if !ok {
 		t.Fatalf("no message to %s", addr)
 	}
-	if !m.TLS || m.Auth != "cuemarkd" {
+	if !m.TLS || m.Auth != "mediavault" {
 		t.Errorf("message to %s: TLS %t, authenticated as %q", addr, m.TLS, m.Auth)
 	}
 	code := m.Code()
@@ -194,7 +194,7 @@ func stepEmailCodes(t *testing.T, st *stack) {
 		t.Fatalf("login --email: %s", r)
 	}
 	if strings.Contains(r.out+r.err, first) {
-		t.Errorf("cuemarkdctl printed the code back")
+		t.Errorf("mediavaultctl printed the code back")
 	}
 	var me user
 	st.ctlJSON("e", &me, "whoami")
@@ -276,7 +276,7 @@ func stepPasskeys(t *testing.T, st *stack) {
 	if !strings.Contains(r.err, "software test authenticator") {
 		t.Errorf("register does not say what kind of authenticator it is: %s", r)
 	}
-	keyFile := filepath.Join(st.cfgDir, "cuemarkdctl", "e.passkey.json")
+	keyFile := filepath.Join(st.cfgDir, "mediavaultctl", "e.passkey.json")
 	if fi, err := os.Stat(keyFile); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Errorf("key file %v %v, want 0600", fi, err)
 	}
@@ -436,7 +436,7 @@ func stepWatcher(t *testing.T, st *stack) {
 		t.Skip("no Movies library")
 	}
 	st.stopServer()
-	st.extraEnv = []string{"CUEMARKD_WATCH=poll", "CUEMARKD_WATCH_POLL_INTERVAL=1s", "CUEMARKD_WATCH_QUIET=500ms", "CUEMARKD_SCAN_INTERVAL=0"}
+	st.extraEnv = []string{"MEDIAVAULT_VIDEO_WATCH=poll", "MEDIAVAULT_VIDEO_WATCH_POLL_INTERVAL=1s", "MEDIAVAULT_VIDEO_WATCH_QUIET=500ms", "MEDIAVAULT_VIDEO_SCAN_INTERVAL=0"}
 	st.startServer()
 	defer func() {
 		st.stopServer()
@@ -514,24 +514,24 @@ func stepEmailOnly(t *testing.T, st *stack) {
 	port := freePort()
 	base := fmt.Sprintf("http://127.0.0.1:%d", port)
 	env := append(baseEnv(dir),
-		"CUEMARKD_DATA_DIR="+filepath.Join(dir, "data"),
-		fmt.Sprintf("CUEMARKD_LISTEN=127.0.0.1:%d", port),
-		"CUEMARKD_MEDIA_ROOTS=fx="+fxDir,
-		fmt.Sprintf("CUEMARKD_WORKER_URL=http://127.0.0.1:%d", st.workerPort),
-		"CUEMARKD_WATCH=off", "CUEMARKD_SCAN_INTERVAL=0",
+		"MEDIAVAULT_DATA_DIR="+filepath.Join(dir, "data"),
+		fmt.Sprintf("MEDIAVAULT_LISTEN=127.0.0.1:%d", port),
+		"MEDIAVAULT_MEDIA_ROOTS=fx="+fxDir,
+		fmt.Sprintf("MEDIAVAULT_MEDIA_URL=http://127.0.0.1:%d", st.workerPort),
+		"MEDIAVAULT_VIDEO_WATCH=off", "MEDIAVAULT_VIDEO_SCAN_INTERVAL=0",
 	)
 	env = append(env, st.smtpEnv()...)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	const addr = "olive@example.com"
-	r := runBin("cuemarkd", env, 20*time.Second, "user", "create", "--admin", "--email", addr)
+	r := runBin("mediavault-video", env, 20*time.Second, "user", "create", "--admin", "--email", addr)
 	if r.code != 0 {
-		t.Fatalf("cuemarkd user create --admin --email: %+v", r)
+		t.Fatalf("mediavault-video user create --admin --email: %+v", r)
 	}
 	olive := strings.TrimSpace(r.out)
 
-	p, err := startProc("server (email only)", filepath.Join(binDir, "cuemarkd"), env, "serve")
+	p, err := startProc("server (email only)", filepath.Join(binDir, "mediavault-video"), env, "serve")
 	if err != nil {
 		t.Fatal(err)
 	}

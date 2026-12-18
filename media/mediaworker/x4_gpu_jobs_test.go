@@ -345,7 +345,7 @@ func TestX4EncoderValidation(t *testing.T) {
 func TestX4EnvAndArgv(t *testing.T) {
 	t.Setenv("CUDA_VISIBLE_DEVICES", "7")
 	t.Setenv("LD_LIBRARY_PATH", "/from/the/process")
-	t.Setenv("CUEMARKD_SECRET_X4", "s3cret-value")
+	t.Setenv("MEDIAVAULT_SECRET_X4", "s3cret-value")
 	t.Setenv("LD_PRELOAD", "/evil.so")
 	f := newFakeGPU(t)
 	log := filepath.Join(f.state, "x4log")

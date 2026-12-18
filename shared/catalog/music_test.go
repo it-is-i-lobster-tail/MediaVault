@@ -186,7 +186,7 @@ func TestScanEveryFormat(t *testing.T) {
 		t.Skip("no ffmpeg")
 	}
 	root, exchange := t.TempDir(), t.TempDir()
-	if e := os.WriteFile(filepath.Join(root, ".neptone-library"), []byte("demo"), 0600); e != nil {
+	if e := os.WriteFile(filepath.Join(root, ".mediavault-library"), []byte("demo"), 0600); e != nil {
 		t.Fatal(e)
 	}
 	dir := filepath.Join(root, "Tone Artist", "Tone Album")

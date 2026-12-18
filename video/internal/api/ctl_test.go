@@ -12,7 +12,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/ctl"
 )
 
-// TestCtlLoginAndLibraries runs cuemarkdctl in-process against the real
+// TestCtlLoginAndLibraries runs mediavaultctl in-process against the real
 // handler: login through the fake issuer, then list libraries.
 func TestCtlLoginAndLibraries(t *testing.T) {
 	e := newEnv(t, envOpts{limits: noLimits()})
@@ -22,7 +22,7 @@ func TestCtlLoginAndLibraries(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		resp, err := noRedirect.Get(cb.String()) // cuemarkd's callback
+		resp, err := noRedirect.Get(cb.String()) // MediaVault's callback
 		if err != nil {
 			return err
 		}

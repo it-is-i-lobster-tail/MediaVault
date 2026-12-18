@@ -15,7 +15,7 @@ What every MediaVault product runs on.
 | `cmd/mediavault` | The one server: mounts the core API, video, the audio API and the web app on one listener and checks audio's bearer tokens against `auth` in-process. Its other commands (`user`, `backup`, `restore`, `version`, `healthcheck`) are the video server's (`video/servercmd`). The composition root, so the only part of core that imports the products. |
 | `deploy` | `docker/mediavault.Dockerfile` (the server image, with the web app's build) `compose/` (one machine with Docker Compose) and `chart/mediavault` (the Helm chart; its tests are in `video/deploy/test`). |
 
-These came from the video server (CueMarkD) and keep its rules: see
+These came from the video service and keep its rules: see
 `video/CLAUDE.md` (Dependencies, Trust boundary, Data conventions,
 Sign-in methods, Tokens). The schema in `db/migrations` still holds the
 video tables too; they move out when the audio services join the same

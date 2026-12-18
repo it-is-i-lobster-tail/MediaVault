@@ -68,7 +68,7 @@ spec:
 {{- $_ := set $lim (include "mediavault.gpuResource" $gpu) (int $gpu.count) -}}
 {{- $_ := set $res "limits" $lim -}}
 {{- end -}}
-- name: cuemarkd-media
+- name: mediavault-media
   image: {{ include "mediavault.image" (dict "ctx" $ "image" $w.image "path" "worker.image") | quote }}
   imagePullPolicy: {{ $w.image.pullPolicy | quote }}
   envFrom:

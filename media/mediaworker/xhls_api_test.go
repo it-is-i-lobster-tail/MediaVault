@@ -329,7 +329,7 @@ func TestXCreateBodyAbuse(t *testing.T) {
 	e.assertScratchEmpty()
 }
 
-// TestXDensePlan: a plan with absurdly many tiny segments (a cuemarkd bug,
+// TestXDensePlan: a plan with absurdly many tiny segments (a MediaVault bug,
 // or a hostile caller) is handled in bounded time without a leak.
 func TestXDensePlan(t *testing.T) {
 	e, _ := newHLSEnv(t, 20, 6000, func(c *Config) { c.HLSSegmentWait = 15 * time.Second })

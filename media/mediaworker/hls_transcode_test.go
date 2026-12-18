@@ -159,7 +159,7 @@ func encoderList(t *testing.T) map[string]bool {
 	return parseComponentList(out)
 }
 
-// uniformPlan is the plan cuemarkd makes for a transcoding session: n *
+// uniformPlan is the plan MediaVault makes for a transcoding session: n *
 // step up to the duration, a tail shorter than a second folded into the
 // segment before it.
 func uniformPlan(durMS, step int64) []int64 {
@@ -732,7 +732,7 @@ func TestHLSTranscodeAVFoundation(t *testing.T) {
 			vid := hlsRendition{id: testJobID(10 + 2*i), starts: starts, durMS: end}
 			aud := hlsRendition{id: testJobID(11 + 2*i), starts: starts, durMS: end}
 			vreq := transcodeRequest(src.name, starts, src.width, src.height, 600_000, src.deint)
-			// As cuemarkd advertises a variant: the peak video rate plus
+			// As MediaVault advertises a variant: the peak video rate plus
 			// the highest audio rate.
 			vid.bandwidth = vreq.Video.MaxRate + 192_000
 			if r := e.createJob(vid.id, vreq); r.Code != 200 {

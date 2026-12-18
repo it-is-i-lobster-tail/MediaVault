@@ -3,7 +3,7 @@ package naming
 import "testing"
 
 // TestPlainYearTail: a release word inside a title written "Title (Year)"
-// does not end the title (cuemark API note 18); release names keep their
+// does not end the title (CueMark API note 18); release names keep their
 // reading.
 func TestPlainYearTail(t *testing.T) {
 	for _, c := range []struct {

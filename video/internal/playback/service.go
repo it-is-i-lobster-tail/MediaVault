@@ -94,7 +94,7 @@ type Deps struct {
 	Signer  *Signer
 	// Roots maps a media root name to its absolute directory.
 	Roots map[string]string
-	// DataDir is cuemarkd's data directory; converted subtitles are cached
+	// DataDir is MediaVault's data directory; converted subtitles are cached
 	// below it. Empty disables the cache.
 	DataDir string
 	// Now is the clock; nil means time.Now.

@@ -42,7 +42,7 @@ func pkce() (verifier, challenge string) {
 func cmdLogin(c *cmdCtx, args []string) error {
 	fs := c.flags("login")
 	host, _ := os.Hostname()
-	deviceName := fs.String("device-name", host+" (cuemarkdctl)", "device name shown in your device list")
+	deviceName := fs.String("device-name", host+" (mediavaultctl)", "device name shown in your device list")
 	noBrowser := fs.Bool("no-browser", false, "only print the sign-in URL")
 	timeout := fs.Duration("timeout", 5*time.Minute, "how long to wait for the browser")
 	email := fs.String("email", "", "sign in with a code mailed to this address instead of the browser")
@@ -229,7 +229,7 @@ func callbackHandler(results chan<- callbackResult) http.Handler {
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
-		fmt.Fprintf(w, "<!doctype html><title>cuemarkdctl</title><p>%s</p>\n", html.EscapeString(msg))
+		fmt.Fprintf(w, "<!doctype html><title>mediavaultctl</title><p>%s</p>\n", html.EscapeString(msg))
 		select {
 		case results <- res:
 		default:

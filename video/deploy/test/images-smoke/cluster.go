@@ -44,9 +44,9 @@ type clusterState struct {
 	FavItem    string `json:"favourite_item"`
 }
 
-// clusterCmd is the smoke against an installed chart, run in a pod. cuemarkd's
+// clusterCmd is the smoke against an installed chart, run in a pod. MediaVault's
 // public URL is http://127.0.0.1:8080 (plain http is accepted only on
-// loopback), so the pod forwards that port to the cuemarkd Service, as a
+// loopback), so the pod forwards that port to the MediaVault Service, as a
 // port-forward would for a person's browser and CLI. Without -expect it
 // signs in, claims the setup code, creates and scans the libraries, plays,
 // records user data and prints the state; with -expect it signs in again
@@ -54,13 +54,13 @@ type clusterState struct {
 // rescanning and playing.
 func clusterCmd(args []string) error {
 	fs := flag.NewFlagSet("cluster", flag.ContinueOnError)
-	server := fs.String("server", "", "cuemarkd Service address, host:port (required)")
+	server := fs.String("server", "", "MediaVault Service address, host:port (required)")
 	listen := fs.String("listen", "127.0.0.1:8080", "local address of the public URL, forwarded to -server")
 	caFile := fs.String("ca", "", "PEM CA the issuer's certificate chains to (required)")
-	setupCode := fs.String("setup-code", "", "the setup code cuemarkd logged (first run)")
+	setupCode := fs.String("setup-code", "", "the setup code MediaVault logged (first run)")
 	expect := fs.String("expect", "", "the state a previous run printed (later runs)")
-	ctlBin := fs.String("ctl", "cuemarkdctl", "cuemarkdctl binary")
-	wait := fs.Duration("wait", 2*time.Minute, "how long to wait for cuemarkd")
+	ctlBin := fs.String("ctl", "mediavaultctl", "mediavaultctl binary")
+	wait := fs.Duration("wait", 2*time.Minute, "how long to wait for MediaVault")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -84,7 +84,7 @@ func clusterCmd(args []string) error {
 	defer ln.Close()
 	go forward(ln, *server)
 	base := "http://" + *listen
-	logf("forwarding %s to %s; waiting for cuemarkd", base, *server)
+	logf("forwarding %s to %s; waiting for MediaVault", base, *server)
 	if err := waitHealthy(base+"/api/v1/healthz", *wait); err != nil {
 		return err
 	}
@@ -94,7 +94,7 @@ func clusterCmd(args []string) error {
 		return err
 	}
 	defer os.RemoveAll(home)
-	c := &ctl{bin: *ctlBin, env: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + filepath.Join(home, "cfg"), "CUEMARKDCTL_SERVER=" + base}}
+	c := &ctl{bin: *ctlBin, env: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + filepath.Join(home, "cfg"), "MEDIAVAULT_CTL_SERVER=" + base}}
 	if out, err := c.run("server"); err == nil {
 		logf("server: %s", oneLine(out, 200))
 	}

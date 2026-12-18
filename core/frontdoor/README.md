@@ -38,7 +38,7 @@ The services listen on a private network only (a Compose network with no
 published ports, or the pod's own loopback in Kubernetes) and speak plain
 HTTP to the front door. The front door drops any `X-Forwarded-For`,
 `Forwarded` or `X-Real-IP` a client sent and sets `X-Forwarded-For` from
-the connection, so the server's `CUEMARKD_TRUSTED_PROXIES` names the
+the connection, so the server's `MEDIAVAULT_TRUSTED_PROXIES` names the
 front door's address and nothing else.
 
 Everything goes to the one mediavault server (`MV_SERVER_ADDR`): sign-in

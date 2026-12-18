@@ -19,7 +19,7 @@ import (
 
 const (
 	ManifestVersion    = 1
-	Sentinel           = ".neptone-library"
+	Sentinel           = ".mediavault-library"
 	MaxManifestBytes   = 32 << 20
 	MaxEntries         = 50_000
 	maxManifestObjects = 250_000

@@ -1,6 +1,6 @@
 openapi: 3.0.3
 info:
-  title: Neptone
+  title: MediaVault Audio API
   version: 0.3.0
   description: |
     MediaVault's API for audiobooks, podcasts and music, served under `/v1`
@@ -28,7 +28,7 @@ info:
     an operation says otherwise, `Cache-Control: private, no-cache`.
 
     **Error codes.** Each error response lists the exact `Problem.code` values
-    it can carry in `x-neptone-error-codes`. `ProblemCode` enumerates all of
+    it can carry in `x-mediavault-error-codes`. `ProblemCode` enumerates all of
     them; `Problem.code` is an open string so new codes never break decoding.
 servers:
   - url: https://{host}/v1
@@ -77,7 +77,7 @@ paths:
         '200':
           description: Grants and server capabilities
           headers:
-            Neptone-Durable-Creates:
+            X-MediaVault-Durable-Creates:
               description: Value 1 advertises durable playlist and bookmark creation.
               schema: {type: string}
           content:
@@ -165,7 +165,7 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
           description: Media changed, edition unavailable or bookmark limit reached
-          x-neptone-error-codes: [media_revision_changed, episode_edition_unavailable, bookmark_limit, idempotency_in_progress]
+          x-mediavault-error-codes: [media_revision_changed, episode_edition_unavailable, bookmark_limit, idempotency_in_progress]
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Problem'}
@@ -199,13 +199,13 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
           description: Media changed, edition unavailable or bookmark limit reached
-          x-neptone-error-codes: [media_revision_changed, episode_edition_unavailable, bookmark_limit, idempotency_in_progress]
+          x-mediavault-error-codes: [media_revision_changed, episode_edition_unavailable, bookmark_limit, idempotency_in_progress]
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Problem'}
         '410':
           description: The original resource was deleted
-          x-neptone-error-codes: [creation_deleted]
+          x-mediavault-error-codes: [creation_deleted]
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Problem'}
@@ -271,7 +271,7 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
           description: Favourite limit reached
-          x-neptone-error-codes: [favourite_limit, idempotency_in_progress]
+          x-mediavault-error-codes: [favourite_limit, idempotency_in_progress]
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Problem'}
@@ -427,7 +427,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '410':
           description: Cursor too old or from another `kinds` set; resync without a cursor
-          x-neptone-error-codes: [cursor_expired]
+          x-mediavault-error-codes: [cursor_expired]
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Problem'}
@@ -526,7 +526,7 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
           description: The media is unavailable or changed on disk while it was analysed
-          x-neptone-error-codes: [media_unavailable, media_revision_changed]
+          x-mediavault-error-codes: [media_unavailable, media_revision_changed]
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Problem'}
@@ -565,7 +565,7 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
           description: Media unavailable or changed on disk, profile not offered, a transcode that cannot be served yet (`representation_not_ready`, with `Retry-After`), or one that failed (`encode_failed`, `output_verification_failed`; remembered for 10 minutes)
-          x-neptone-error-codes: [media_unavailable, media_revision_changed, profile_unavailable, representation_not_ready, encode_failed, output_verification_failed]
+          x-mediavault-error-codes: [media_unavailable, media_revision_changed, profile_unavailable, representation_not_ready, encode_failed, output_verification_failed]
           headers:
             Retry-After: {$ref: '#/components/headers/RetryAfter'}
           content:
@@ -596,7 +596,7 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
           description: Media unavailable or changed on disk, profile not offered, a transcode that cannot be served yet (`representation_not_ready`, with `Retry-After`), or one that failed (`encode_failed`, `output_verification_failed`; remembered for 10 minutes)
-          x-neptone-error-codes: [media_unavailable, media_revision_changed, profile_unavailable, representation_not_ready, encode_failed, output_verification_failed]
+          x-mediavault-error-codes: [media_unavailable, media_revision_changed, profile_unavailable, representation_not_ready, encode_failed, output_verification_failed]
           headers:
             Retry-After: {$ref: '#/components/headers/RetryAfter'}
           content:
@@ -657,7 +657,7 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
           description: The track is unavailable or its media revision changed
-          x-neptone-error-codes: [media_revision_changed, idempotency_in_progress]
+          x-mediavault-error-codes: [media_revision_changed, idempotency_in_progress]
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Problem'}
@@ -767,7 +767,7 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
           description: The episode has no available audio, or it changed while it was analysed
-          x-neptone-error-codes: [episode_audio_unavailable, media_revision_changed]
+          x-mediavault-error-codes: [episode_audio_unavailable, media_revision_changed]
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Problem'}
@@ -783,7 +783,7 @@ paths:
       description: |
         Pass `edition` (from saved progress) to refuse silently switching to a
         different edition: a mismatch returns `409 edition_confirmation_required`.
-        `X-Neptone-Edition` names the edition served (also on transcoded
+        `X-MediaVault-Edition` names the edition served (also on transcoded
         profiles, which derive from it).
         `?profile=` selects a transcoded representation and `?t=` starts a live
         transcode at a time offset; see "Transcoded profiles" in the
@@ -807,7 +807,7 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
           description: Audio unavailable, edition changed, profile not offered, a transcode that cannot be served yet (`representation_not_ready`, with `Retry-After`), or one that failed (`encode_failed`, `output_verification_failed`; remembered for 10 minutes)
-          x-neptone-error-codes: [episode_audio_unavailable, edition_confirmation_required, media_revision_changed, profile_unavailable, representation_not_ready, encode_failed, output_verification_failed]
+          x-mediavault-error-codes: [episode_audio_unavailable, edition_confirmation_required, media_revision_changed, profile_unavailable, representation_not_ready, encode_failed, output_verification_failed]
           headers:
             Retry-After: {$ref: '#/components/headers/RetryAfter'}
           content:
@@ -839,7 +839,7 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
           description: Audio unavailable, edition changed, profile not offered, a transcode that cannot be served yet (`representation_not_ready`, with `Retry-After`), or one that failed (`encode_failed`, `output_verification_failed`; remembered for 10 minutes)
-          x-neptone-error-codes: [episode_audio_unavailable, edition_confirmation_required, media_revision_changed, profile_unavailable, representation_not_ready, encode_failed, output_verification_failed]
+          x-mediavault-error-codes: [episode_audio_unavailable, edition_confirmation_required, media_revision_changed, profile_unavailable, representation_not_ready, encode_failed, output_verification_failed]
           headers:
             Retry-After: {$ref: '#/components/headers/RetryAfter'}
           content:
@@ -928,7 +928,7 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
           description: Pin limit reached
-          x-neptone-error-codes: [pin_limit, idempotency_in_progress]
+          x-mediavault-error-codes: [pin_limit, idempotency_in_progress]
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Problem'}
@@ -985,7 +985,7 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
           description: The edition is not current/available, or an edition change needs confirmation
-          x-neptone-error-codes: [episode_edition_unavailable, edition_confirmation_required, idempotency_in_progress]
+          x-mediavault-error-codes: [episode_edition_unavailable, edition_confirmation_required, idempotency_in_progress]
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Problem'}
@@ -1255,7 +1255,7 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
           description: The media is unavailable or changed on disk while it was analysed
-          x-neptone-error-codes: [media_unavailable, media_revision_changed]
+          x-mediavault-error-codes: [media_unavailable, media_revision_changed]
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Problem'}
@@ -1292,7 +1292,7 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
           description: Media unavailable or changed, profile not offered, a transcode that cannot be served yet (`representation_not_ready`, with `Retry-After`), or one that failed (`encode_failed`, `output_verification_failed`; remembered for 10 minutes)
-          x-neptone-error-codes: [media_unavailable, media_revision_changed, profile_unavailable, representation_not_ready, encode_failed, output_verification_failed]
+          x-mediavault-error-codes: [media_unavailable, media_revision_changed, profile_unavailable, representation_not_ready, encode_failed, output_verification_failed]
           headers:
             Retry-After: {$ref: '#/components/headers/RetryAfter'}
           content:
@@ -1324,7 +1324,7 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
           description: Media unavailable or changed, profile not offered, a transcode that cannot be served yet (`representation_not_ready`, with `Retry-After`), or one that failed (`encode_failed`, `output_verification_failed`; remembered for 10 minutes)
-          x-neptone-error-codes: [media_unavailable, media_revision_changed, profile_unavailable, representation_not_ready, encode_failed, output_verification_failed]
+          x-mediavault-error-codes: [media_unavailable, media_revision_changed, profile_unavailable, representation_not_ready, encode_failed, output_verification_failed]
           headers:
             Retry-After: {$ref: '#/components/headers/RetryAfter'}
           content:
@@ -1378,7 +1378,7 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
           description: Playlist or item limit reached
-          x-neptone-error-codes: [playlist_limit, playlist_item_limit, idempotency_in_progress]
+          x-mediavault-error-codes: [playlist_limit, playlist_item_limit, idempotency_in_progress]
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Problem'}
@@ -1415,13 +1415,13 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
           description: Playlist or item limit reached
-          x-neptone-error-codes: [playlist_limit, playlist_item_limit, idempotency_in_progress]
+          x-mediavault-error-codes: [playlist_limit, playlist_item_limit, idempotency_in_progress]
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Problem'}
         '410':
           description: The original resource was deleted
-          x-neptone-error-codes: [creation_deleted]
+          x-mediavault-error-codes: [creation_deleted]
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Problem'}
@@ -1715,13 +1715,13 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
           description: Device download quota reached (500 per device, counting every new download of the request; nothing is created), an item's media is unavailable, or an idempotent replay is in flight
-          x-neptone-error-codes: [download_limit, idempotency_in_progress, media_unavailable, media_revision_changed, episode_audio_unavailable]
+          x-mediavault-error-codes: [download_limit, idempotency_in_progress, media_unavailable, media_revision_changed, episode_audio_unavailable]
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Problem'}
         '413':
           description: An item expands to more than 1000 files
-          x-neptone-error-codes: [download_too_large]
+          x-mediavault-error-codes: [download_too_large]
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Problem'}
@@ -1808,7 +1808,7 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
           description: A digest differs from the server's, or a file is not ready
-          x-neptone-error-codes: [digest_mismatch, download_not_ready, idempotency_in_progress]
+          x-mediavault-error-codes: [digest_mismatch, download_not_ready, idempotency_in_progress]
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Problem'}
@@ -1825,9 +1825,9 @@ paths:
       summary: Fetch a ready download file (ranged, known length, strong ETag = SHA-256)
       description: |
         Always a complete file: `Accept-Ranges: bytes`, `Content-Length`,
-        `ETag` = quoted `sha256`, `If-Range`, plus `X-Neptone-Profile`,
-        `X-Neptone-Representation-State: cached` and
-        `X-Neptone-Media-Revision`. A ready file whose cache entry was evicted
+        `ETag` = quoted `sha256`, `If-Range`, plus `X-MediaVault-Profile`,
+        `X-MediaVault-Representation-State: cached` and
+        `X-MediaVault-Media-Revision`. A ready file whose cache entry was evicted
         before the device confirmed it is rebuilt: the request answers
         `409 download_not_ready` and the download goes back to `transcoding`.
       parameters:
@@ -1845,7 +1845,7 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
           description: The file is not ready (`download_not_ready`, with `Retry-After`), or stale or unavailable
-          x-neptone-error-codes: [download_not_ready, media_revision_changed, media_unavailable, episode_audio_unavailable]
+          x-mediavault-error-codes: [download_not_ready, media_revision_changed, media_unavailable, episode_audio_unavailable]
           headers:
             Retry-After: {$ref: '#/components/headers/RetryAfter'}
           content:
@@ -1874,7 +1874,7 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
           description: The file is not ready (`download_not_ready`, with `Retry-After`), or stale or unavailable
-          x-neptone-error-codes: [download_not_ready, media_revision_changed, media_unavailable, episode_audio_unavailable]
+          x-mediavault-error-codes: [download_not_ready, media_revision_changed, media_unavailable, episode_audio_unavailable]
           headers:
             Retry-After: {$ref: '#/components/headers/RetryAfter'}
           content:
@@ -2032,7 +2032,7 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
           description: The target is still present or already linked, or kinds differ
-          x-neptone-error-codes: [link_conflict]
+          x-mediavault-error-codes: [link_conflict]
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Problem'}
@@ -2092,7 +2092,7 @@ paths:
               schema: {$ref: '#/components/schemas/TranscodeSettingsView'}
         '409':
           description: Settings changed since the revision was loaded
-          x-neptone-error-codes: [settings_changed]
+          x-mediavault-error-codes: [settings_changed]
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Problem'}
@@ -2330,9 +2330,9 @@ components:
         decimals). Only with a transcoded `profile`: with `original` (or a
         passthrough) → `400 t_requires_transcode`; at or past the duration →
         `400 start_out_of_range`. The response is a live stream and
-        `X-Neptone-Start-Time` gives the actual start; `t=0` on a cached
+        `X-MediaVault-Start-Time` gives the actual start; `t=0` on a cached
         representation serves the cached file (with ranges) and
-        `X-Neptone-Start-Time: 0.000`.
+        `X-MediaVault-Start-Time: 0.000`.
       schema: {type: string, pattern: '^[0-9]{1,6}(\.[0-9]{1,3})?$', example: '1830.5'}
     EditionQuery:
       name: edition
@@ -2448,8 +2448,8 @@ components:
       description: 'Transcoded profiles and download files: SHA-256 of the source the bytes derive from'
       schema: {$ref: '#/components/schemas/Sha256'}
     TrailerFinal:
-      description: 'Live streams only: announces the trailer `X-Neptone-Representation-Final: ready|pending` (whether the complete file was cached when the stream ended). The trailer is sent only on a complete stream: a stream that fails after the status line (encoder error, truncated or corrupt source, revocation) is aborted (HTTP/2 reset), so a missing trailer means failure.'
-      schema: {type: string, enum: [X-Neptone-Representation-Final]}
+      description: 'Live streams only: announces the trailer `X-MediaVault-Representation-Final: ready|pending` (whether the complete file was cached when the stream ended). The trailer is sent only on a complete stream: a stream that fails after the status line (encoder error, truncated or corrupt source, revocation) is aborted (HTTP/2 reset), so a missing trailer means failure.'
+      schema: {type: string, enum: [X-MediaVault-Representation-Final]}
     RetryAfter:
       description: Seconds to wait before retrying
       schema: {type: integer, minimum: 0}
@@ -2462,56 +2462,56 @@ components:
   responses:
     InvalidRequest:
       description: Malformed request (bad parameter, body, header combination, or oversized URL)
-      x-neptone-error-codes: [invalid_request]
+      x-mediavault-error-codes: [invalid_request]
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Problem'}
           example: {code: invalid_request, request_id: 6f1c2a9e0b3d4c5e8a7f9b1d2c3e4f50}
     AudioInvalidRequest:
       description: Malformed request, `t` without a transcoded profile (`t_requires_transcode`), or `t` at or past the duration (`start_out_of_range`)
-      x-neptone-error-codes: [invalid_request, t_requires_transcode, start_out_of_range]
+      x-mediavault-error-codes: [invalid_request, t_requires_transcode, start_out_of_range]
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Problem'}
     Unauthenticated:
       description: No access token, or one that is unknown, signed out or of a disabled account (`unauthenticated`); or one past its lifetime (`token_expired`, refresh it and retry)
-      x-neptone-error-codes: [unauthenticated, token_expired]
+      x-mediavault-error-codes: [unauthenticated, token_expired]
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Problem'}
     ForbiddenStream:
       description: The stream ended because the device signed out or lost access while it ran
-      x-neptone-error-codes: [stream_ended]
+      x-mediavault-error-codes: [stream_ended]
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Problem'}
     ForbiddenAdmin:
       description: The account is not an admin
-      x-neptone-error-codes: [forbidden]
+      x-mediavault-error-codes: [forbidden]
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Problem'}
     NotFound:
       description: Unknown route, or the item does not exist or is not visible to this account
-      x-neptone-error-codes: [not_found]
+      x-mediavault-error-codes: [not_found]
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Problem'}
     PreconditionRequired:
       description: Neither `If-Match` nor `If-None-Match` was sent
-      x-neptone-error-codes: [precondition_required]
+      x-mediavault-error-codes: [precondition_required]
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Problem'}
     StaleRevision:
       description: The state changed since the given revision (or already exists for `If-None-Match`)
-      x-neptone-error-codes: [stale_revision]
+      x-mediavault-error-codes: [stale_revision]
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Problem'}
     RateLimited:
       description: More than 600 requests in a minute from this device
-      x-neptone-error-codes: [request_limit]
+      x-mediavault-error-codes: [request_limit]
       headers:
         Retry-After: {$ref: '#/components/headers/RetryAfter'}
       content:
@@ -2519,7 +2519,7 @@ components:
           schema: {$ref: '#/components/schemas/Problem'}
     StreamLimited:
       description: Request rate, concurrent stream (4 per device, 64 total) or transcoder limit (no live slot, the account's queue is full, or the transcoder is restarting; `transcode_limit`) reached
-      x-neptone-error-codes: [request_limit, stream_limit, transcode_limit]
+      x-mediavault-error-codes: [request_limit, stream_limit, transcode_limit]
       headers:
         Retry-After: {$ref: '#/components/headers/RetryAfter'}
       content:
@@ -2527,19 +2527,19 @@ components:
           schema: {$ref: '#/components/schemas/Problem'}
     InternalError:
       description: Unexpected server failure
-      x-neptone-error-codes: [internal_error]
+      x-mediavault-error-codes: [internal_error]
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Problem'}
     IdempotencyKeyReused:
       description: The `Idempotency-Key` was already used for a different request
-      x-neptone-error-codes: [idempotency_key_reused]
+      x-mediavault-error-codes: [idempotency_key_reused]
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Problem'}
     IdempotencyInProgress:
       description: A request with the same `Idempotency-Key` is still being processed
-      x-neptone-error-codes: [idempotency_in_progress]
+      x-mediavault-error-codes: [idempotency_in_progress]
       headers:
         Retry-After: {$ref: '#/components/headers/RetryAfter'}
       content:
@@ -2547,7 +2547,7 @@ components:
           schema: {$ref: '#/components/schemas/Problem'}
     PlaylistConflict:
       description: Limit reached, the order does not match the current entries, a moved or anchor entry is not in the playlist, or an idempotent replay is in flight
-      x-neptone-error-codes: [playlist_item_limit, playlist_order_mismatch, playlist_entry_missing, idempotency_in_progress]
+      x-mediavault-error-codes: [playlist_item_limit, playlist_order_mismatch, playlist_entry_missing, idempotency_in_progress]
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Problem'}
@@ -2564,7 +2564,7 @@ components:
         starting beyond the end of a non-empty file, or a zero-length suffix
         (`bytes=-0`) (`range_not_satisfiable`, with
         `Content-Range: bytes */length`).
-      x-neptone-error-codes: [single_range_only, range_not_satisfiable]
+      x-mediavault-error-codes: [single_range_only, range_not_satisfiable]
       headers:
         Content-Range: {$ref: '#/components/headers/ContentRange'}
       content:
@@ -2572,7 +2572,7 @@ components:
           schema: {$ref: '#/components/schemas/Problem'}
     AudioPreconditionFailed:
       description: '`If-Match` did not match the representation ETag'
-      x-neptone-error-codes: [media_revision_changed]
+      x-mediavault-error-codes: [media_revision_changed]
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Problem'}
@@ -2586,12 +2586,12 @@ components:
         ETag: {$ref: '#/components/headers/MediaETagOptional'}
         Accept-Ranges: {$ref: '#/components/headers/AcceptRanges'}
         Content-Length: {$ref: '#/components/headers/ContentLength'}
-        X-Neptone-Profile: {$ref: '#/components/headers/ServedProfile'}
-        X-Neptone-Representation-State: {$ref: '#/components/headers/RepresentationState'}
-        X-Neptone-Representation-Ready: {$ref: '#/components/headers/RepresentationReady'}
-        X-Neptone-Start-Time: {$ref: '#/components/headers/StartTimeServed'}
-        X-Neptone-Duration-MS: {$ref: '#/components/headers/SourceDurationMs'}
-        X-Neptone-Media-Revision: {$ref: '#/components/headers/MediaRevisionServed'}
+        X-MediaVault-Profile: {$ref: '#/components/headers/ServedProfile'}
+        X-MediaVault-Representation-State: {$ref: '#/components/headers/RepresentationState'}
+        X-MediaVault-Representation-Ready: {$ref: '#/components/headers/RepresentationReady'}
+        X-MediaVault-Start-Time: {$ref: '#/components/headers/StartTimeServed'}
+        X-MediaVault-Duration-MS: {$ref: '#/components/headers/SourceDurationMs'}
+        X-MediaVault-Media-Revision: {$ref: '#/components/headers/MediaRevisionServed'}
         Trailer: {$ref: '#/components/headers/TrailerFinal'}
       content:
         audio/mpeg: {schema: {type: string, format: binary}}
@@ -2605,11 +2605,11 @@ components:
         ETag: {$ref: '#/components/headers/MediaETag'}
         Content-Range: {$ref: '#/components/headers/ContentRangeRequired'}
         Content-Length: {$ref: '#/components/headers/ContentLength'}
-        X-Neptone-Representation-State: {$ref: '#/components/headers/RepresentationState'}
-        X-Neptone-Duration-MS: {$ref: '#/components/headers/SourceDurationMs'}
-        X-Neptone-Media-Revision: {$ref: '#/components/headers/MediaRevisionServed'}
+        X-MediaVault-Representation-State: {$ref: '#/components/headers/RepresentationState'}
+        X-MediaVault-Duration-MS: {$ref: '#/components/headers/SourceDurationMs'}
+        X-MediaVault-Media-Revision: {$ref: '#/components/headers/MediaRevisionServed'}
         Accept-Ranges: {$ref: '#/components/headers/AcceptRanges'}
-        X-Neptone-Profile: {$ref: '#/components/headers/ServedProfile'}
+        X-MediaVault-Profile: {$ref: '#/components/headers/ServedProfile'}
       content:
         audio/mpeg: {schema: {type: string, format: binary}}
         audio/mp4: {schema: {type: string, format: binary}}
@@ -2622,12 +2622,12 @@ components:
         ETag: {$ref: '#/components/headers/MediaETagOptional'}
         Accept-Ranges: {$ref: '#/components/headers/AcceptRanges'}
         Content-Length: {$ref: '#/components/headers/ContentLength'}
-        X-Neptone-Profile: {$ref: '#/components/headers/ServedProfile'}
-        X-Neptone-Representation-State: {$ref: '#/components/headers/RepresentationState'}
-        X-Neptone-Representation-Ready: {$ref: '#/components/headers/RepresentationReady'}
-        X-Neptone-Start-Time: {$ref: '#/components/headers/StartTimeServed'}
-        X-Neptone-Duration-MS: {$ref: '#/components/headers/SourceDurationMs'}
-        X-Neptone-Media-Revision: {$ref: '#/components/headers/MediaRevisionServed'}
+        X-MediaVault-Profile: {$ref: '#/components/headers/ServedProfile'}
+        X-MediaVault-Representation-State: {$ref: '#/components/headers/RepresentationState'}
+        X-MediaVault-Representation-Ready: {$ref: '#/components/headers/RepresentationReady'}
+        X-MediaVault-Start-Time: {$ref: '#/components/headers/StartTimeServed'}
+        X-MediaVault-Duration-MS: {$ref: '#/components/headers/SourceDurationMs'}
+        X-MediaVault-Media-Revision: {$ref: '#/components/headers/MediaRevisionServed'}
         Trailer: {$ref: '#/components/headers/TrailerFinal'}
     AudioPartialHead:
       description: Headers of the requested byte range
@@ -2635,23 +2635,23 @@ components:
         ETag: {$ref: '#/components/headers/MediaETag'}
         Content-Range: {$ref: '#/components/headers/ContentRangeRequired'}
         Content-Length: {$ref: '#/components/headers/ContentLength'}
-        X-Neptone-Profile: {$ref: '#/components/headers/ServedProfile'}
-        X-Neptone-Representation-State: {$ref: '#/components/headers/RepresentationState'}
-        X-Neptone-Duration-MS: {$ref: '#/components/headers/SourceDurationMs'}
-        X-Neptone-Media-Revision: {$ref: '#/components/headers/MediaRevisionServed'}
+        X-MediaVault-Profile: {$ref: '#/components/headers/ServedProfile'}
+        X-MediaVault-Representation-State: {$ref: '#/components/headers/RepresentationState'}
+        X-MediaVault-Duration-MS: {$ref: '#/components/headers/SourceDurationMs'}
+        X-MediaVault-Media-Revision: {$ref: '#/components/headers/MediaRevisionServed'}
     EpisodeAudioFull:
       description: Complete representation of the current edition
       headers:
         ETag: {$ref: '#/components/headers/MediaETagOptional'}
-        X-Neptone-Edition: {$ref: '#/components/headers/Edition'}
+        X-MediaVault-Edition: {$ref: '#/components/headers/Edition'}
         Accept-Ranges: {$ref: '#/components/headers/AcceptRanges'}
         Content-Length: {$ref: '#/components/headers/ContentLength'}
-        X-Neptone-Profile: {$ref: '#/components/headers/ServedProfile'}
-        X-Neptone-Representation-State: {$ref: '#/components/headers/RepresentationState'}
-        X-Neptone-Representation-Ready: {$ref: '#/components/headers/RepresentationReady'}
-        X-Neptone-Start-Time: {$ref: '#/components/headers/StartTimeServed'}
-        X-Neptone-Duration-MS: {$ref: '#/components/headers/SourceDurationMs'}
-        X-Neptone-Media-Revision: {$ref: '#/components/headers/MediaRevisionServed'}
+        X-MediaVault-Profile: {$ref: '#/components/headers/ServedProfile'}
+        X-MediaVault-Representation-State: {$ref: '#/components/headers/RepresentationState'}
+        X-MediaVault-Representation-Ready: {$ref: '#/components/headers/RepresentationReady'}
+        X-MediaVault-Start-Time: {$ref: '#/components/headers/StartTimeServed'}
+        X-MediaVault-Duration-MS: {$ref: '#/components/headers/SourceDurationMs'}
+        X-MediaVault-Media-Revision: {$ref: '#/components/headers/MediaRevisionServed'}
         Trailer: {$ref: '#/components/headers/TrailerFinal'}
       content:
         audio/flac: {schema: {type: string, format: binary}}
@@ -2663,13 +2663,13 @@ components:
       description: The requested byte range of the current edition
       headers:
         ETag: {$ref: '#/components/headers/MediaETag'}
-        X-Neptone-Edition: {$ref: '#/components/headers/Edition'}
+        X-MediaVault-Edition: {$ref: '#/components/headers/Edition'}
         Content-Range: {$ref: '#/components/headers/ContentRangeRequired'}
         Content-Length: {$ref: '#/components/headers/ContentLength'}
-        X-Neptone-Representation-State: {$ref: '#/components/headers/RepresentationState'}
-        X-Neptone-Duration-MS: {$ref: '#/components/headers/SourceDurationMs'}
-        X-Neptone-Media-Revision: {$ref: '#/components/headers/MediaRevisionServed'}
-        X-Neptone-Profile: {$ref: '#/components/headers/ServedProfile'}
+        X-MediaVault-Representation-State: {$ref: '#/components/headers/RepresentationState'}
+        X-MediaVault-Duration-MS: {$ref: '#/components/headers/SourceDurationMs'}
+        X-MediaVault-Media-Revision: {$ref: '#/components/headers/MediaRevisionServed'}
+        X-MediaVault-Profile: {$ref: '#/components/headers/ServedProfile'}
       content:
         audio/flac: {schema: {type: string, format: binary}}
         audio/mpeg: {schema: {type: string, format: binary}}
@@ -2680,21 +2680,21 @@ components:
       description: Headers of the complete current edition
       headers:
         ETag: {$ref: '#/components/headers/MediaETagOptional'}
-        X-Neptone-Edition: {$ref: '#/components/headers/Edition'}
+        X-MediaVault-Edition: {$ref: '#/components/headers/Edition'}
         Accept-Ranges: {$ref: '#/components/headers/AcceptRanges'}
         Content-Length: {$ref: '#/components/headers/ContentLength'}
-        X-Neptone-Profile: {$ref: '#/components/headers/ServedProfile'}
-        X-Neptone-Representation-State: {$ref: '#/components/headers/RepresentationState'}
-        X-Neptone-Representation-Ready: {$ref: '#/components/headers/RepresentationReady'}
-        X-Neptone-Start-Time: {$ref: '#/components/headers/StartTimeServed'}
-        X-Neptone-Duration-MS: {$ref: '#/components/headers/SourceDurationMs'}
-        X-Neptone-Media-Revision: {$ref: '#/components/headers/MediaRevisionServed'}
+        X-MediaVault-Profile: {$ref: '#/components/headers/ServedProfile'}
+        X-MediaVault-Representation-State: {$ref: '#/components/headers/RepresentationState'}
+        X-MediaVault-Representation-Ready: {$ref: '#/components/headers/RepresentationReady'}
+        X-MediaVault-Start-Time: {$ref: '#/components/headers/StartTimeServed'}
+        X-MediaVault-Duration-MS: {$ref: '#/components/headers/SourceDurationMs'}
+        X-MediaVault-Media-Revision: {$ref: '#/components/headers/MediaRevisionServed'}
         Trailer: {$ref: '#/components/headers/TrailerFinal'}
     EpisodeAudioPartialHead:
       description: Headers of the requested byte range of the current edition
       headers:
         ETag: {$ref: '#/components/headers/MediaETag'}
-        X-Neptone-Edition: {$ref: '#/components/headers/Edition'}
+        X-MediaVault-Edition: {$ref: '#/components/headers/Edition'}
         Content-Range: {$ref: '#/components/headers/ContentRangeRequired'}
     MusicAudioFull:
       description: Complete representation (cached file or live transcode stream)
@@ -2702,14 +2702,14 @@ components:
         ETag: {$ref: '#/components/headers/MediaETagOptional'}
         Accept-Ranges: {$ref: '#/components/headers/AcceptRanges'}
         Content-Length: {$ref: '#/components/headers/ContentLength'}
-        X-Neptone-Profile: {$ref: '#/components/headers/ServedProfile'}
-        X-Neptone-Representation-State: {$ref: '#/components/headers/RepresentationState'}
-        X-Neptone-Representation-Ready: {$ref: '#/components/headers/RepresentationReady'}
-        X-Neptone-Start-Time: {$ref: '#/components/headers/StartTimeServed'}
-        X-Neptone-Duration-MS: {$ref: '#/components/headers/SourceDurationMs'}
-        X-Neptone-Media-Revision: {$ref: '#/components/headers/MediaRevisionServed'}
+        X-MediaVault-Profile: {$ref: '#/components/headers/ServedProfile'}
+        X-MediaVault-Representation-State: {$ref: '#/components/headers/RepresentationState'}
+        X-MediaVault-Representation-Ready: {$ref: '#/components/headers/RepresentationReady'}
+        X-MediaVault-Start-Time: {$ref: '#/components/headers/StartTimeServed'}
+        X-MediaVault-Duration-MS: {$ref: '#/components/headers/SourceDurationMs'}
+        X-MediaVault-Media-Revision: {$ref: '#/components/headers/MediaRevisionServed'}
         Trailer: {$ref: '#/components/headers/TrailerFinal'}
-        X-Neptone-Audio-Version: {$ref: '#/components/headers/AudioVersion'}
+        X-MediaVault-Audio-Version: {$ref: '#/components/headers/AudioVersion'}
       content:
         audio/mpeg: {schema: {type: string, format: binary}}
         audio/mp4: {schema: {type: string, format: binary}}
@@ -2723,11 +2723,11 @@ components:
         ETag: {$ref: '#/components/headers/MediaETag'}
         Content-Range: {$ref: '#/components/headers/ContentRangeRequired'}
         Content-Length: {$ref: '#/components/headers/ContentLength'}
-        X-Neptone-Representation-State: {$ref: '#/components/headers/RepresentationState'}
-        X-Neptone-Duration-MS: {$ref: '#/components/headers/SourceDurationMs'}
-        X-Neptone-Media-Revision: {$ref: '#/components/headers/MediaRevisionServed'}
-        X-Neptone-Profile: {$ref: '#/components/headers/ServedProfile'}
-        X-Neptone-Audio-Version: {$ref: '#/components/headers/AudioVersion'}
+        X-MediaVault-Representation-State: {$ref: '#/components/headers/RepresentationState'}
+        X-MediaVault-Duration-MS: {$ref: '#/components/headers/SourceDurationMs'}
+        X-MediaVault-Media-Revision: {$ref: '#/components/headers/MediaRevisionServed'}
+        X-MediaVault-Profile: {$ref: '#/components/headers/ServedProfile'}
+        X-MediaVault-Audio-Version: {$ref: '#/components/headers/AudioVersion'}
       content:
         audio/mpeg: {schema: {type: string, format: binary}}
         audio/mp4: {schema: {type: string, format: binary}}
@@ -2741,10 +2741,10 @@ components:
         ETag: {$ref: '#/components/headers/MediaETag'}
         Accept-Ranges: {$ref: '#/components/headers/AcceptRanges'}
         Content-Length: {$ref: '#/components/headers/ContentLength'}
-        X-Neptone-Profile: {$ref: '#/components/headers/ServedProfile'}
-        X-Neptone-Representation-State: {$ref: '#/components/headers/RepresentationState'}
-        X-Neptone-Duration-MS: {$ref: '#/components/headers/SourceDurationMs'}
-        X-Neptone-Media-Revision: {$ref: '#/components/headers/MediaRevisionServed'}
+        X-MediaVault-Profile: {$ref: '#/components/headers/ServedProfile'}
+        X-MediaVault-Representation-State: {$ref: '#/components/headers/RepresentationState'}
+        X-MediaVault-Duration-MS: {$ref: '#/components/headers/SourceDurationMs'}
+        X-MediaVault-Media-Revision: {$ref: '#/components/headers/MediaRevisionServed'}
       content:
         audio/mpeg: {schema: {type: string, format: binary}}
         audio/mp4: {schema: {type: string, format: binary}}
@@ -2758,10 +2758,10 @@ components:
         ETag: {$ref: '#/components/headers/MediaETag'}
         Content-Range: {$ref: '#/components/headers/ContentRangeRequired'}
         Content-Length: {$ref: '#/components/headers/ContentLength'}
-        X-Neptone-Profile: {$ref: '#/components/headers/ServedProfile'}
-        X-Neptone-Representation-State: {$ref: '#/components/headers/RepresentationState'}
-        X-Neptone-Duration-MS: {$ref: '#/components/headers/SourceDurationMs'}
-        X-Neptone-Media-Revision: {$ref: '#/components/headers/MediaRevisionServed'}
+        X-MediaVault-Profile: {$ref: '#/components/headers/ServedProfile'}
+        X-MediaVault-Representation-State: {$ref: '#/components/headers/RepresentationState'}
+        X-MediaVault-Duration-MS: {$ref: '#/components/headers/SourceDurationMs'}
+        X-MediaVault-Media-Revision: {$ref: '#/components/headers/MediaRevisionServed'}
       content:
         audio/mpeg: {schema: {type: string, format: binary}}
         audio/mp4: {schema: {type: string, format: binary}}
@@ -2921,7 +2921,7 @@ components:
       properties:
         code:
           type: string
-          description: Stable machine-readable code; see `ProblemCode` and the response's `x-neptone-error-codes`
+          description: Stable machine-readable code; see `ProblemCode` and the response's `x-mediavault-error-codes`
           example: not_found
         request_id:
           type: string
@@ -3337,8 +3337,8 @@ components:
       required: [episode_id, edition_id, media_revision, representations]
       properties:
         episode_id: {$ref: '#/components/schemas/OpaqueId'}
-        edition_id: {allOf: [{$ref: '#/components/schemas/OpaqueId'}], description: 'The current edition (as `Episode.edition_id`, progress and bookmarks; `?edition=` and `X-Neptone-Edition` on audio)'}
-        media_revision: {allOf: [{$ref: '#/components/schemas/Sha256'}], description: 'SHA-256 of the edition''s audio, which is what `X-Neptone-Media-Revision` carries'}
+        edition_id: {allOf: [{$ref: '#/components/schemas/OpaqueId'}], description: 'The current edition (as `Episode.edition_id`, progress and bookmarks; `?edition=` and `X-MediaVault-Edition` on audio)'}
+        media_revision: {allOf: [{$ref: '#/components/schemas/Sha256'}], description: 'SHA-256 of the edition''s audio, which is what `X-MediaVault-Media-Revision` carries'}
         representations: {type: array, items: {$ref: '#/components/schemas/Representation'}}
         duration_ms: {type: integer, format: int64, minimum: 0}
         live_streaming: {type: boolean, description: Uncached profiles and `?t=` stream live while encoding}

@@ -39,7 +39,7 @@ type Deps struct {
 	// Roots maps a media root name to its absolute directory, the same
 	// names the worker is configured with.
 	Roots map[string]string
-	// DataDir is cuemarkd's data directory; artwork is written below it.
+	// DataDir is MediaVault's data directory; artwork is written below it.
 	DataDir string
 	Logger  *slog.Logger
 
@@ -50,7 +50,7 @@ type Deps struct {
 	RetryBase time.Duration
 	// MissingGrace is how long a file must have been missing before a scan
 	// nobody asked for (trigger watch or schedule) deletes it
-	// (CUEMARKD_SCAN_MISSING_GRACE). Manual and forced scans delete on the
+	// (MEDIAVAULT_VIDEO_SCAN_MISSING_GRACE). Manual and forced scans delete on the
 	// second scan that cannot find a file, whatever this is; 0 makes
 	// unattended scans do the same.
 	MissingGrace time.Duration

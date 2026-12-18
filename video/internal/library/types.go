@@ -255,7 +255,7 @@ const (
 
 // What started a scan (Scan.Trigger).
 const (
-	// TriggerManual is an admin's request (the admin API, cuemarkdctl).
+	// TriggerManual is an admin's request (the admin API, mediavaultctl).
 	TriggerManual = "manual"
 	// TriggerWatch is the file watcher, after changes in the library went
 	// quiet.

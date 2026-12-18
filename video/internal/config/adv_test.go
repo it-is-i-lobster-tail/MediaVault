@@ -28,14 +28,14 @@ func allErrors(err error) []error {
 }
 
 // TestEveryErrorNamesItsVariable: whatever is wrong, each reported problem
-// is a *Error that names a CUEMARKD_ variable, so an operator can find it.
+// is a *Error that names a MEDIAVAULT_ variable, so an operator can find it.
 func TestEveryErrorNamesItsVariable(t *testing.T) {
 	dir := t.TempDir()
 	bad := map[string]string{
-		"CUEMARKD_DATA_DIR": "rel", "CUEMARKD_MEDIA_ROOTS": "A=/x", "CUEMARKD_PUBLIC_URL": "ftp://x", "CUEMARKD_OIDC_ISSUER": "http://evil.example",
-		"CUEMARKD_OIDC_CLIENT_SECRET": "s3cret", "CUEMARKD_OIDC_CLIENT_SECRET_FILE": filepath.Join(dir, "nope"), "CUEMARKD_OIDC_AUTO_PROVISION": "maybe",
-		"CUEMARKD_OIDC_REDIRECTS": "http://evil.example/cb", "CUEMARKD_WORKER_URL": "ftp://w", "CUEMARKD_TRUSTED_PROXIES": "10.0.0.1/99",
-		"CUEMARKD_LOG_LEVEL": "loud", "CUEMARKD_LOG_FORMAT": "xml", "CUEMARKD_SERVER_NAME": strings.Repeat("n", 101),
+		"MEDIAVAULT_DATA_DIR": "rel", "MEDIAVAULT_MEDIA_ROOTS": "A=/x", "MEDIAVAULT_PUBLIC_URL": "ftp://x", "MEDIAVAULT_OIDC_ISSUER": "http://evil.example",
+		"MEDIAVAULT_OIDC_CLIENT_SECRET": "s3cret", "MEDIAVAULT_OIDC_CLIENT_SECRET_FILE": filepath.Join(dir, "nope"), "MEDIAVAULT_OIDC_AUTO_PROVISION": "maybe",
+		"MEDIAVAULT_OIDC_REDIRECTS": "http://evil.example/cb", "MEDIAVAULT_MEDIA_URL": "ftp://w", "MEDIAVAULT_TRUSTED_PROXIES": "10.0.0.1/99",
+		"MEDIAVAULT_LOG_LEVEL": "loud", "MEDIAVAULT_LOG_FORMAT": "xml", "MEDIAVAULT_SERVER_NAME": strings.Repeat("n", 101),
 	}
 	_, err := LoadServer(envOf(bad))
 	if err == nil {
@@ -48,7 +48,7 @@ func TestEveryErrorNamesItsVariable(t *testing.T) {
 			t.Errorf("error %q is not a *Error", e)
 			continue
 		}
-		if !strings.HasPrefix(ce.Var, "CUEMARKD_") {
+		if !strings.HasPrefix(ce.Var, "MEDIAVAULT_") {
 			t.Errorf("error %q does not name a variable", e)
 		}
 		seen[ce.Var] = true
@@ -62,7 +62,7 @@ func TestEveryErrorNamesItsVariable(t *testing.T) {
 		}
 	}
 	// And the same for the worker.
-	_, err = LoadWorker(lookupOf(map[string]string{"CUEMARKD_MEDIA_MAX_CONCURRENT": "0", "CUEMARKD_MEDIA_ROOTS": "x"}))
+	_, err = LoadWorker(lookupOf(map[string]string{"MEDIAVAULT_MEDIA_MAX_CONCURRENT": "0", "MEDIAVAULT_MEDIA_ROOTS": "x"}))
 	for _, e := range allErrors(err) {
 		var ce *Error
 		if !errors.As(e, &ce) {
@@ -91,7 +91,7 @@ func TestParseRootsAdversarial(t *testing.T) {
 
 func TestPublicURLAdversarial(t *testing.T) {
 	good := map[string]string{
-		"https://media.example": "https://media.example", "https://media.example/": "https://media.example", "https://media.example:8443/cuemarkd/": "https://media.example:8443/cuemarkd",
+		"https://media.example": "https://media.example", "https://media.example/": "https://media.example", "https://media.example:8443/mediavault/": "https://media.example:8443/mediavault",
 		"http://localhost:8080": "http://localhost:8080", "http://127.0.0.1:8080": "http://127.0.0.1:8080", "http://[::1]:8080": "http://[::1]:8080",
 	}
 	for in, want := range good {
@@ -113,7 +113,7 @@ func TestPublicURLAdversarial(t *testing.T) {
 }
 
 func TestRedirectsAdversarial(t *testing.T) {
-	good := []string{"http://127.0.0.1/callback", "http://localhost:3000/cb", "https://app.example/cb", "cuemarkd://callback", "http://[::1]/cb", "com.example.app:/oauth"}
+	good := []string{"http://127.0.0.1/callback", "http://localhost:3000/cb", "https://app.example/cb", "mediavaultctl://callback", "http://[::1]/cb", "com.example.app:/oauth"}
 	for _, r := range good {
 		if err := checkRedirect(r); err != nil {
 			t.Errorf("%q: %v", r, err)
@@ -137,7 +137,7 @@ func TestSecretFiles(t *testing.T) {
 		return p
 	}
 	base := func(secretFile string) map[string]string {
-		return map[string]string{"CUEMARKD_DATA_DIR": dir, "CUEMARKD_OIDC_ISSUER": "https://id.example", "CUEMARKD_OIDC_CLIENT_ID": "c", "CUEMARKD_PUBLIC_URL": "https://m.example", "CUEMARKD_OIDC_CLIENT_SECRET_FILE": secretFile}
+		return map[string]string{"MEDIAVAULT_DATA_DIR": dir, "MEDIAVAULT_OIDC_ISSUER": "https://id.example", "MEDIAVAULT_OIDC_CLIENT_ID": "c", "MEDIAVAULT_PUBLIC_URL": "https://m.example", "MEDIAVAULT_OIDC_CLIENT_SECRET_FILE": secretFile}
 	}
 	cases := []struct {
 		name, path string
@@ -153,7 +153,7 @@ func TestSecretFiles(t *testing.T) {
 		if c.want == "" {
 			if err == nil {
 				t.Errorf("%s: no error, secret length %d", c.name, len(s.OIDC.ClientSecret))
-			} else if !strings.Contains(err.Error(), "CUEMARKD_OIDC_CLIENT_SECRET_FILE") {
+			} else if !strings.Contains(err.Error(), "MEDIAVAULT_OIDC_CLIENT_SECRET_FILE") {
 				t.Errorf("%s: %v does not name the variable", c.name, err)
 			}
 			continue
@@ -170,9 +170,9 @@ func TestSecretFiles(t *testing.T) {
 	}
 	// The literal variable is refused without echoing its value.
 	m := base(w("j", "ok"))
-	m["CUEMARKD_OIDC_CLIENT_SECRET"] = "LITERALSECRET"
+	m["MEDIAVAULT_OIDC_CLIENT_SECRET"] = "LITERALSECRET"
 	_, err = LoadServer(envOf(m))
-	if err == nil || strings.Contains(err.Error(), "LITERALSECRET") || !strings.Contains(err.Error(), "CUEMARKD_OIDC_CLIENT_SECRET") {
+	if err == nil || strings.Contains(err.Error(), "LITERALSECRET") || !strings.Contains(err.Error(), "MEDIAVAULT_OIDC_CLIENT_SECRET") {
 		t.Errorf("literal secret: %v", err)
 	}
 }
@@ -193,7 +193,7 @@ func TestSecretNeverPrintedAnyWay(t *testing.T) {
 	if err := os.WriteFile(sf, []byte(secret), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	c, err := LoadServer(envOf(map[string]string{"CUEMARKD_DATA_DIR": dir, "CUEMARKD_OIDC_ISSUER": "https://id.example", "CUEMARKD_OIDC_CLIENT_ID": "c", "CUEMARKD_PUBLIC_URL": "https://m.example", "CUEMARKD_OIDC_CLIENT_SECRET_FILE": sf}))
+	c, err := LoadServer(envOf(map[string]string{"MEDIAVAULT_DATA_DIR": dir, "MEDIAVAULT_OIDC_ISSUER": "https://id.example", "MEDIAVAULT_OIDC_CLIENT_ID": "c", "MEDIAVAULT_PUBLIC_URL": "https://m.example", "MEDIAVAULT_OIDC_CLIENT_SECRET_FILE": sf}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,22 +234,22 @@ func TestSecretNeverPrintedAnyWay(t *testing.T) {
 func TestUnvalidatedListenAddresses(t *testing.T) {
 	dir := t.TempDir()
 	for _, bad := range []string{"not an address", "localhost", "127.0.0.1:99999", "127.0.0.1:-1", ":http-not-a-port-name", "http://127.0.0.1:8080", "[::1", "8080"} {
-		_, err := LoadServer(envOf(map[string]string{"CUEMARKD_DATA_DIR": dir, "CUEMARKD_LISTEN": bad}))
+		_, err := LoadServer(envOf(map[string]string{"MEDIAVAULT_DATA_DIR": dir, "MEDIAVAULT_LISTEN": bad}))
 		if err == nil {
-			t.Errorf("CUEMARKD_LISTEN=%q passes configuration and fails later at bind without naming the variable", bad)
+			t.Errorf("MEDIAVAULT_LISTEN=%q passes configuration and fails later at bind without naming the variable", bad)
 		}
 	}
 	for _, bad := range []string{"not an address", "127.0.0.1:99999", "http://x"} {
-		_, err := LoadWorker(lookupOf(map[string]string{"CUEMARKD_MEDIA_ROOTS": "a=/x", "CUEMARKD_MEDIA_LISTEN": bad}))
+		_, err := LoadWorker(lookupOf(map[string]string{"MEDIAVAULT_MEDIA_ROOTS": "a=/x", "MEDIAVAULT_MEDIA_LISTEN": bad}))
 		if err == nil {
-			t.Errorf("CUEMARKD_MEDIA_LISTEN=%q passes configuration and fails later at bind without naming the variable", bad)
+			t.Errorf("MEDIAVAULT_MEDIA_LISTEN=%q passes configuration and fails later at bind without naming the variable", bad)
 		}
 	}
 }
 
 func TestWorkerAndMiscValues(t *testing.T) {
 	for _, v := range []string{"0", "-1", "abc", "1e3", "1.5", "", " ", "99999999999999999999"} {
-		w, err := LoadWorker(lookupOf(map[string]string{"CUEMARKD_MEDIA_ROOTS": "a=/x", "CUEMARKD_MEDIA_MAX_CONCURRENT": v}))
+		w, err := LoadWorker(lookupOf(map[string]string{"MEDIAVAULT_MEDIA_ROOTS": "a=/x", "MEDIAVAULT_MEDIA_MAX_CONCURRENT": v}))
 		switch strings.TrimSpace(v) {
 		case "":
 			if err != nil {
@@ -257,12 +257,12 @@ func TestWorkerAndMiscValues(t *testing.T) {
 			}
 		default:
 			if err == nil {
-				t.Errorf("CUEMARKD_MEDIA_MAX_CONCURRENT=%q accepted (%d)", v, w.MaxConcurrent)
+				t.Errorf("MEDIAVAULT_MEDIA_MAX_CONCURRENT=%q accepted (%d)", v, w.MaxConcurrent)
 			}
 		}
 	}
-	if w, err := LoadWorker(lookupOf(map[string]string{"CUEMARKD_MEDIA_ROOTS": "a=/x", "CUEMARKD_MEDIA_MAX_CONCURRENT": "100000"})); err == nil && w.MaxConcurrent > 1024 {
-		t.Logf("NOTE: CUEMARKD_MEDIA_MAX_CONCURRENT=%d is accepted without an upper bound", w.MaxConcurrent)
+	if w, err := LoadWorker(lookupOf(map[string]string{"MEDIAVAULT_MEDIA_ROOTS": "a=/x", "MEDIAVAULT_MEDIA_MAX_CONCURRENT": "100000"})); err == nil && w.MaxConcurrent > 1024 {
+		t.Logf("NOTE: MEDIAVAULT_MEDIA_MAX_CONCURRENT=%d is accepted without an upper bound", w.MaxConcurrent)
 	}
 	for _, lv := range []string{"DEBUG", "Info", "WARN", "warning", "error", ""} {
 		if _, err := parseLevel(lv); err != nil {
@@ -277,16 +277,16 @@ func TestWorkerAndMiscValues(t *testing.T) {
 	dir := t.TempDir()
 	// Decision: trust-all and very wide prefixes are a configuration error.
 	for _, wide := range []string{"0.0.0.0/0", "::/0", "10.0.0.0/7", "2001::/15"} {
-		if _, err := LoadServer(envOf(map[string]string{"CUEMARKD_DATA_DIR": dir, "CUEMARKD_TRUSTED_PROXIES": wide})); err == nil || !strings.Contains(err.Error(), "CUEMARKD_TRUSTED_PROXIES") {
-			t.Errorf("CUEMARKD_TRUSTED_PROXIES=%s: %v, want an error naming the variable", wide, err)
+		if _, err := LoadServer(envOf(map[string]string{"MEDIAVAULT_DATA_DIR": dir, "MEDIAVAULT_TRUSTED_PROXIES": wide})); err == nil || !strings.Contains(err.Error(), "MEDIAVAULT_TRUSTED_PROXIES") {
+			t.Errorf("MEDIAVAULT_TRUSTED_PROXIES=%s: %v, want an error naming the variable", wide, err)
 		}
 	}
-	c, err := LoadServer(envOf(map[string]string{"CUEMARKD_DATA_DIR": dir, "CUEMARKD_SERVER_NAME": "Home\nServer", "CUEMARKD_TRUSTED_PROXIES": "::ffff:10.1.2.3, 10.0.0.0/8"}))
+	c, err := LoadServer(envOf(map[string]string{"MEDIAVAULT_DATA_DIR": dir, "MEDIAVAULT_SERVER_NAME": "Home\nServer", "MEDIAVAULT_TRUSTED_PROXIES": "::ffff:10.1.2.3, 10.0.0.0/8"}))
 	if err != nil {
 		t.Fatalf("%v", err)
 	}
 	if strings.ContainsAny(c.ServerName, "\r\n") {
-		t.Logf("NOTE: CUEMARKD_SERVER_NAME with a newline is accepted and returned by /server")
+		t.Logf("NOTE: MEDIAVAULT_SERVER_NAME with a newline is accepted and returned by /server")
 	}
 	for _, p := range c.TrustedProxies {
 		if p.Addr().Is4In6() {
@@ -300,16 +300,16 @@ func TestWorkerAndMiscValues(t *testing.T) {
 		}
 	}
 	if trustAll {
-		t.Logf("NOTE: CUEMARKD_TRUSTED_PROXIES=0.0.0.0/0 is accepted silently: every client may then choose its own rate-limit bucket")
+		t.Logf("NOTE: MEDIAVAULT_TRUSTED_PROXIES=0.0.0.0/0 is accepted silently: every client may then choose its own rate-limit bucket")
 	}
 	for _, bad := range []string{"10.0.0.0/33", "10.0.0.1/-1", "banana", "10.0.0.256", "::g", "10.0.0.1/8/8", "10.0.0.1;10.0.0.2"} {
-		if _, err := LoadServer(envOf(map[string]string{"CUEMARKD_DATA_DIR": dir, "CUEMARKD_TRUSTED_PROXIES": bad})); err == nil {
+		if _, err := LoadServer(envOf(map[string]string{"MEDIAVAULT_DATA_DIR": dir, "MEDIAVAULT_TRUSTED_PROXIES": bad})); err == nil {
 			t.Errorf("trusted proxy %q accepted", bad)
 		}
 	}
 	// Overlap checks are not made: record the behaviour.
 	root := filepath.Join(dir, "media")
-	_, err = LoadServer(envOf(map[string]string{"CUEMARKD_DATA_DIR": dir, "CUEMARKD_MEDIA_ROOTS": "a=" + dir + ",b=" + root}))
+	_, err = LoadServer(envOf(map[string]string{"MEDIAVAULT_DATA_DIR": dir, "MEDIAVAULT_MEDIA_ROOTS": "a=" + dir + ",b=" + root}))
 	if err == nil {
 		t.Logf("NOTE: a media root equal to or containing the data directory, and nested roots, are accepted")
 	}
@@ -317,6 +317,6 @@ func TestWorkerAndMiscValues(t *testing.T) {
 
 func TestPublicURLPort(t *testing.T) {
 	if got, err := parsePublicURL("https://media.example:99999"); err == nil {
-		t.Errorf("CUEMARKD_PUBLIC_URL with port 99999 is accepted as %q: sign-in callbacks would point at an unreachable address", got)
+		t.Errorf("MEDIAVAULT_PUBLIC_URL with port 99999 is accepted as %q: sign-in callbacks would point at an unreachable address", got)
 	}
 }

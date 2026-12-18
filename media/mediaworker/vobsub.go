@@ -52,7 +52,7 @@ var vobsubHeaderKeys = map[string]bool{
 // stream's.
 func vobsubIndexHeader(extradata []byte, width, height int) ([]byte, error) {
 	var b bytes.Buffer
-	b.WriteString("# VobSub index file, v7 (cuemarkd)\n")
+	b.WriteString("# VobSub index file, v7 (MediaVault)\n")
 	haveSize, havePalette := false, false
 	for _, line := range strings.Split(string(extradata), "\n") {
 		line = strings.TrimRight(line, "\r\x00")

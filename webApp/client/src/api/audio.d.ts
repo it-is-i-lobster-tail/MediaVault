@@ -549,7 +549,7 @@ export interface paths {
          * Stream an episode's current edition
          * @description Pass `edition` (from saved progress) to refuse silently switching to a
          *     different edition: a mismatch returns `409 edition_confirmation_required`.
-         *     `X-Neptone-Edition` names the edition served (also on transcoded
+         *     `X-MediaVault-Edition` names the edition served (also on transcoded
          *     profiles, which derive from it).
          *     `?profile=` selects a transcoded representation and `?t=` starts a live
          *     transcode at a time offset; see "Transcoded profiles" in the
@@ -1118,9 +1118,9 @@ export interface paths {
         /**
          * Fetch a ready download file (ranged, known length, strong ETag = SHA-256)
          * @description Always a complete file: `Accept-Ranges: bytes`, `Content-Length`,
-         *     `ETag` = quoted `sha256`, `If-Range`, plus `X-Neptone-Profile`,
-         *     `X-Neptone-Representation-State: cached` and
-         *     `X-Neptone-Media-Revision`. A ready file whose cache entry was evicted
+         *     `ETag` = quoted `sha256`, `If-Range`, plus `X-MediaVault-Profile`,
+         *     `X-MediaVault-Representation-State: cached` and
+         *     `X-MediaVault-Media-Revision`. A ready file whose cache entry was evicted
          *     before the device confirmed it is rebuilt: the request answers
          *     `409 download_not_ready` and the download goes back to `transcoding`.
          */
@@ -1587,7 +1587,7 @@ export interface components {
         /** @description Error body emitted for every JSON error response */
         Problem: {
             /**
-             * @description Stable machine-readable code; see `ProblemCode` and the response's `x-neptone-error-codes`
+             * @description Stable machine-readable code; see `ProblemCode` and the response's `x-mediavault-error-codes`
              * @example not_found
              */
             code: string;
@@ -1974,9 +1974,9 @@ export interface components {
         };
         EpisodeRepresentations: {
             episode_id: components["schemas"]["OpaqueId"];
-            /** @description The current edition (as `Episode.edition_id`, progress and bookmarks; `?edition=` and `X-Neptone-Edition` on audio) */
+            /** @description The current edition (as `Episode.edition_id`, progress and bookmarks; `?edition=` and `X-MediaVault-Edition` on audio) */
             edition_id: components["schemas"]["OpaqueId"];
-            /** @description SHA-256 of the edition's audio, which is what `X-Neptone-Media-Revision` carries */
+            /** @description SHA-256 of the edition's audio, which is what `X-MediaVault-Media-Revision` carries */
             media_revision: components["schemas"]["Sha256"];
             representations: components["schemas"]["Representation"][];
             /** Format: int64 */
@@ -3172,12 +3172,12 @@ export interface components {
                 ETag: components["headers"]["MediaETagOptional"];
                 "Accept-Ranges": components["headers"]["AcceptRanges"];
                 "Content-Length": components["headers"]["ContentLength"];
-                "X-Neptone-Profile": components["headers"]["ServedProfile"];
-                "X-Neptone-Representation-State": components["headers"]["RepresentationState"];
-                "X-Neptone-Representation-Ready": components["headers"]["RepresentationReady"];
-                "X-Neptone-Start-Time": components["headers"]["StartTimeServed"];
-                "X-Neptone-Duration-MS": components["headers"]["SourceDurationMs"];
-                "X-Neptone-Media-Revision": components["headers"]["MediaRevisionServed"];
+                "X-MediaVault-Profile": components["headers"]["ServedProfile"];
+                "X-MediaVault-Representation-State": components["headers"]["RepresentationState"];
+                "X-MediaVault-Representation-Ready": components["headers"]["RepresentationReady"];
+                "X-MediaVault-Start-Time": components["headers"]["StartTimeServed"];
+                "X-MediaVault-Duration-MS": components["headers"]["SourceDurationMs"];
+                "X-MediaVault-Media-Revision": components["headers"]["MediaRevisionServed"];
                 Trailer: components["headers"]["TrailerFinal"];
                 [name: string]: unknown;
             };
@@ -3195,11 +3195,11 @@ export interface components {
                 ETag: components["headers"]["MediaETag"];
                 "Content-Range": components["headers"]["ContentRangeRequired"];
                 "Content-Length": components["headers"]["ContentLength"];
-                "X-Neptone-Representation-State": components["headers"]["RepresentationState"];
-                "X-Neptone-Duration-MS": components["headers"]["SourceDurationMs"];
-                "X-Neptone-Media-Revision": components["headers"]["MediaRevisionServed"];
+                "X-MediaVault-Representation-State": components["headers"]["RepresentationState"];
+                "X-MediaVault-Duration-MS": components["headers"]["SourceDurationMs"];
+                "X-MediaVault-Media-Revision": components["headers"]["MediaRevisionServed"];
                 "Accept-Ranges": components["headers"]["AcceptRanges"];
-                "X-Neptone-Profile": components["headers"]["ServedProfile"];
+                "X-MediaVault-Profile": components["headers"]["ServedProfile"];
                 [name: string]: unknown;
             };
             content: {
@@ -3216,12 +3216,12 @@ export interface components {
                 ETag: components["headers"]["MediaETagOptional"];
                 "Accept-Ranges": components["headers"]["AcceptRanges"];
                 "Content-Length": components["headers"]["ContentLength"];
-                "X-Neptone-Profile": components["headers"]["ServedProfile"];
-                "X-Neptone-Representation-State": components["headers"]["RepresentationState"];
-                "X-Neptone-Representation-Ready": components["headers"]["RepresentationReady"];
-                "X-Neptone-Start-Time": components["headers"]["StartTimeServed"];
-                "X-Neptone-Duration-MS": components["headers"]["SourceDurationMs"];
-                "X-Neptone-Media-Revision": components["headers"]["MediaRevisionServed"];
+                "X-MediaVault-Profile": components["headers"]["ServedProfile"];
+                "X-MediaVault-Representation-State": components["headers"]["RepresentationState"];
+                "X-MediaVault-Representation-Ready": components["headers"]["RepresentationReady"];
+                "X-MediaVault-Start-Time": components["headers"]["StartTimeServed"];
+                "X-MediaVault-Duration-MS": components["headers"]["SourceDurationMs"];
+                "X-MediaVault-Media-Revision": components["headers"]["MediaRevisionServed"];
                 Trailer: components["headers"]["TrailerFinal"];
                 [name: string]: unknown;
             };
@@ -3233,10 +3233,10 @@ export interface components {
                 ETag: components["headers"]["MediaETag"];
                 "Content-Range": components["headers"]["ContentRangeRequired"];
                 "Content-Length": components["headers"]["ContentLength"];
-                "X-Neptone-Profile": components["headers"]["ServedProfile"];
-                "X-Neptone-Representation-State": components["headers"]["RepresentationState"];
-                "X-Neptone-Duration-MS": components["headers"]["SourceDurationMs"];
-                "X-Neptone-Media-Revision": components["headers"]["MediaRevisionServed"];
+                "X-MediaVault-Profile": components["headers"]["ServedProfile"];
+                "X-MediaVault-Representation-State": components["headers"]["RepresentationState"];
+                "X-MediaVault-Duration-MS": components["headers"]["SourceDurationMs"];
+                "X-MediaVault-Media-Revision": components["headers"]["MediaRevisionServed"];
                 [name: string]: unknown;
             };
             content?: never;
@@ -3245,15 +3245,15 @@ export interface components {
         EpisodeAudioFull: {
             headers: {
                 ETag: components["headers"]["MediaETagOptional"];
-                "X-Neptone-Edition": components["headers"]["Edition"];
+                "X-MediaVault-Edition": components["headers"]["Edition"];
                 "Accept-Ranges": components["headers"]["AcceptRanges"];
                 "Content-Length": components["headers"]["ContentLength"];
-                "X-Neptone-Profile": components["headers"]["ServedProfile"];
-                "X-Neptone-Representation-State": components["headers"]["RepresentationState"];
-                "X-Neptone-Representation-Ready": components["headers"]["RepresentationReady"];
-                "X-Neptone-Start-Time": components["headers"]["StartTimeServed"];
-                "X-Neptone-Duration-MS": components["headers"]["SourceDurationMs"];
-                "X-Neptone-Media-Revision": components["headers"]["MediaRevisionServed"];
+                "X-MediaVault-Profile": components["headers"]["ServedProfile"];
+                "X-MediaVault-Representation-State": components["headers"]["RepresentationState"];
+                "X-MediaVault-Representation-Ready": components["headers"]["RepresentationReady"];
+                "X-MediaVault-Start-Time": components["headers"]["StartTimeServed"];
+                "X-MediaVault-Duration-MS": components["headers"]["SourceDurationMs"];
+                "X-MediaVault-Media-Revision": components["headers"]["MediaRevisionServed"];
                 Trailer: components["headers"]["TrailerFinal"];
                 [name: string]: unknown;
             };
@@ -3269,13 +3269,13 @@ export interface components {
         EpisodeAudioPartial: {
             headers: {
                 ETag: components["headers"]["MediaETag"];
-                "X-Neptone-Edition": components["headers"]["Edition"];
+                "X-MediaVault-Edition": components["headers"]["Edition"];
                 "Content-Range": components["headers"]["ContentRangeRequired"];
                 "Content-Length": components["headers"]["ContentLength"];
-                "X-Neptone-Representation-State": components["headers"]["RepresentationState"];
-                "X-Neptone-Duration-MS": components["headers"]["SourceDurationMs"];
-                "X-Neptone-Media-Revision": components["headers"]["MediaRevisionServed"];
-                "X-Neptone-Profile": components["headers"]["ServedProfile"];
+                "X-MediaVault-Representation-State": components["headers"]["RepresentationState"];
+                "X-MediaVault-Duration-MS": components["headers"]["SourceDurationMs"];
+                "X-MediaVault-Media-Revision": components["headers"]["MediaRevisionServed"];
+                "X-MediaVault-Profile": components["headers"]["ServedProfile"];
                 [name: string]: unknown;
             };
             content: {
@@ -3290,15 +3290,15 @@ export interface components {
         EpisodeAudioFullHead: {
             headers: {
                 ETag: components["headers"]["MediaETagOptional"];
-                "X-Neptone-Edition": components["headers"]["Edition"];
+                "X-MediaVault-Edition": components["headers"]["Edition"];
                 "Accept-Ranges": components["headers"]["AcceptRanges"];
                 "Content-Length": components["headers"]["ContentLength"];
-                "X-Neptone-Profile": components["headers"]["ServedProfile"];
-                "X-Neptone-Representation-State": components["headers"]["RepresentationState"];
-                "X-Neptone-Representation-Ready": components["headers"]["RepresentationReady"];
-                "X-Neptone-Start-Time": components["headers"]["StartTimeServed"];
-                "X-Neptone-Duration-MS": components["headers"]["SourceDurationMs"];
-                "X-Neptone-Media-Revision": components["headers"]["MediaRevisionServed"];
+                "X-MediaVault-Profile": components["headers"]["ServedProfile"];
+                "X-MediaVault-Representation-State": components["headers"]["RepresentationState"];
+                "X-MediaVault-Representation-Ready": components["headers"]["RepresentationReady"];
+                "X-MediaVault-Start-Time": components["headers"]["StartTimeServed"];
+                "X-MediaVault-Duration-MS": components["headers"]["SourceDurationMs"];
+                "X-MediaVault-Media-Revision": components["headers"]["MediaRevisionServed"];
                 Trailer: components["headers"]["TrailerFinal"];
                 [name: string]: unknown;
             };
@@ -3308,7 +3308,7 @@ export interface components {
         EpisodeAudioPartialHead: {
             headers: {
                 ETag: components["headers"]["MediaETag"];
-                "X-Neptone-Edition": components["headers"]["Edition"];
+                "X-MediaVault-Edition": components["headers"]["Edition"];
                 "Content-Range": components["headers"]["ContentRangeRequired"];
                 [name: string]: unknown;
             };
@@ -3320,14 +3320,14 @@ export interface components {
                 ETag: components["headers"]["MediaETagOptional"];
                 "Accept-Ranges": components["headers"]["AcceptRanges"];
                 "Content-Length": components["headers"]["ContentLength"];
-                "X-Neptone-Profile": components["headers"]["ServedProfile"];
-                "X-Neptone-Representation-State": components["headers"]["RepresentationState"];
-                "X-Neptone-Representation-Ready": components["headers"]["RepresentationReady"];
-                "X-Neptone-Start-Time": components["headers"]["StartTimeServed"];
-                "X-Neptone-Duration-MS": components["headers"]["SourceDurationMs"];
-                "X-Neptone-Media-Revision": components["headers"]["MediaRevisionServed"];
+                "X-MediaVault-Profile": components["headers"]["ServedProfile"];
+                "X-MediaVault-Representation-State": components["headers"]["RepresentationState"];
+                "X-MediaVault-Representation-Ready": components["headers"]["RepresentationReady"];
+                "X-MediaVault-Start-Time": components["headers"]["StartTimeServed"];
+                "X-MediaVault-Duration-MS": components["headers"]["SourceDurationMs"];
+                "X-MediaVault-Media-Revision": components["headers"]["MediaRevisionServed"];
                 Trailer: components["headers"]["TrailerFinal"];
-                "X-Neptone-Audio-Version": components["headers"]["AudioVersion"];
+                "X-MediaVault-Audio-Version": components["headers"]["AudioVersion"];
                 [name: string]: unknown;
             };
             content: {
@@ -3345,11 +3345,11 @@ export interface components {
                 ETag: components["headers"]["MediaETag"];
                 "Content-Range": components["headers"]["ContentRangeRequired"];
                 "Content-Length": components["headers"]["ContentLength"];
-                "X-Neptone-Representation-State": components["headers"]["RepresentationState"];
-                "X-Neptone-Duration-MS": components["headers"]["SourceDurationMs"];
-                "X-Neptone-Media-Revision": components["headers"]["MediaRevisionServed"];
-                "X-Neptone-Profile": components["headers"]["ServedProfile"];
-                "X-Neptone-Audio-Version": components["headers"]["AudioVersion"];
+                "X-MediaVault-Representation-State": components["headers"]["RepresentationState"];
+                "X-MediaVault-Duration-MS": components["headers"]["SourceDurationMs"];
+                "X-MediaVault-Media-Revision": components["headers"]["MediaRevisionServed"];
+                "X-MediaVault-Profile": components["headers"]["ServedProfile"];
+                "X-MediaVault-Audio-Version": components["headers"]["AudioVersion"];
                 [name: string]: unknown;
             };
             content: {
@@ -3367,10 +3367,10 @@ export interface components {
                 ETag: components["headers"]["MediaETag"];
                 "Accept-Ranges": components["headers"]["AcceptRanges"];
                 "Content-Length": components["headers"]["ContentLength"];
-                "X-Neptone-Profile": components["headers"]["ServedProfile"];
-                "X-Neptone-Representation-State": components["headers"]["RepresentationState"];
-                "X-Neptone-Duration-MS": components["headers"]["SourceDurationMs"];
-                "X-Neptone-Media-Revision": components["headers"]["MediaRevisionServed"];
+                "X-MediaVault-Profile": components["headers"]["ServedProfile"];
+                "X-MediaVault-Representation-State": components["headers"]["RepresentationState"];
+                "X-MediaVault-Duration-MS": components["headers"]["SourceDurationMs"];
+                "X-MediaVault-Media-Revision": components["headers"]["MediaRevisionServed"];
                 [name: string]: unknown;
             };
             content: {
@@ -3388,10 +3388,10 @@ export interface components {
                 ETag: components["headers"]["MediaETag"];
                 "Content-Range": components["headers"]["ContentRangeRequired"];
                 "Content-Length": components["headers"]["ContentLength"];
-                "X-Neptone-Profile": components["headers"]["ServedProfile"];
-                "X-Neptone-Representation-State": components["headers"]["RepresentationState"];
-                "X-Neptone-Duration-MS": components["headers"]["SourceDurationMs"];
-                "X-Neptone-Media-Revision": components["headers"]["MediaRevisionServed"];
+                "X-MediaVault-Profile": components["headers"]["ServedProfile"];
+                "X-MediaVault-Representation-State": components["headers"]["RepresentationState"];
+                "X-MediaVault-Duration-MS": components["headers"]["SourceDurationMs"];
+                "X-MediaVault-Media-Revision": components["headers"]["MediaRevisionServed"];
                 [name: string]: unknown;
             };
             content: {
@@ -3428,9 +3428,9 @@ export interface components {
          *     decimals). Only with a transcoded `profile`: with `original` (or a
          *     passthrough) → `400 t_requires_transcode`; at or past the duration →
          *     `400 start_out_of_range`. The response is a live stream and
-         *     `X-Neptone-Start-Time` gives the actual start; `t=0` on a cached
+         *     `X-MediaVault-Start-Time` gives the actual start; `t=0` on a cached
          *     representation serves the cached file (with ranges) and
-         *     `X-Neptone-Start-Time: 0.000`.
+         *     `X-MediaVault-Start-Time: 0.000`.
          */
         StartTime: string;
         /** @description Expected current edition id */
@@ -3497,8 +3497,8 @@ export interface components {
         SourceDurationMs: number;
         /** @description Transcoded profiles and download files: SHA-256 of the source the bytes derive from */
         MediaRevisionServed: components["schemas"]["Sha256"];
-        /** @description Live streams only: announces the trailer `X-Neptone-Representation-Final: ready|pending` (whether the complete file was cached when the stream ended). The trailer is sent only on a complete stream: a stream that fails after the status line (encoder error, truncated or corrupt source, revocation) is aborted (HTTP/2 reset), so a missing trailer means failure. */
-        TrailerFinal: "X-Neptone-Representation-Final";
+        /** @description Live streams only: announces the trailer `X-MediaVault-Representation-Final: ready|pending` (whether the complete file was cached when the stream ended). The trailer is sent only on a complete stream: a stream that fails after the status line (encoder error, truncated or corrupt source, revocation) is aborted (HTTP/2 reset), so a missing trailer means failure. */
+        TrailerFinal: "X-MediaVault-Representation-Final";
         /** @description Seconds to wait before retrying */
         RetryAfter: number;
         /** @description Path of the created resource */
@@ -3547,7 +3547,7 @@ export interface operations {
             200: {
                 headers: {
                     /** @description Value 1 advertises durable playlist and bookmark creation. */
-                    "Neptone-Durable-Creates"?: string;
+                    "X-MediaVault-Durable-Creates"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -4224,9 +4224,9 @@ export interface operations {
                  *     decimals). Only with a transcoded `profile`: with `original` (or a
                  *     passthrough) → `400 t_requires_transcode`; at or past the duration →
                  *     `400 start_out_of_range`. The response is a live stream and
-                 *     `X-Neptone-Start-Time` gives the actual start; `t=0` on a cached
+                 *     `X-MediaVault-Start-Time` gives the actual start; `t=0` on a cached
                  *     representation serves the cached file (with ranges) and
-                 *     `X-Neptone-Start-Time: 0.000`.
+                 *     `X-MediaVault-Start-Time: 0.000`.
                  */
                 t?: components["parameters"]["StartTime"];
             };
@@ -4280,9 +4280,9 @@ export interface operations {
                  *     decimals). Only with a transcoded `profile`: with `original` (or a
                  *     passthrough) → `400 t_requires_transcode`; at or past the duration →
                  *     `400 start_out_of_range`. The response is a live stream and
-                 *     `X-Neptone-Start-Time` gives the actual start; `t=0` on a cached
+                 *     `X-MediaVault-Start-Time` gives the actual start; `t=0` on a cached
                  *     representation serves the cached file (with ranges) and
-                 *     `X-Neptone-Start-Time: 0.000`.
+                 *     `X-MediaVault-Start-Time: 0.000`.
                  */
                 t?: components["parameters"]["StartTime"];
             };
@@ -4577,9 +4577,9 @@ export interface operations {
                  *     decimals). Only with a transcoded `profile`: with `original` (or a
                  *     passthrough) → `400 t_requires_transcode`; at or past the duration →
                  *     `400 start_out_of_range`. The response is a live stream and
-                 *     `X-Neptone-Start-Time` gives the actual start; `t=0` on a cached
+                 *     `X-MediaVault-Start-Time` gives the actual start; `t=0` on a cached
                  *     representation serves the cached file (with ranges) and
-                 *     `X-Neptone-Start-Time: 0.000`.
+                 *     `X-MediaVault-Start-Time: 0.000`.
                  */
                 t?: components["parameters"]["StartTime"];
             };
@@ -4635,9 +4635,9 @@ export interface operations {
                  *     decimals). Only with a transcoded `profile`: with `original` (or a
                  *     passthrough) → `400 t_requires_transcode`; at or past the duration →
                  *     `400 start_out_of_range`. The response is a live stream and
-                 *     `X-Neptone-Start-Time` gives the actual start; `t=0` on a cached
+                 *     `X-MediaVault-Start-Time` gives the actual start; `t=0` on a cached
                  *     representation serves the cached file (with ranges) and
-                 *     `X-Neptone-Start-Time: 0.000`.
+                 *     `X-MediaVault-Start-Time: 0.000`.
                  */
                 t?: components["parameters"]["StartTime"];
             };
@@ -5341,9 +5341,9 @@ export interface operations {
                  *     decimals). Only with a transcoded `profile`: with `original` (or a
                  *     passthrough) → `400 t_requires_transcode`; at or past the duration →
                  *     `400 start_out_of_range`. The response is a live stream and
-                 *     `X-Neptone-Start-Time` gives the actual start; `t=0` on a cached
+                 *     `X-MediaVault-Start-Time` gives the actual start; `t=0` on a cached
                  *     representation serves the cached file (with ranges) and
-                 *     `X-Neptone-Start-Time: 0.000`.
+                 *     `X-MediaVault-Start-Time: 0.000`.
                  */
                 t?: components["parameters"]["StartTime"];
                 /** @description Expected `audio_version`; a mismatch returns `409 media_revision_changed` instead of different audio. */
@@ -5399,9 +5399,9 @@ export interface operations {
                  *     decimals). Only with a transcoded `profile`: with `original` (or a
                  *     passthrough) → `400 t_requires_transcode`; at or past the duration →
                  *     `400 start_out_of_range`. The response is a live stream and
-                 *     `X-Neptone-Start-Time` gives the actual start; `t=0` on a cached
+                 *     `X-MediaVault-Start-Time` gives the actual start; `t=0` on a cached
                  *     representation serves the cached file (with ranges) and
-                 *     `X-Neptone-Start-Time: 0.000`.
+                 *     `X-MediaVault-Start-Time: 0.000`.
                  */
                 t?: components["parameters"]["StartTime"];
                 version?: components["schemas"]["Sha256"];

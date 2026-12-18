@@ -412,7 +412,7 @@ func opRequest(k *checker, op operation) (*http.Request, error) {
 	path := pathParam.ReplaceAllStringFunc(op.path, func(m string) string {
 		switch m {
 		case "{root}":
-			return "cuemarkdctl-check"
+			return "mediavaultctl-check"
 		case "{size}":
 			return "small"
 		}

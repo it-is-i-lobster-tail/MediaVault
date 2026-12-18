@@ -169,7 +169,7 @@ func encodeArgs(o transcodeOptions) []string {
 }
 
 // pickHEVCLevel is the level x265 is told to write: worker.PickHEVCLevel,
-// the table cuemarkd's CODECS strings are computed from.
+// the table MediaVault's CODECS strings are computed from.
 func pickHEVCLevel(w, h int, fps float64, maxRate, bufSize int) string {
 	return worker.HEVCLevelName(worker.PickHEVCLevel(w, h, fps, maxRate, bufSize))
 }

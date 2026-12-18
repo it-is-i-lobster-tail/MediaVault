@@ -19,11 +19,11 @@ import (
 // transcodeScenarios drives representations, transcoded audio, downloads and
 // the transcode admin views on a second server that has a transcode section.
 // With a working ffmpeg (always in the Linux reference image; required there
-// by NEPTONE_REQUIRE_FFMPEG=1) a real FLAC track is transcoded, streamed
+// by MEDIAVAULT_TEST_REQUIRE_FFMPEG=1) a real FLAC track is transcoded, streamed
 // live, cached and downloaded; without one the server runs original-only and
 // every operation is still driven through success and error paths.
 func transcodeScenarios(t *testing.T, c *contract) {
-	// The server runs NEPTONE_FFMPEG/NEPTONE_FFPROBE (the production build in
+	// The server runs MEDIAVAULT_TEST_AUDIO_FFMPEG/MEDIAVAULT_TEST_AUDIO_FFPROBE (the production build in
 	// the Linux toolbox); PATH ffmpeg synthesizes the FLAC source.
 	lab, _ := exec.LookPath("ffmpeg")
 	tool := func(env, name string) string {
@@ -33,7 +33,7 @@ func transcodeScenarios(t *testing.T, c *contract) {
 		p, _ := exec.LookPath(name)
 		return p
 	}
-	ffmpeg, ffprobe := tool("NEPTONE_FFMPEG", "ffmpeg"), tool("NEPTONE_FFPROBE", "ffprobe")
+	ffmpeg, ffprobe := tool("MEDIAVAULT_TEST_AUDIO_FFMPEG", "ffmpeg"), tool("MEDIAVAULT_TEST_AUDIO_FFPROBE", "ffprobe")
 	f := startServerWith(t, func(cfg *audioserver.Config, d string) {
 		must(t, os.Mkdir(d+"/transcode", 0700))
 		cfg.Transcode = &audioserver.TranscodeConfig{CacheDir: d + "/transcode", CacheMaxBytes: 1 << 30, FFmpeg: ffmpeg, FFprobe: ffprobe, Workers: 1, LiveStreams: 2}
@@ -41,8 +41,8 @@ func transcodeScenarios(t *testing.T, c *contract) {
 	s := &suite{t: t, c: c, f: f}
 	op := f.operator
 	real := f.app.Downloads.Service().Enabled()
-	if !real && os.Getenv("NEPTONE_REQUIRE_FFMPEG") == "1" {
-		t.Fatalf("NEPTONE_REQUIRE_FFMPEG=1 but the transcoder is unavailable: %s", f.app.Downloads.Service().EncErr)
+	if !real && os.Getenv("MEDIAVAULT_TEST_REQUIRE_FFMPEG") == "1" {
+		t.Fatalf("MEDIAVAULT_TEST_REQUIRE_FFMPEG=1 but the transcoder is unavailable: %s", f.app.Downloads.Service().EncErr)
 	}
 	hex0 := strings.Repeat("0", 32)
 	hdr := func(kv ...string) map[string]string {
@@ -61,7 +61,7 @@ func transcodeScenarios(t *testing.T, c *contract) {
 	f.seedAudiobook(t)
 
 	flac := []byte("fLaC-not-really")
-	if fixture := os.Getenv("NEPTONE_TEST_FLAC"); real && fixture != "" {
+	if fixture := os.Getenv("MEDIAVAULT_TEST_FLAC"); real && fixture != "" {
 		// The isolated PostgreSQL image carries only production codecs.
 		// The toolbox generated the same tone before the network was removed.
 		var err error
@@ -178,11 +178,11 @@ func transcodeScenarios(t *testing.T, c *contract) {
 		}
 		// Live from the start and from an offset.
 		w := s.do(call{cert: listener, method: "GET", target: toneAudio + "?profile=160"}, 200)
-		if h := w.Header(); h.Get("X-Neptone-Representation-State") != "streaming" || h.Get("X-Neptone-Profile") != "160" || h.Get("ETag") != "" ||
-			h.Get("Accept-Ranges") != "none" || h.Get("Trailer") != "X-Neptone-Representation-Final" || w.Body.Len() == 0 {
+		if h := w.Header(); h.Get("X-MediaVault-Representation-State") != "streaming" || h.Get("X-MediaVault-Profile") != "160" || h.Get("ETag") != "" ||
+			h.Get("Accept-Ranges") != "none" || h.Get("Trailer") != "X-MediaVault-Representation-Final" || w.Body.Len() == 0 {
 			t.Errorf("live headers %v", h)
 		}
-		if w := s.do(call{cert: listener, method: "GET", target: toneAudio + "?profile=24&t=2"}, 200); w.Header().Get("X-Neptone-Start-Time") == "" {
+		if w := s.do(call{cert: listener, method: "GET", target: toneAudio + "?profile=24&t=2"}, 200); w.Header().Get("X-MediaVault-Start-Time") == "" {
 			t.Errorf("live ?t= headers %v", w.Header())
 		}
 		s.do(call{cert: listener, method: "GET", target: toneAudio + "?profile=24&t=999"}, 400)
@@ -207,7 +207,7 @@ func transcodeScenarios(t *testing.T, c *contract) {
 		}
 		w = s.do(call{cert: listener, method: "GET", target: toneAudio + "?profile=96"}, 200)
 		tag := w.Header().Get("ETag")
-		if w.Header().Get("X-Neptone-Representation-State") != "cached" || tag == "" {
+		if w.Header().Get("X-MediaVault-Representation-State") != "cached" || tag == "" {
 			t.Errorf("cached headers %v", w.Header())
 		}
 		s.do(call{cert: listener, method: "GET", target: toneAudio + "?profile=96", headers: hdr("Range", "bytes=0-99")}, 206)

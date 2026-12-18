@@ -33,14 +33,14 @@ go.work.sum
 # .idea/
 # .vscode/
 
-# cuemarkd
+# MediaVault
 /bin/
-/cuemarkd
-/cuemarkd-media
-/cuemarkdctl
+/mediavault-video
+/mediavault-media
+/mediavaultctl
 /clients/swift/.build/
 /clients/swift/Package.resolved
-/clients/swift/Sources/CueMarkDClient/openapi.yaml
+/clients/swift/Sources/MediaVaultVideoClient/openapi.yaml
 /dist/
 *.db
 *.db-wal

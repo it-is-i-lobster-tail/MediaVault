@@ -14,7 +14,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
 )
 
-// maxCAFile caps CUEMARKD_SMTP_CA_FILE.
+// maxCAFile caps MEDIAVAULT_SMTP_CA_FILE.
 const maxCAFile = 1 << 20
 
 // setupSignIn completes the auth configuration with the sign-in methods
@@ -25,7 +25,7 @@ const maxCAFile = 1 << 20
 func setupSignIn(ctx context.Context, cfg config.Server, ac *auth.Config, log *slog.Logger) error {
 	root, err := os.OpenRoot(cfg.DataDir)
 	if err != nil {
-		return fmt.Errorf("CUEMARKD_DATA_DIR: %w", err)
+		return fmt.Errorf("MEDIAVAULT_DATA_DIR: %w", err)
 	}
 	key, err := auth.LoadOrCreateKey(root, []byte(cfg.SignIn.AuthKey.Reveal()))
 	root.Close()
@@ -43,13 +43,13 @@ func setupSignIn(ctx context.Context, cfg config.Server, ac *auth.Config, log *s
 		if m.CAFile != "" {
 			pool, err := loadCAFile(m.CAFile)
 			if err != nil {
-				return fmt.Errorf("CUEMARKD_SMTP_CA_FILE: %w", err)
+				return fmt.Errorf("MEDIAVAULT_SMTP_CA_FILE: %w", err)
 			}
 			mc.RootCAs = pool
 		}
 		sender, err := mail.New(mc, log)
 		if err != nil {
-			return fmt.Errorf("CUEMARKD_SMTP_ADDR: %w", err)
+			return fmt.Errorf("MEDIAVAULT_SMTP_ADDR: %w", err)
 		}
 		go sender.Run(ctx)
 		ac.Mailer = sender
@@ -59,11 +59,11 @@ func setupSignIn(ctx context.Context, cfg config.Server, ac *auth.Config, log *s
 	if rpID, origin, ok, reason := cfg.PasskeyRP(); ok {
 		name := cfg.ServerName
 		if name == "" {
-			name = "cueMarkD"
+			name = "MediaVault"
 		}
 		pk, err := passkey.New(passkey.Config{RPID: rpID, RPName: name, Origin: origin})
 		if err != nil {
-			return fmt.Errorf("CUEMARKD_PUBLIC_URL: passkeys: %w", err)
+			return fmt.Errorf("MEDIAVAULT_PUBLIC_URL: passkeys: %w", err)
 		}
 		ac.Passkeys = pk
 		log.Info("passkeys enabled", "rp_id", rpID, "origin", origin)

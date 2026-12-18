@@ -1,12 +1,12 @@
 // Command passkey-tools is the test-only helper of deploy/test/passkey.sh,
 // never shipped. It makes the test CA and the proxy's certificate, plays
-// the TLS-terminating reverse proxy in front of cuemarkd (which speaks plain
-// HTTP) so that the server is https://cuemarkd.test, runs the fake SMTP
+// the TLS-terminating reverse proxy in front of MediaVault (which speaks plain
+// HTTP) so that the server is https://mediavault.test, runs the fake SMTP
 // relay (internal/mail/mailtest) and hands the codes it receives to the
-// client through files, and rewrites a cuemarkdctl passkey file to claim
+// client through files, and rewrites a mediavaultctl passkey file to claim
 // another origin.
 //
-//	passkey-tools certs -dir DIR -names cuemarkd.test,other.test
+//	passkey-tools certs -dir DIR -names mediavault.test,other.test
 //	passkey-tools proxy -listen :443 -dir DIR -backend http://backend:8080
 //	passkey-tools mail -dir DIR
 //	passkey-tools waitcode -file FILE [-timeout 60s]
@@ -57,7 +57,7 @@ func main() {
 	case "proxy":
 		listen := fs.String("listen", ":443", "address")
 		dir := fs.String("dir", "", "directory with cert.pem and key.pem")
-		backend := fs.String("backend", "", "cuemarkd base URL")
+		backend := fs.String("backend", "", "MediaVault base URL")
 		fs.Parse(os.Args[2:])
 		err = proxy(*listen, *dir, *backend)
 	case "mail":
@@ -70,7 +70,7 @@ func main() {
 		fs.Parse(os.Args[2:])
 		err = waitCode(*file, *timeout)
 	case "reorigin":
-		file := fs.String("file", "", "cuemarkdctl passkey file")
+		file := fs.String("file", "", "mediavaultctl passkey file")
 		server := fs.String("server", "", "server URL to record")
 		origin := fs.String("origin", "", "origin the authenticator claims")
 		fs.Parse(os.Args[2:])
@@ -100,7 +100,7 @@ func certs(dir string, names []string) error {
 	}
 	now := time.Now()
 	caTmpl := &x509.Certificate{
-		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "cuemarkd passkey test CA"},
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "MediaVault passkey test CA"},
 		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(24 * time.Hour),
 		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign,
 	}
@@ -138,8 +138,8 @@ func certs(dir string, names []string) error {
 	return writePEM(filepath.Join(dir, "key.pem"), "EC PRIVATE KEY", kder, 0o600)
 }
 
-// proxy terminates TLS and forwards to cuemarkd, adding X-Forwarded-For
-// (cuemarkd honours it from CUEMARKD_TRUSTED_PROXIES). Responses are
+// proxy terminates TLS and forwards to MediaVault, adding X-Forwarded-For
+// (MediaVault honours it from MEDIAVAULT_TRUSTED_PROXIES). Responses are
 // flushed at once so the event stream passes.
 func proxy(listen, dir, backend string) error {
 	u, err := url.Parse(backend)
@@ -154,8 +154,8 @@ func proxy(listen, dir, backend string) error {
 	return srv.ListenAndServeTLS(filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem"))
 }
 
-// mail runs the fake relay on 127.0.0.1 (cuemarkd shares this container's
-// network namespace), writes its address and CA for cuemarkd, and puts the
+// mail runs the fake relay on 127.0.0.1 (MediaVault shares this container's
+// network namespace), writes its address and CA for MediaVault, and puts the
 // code of each message into codes/<recipient> for waitcode.
 func mail(dir string) error {
 	s, err := mailtest.New(mailtest.Options{})
@@ -214,7 +214,7 @@ func appendLine(path, line string) error {
 }
 
 // waitCode prints the code in file once it appears, then removes the file:
-// it feeds `cuemarkdctl login --email` through a pipe, never a terminal.
+// it feeds `mediavaultctl login --email` through a pipe, never a terminal.
 func waitCode(file string, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
@@ -232,7 +232,7 @@ func waitCode(file string, timeout time.Duration) error {
 	return fmt.Errorf("no code in %s after %s", file, timeout)
 }
 
-// reorigin makes a cuemarkdctl passkey file claim another server and
+// reorigin makes a mediavaultctl passkey file claim another server and
 // origin: the same key and credential, presented from a page the relying
 // party never named.
 func reorigin(file, server, origin string) error {

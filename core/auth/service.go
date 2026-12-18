@@ -42,7 +42,7 @@ type Config struct {
 	Issuer       string
 	ClientID     string
 	ClientSecret string
-	// CallbackURL is cuemarkd's own absolute /auth/oidc/callback URL as
+	// CallbackURL is MediaVault's own absolute /auth/oidc/callback URL as
 	// registered with the issuer.
 	CallbackURL string
 	// Scopes are requested in addition to openid, profile and email (for

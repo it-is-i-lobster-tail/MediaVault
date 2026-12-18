@@ -367,10 +367,10 @@ func TestEncodeRetryRules(t *testing.T) {
 	}
 }
 
-// TestExitHelper ends the process as CUEMARKD_TEST_EXIT says, for
+// TestExitHelper ends the process as MEDIAVAULT_TEST_EXIT says, for
 // TestOutsideFailure; it does nothing in an ordinary run.
 func TestExitHelper(t *testing.T) {
-	switch how := os.Getenv("CUEMARKD_TEST_EXIT"); how {
+	switch how := os.Getenv("MEDIAVAULT_TEST_EXIT"); how {
 	case "":
 	case "kill":
 		_ = syscall.Kill(os.Getpid(), syscall.SIGKILL)
@@ -386,7 +386,7 @@ func TestOutsideFailure(t *testing.T) {
 	// The test binary itself, made to end as asked (no shell).
 	exitErr := func(how string) error {
 		cmd := exec.Command(os.Args[0], "-test.run=^TestExitHelper$")
-		cmd.Env = append(os.Environ(), "CUEMARKD_TEST_EXIT="+how)
+		cmd.Env = append(os.Environ(), "MEDIAVAULT_TEST_EXIT="+how)
 		err := cmd.Run()
 		if err == nil {
 			t.Fatalf("%s did not fail", how)

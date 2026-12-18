@@ -387,7 +387,7 @@ func TestHLSSeekRestart(t *testing.T) {
 }
 
 // TestHLSNotAKeyframe: a video plan whose start is not a keyframe is a
-// cuemarkd bug; the worker says so instead of serving misaligned segments.
+// MediaVault bug; the worker says so instead of serving misaligned segments.
 func TestHLSNotAKeyframe(t *testing.T) {
 	e, fx := newHLSEnv(t, 8, 6000, nil)
 	req := fx.video()

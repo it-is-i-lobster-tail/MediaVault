@@ -51,7 +51,7 @@ func newEnv(t *testing.T, o envOpts) *env {
 		err error
 	)
 	if o.file {
-		d, err = db.Open(ctx, filepath.Join(t.TempDir(), "cuemarkd.db"))
+		d, err = db.Open(ctx, filepath.Join(t.TempDir(), "mediavault.db"))
 	} else {
 		d, err = db.OpenMemory(ctx)
 	}
@@ -67,8 +67,8 @@ func newEnv(t *testing.T, o envOpts) *env {
 	cfg.Issuer = is.URL
 	cfg.ClientID = is.ClientID
 	cfg.ClientSecret = is.ClientSecret
-	cfg.CallbackURL = "https://cuemarkd.example/auth/oidc/callback"
-	cfg.Redirects = []string{"http://127.0.0.1/callback", "cuemarkd://auth"}
+	cfg.CallbackURL = "https://mediavault.example/auth/oidc/callback"
+	cfg.Redirects = []string{"http://127.0.0.1/callback", "mediavaultctl://auth"}
 	cfg.HTTPClient = is.Client()
 	if o.mut != nil {
 		o.mut(&cfg)
@@ -123,7 +123,7 @@ func (e *env) begin(redirect, deviceID string) (verifier, authURL string, err er
 }
 
 // callback plays the browser at the issuer and then hands the issuer's
-// redirect to cuemarkd. It returns cuemarkd's redirect to the client.
+// redirect to MediaVault. It returns MediaVault's redirect to the client.
 func (e *env) callback(authURL string) (*url.URL, error) {
 	e.t.Helper()
 	cb, err := e.is.Authorize(authURL)

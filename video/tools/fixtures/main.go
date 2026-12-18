@@ -1,4 +1,4 @@
-// Command fixtures generates the fixture media library used by cuemarkd's tests.
+// Command fixtures generates the fixture media library used by MediaVault's tests.
 //
 //	go run ./tools/fixtures -out <dir>
 //
@@ -289,7 +289,7 @@ func runJob(ctx context.Context, e *env, o options, j *job) result {
 func assemble(p *plan, e *env, results map[string]result, o options) *manifest.Manifest {
 	m := p.m
 	m.Version = manifest.SchemaVersion
-	m.Generator = "cuemarkd tools/fixtures"
+	m.Generator = "mediavault tools/fixtures"
 	m.FFmpeg = e.version
 	for _, j := range p.jobs {
 		r, ran := results[j.rel]

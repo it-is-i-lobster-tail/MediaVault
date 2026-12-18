@@ -17,7 +17,7 @@ import (
 // extradata: verbatim from an hvcC (the record's own header, which no
 // ffmpeg version recomputes), or, for Annex B extradata (MPEG-TS, raw
 // HEVC), combined from the VPS and SPS as the muxer combines them. The
-// worker reads them here so cuemarkd can name exactly that in CODECS;
+// worker reads them here so MediaVault can name exactly that in CODECS;
 // x265 and other encoders disagree on the constraint flags, so no guess
 // from the profile name is right for every file.
 
@@ -37,7 +37,7 @@ func hevcConfigArgs(input string, formats []string, threads, stream int) []strin
 }
 
 // hevcConfig reads the HEVC configuration of stream from f. A failure is
-// not the file's verdict: the probe then has none and cuemarkd falls back
+// not the file's verdict: the probe then has none and MediaVault falls back
 // to the profile's usual flags; only a cancelled or timed-out job is an
 // error.
 func (s *Server) hevcConfig(ctx context.Context, dir string, f *os.File, stream int) (*worker.HEVCConfig, error) {

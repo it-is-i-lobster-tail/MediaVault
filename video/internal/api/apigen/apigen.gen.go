@@ -2366,7 +2366,7 @@ type ScanEntry struct {
 	// Code Stable machine code, e.g. `unparsed_episode`, `probe_failed`,
 	// `folder_unavailable`, `mass_missing`, `missing_grace` (info: a
 	// missing file kept because watch and schedule scans delete only
-	// after `CUEMARKD_SCAN_MISSING_GRACE`).
+	// after `MEDIAVAULT_VIDEO_SCAN_MISSING_GRACE`).
 	Code    string `json:"code"`
 	ID      int64  `json:"id"`
 	Message string `json:"message"`
@@ -2448,7 +2448,7 @@ type ServerInfo struct {
 	// approve it.
 	SignIn SignInMethods `json:"sign_in"`
 
-	// Version The cuemarkd build version.
+	// Version The MediaVault build version.
 	Version string `json:"version"`
 }
 
@@ -2511,7 +2511,7 @@ type StartScanRequest struct {
 	// vanished at once, the files are reported `mass_missing`, marked
 	// missing, and kept until they return or a forced scan. (Scans the
 	// file watcher or the schedule start also delete a missing file only
-	// once it has been missing for `CUEMARKD_SCAN_MISSING_GRACE`; until
+	// once it has been missing for `MEDIAVAULT_VIDEO_SCAN_MISSING_GRACE`; until
 	// then it is reported `missing_grace`, info.) With force:
 	// such a folder is scanned as empty, and files that vanish are handled
 	// on the normal schedule: marked missing when first not found, and

@@ -157,7 +157,7 @@ func musicScenarios(s *suite, listener *audiocoretest.Caller) {
 	// Audio.
 	audio := "/v1/music/tracks/" + a + "/audio"
 	full := s.do(call{cert: listener, method: "GET", target: audio}, 200)
-	if full.Body.String() != "opening-bytes" || full.Header().Get("X-Neptone-Profile") != "original" {
+	if full.Body.String() != "opening-bytes" || full.Header().Get("X-MediaVault-Profile") != "original" {
 		t.Errorf("music audio: %q %v", full.Body, full.Header())
 	}
 	tag := full.Header().Get("ETag")

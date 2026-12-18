@@ -26,7 +26,7 @@ import (
 // HLS repackaging jobs.
 //
 // A job is one rendition (a copied video stream, or a copied or converted
-// audio stream) of one file, cut at the segment start times cuemarkd
+// audio stream) of one file, cut at the segment start times MediaVault
 // planned. It owns the opened input file, a private scratch directory and
 // at most one ffmpeg (a "run") at a time. A run starts lazily at the first
 // request, at the requested segment, and writes one fragmented MP4 file per
@@ -46,7 +46,7 @@ import (
 // malformed or does not start where it was planned) answers the requests
 // waiting on the job with the failure and then removes the job: its ffmpeg
 // is killed, its directory deleted and its slot freed. Later requests get
-// job_not_found and cuemarkd re-creates the job, which starts afresh.
+// job_not_found and MediaVault re-creates the job, which starts afresh.
 //
 // Audio that does not cover the plan. An audio job uses the video's cut
 // times, and its stream may end early, start late or have gaps. The end of
@@ -568,7 +568,7 @@ func (m *hlsManager) underCapLocked(group string, download bool) bool {
 // download jobs already being removed. A grant that is being fetched is
 // thus never refused because grants that are not hold the jobs; an idle
 // job removed this way is re-created, at the segment asked for, by its
-// next request (cuemarkd re-creates on job_not_found). Only when every
+// next request (MediaVault re-creates on job_not_found). Only when every
 // download job is in use is the answer busy. Play sessions' jobs are not
 // evicted: their idle timeout is already short.
 func (m *hlsManager) admitLocked(ctx context.Context, group string, download bool) error {

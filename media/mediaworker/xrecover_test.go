@@ -32,7 +32,7 @@ exec `+real+` "$@"
 // TestXJobRecoversFromTransientFailure: one run that made no progress
 // (HLSSegmentWait) fails the requests waiting on it. By contract (see
 // worker.CodeJobNotFound) the failed job is then removed: later requests
-// get job_not_found, and cuemarkd re-creates the job with the same id,
+// get job_not_found, and MediaVault re-creates the job with the same id,
 // which must start a new run and succeed.
 func TestXJobRecoversFromTransientFailure(t *testing.T) {
 	needTools(t)
@@ -57,7 +57,7 @@ func TestXJobRecoversFromTransientFailure(t *testing.T) {
 		return len(ents) == 0
 	})
 	wantCode(t, "segment after the failure", e.segment(id, 1), 404, worker.CodeJobNotFound)
-	// cuemarkd re-creates the job; the stall is over, so it works.
+	// MediaVault re-creates the job; the stall is over, so it works.
 	wantCode(t, "re-create", e.createJob(id, fx.video()), 200, "")
 	for _, n := range []int{1, 3, 2} {
 		if r := e.segment(id, n); r.Code != 200 {

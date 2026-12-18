@@ -111,7 +111,7 @@ const (
 	CodeMassMissing = "mass_missing"
 	// CodeMissingGrace: a file missing since an earlier scan was kept by a
 	// scan nobody asked for (trigger watch or schedule) because it has not
-	// been missing for CUEMARKD_SCAN_MISSING_GRACE yet. Info; a manual scan
+	// been missing for MEDIAVAULT_VIDEO_SCAN_MISSING_GRACE yet. Info; a manual scan
 	// deletes it.
 	CodeMissingGrace = "missing_grace"
 	// CodeArtworkFailed: the worker could not make an image from a source,

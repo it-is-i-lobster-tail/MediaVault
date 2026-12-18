@@ -42,7 +42,7 @@ export function countdown(seconds: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-/** The label part of urn:neptone:<kind>:<label>. */
+/** The label part of urn:mediavault:<kind>:<label>. */
 export function uriLabel(uri: string): string {
   return uri.split(':').pop() ?? uri;
 }

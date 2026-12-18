@@ -82,11 +82,11 @@ func audioConfig(t *testing.T) *audioserver.Config {
 func TestOneServer(t *testing.T) {
 	data, media := t.TempDir(), t.TempDir()
 	env := map[string]string{
-		"CUEMARKD_DATA_DIR":    data,
-		"CUEMARKD_MEDIA_ROOTS": "films=" + media,
-		"CUEMARKD_WORKER_URL":  "http://127.0.0.1:1",
-		"CUEMARKD_LISTEN":      "127.0.0.1:0",
-		"CUEMARKD_WATCH":       "off",
+		"MEDIAVAULT_DATA_DIR":    data,
+		"MEDIAVAULT_MEDIA_ROOTS": "films=" + media,
+		"MEDIAVAULT_MEDIA_URL":   "http://127.0.0.1:1",
+		"MEDIAVAULT_LISTEN":      "127.0.0.1:0",
+		"MEDIAVAULT_VIDEO_WATCH": "off",
 	}
 	// On the Postgres run, the one server keeps video and audio there.
 	if db.TestPostgresURL() != "" {
@@ -99,7 +99,7 @@ func TestOneServer(t *testing.T) {
 		if err := os.WriteFile(file, []byte(dsn), 0600); err != nil {
 			t.Fatal(err)
 		}
-		env["CUEMARKD_DATABASE"], env["CUEMARKD_POSTGRES_URL_FILE"] = "postgres", file
+		env["MEDIAVAULT_DATABASE"], env["MEDIAVAULT_POSTGRES_URL_FILE"] = "postgres", file
 	}
 	vcfg, err := video.LoadConfig(func(k string) string { return env[k] })
 	if err != nil {
@@ -242,10 +242,10 @@ func TestOneServer(t *testing.T) {
 
 func TestVideoOnly(t *testing.T) {
 	env := map[string]string{
-		"CUEMARKD_DATA_DIR":    t.TempDir(),
-		"CUEMARKD_MEDIA_ROOTS": "films=" + t.TempDir(),
-		"CUEMARKD_WORKER_URL":  "http://127.0.0.1:1",
-		"CUEMARKD_WATCH":       "off",
+		"MEDIAVAULT_DATA_DIR":    t.TempDir(),
+		"MEDIAVAULT_MEDIA_ROOTS": "films=" + t.TempDir(),
+		"MEDIAVAULT_MEDIA_URL":   "http://127.0.0.1:1",
+		"MEDIAVAULT_VIDEO_WATCH": "off",
 	}
 	vcfg, err := video.LoadConfig(func(k string) string { return env[k] })
 	if err != nil {
