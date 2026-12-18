@@ -18,10 +18,9 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/objectstore"
 )
 
-// Symlinks and junk placed in the hot directory before start must stay
-// inside the directory's accounting: nothing outside is read, counted or
-// deleted, and nothing linked is served.
-func TestHotStartWithSymlinksAndJunk(t *testing.T) {
+// Symlinks placed in the hot directory before start make it refuse to
+// start: nothing outside is read, counted, served, written or deleted.
+func TestHotRefusesSymlinks(t *testing.T) {
 	ctx := context.Background()
 	outside := t.TempDir()
 	secret := filepath.Join(outside, "secret")
@@ -46,30 +45,19 @@ func TestHotStartWithSymlinksAndJunk(t *testing.T) {
 	}
 	os.Symlink(secret, filepath.Join(dir, "stray-link"))
 
-	h, err := NewHot(ctx, dir, 1<<30, 0)
-	if err != nil {
-		t.Fatalf("start with links in the directory: %v", err)
+	// Links are not the cache's: the start is refused, and nothing behind
+	// them is read, counted, served or written.
+	if h, err := NewHot(ctx, dir, 1<<30, 0); err == nil {
+		h.Close()
+		t.Fatal("started with links in the directory")
+	} else if !strings.Contains(err.Error(), " 3 entries") {
+		t.Fatalf("start with links: %v", err)
 	}
-	defer h.Close()
-	if err := h.SetPolicy(ctx, policy(1000, nil, edge.Video, edge.Music)); err != nil {
-		t.Fatal(err)
-	}
-	for _, svc := range []edge.Service{edge.Video, edge.Music} {
-		for _, id := range []string{linkedID, shardID, inner} {
-			if rc, err := h.Open(ctx, svc, id, 0, -1); err == nil {
-				rc.Close()
-				t.Fatalf("served %s/%s through a link", svc, id)
-			}
+	for _, l := range []string{filepath.Join("video", linkedID[:2], linkedID), "music", "stray-link"} {
+		if st, err := os.Lstat(filepath.Join(dir, l)); err != nil || st.Mode()&os.ModeSymlink == 0 {
+			t.Fatalf("link %s was changed: %v", l, err)
 		}
 	}
-	if b := h.Bytes(); b[edge.Video] != 0 || b[edge.Music] != 0 {
-		t.Fatalf("links counted: %v", b)
-	}
-	// Filling a blob whose name is taken by a link must not write through it.
-	data := []byte("replacement")
-	d := digest(data)
-	err = h.Fill(ctx, edge.Video, linkedID, bytes.NewReader(data), int64(len(data)), d)
-	_ = err
 	if got, _ := os.ReadFile(secret); string(got) != "do not touch" {
 		t.Fatalf("outside file changed: %q", got)
 	}

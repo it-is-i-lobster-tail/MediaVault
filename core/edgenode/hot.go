@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -58,11 +60,28 @@ type hotEntry struct {
 // NewHot opens the hot cache in dir. ceiling is the local limit
 // (MEDIAVAULT_EDGE_HOT_MAX_BYTES), which caps the policy's; purgeSeq is
 // the last purge counter the edge applied, so a policy with a higher one
-// purges. Leftovers of interrupted fills and files that are not the
-// cache's are deleted; the rest is ordered by mtime.
+// purges. The blobs found are ordered by mtime.
+//
+// A directory holding anything the cache did not write is refused, and
+// nothing in it is changed: the setting may point at someone's files.
+// Fills cut short by a crash are the FS store's to discard.
 func NewHot(ctx context.Context, dir string, ceiling, purgeSeq int64) (*Hot, error) {
 	if ceiling < 0 {
 		return nil, errors.New("edgenode: the hot cache's limit must not be negative")
+	}
+	var found []*hotEntry
+	if root, err := os.OpenRoot(dir); err == nil {
+		var foreign int
+		found, foreign, err = scanHot(ctx, root)
+		root.Close()
+		if err != nil {
+			return nil, err
+		}
+		if foreign > 0 {
+			return nil, fmt.Errorf("edgenode: MEDIAVAULT_EDGE_HOT_DIR holds %d entries that are not the hot cache's; it must be a directory of its own", foreign)
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("edgenode: opening MEDIAVAULT_EDGE_HOT_DIR: %w", pathless(err))
 	}
 	store, err := objectstore.NewFS(dir)
 	if err != nil {
@@ -83,38 +102,74 @@ func NewHot(ctx context.Context, dir string, ceiling, purgeSeq int64) (*Hot, err
 	for _, s := range held {
 		h.lru[s] = list.New()
 	}
-	if err := h.load(ctx); err != nil {
-		h.Close()
-		return nil, err
-	}
-	return h, nil
-}
-
-func (h *Hot) load(ctx context.Context) error {
-	var found []*hotEntry
-	err := listAll(ctx, h.store, func(e objectstore.Entry) error {
-		r, ok := parseKey(e.Key, true)
-		if !ok {
-			if err := h.store.Delete(ctx, e.Key); err != nil {
-				return fmt.Errorf("edgenode: deleting a file that is not the cache's: %w", err)
-			}
-			return nil
-		}
-		st, err := h.root.Lstat(e.Key)
-		if err != nil {
-			return fmt.Errorf("edgenode: %w", err)
-		}
-		found = append(found, &hotEntry{r: r, size: e.Size, touched: st.ModTime()})
-		return nil
-	})
-	if err != nil {
-		return err
-	}
 	slices.SortStableFunc(found, func(a, b *hotEntry) int { return a.touched.Compare(b.touched) })
 	for _, e := range found {
 		h.insert(e)
 	}
-	return nil
+	return h, nil
+}
+
+// fsTmp is the FS store's directory of writes in progress.
+const fsTmp = ".tmp"
+
+// scanHot walks the hot directory without following links and returns
+// the cache's blobs and how many other entries it met: anything but the
+// FS store's own directory, service directories, two-character shard
+// directories and regular files named by their keys. Links, dotfiles and
+// names outside the store's key rule count as other entries.
+func scanHot(ctx context.Context, root *os.Root) (found []*hotEntry, foreign int, err error) {
+	err = fs.WalkDir(root.FS(), ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if p == "." {
+			return nil
+		}
+		parts := strings.Split(p, "/")
+		switch {
+		case p == fsTmp && d.IsDir():
+			return fs.SkipDir
+		case d.IsDir() && len(parts) == 1 && slices.Contains(held, edge.Service(p)):
+			return nil
+		case d.IsDir() && len(parts) == 2 && isShard(parts[1]):
+			return nil
+		case d.Type().IsRegular() && len(parts) == 3:
+			if r, ok := parseKey(p, true); ok {
+				st, err := d.Info()
+				if err != nil {
+					return err
+				}
+				found = append(found, &hotEntry{r: r, size: st.Size(), touched: st.ModTime()})
+				return nil
+			}
+		}
+		foreign++
+		if d.IsDir() {
+			return fs.SkipDir
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, 0, fmt.Errorf("edgenode: reading MEDIAVAULT_EDGE_HOT_DIR: %w", pathless(err))
+	}
+	return found, foreign, nil
+}
+
+func isShard(s string) bool {
+	return len(s) == 2 && strings.Trim(s, "0123456789abcdef") == ""
+}
+
+// pathless drops the file name from a path error: names in the hot
+// directory may be someone else's.
+func pathless(err error) error {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return fmt.Errorf("%s: %w", pe.Op, pe.Err)
+	}
+	return err
 }
 
 // Close releases the directory.
@@ -169,13 +224,10 @@ func (h *Hot) SetPolicy(ctx context.Context, p edge.Policy) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.global = min(p.Hot.MaxBytes, h.ceiling)
-	var serving, uncapped int64
+	var uncapped int64
 	for _, s := range held {
-		if sp := p.Service(s); sp.Mode == edge.ModeServe {
-			serving++
-			if sp.HotMaxBytes == 0 {
-				uncapped++
-			}
+		if sp := p.Service(s); sp.Mode == edge.ModeServe && sp.HotMaxBytes == 0 {
+			uncapped++
 		}
 	}
 	for _, s := range held {
@@ -187,8 +239,10 @@ func (h *Hot) SetPolicy(ctx context.Context, p edge.Policy) error {
 			h.limits[s] = min(sp.HotMaxBytes, h.global)
 			h.shares[s] = h.limits[s]
 		default:
-			// A service without its own limit may use the whole cache, and
-			// its fair share is what is left after the capped services.
+			// A service without its own limit may use the whole cache; its
+			// fair share, which decides whose blobs a fill evicts first
+			// (see victim), is the whole limit split evenly among the
+			// services without one.
 			h.limits[s] = h.global
 			h.shares[s] = h.global / max(uncapped, 1)
 		}

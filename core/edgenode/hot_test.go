@@ -412,20 +412,10 @@ func TestHotRestart(t *testing.T) {
 	ht.has(edge.Video, a)
 	before := ht.h.Bytes()
 
-	// A crash during a fill leaves its temporary file; files that are not
-	// the cache's are deleted too.
+	// A crash during a fill leaves its temporary file, which the restart
+	// discards.
 	if err := os.WriteFile(filepath.Join(dir, ".tmp", "partial"), []byte("half a blob"), 0o600); err != nil {
 		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(dir, "video", "zz"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	junk := []string{"video/zz/" + newID(t), "video/not-a-blob", "stray", "web/" + newID(t)[:2] + "/x"}
-	for _, j := range junk {
-		os.MkdirAll(filepath.Dir(filepath.Join(dir, j)), 0o700)
-		if err := os.WriteFile(filepath.Join(dir, j), []byte("junk"), 0o600); err != nil {
-			t.Fatal(err)
-		}
 	}
 	ht.h.Close()
 
@@ -434,7 +424,7 @@ func TestHotRestart(t *testing.T) {
 		t.Fatalf("bytes after restart %v, before %v", got, before)
 	}
 	for f := range files(t, dir) {
-		if strings.HasPrefix(f, ".tmp/") || f == "stray" || strings.Contains(f, "zz/") || strings.Contains(f, "not-a-blob") || strings.HasPrefix(f, "web/") {
+		if strings.HasPrefix(f, ".tmp/") {
 			t.Errorf("leftover %s survived the restart", f)
 		}
 	}
@@ -448,6 +438,45 @@ func TestHotRestart(t *testing.T) {
 	h2.fill(edge.Video, 100)
 	if h2.held(edge.Video, b) || !h2.held(edge.Video, a) {
 		t.Fatal("the LRU order did not survive the restart")
+	}
+}
+
+// A hot directory holding anything the cache did not write is refused,
+// without naming or touching any of it: the setting may point at
+// someone's files.
+func TestHotRefusesForeignEntries(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	ht := openHot(t, dir, policy(1000, nil, edge.Video))
+	ht.fill(edge.Video, 100)
+	ht.h.Close()
+	junk := []string{"video/zz/" + newID(t), "video/not-a-blob", "stray", ".hidden", "Upper", "web/" + newID(t)[:2] + "/x"}
+	for _, j := range junk {
+		os.MkdirAll(filepath.Dir(filepath.Join(dir, j)), 0o755)
+		if err := os.WriteFile(filepath.Join(dir, j), []byte("someone's"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	os.Chmod(dir, 0o755)
+	before := files(t, dir)
+	h, err := NewHot(ctx, dir, 1<<30, 0)
+	if err == nil {
+		h.Close()
+		t.Fatal("a hot directory with foreign entries was opened")
+	}
+	if !strings.Contains(err.Error(), "MEDIAVAULT_EDGE_HOT_DIR") || !strings.Contains(err.Error(), " 6 entries") {
+		t.Fatalf("error %q does not name the setting and the count", err)
+	}
+	for _, j := range append(junk, "zz", "not-a-blob", "hidden") {
+		if strings.Contains(err.Error(), filepath.Base(j)) {
+			t.Fatalf("error %q names a file", err)
+		}
+	}
+	if got := files(t, dir); fmt.Sprint(got) != fmt.Sprint(before) {
+		t.Fatalf("a refused start changed the directory: %v, was %v", got, before)
+	}
+	if st, _ := os.Stat(dir); st.Mode().Perm() != 0o755 {
+		t.Fatalf("a refused start changed the directory's mode: %v", st.Mode())
 	}
 }
 
