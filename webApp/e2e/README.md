@@ -22,8 +22,9 @@ it all afterwards. It needs Go and Node on the path.
 Browser: with `MV_E2E_CHROMIUM` naming a Chromium binary, that one is
 used, headless, with `--no-sandbox`; otherwise Playwright's own, which
 `npx playwright install chromium` (from `webApp/client`) downloads for the
-pinned version. Tracing, screenshots and videos are off; results go to
-`$TMPDIR/mediavault-webapp-e2e-results`.
+pinned version. Tracing, screenshots and videos are off. Everything a run
+makes, Playwright's results included, is in one temporary directory
+(`MV_E2E_DIR`), removed at the end and on SIGINT or SIGTERM.
 
 Tests run one at a time against the one server. Helpers live in `lib.ts`
 (`test` with the server's base URL, `signInByEmail`).

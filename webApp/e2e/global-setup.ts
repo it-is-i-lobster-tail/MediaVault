@@ -1,7 +1,6 @@
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
-import { createWriteStream, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createWriteStream, existsSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { ADMIN_EMAIL } from './lib';
 
@@ -31,14 +30,26 @@ async function until(what: string, ok: () => Promise<boolean> | boolean, alive: 
 
 /**
  * Builds the server and the web app from this checkout, starts the fake
- * SMTP relay and a server on SQLite in a temporary directory with its
- * first admin, and returns the teardown. Tests find the server through
- * MV_E2E_BASE_URL and the emailed codes through MV_E2E_MAIL_DIR.
+ * SMTP relay and a server on SQLite in the run's temporary directory
+ * (MV_E2E_DIR, made by the config) with its first admin, and returns the
+ * teardown. Tests find the server through MV_E2E_BASE_URL and the emailed
+ * codes through MV_E2E_MAIL_DIR.
  */
 export default async function globalSetup(): Promise<() => Promise<void>> {
-  const dir = mkdtempSync(join(tmpdir(), 'mediavault-webapp-e2e-'));
+  const dir = process.env.MV_E2E_DIR;
+  if (!dir) throw new Error('MV_E2E_DIR is not set: run the suite through its config (npm run e2e)');
   const children: ChildProcess[] = [];
+  // Interrupted, Playwright may not get to the teardown: stop what this
+  // started and remove the directory before the process goes.
+  const interrupted = (signal: NodeJS.Signals) => {
+    for (const c of children) c.kill('SIGKILL');
+    rmSync(dir, { recursive: true, force: true });
+    if (process.listenerCount(signal) === 0) process.kill(process.pid, signal);
+  };
+  const signals: NodeJS.Signals[] = ['SIGINT', 'SIGTERM'];
+  for (const s of signals) process.once(s, interrupted);
   const teardown = async () => {
+    for (const s of signals) process.off(s, interrupted);
     await Promise.all(
       children.map(
         (c) =>
