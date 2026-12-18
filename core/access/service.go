@@ -96,6 +96,20 @@ func (s *Service) Revision(ctx context.Context) (int64, error) {
 	return r, nil
 }
 
+// LibraryKind is a library's kind ("movies", "music", ...), or
+// ErrNotFound. It is for admin tools that name a library without reading
+// it (placing one on the edge); it checks no access.
+func (s *Service) LibraryKind(ctx context.Context, libraryID string) (string, error) {
+	lib, err := s.q.GetLibrary(ctx, libraryID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("access: read library: %w", err)
+	}
+	return lib.Kind, nil
+}
+
 // Bump moves the access revision on, in tx: every write that changes who
 // may see what calls it in its own transaction, so no cached set outlives
 // the change. It returns the new revision.

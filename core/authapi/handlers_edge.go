@@ -14,54 +14,98 @@ import (
 // is no wider open than a built one.
 var errNotImplemented = &httpapi.Error{Status: http.StatusNotImplemented, Code: "not_implemented", Detail: "specified, not built yet"}
 
+// EdgeAdmin serves the admin edge routes (core/edgecore.Service).
+type EdgeAdmin interface {
+	ListEdges(context.Context, coregen.ListEdgesRequestObject) (coregen.ListEdgesResponseObject, error)
+	CreateEdge(context.Context, coregen.CreateEdgeRequestObject) (coregen.CreateEdgeResponseObject, error)
+	GetEdge(context.Context, coregen.GetEdgeRequestObject) (coregen.GetEdgeResponseObject, error)
+	UpdateEdge(context.Context, coregen.UpdateEdgeRequestObject) (coregen.UpdateEdgeResponseObject, error)
+	DeleteEdge(context.Context, coregen.DeleteEdgeRequestObject) (coregen.DeleteEdgeResponseObject, error)
+	CreateEdgeEnrolmentCode(context.Context, coregen.CreateEdgeEnrolmentCodeRequestObject) (coregen.CreateEdgeEnrolmentCodeResponseObject, error)
+	GetEdgePolicyAdmin(context.Context, coregen.GetEdgePolicyAdminRequestObject) (coregen.GetEdgePolicyAdminResponseObject, error)
+	PutEdgePolicy(context.Context, coregen.PutEdgePolicyRequestObject) (coregen.PutEdgePolicyResponseObject, error)
+	PurgeEdge(context.Context, coregen.PurgeEdgeRequestObject) (coregen.PurgeEdgeResponseObject, error)
+}
+
+// errNoEdges answers the admin edge routes on a server without the edge
+// link (no key file).
+var errNoEdges = &httpapi.Error{Status: http.StatusNotImplemented, Code: "not_implemented", Detail: "the edge link needs the key file (MEDIAVAULT_KEY_FILE)"}
+
 // CreateSearchPass is not built yet.
 func (s *Server) CreateSearchPass(context.Context, coregen.CreateSearchPassRequestObject) (coregen.CreateSearchPassResponseObject, error) {
 	return nil, errNotImplemented
 }
 
-// ListEdges is not built yet.
-func (s *Server) ListEdges(context.Context, coregen.ListEdgesRequestObject) (coregen.ListEdgesResponseObject, error) {
-	return nil, errNotImplemented
+// ListEdges is served by core/edgecore.
+func (s *Server) ListEdges(ctx context.Context, r coregen.ListEdgesRequestObject) (coregen.ListEdgesResponseObject, error) {
+	if s.d.Edges == nil {
+		return nil, errNoEdges
+	}
+	return s.d.Edges.ListEdges(ctx, r)
 }
 
-// CreateEdge is not built yet.
-func (s *Server) CreateEdge(context.Context, coregen.CreateEdgeRequestObject) (coregen.CreateEdgeResponseObject, error) {
-	return nil, errNotImplemented
+// CreateEdge is served by core/edgecore.
+func (s *Server) CreateEdge(ctx context.Context, r coregen.CreateEdgeRequestObject) (coregen.CreateEdgeResponseObject, error) {
+	if s.d.Edges == nil {
+		return nil, errNoEdges
+	}
+	return s.d.Edges.CreateEdge(ctx, r)
 }
 
-// GetEdge is not built yet.
-func (s *Server) GetEdge(context.Context, coregen.GetEdgeRequestObject) (coregen.GetEdgeResponseObject, error) {
-	return nil, errNotImplemented
+// GetEdge is served by core/edgecore.
+func (s *Server) GetEdge(ctx context.Context, r coregen.GetEdgeRequestObject) (coregen.GetEdgeResponseObject, error) {
+	if s.d.Edges == nil {
+		return nil, errNoEdges
+	}
+	return s.d.Edges.GetEdge(ctx, r)
 }
 
-// UpdateEdge is not built yet.
-func (s *Server) UpdateEdge(context.Context, coregen.UpdateEdgeRequestObject) (coregen.UpdateEdgeResponseObject, error) {
-	return nil, errNotImplemented
+// UpdateEdge is served by core/edgecore.
+func (s *Server) UpdateEdge(ctx context.Context, r coregen.UpdateEdgeRequestObject) (coregen.UpdateEdgeResponseObject, error) {
+	if s.d.Edges == nil {
+		return nil, errNoEdges
+	}
+	return s.d.Edges.UpdateEdge(ctx, r)
 }
 
-// DeleteEdge is not built yet.
-func (s *Server) DeleteEdge(context.Context, coregen.DeleteEdgeRequestObject) (coregen.DeleteEdgeResponseObject, error) {
-	return nil, errNotImplemented
+// DeleteEdge is served by core/edgecore.
+func (s *Server) DeleteEdge(ctx context.Context, r coregen.DeleteEdgeRequestObject) (coregen.DeleteEdgeResponseObject, error) {
+	if s.d.Edges == nil {
+		return nil, errNoEdges
+	}
+	return s.d.Edges.DeleteEdge(ctx, r)
 }
 
-// CreateEdgeEnrolmentCode is not built yet.
-func (s *Server) CreateEdgeEnrolmentCode(context.Context, coregen.CreateEdgeEnrolmentCodeRequestObject) (coregen.CreateEdgeEnrolmentCodeResponseObject, error) {
-	return nil, errNotImplemented
+// CreateEdgeEnrolmentCode is served by core/edgecore.
+func (s *Server) CreateEdgeEnrolmentCode(ctx context.Context, r coregen.CreateEdgeEnrolmentCodeRequestObject) (coregen.CreateEdgeEnrolmentCodeResponseObject, error) {
+	if s.d.Edges == nil {
+		return nil, errNoEdges
+	}
+	return s.d.Edges.CreateEdgeEnrolmentCode(ctx, r)
 }
 
-// GetEdgePolicyAdmin is not built yet.
-func (s *Server) GetEdgePolicyAdmin(context.Context, coregen.GetEdgePolicyAdminRequestObject) (coregen.GetEdgePolicyAdminResponseObject, error) {
-	return nil, errNotImplemented
+// GetEdgePolicyAdmin is served by core/edgecore.
+func (s *Server) GetEdgePolicyAdmin(ctx context.Context, r coregen.GetEdgePolicyAdminRequestObject) (coregen.GetEdgePolicyAdminResponseObject, error) {
+	if s.d.Edges == nil {
+		return nil, errNoEdges
+	}
+	return s.d.Edges.GetEdgePolicyAdmin(ctx, r)
 }
 
-// PutEdgePolicy is not built yet.
-func (s *Server) PutEdgePolicy(context.Context, coregen.PutEdgePolicyRequestObject) (coregen.PutEdgePolicyResponseObject, error) {
-	return nil, errNotImplemented
+// PutEdgePolicy is served by core/edgecore.
+func (s *Server) PutEdgePolicy(ctx context.Context, r coregen.PutEdgePolicyRequestObject) (coregen.PutEdgePolicyResponseObject, error) {
+	if s.d.Edges == nil {
+		return nil, errNoEdges
+	}
+	return s.d.Edges.PutEdgePolicy(ctx, r)
 }
 
-// PurgeEdge is not built yet.
-func (s *Server) PurgeEdge(context.Context, coregen.PurgeEdgeRequestObject) (coregen.PurgeEdgeResponseObject, error) {
-	return nil, errNotImplemented
+// PurgeEdge is served by core/edgecore.
+func (s *Server) PurgeEdge(ctx context.Context, r coregen.PurgeEdgeRequestObject) (coregen.PurgeEdgeResponseObject, error) {
+	if s.d.Edges == nil {
+		return nil, errNoEdges
+	}
+	return s.d.Edges.PurgeEdge(ctx, r)
 }
 
 // RebuildEdgeSearch is not built yet.

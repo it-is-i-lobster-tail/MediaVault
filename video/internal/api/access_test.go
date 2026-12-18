@@ -277,6 +277,30 @@ func TestAccessMatrix(t *testing.T) {
 	e.problem(e.do("DELETE", "/api/v1/libraries", alice.AccessToken, nil), http.StatusNotFound, "not_found")
 }
 
+// TestEdgeCredentialOnlyOnTheLink: an enrolled edge's credential opens no
+// route of the core or video APIs, the admin routes included.
+func TestEdgeCredentialOnlyOnTheLink(t *testing.T) {
+	e := newEnv(t, envOpts{limits: noLimits()})
+	_, _, admin := e.personas()
+	var created struct{ Code string }
+	e.mustJSON(e.do("POST", "/core/v1/admin/edges", admin.AccessToken, map[string]string{"name": "Edge", "object_url": "https://objects.example"}), 201, &created)
+	var enrolled struct{ Credential string }
+	e.mustJSON(e.do("POST", "/edge/v1/enrol", "", map[string]string{"code": created.Code, "version": "1"}), 200, &enrolled)
+	routes := e.srv.Routes()
+	for _, pat := range routes.Patterns() {
+		if c := routes[pat]; c != api.ClassUser && c != api.ClassAdmin {
+			continue
+		}
+		method, path, _ := strings.Cut(pat, " ")
+		path = strings.NewReplacer("{", "", "}", "").Replace(path)
+		e.problem(e.do(method, path, enrolled.Credential, nil), http.StatusUnauthorized, "unauthenticated")
+	}
+	// The credential still works where it belongs.
+	if r := e.do("POST", "/edge/v1/credential", enrolled.Credential, nil); r.status != http.StatusOK {
+		t.Fatalf("rotation: %d %s", r.status, r.body)
+	}
+}
+
 // notBuilt reports a 501 not_implemented: an operation specified ahead of
 // its handler, reached only after the access check passed.
 func notBuilt(r result) bool {

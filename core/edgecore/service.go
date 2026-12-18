@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/core/edge"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore/edgedb"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore/edgegen"
 	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
@@ -39,11 +40,29 @@ type Revisions interface {
 	Revision(ctx context.Context) (int64, error)
 }
 
+// Placements checks that what a placement names exists and belongs to its
+// service. The products know their libraries, collections and items; the
+// core imports none of them, so the composition root fills this in.
+// problem is empty when the placement is fine, else one line naming
+// what is wrong, without quoting the id.
+type Placements interface {
+	CheckPlacement(ctx context.Context, p edge.Placement) (problem string, err error)
+}
+
+// Audit records one admin change of an edge: an action name
+// ("edge.create", "edge.policy", ...) and the edge id, nothing else. It is
+// called after the change committed. The core audit log (MV-221) plugs in
+// here; nil records nothing.
+type Audit func(ctx context.Context, action, edgeID string)
+
 // Deps is what the core half of the link needs.
 type Deps struct {
 	DB     *sql.DB
 	Keys   TicketKeys
 	Access Revisions
+	// Placements nil refuses every placement: none can be checked.
+	Placements Placements
+	Audit      Audit
 	// EnrolLimit limits enrolment per client IP (nil: DefaultEnrolLimit).
 	EnrolLimit *auth.Limiter
 	Now        func() time.Time
@@ -62,6 +81,8 @@ type Service struct {
 	q      *edgedb.Queries
 	keys   TicketKeys
 	access Revisions
+	places Placements
+	audit  Audit
 	limit  *auth.Limiter
 	now    func() time.Time
 	log    *slog.Logger
@@ -81,7 +102,7 @@ func New(d Deps) (*Service, error) {
 	if d.EnrolLimit == nil {
 		d.EnrolLimit = DefaultEnrolLimit(d.Now)
 	}
-	return &Service{db: d.DB, q: edgedb.New(d.DB), keys: d.Keys, access: d.Access, limit: d.EnrolLimit, now: d.Now, log: d.Logger}, nil
+	return &Service{db: d.DB, q: edgedb.New(d.DB), keys: d.Keys, access: d.Access, places: d.Placements, audit: d.Audit, limit: d.EnrolLimit, now: d.Now, log: d.Logger}, nil
 }
 
 // Scope is the route class the generated link wrapper marked on ctx.

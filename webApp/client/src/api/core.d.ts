@@ -660,8 +660,10 @@ export interface paths {
         put?: never;
         /**
          * A new enrolment code, for an edge re-enrolling after a wipe.
-         * @description Revokes the edge's current credential and ticket key: the edge must
-         *     enrol again with this code (valid 24 hours, shown once).
+         * @description Revokes the edge's current credential: the edge must enrol again
+         *     with this code (valid 24 hours, shown once). Its ticket key follows
+         *     from its id and stays the same; for an edge that may be compromised,
+         *     delete it and create a new one, which has a new key.
          */
         post: operations["createEdgeEnrolmentCode"];
         delete?: never;
@@ -1296,6 +1298,13 @@ export interface components {
         EdgeStatus: {
             /** Format: int64 */
             reported_at: number;
+            /**
+             * Format: int64
+             * @description The edge's clock minus the core's, in milliseconds, as the edge
+             *     last measured it; null until it has. Positive: the edge is
+             *     ahead. Tickets and passes allow 60 seconds; warn above 30.
+             */
+            clock_offset_ms?: number | null;
             services: components["schemas"]["EdgeServiceStatus"][];
             placements: components["schemas"]["EdgePlacementStatus"][];
             indexes: components["schemas"]["EdgeIndexStatus"][];

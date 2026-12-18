@@ -663,11 +663,15 @@ type EdgeState string
 
 // EdgeStatus The edge's last report. Absent until the first one.
 type EdgeStatus struct {
-	Errors     []EdgeErrorStatus     `json:"errors"`
-	Indexes    []EdgeIndexStatus     `json:"indexes"`
-	Placements []EdgePlacementStatus `json:"placements"`
-	ReportedAt int64                 `json:"reported_at"`
-	Services   []EdgeServiceStatus   `json:"services"`
+	// ClockOffsetMs The edge's clock minus the core's, in milliseconds, as the edge
+	// last measured it; null until it has. Positive: the edge is
+	// ahead. Tickets and passes allow 60 seconds; warn above 30.
+	ClockOffsetMs *int64                `json:"clock_offset_ms"`
+	Errors        []EdgeErrorStatus     `json:"errors"`
+	Indexes       []EdgeIndexStatus     `json:"indexes"`
+	Placements    []EdgePlacementStatus `json:"placements"`
+	ReportedAt    int64                 `json:"reported_at"`
+	Services      []EdgeServiceStatus   `json:"services"`
 }
 
 // EdgeTier `cold` (the edge's own bucket) or `hot` (pinned in the hot cache).
@@ -1452,8 +1456,10 @@ type ClientInterface interface {
 
 	// CreateEdgeEnrolmentCode A new enrolment code, for an edge re-enrolling after a wipe.
 	//
-	// Revokes the edge's current credential and ticket key: the edge must
-	// enrol again with this code (valid 24 hours, shown once).
+	// Revokes the edge's current credential: the edge must enrol again
+	// with this code (valid 24 hours, shown once). Its ticket key follows
+	// from its id and stays the same; for an edge that may be compromised,
+	// delete it and create a new one, which has a new key.
 	//
 	// Corresponds with POST /admin/edges/{edge_id}/enrolment-code (the `CreateEdgeEnrolmentCode` operationId).
 	CreateEdgeEnrolmentCode(ctx context.Context, edgeID EdgeIDPath, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2106,8 +2112,10 @@ func (c *Client) UpdateEdge(ctx context.Context, edgeID EdgeIDPath, body UpdateE
 
 // CreateEdgeEnrolmentCode A new enrolment code, for an edge re-enrolling after a wipe.
 //
-// Revokes the edge's current credential and ticket key: the edge must
-// enrol again with this code (valid 24 hours, shown once).
+// Revokes the edge's current credential: the edge must enrol again
+// with this code (valid 24 hours, shown once). Its ticket key follows
+// from its id and stays the same; for an edge that may be compromised,
+// delete it and create a new one, which has a new key.
 //
 // Corresponds with POST /admin/edges/{edge_id}/enrolment-code (the `CreateEdgeEnrolmentCode` operationId).
 func (c *Client) CreateEdgeEnrolmentCode(ctx context.Context, edgeID EdgeIDPath, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -4708,8 +4716,10 @@ type ClientWithResponsesInterface interface {
 
 	// CreateEdgeEnrolmentCodeWithResponse A new enrolment code, for an edge re-enrolling after a wipe.
 	//
-	// Revokes the edge's current credential and ticket key: the edge must
-	// enrol again with this code (valid 24 hours, shown once).
+	// Revokes the edge's current credential: the edge must enrol again
+	// with this code (valid 24 hours, shown once). Its ticket key follows
+	// from its id and stays the same; for an edge that may be compromised,
+	// delete it and create a new one, which has a new key.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -7756,8 +7766,10 @@ func (c *ClientWithResponses) UpdateEdgeWithResponse(ctx context.Context, edgeID
 
 // CreateEdgeEnrolmentCodeWithResponse A new enrolment code, for an edge re-enrolling after a wipe.
 //
-// Revokes the edge's current credential and ticket key: the edge must
-// enrol again with this code (valid 24 hours, shown once).
+// Revokes the edge's current credential: the edge must enrol again
+// with this code (valid 24 hours, shown once). Its ticket key follows
+// from its id and stays the same; for an edge that may be compromised,
+// delete it and create a new one, which has a new key.
 //
 // Returns a wrapper object for the known response body format(s).
 //

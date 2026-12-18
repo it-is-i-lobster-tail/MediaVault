@@ -27,6 +27,7 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/core/edge"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore"
 	"github.com/it-is-i-lobster-tail/mediavault/core/websession"
 	audiocore "github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
@@ -162,8 +163,47 @@ func edges(vcfg video.Config, log *slog.Logger) video.Edges {
 		return nil
 	}
 	return func(d *sql.DB) (*edgecore.Service, error) {
-		return edgecore.New(edgecore.Deps{DB: d, Keys: vcfg.Keyring, Access: access.New(d, nil), Logger: log})
+		a := access.New(d, nil)
+		// No audit log yet: the core's (MV-221) becomes Audit here.
+		return edgecore.New(edgecore.Deps{DB: d, Keys: vcfg.Keyring, Access: a, Placements: libraryPlacements{a}, Logger: log})
 	}
+}
+
+// libraryPlacements checks edge placements against the libraries table.
+// Collections and items have no existence check every product offers
+// yet, so only whole libraries can be placed.
+type libraryPlacements struct{ a *access.Service }
+
+func (l libraryPlacements) CheckPlacement(ctx context.Context, p edge.Placement) (string, error) {
+	if p.Scope != edge.ScopeLibrary {
+		return "placing a single collection or item is not available yet; place its library", nil
+	}
+	kind, err := l.a.LibraryKind(ctx, p.RefID)
+	if errors.Is(err, access.ErrNotFound) {
+		return "no such library", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if serviceOfKind(kind) != p.Service {
+		return "the library is not one of this service's", nil
+	}
+	return "", nil
+}
+
+// serviceOfKind is the edge service a library kind belongs to.
+func serviceOfKind(kind string) edge.Service {
+	switch kind {
+	case "movies", "shows", "youtube":
+		return edge.Video
+	case "music":
+		return edge.Music
+	case "audiobooks":
+		return edge.Audiobooks
+	case "podcasts":
+		return edge.Podcasts
+	}
+	return ""
 }
 
 // routes sends /v1/ to the audio API, the rest of the API paths to the

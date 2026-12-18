@@ -67,12 +67,13 @@ func (s *syncBuffer) String() string {
 }
 
 type linkEnv struct {
-	t    *testing.T
-	d    *sql.DB
-	svc  *Service
-	ts   *httptest.Server
-	now  time.Time
-	logs *syncBuffer
+	t     *testing.T
+	d     *sql.DB
+	svc   *Service
+	ts    *httptest.Server
+	now   time.Time
+	logs  *syncBuffer
+	audit auditLog
 }
 
 // newLinkEnv serves the link and one user route on a host, the way the
@@ -83,7 +84,10 @@ func newLinkEnv(t *testing.T) *linkEnv {
 	log := slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	now := func() time.Time { return e.now }
 	var err error
-	e.svc, err = New(Deps{DB: e.d, Keys: fixedKeys{}, Access: fixedRevision(7), EnrolLimit: auth.NewLimiter(time.Millisecond, 1000, 0, now), Now: now, Logger: log})
+	e.svc, err = New(Deps{
+		DB: e.d, Keys: fixedKeys{}, Access: fixedRevision(7), EnrolLimit: auth.NewLimiter(time.Millisecond, 1000, 0, now), Now: now, Logger: log,
+		Placements: knownLibraries{}, Audit: e.audit.record,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
