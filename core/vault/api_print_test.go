@@ -157,6 +157,7 @@ func TestEveryResultNeverPrinted(t *testing.T) {
 	call("Reader.Size", r.Size())
 	call("Reader.String", r.String())
 	call("Reader.GoString", r.GoString())
+	call("Reader.Close", r.Close())
 	call("SpanOf", must2(SpanOf(10, 0, 5)))
 	call("Writer.Write", must2(w.Write(nil)))
 	call("Writer.String", w.String())

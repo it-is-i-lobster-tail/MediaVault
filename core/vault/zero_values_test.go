@@ -130,3 +130,35 @@ func TestUnmadeReaderFailsClosed(t *testing.T) {
 		t.Errorf("empty object section: %d, %v", len(b), err)
 	}
 }
+
+// TestReaderCloseZeroes: a closed Reader has no key left and refuses
+// every read, even of the chunk it had cached.
+func TestReaderCloseZeroes(t *testing.T) {
+	dek := NewKey()
+	defer dek.Zero()
+	var obj bytes.Buffer
+	w, err := writerWithDEK(&obj, dek, testCtx, KeyBlock{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write(make([]byte, 100)); err != nil || w.Close() != nil {
+		t.Fatal(err)
+	}
+	r, err := NewReader(bytes.NewReader(obj.Bytes()), int64(obj.Len()), 100, dek, testCtx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.ReadAt(make([]byte, 10), 0); err != nil {
+		t.Fatal(err)
+	}
+	st := r.state()
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if st.dek.valid() {
+		t.Fatal("the reader's DEK survived Close")
+	}
+	if n, err := r.ReadAt(make([]byte, 10), 0); n != 0 || err == nil || err == io.EOF {
+		t.Fatalf("read after Close: %d %v", n, err)
+	}
+}

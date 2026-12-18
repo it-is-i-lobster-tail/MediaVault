@@ -276,6 +276,24 @@ func (r *Reader) Size() int64 {
 	return 0
 }
 
+// Close zeroes the reader's copy of the DEK and clears its cached
+// plaintext; every later read fails. It must not run concurrently with
+// ReadAt, as with a file.
+func (r *Reader) Close() error {
+	st := r.state()
+	if st == nil {
+		return errNoReader
+	}
+	st.mu.Lock()
+	if st.last != nil {
+		clear(st.last.plain)
+	}
+	st.last, st.win = nil, nil
+	st.mu.Unlock()
+	st.dek.Zero()
+	return nil
+}
+
 // String returns "[redacted]": a Reader holds decrypted plaintext.
 func (Reader) String() string { return "[redacted]" }
 
