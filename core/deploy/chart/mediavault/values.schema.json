@@ -866,7 +866,25 @@
           ]
         },
         "resources": {
-          "$ref": "#/definitions/resources"
+          "description": "limits.memory is required: the memory scratch counts against it",
+          "allOf": [
+            {
+              "$ref": "#/definitions/resources"
+            },
+            {
+              "required": [
+                "limits"
+              ],
+              "properties": {
+                "limits": {
+                  "type": "object",
+                  "required": [
+                    "memory"
+                  ]
+                }
+              }
+            }
+          ]
         },
         "podAnnotations": {
           "$ref": "#/definitions/annotations"
