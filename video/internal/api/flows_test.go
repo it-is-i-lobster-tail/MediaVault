@@ -392,3 +392,24 @@ func TestAdminStartScanForce(t *testing.T) {
 		}
 	}
 }
+
+// TestSignInAnswerSurvivesFailureAfterCommit: once a sign-in's transaction
+// has replaced the device's previous session, nothing may fail before the
+// client has the new tokens. The database is closed right after that
+// commit (in the replaced session's hook, which runs then); the answer
+// still carries the tokens, the user and the device.
+func TestSignInAnswerSurvivesFailureAfterCommit(t *testing.T) {
+	e := newEnv(t, envOpts{limits: noLimits()})
+	first := e.signIn("sub-commit", "Commit", "")
+	e.auth.OnSessionRevoked(func(string, string) { _ = e.f.DB.Close() })
+	again := e.signIn("sub-commit", "Commit", first.Device.ID)
+	if again.AccessToken == "" || again.RefreshToken == "" || again.AccessToken == first.AccessToken {
+		t.Fatalf("no new tokens: %+v", again)
+	}
+	if again.User.ID != first.User.ID || again.User.DisplayName != "Commit" {
+		t.Errorf("user %+v, want %+v", again.User, first.User)
+	}
+	if d := again.Device; d.ID != first.Device.ID || !d.Current || !d.SignedIn || d.SignInMethod == nil || *d.SignInMethod != coregen.SignInMethodOIDC {
+		t.Errorf("device %+v", d)
+	}
+}

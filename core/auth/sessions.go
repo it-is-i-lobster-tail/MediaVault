@@ -146,7 +146,10 @@ func (s *Service) Refresh(ctx context.Context, refreshToken, ip string) (TokenSe
 		if n != 1 {
 			return ErrUnauthenticated
 		}
-		return q.UpdateDeviceSeen(ctx, authdb.UpdateDeviceSeenParams{LastSeenAt: now, LastIp: ip, ID: sess.DeviceID})
+		if err := q.UpdateDeviceSeen(ctx, authdb.UpdateDeviceSeenParams{LastSeenAt: now, LastIp: ip, ID: sess.DeviceID}); err != nil {
+			return err
+		}
+		return describeSession(ctx, q, &ts, sess.SignInMethod)
 	})
 	if err != nil {
 		if errors.Is(err, ErrUnauthenticated) {
@@ -336,7 +339,31 @@ func (s *Service) startSession(ctx context.Context, q *authdb.Queries, tx *sql.T
 	}); err != nil {
 		return TokenSet{}, nil, nil, err
 	}
+	if err := describeSession(ctx, q, &ts, method); err != nil {
+		return TokenSet{}, nil, nil, err
+	}
 	return ts, replaced, after, nil
+}
+
+// describeSession fills in ts's user and device inside the transaction
+// that issued its tokens. Once that commits, the device's previous session
+// (and its refresh token) is gone, so nothing may fail between the commit
+// and the client holding the new tokens.
+func describeSession(ctx context.Context, q *authdb.Queries, ts *TokenSet, method string) error {
+	u, err := q.GetUser(ctx, ts.UserID)
+	if err != nil {
+		return err
+	}
+	d, err := q.GetDevice(ctx, ts.DeviceID)
+	if err != nil {
+		return err
+	}
+	ts.User = toUser(u)
+	ts.Device = Device{
+		ID: d.ID, UserID: d.UserID, Name: d.Name, Platform: d.Platform, AppVersion: d.AppVersion,
+		CreatedAt: d.CreatedAt, LastSeenAt: d.LastSeenAt, LastIP: d.LastIp, SignedIn: true, SignInMethod: method,
+	}
+	return nil
 }
 
 // Purge deletes expired sign-in flows, sessions, passkey ceremonies and

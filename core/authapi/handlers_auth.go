@@ -79,10 +79,7 @@ func (s *Server) ExchangeOIDCCode(ctx context.Context, req coregen.ExchangeOIDCC
 	if err != nil {
 		return nil, err
 	}
-	out, err := s.tokenSet(ctx, ts)
-	if err != nil {
-		return nil, err
-	}
+	out := s.tokenSet(ts)
 	return coregen.ExchangeOIDCCode200JSONResponse(out), nil
 }
 
@@ -92,34 +89,19 @@ func (s *Server) RefreshTokens(ctx context.Context, req coregen.RefreshTokensReq
 	if err != nil {
 		return nil, err
 	}
-	out, err := s.tokenSet(ctx, ts)
-	if err != nil {
-		return nil, err
-	}
+	out := s.tokenSet(ts)
 	return coregen.RefreshTokens200JSONResponse(out), nil
 }
 
-func (s *Server) tokenSet(ctx context.Context, ts auth.TokenSet) (coregen.TokenSet, error) {
-	u, err := s.d.Auth.GetUser(ctx, ts.UserID)
-	if err != nil {
-		return coregen.TokenSet{}, err
-	}
-	devs, err := s.d.Auth.ListDevices(ctx, ts.UserID)
-	if err != nil {
-		return coregen.TokenSet{}, err
-	}
-	out := coregen.TokenSet{
+// tokenSet is the answer to a sign-in or refresh. Everything in it was
+// read in the transaction that issued the tokens: a read after the commit
+// could fail and lose a sign-in that already replaced the device's session.
+func (s *Server) tokenSet(ts auth.TokenSet) coregen.TokenSet {
+	return coregen.TokenSet{
 		AccessToken: ts.AccessToken, AccessExpiresAt: ts.AccessExpiresAt,
 		RefreshToken: ts.RefreshToken, RefreshExpiresAt: ts.RefreshExpiresAt,
-		ServerTime: s.now().UnixMilli(), User: toUser(u),
+		ServerTime: s.now().UnixMilli(), User: toUser(ts.User), Device: toDevice(ts.Device, ts.DeviceID),
 	}
-	for _, d := range devs {
-		if d.ID == ts.DeviceID {
-			out.Device = toDevice(d, ts.DeviceID)
-			return out, nil
-		}
-	}
-	return coregen.TokenSet{}, errors.New("api: new session's device not found")
 }
 
 // SignOut ends the caller's session.

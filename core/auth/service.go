@@ -145,6 +145,10 @@ type TokenSet struct {
 	UserID           string
 	DeviceID         string
 	SessionID        string
+	// User and Device are read in the transaction that issued the tokens,
+	// so answering needs no read after the commit.
+	User   User
+	Device Device
 }
 
 // Service implements accounts and sign-in.
