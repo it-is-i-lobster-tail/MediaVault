@@ -10,17 +10,6 @@ import (
 	"database/sql"
 )
 
-const countLiveEdges = `-- name: CountLiveEdges :one
-SELECT COUNT(id) FROM edges WHERE state <> 'revoked'
-`
-
-func (q *Queries) CountLiveEdges(ctx context.Context) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countLiveEdges)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const createEdge = `-- name: CreateEdge :exec
 INSERT INTO edges (id, name, object_url, state, code_hash, code_expires_at, policy, policy_revision, created_at)
 VALUES (?1, ?2, ?3, 'pending', ?4, ?5, ?6, ?7, ?8)

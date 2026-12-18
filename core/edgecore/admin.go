@@ -131,18 +131,17 @@ func (s *Service) CreateEdge(ctx context.Context, r coregen.CreateEdgeRequestObj
 	}{s.edgeOf(ctx, e), expires}, code)}, nil
 }
 
-// create inserts the edge unless one that is not revoked exists.
+// create inserts the edge. The schema's one-live index (edges_one_live)
+// is the check: it holds against another process creating an edge at the
+// same moment, which no read first could see. Its refusal is the only
+// unique violation an insert with a fresh id and code can meet.
 func (s *Service) create(ctx context.Context, p edgedb.CreateEdgeParams) error {
 	return db.Tx(ctx, s.db, func(tx *sql.Tx) error {
-		q := s.q.WithTx(tx)
-		n, err := q.CountLiveEdges(ctx)
-		if err != nil {
-			return fmt.Errorf("edgecore: count edges: %w", err)
-		}
-		if n > 0 {
+		err := s.q.WithTx(tx).CreateEdge(ctx, p)
+		if db.IsUniqueViolation(err) {
 			return errEdgeLimit
 		}
-		if err := q.CreateEdge(ctx, p); err != nil {
+		if err != nil {
 			return fmt.Errorf("edgecore: create edge: %w", err)
 		}
 		return nil

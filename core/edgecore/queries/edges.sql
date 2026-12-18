@@ -2,9 +2,6 @@
 INSERT INTO edges (id, name, object_url, state, code_hash, code_expires_at, policy, policy_revision, created_at)
 VALUES (@id, @name, @object_url, 'pending', @code_hash, @code_expires_at, @policy, @policy_revision, @created_at);
 
--- name: CountLiveEdges :one
-SELECT COUNT(id) FROM edges WHERE state <> 'revoked';
-
 -- name: GetEdge :one
 SELECT * FROM edges WHERE id = ?;
 

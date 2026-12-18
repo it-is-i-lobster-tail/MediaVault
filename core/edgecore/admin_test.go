@@ -425,3 +425,21 @@ func TestAdminAnswersNeverPrinted(t *testing.T) {
 	secrettest.NeverPrinted(t, "createdAnswer", createdAnswer{body}, needle)
 	secrettest.NeverPrinted(t, "codeAnswer", codeAnswer{body}, needle)
 }
+
+// TestCreateRefusedByTheSchema: a live edge another process inserted is
+// found by the schema's one-live index, and create answers 409 edge_limit
+// as for one it made itself.
+func TestCreateRefusedByTheSchema(t *testing.T) {
+	e := newLinkEnv(t)
+	ctx := context.Background()
+	err := write(t, e.d, func(q *edgedb.Queries) error { return q.CreateEdge(ctx, newEdge(edgeA, 1)) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = e.svc.CreateEdge(ctx, coregen.CreateEdgeRequestObject{Body: &coregen.EdgeCreate{Name: "Two", ObjectURL: "https://b.example"}})
+	wantProblem(t, err, 409, "edge_limit")
+	if n := rows(t, e.d, func(q *edgedb.Queries) (int64, error) { return q.RevokeEdge(ctx, edgeA) }); n != 1 {
+		t.Fatal("revoke")
+	}
+	e.createEdge()
+}
