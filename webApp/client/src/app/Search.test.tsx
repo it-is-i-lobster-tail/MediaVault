@@ -126,3 +126,64 @@ describe('search', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('The request failed.');
   });
 });
+
+describe('search edge cases', () => {
+  it('sends nothing for blank text and clears results when the box is emptied', async () => {
+    const m = mockApi({ 'GET /api/v1/search': { body: { items: [film], people: [] } }, 'GET /v1/search': audio });
+    const box = await open();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await type(box, '   ');
+    expect(m.find('GET', '/api/v1/search')).toHaveLength(0);
+    expect(m.find('GET', '/v1/search')).toHaveLength(0);
+    await type(box, 'lantern');
+    await screen.findByRole('heading', { name: 'Movies' });
+    const sent = m.calls.length;
+    await type(box, '');
+    expect(screen.queryByRole('heading', { name: 'Movies' })).toBeNull();
+    expect(screen.queryByRole('status')).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(searchDelay * 3));
+    expect(m.calls.length).toBe(sent);
+  });
+
+  it('sends the trimmed text encoded, and keeps it out of the address, the console and the history', async () => {
+    const log = ['log', 'info', 'warn', 'error', 'debug'].map((k) => vi.spyOn(console, k as 'log').mockImplementation(() => {}));
+    const pushed = vi.spyOn(window.history, 'pushState');
+    const m = mockApi({ 'GET /core/v1/server': { body: { ...fx.serverInfo, services: ['video'] } }, 'GET /api/v1/search': { body: { items: [film], people: [] } } });
+    const box = await open();
+    const before = pushed.mock.calls.length;
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const weird = 'a&b=c#d?e/f é"<>';
+    await type(box, `  ${weird}  `);
+    await screen.findByRole('heading', { name: 'Movies' });
+    const calls = m.find('GET', '/api/v1/search');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.query.get('q')).toBe(weird);
+    expect(window.location.href).not.toContain('b=c');
+    expect(window.location.href).not.toContain('%C3%A9');
+    expect(pushed.mock.calls.length).toBe(before);
+    for (const s of log) expect(s).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+
+  it('a 5xx from one service does not sign the person out', async () => {
+    const { getSession } = await import('../api/client');
+    mockApi({ 'GET /api/v1/search': { status: 500, body: { code: 'internal' } }, 'GET /v1/search': audio });
+    const box = await open();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await type(box, 'lantern');
+    await screen.findByRole('alert');
+    expect(getSession().status).toBe('signed-in');
+    expect(screen.getByRole('link', { name: 'Lantern Road' })).toBeTruthy();
+  });
+
+  it('does not ask video when its search is off', async () => {
+    const info = { ...fx.serverInfo, services: ['video', 'music'], search: { video: { at: 'off' }, music: { at: 'core' } } };
+    const m = mockApi({ 'GET /core/v1/server': { body: info }, 'GET /api/v1/search': { body: { items: [film], people: [] } }, 'GET /v1/search': audio });
+    const box = await open();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await type(box, 'lantern');
+    await screen.findByRole('heading', { name: 'Artists' });
+    expect(m.find('GET', '/api/v1/search')).toHaveLength(0);
+    expect(m.find('GET', '/v1/search').map((c) => c.query.get('scope'))).toEqual(['music']);
+  });
+});
