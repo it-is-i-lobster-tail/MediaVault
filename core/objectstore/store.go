@@ -1,0 +1,142 @@
+package objectstore
+
+import (
+	"context"
+	"crypto/sha512"
+	"crypto/subtle"
+	"errors"
+	"hash"
+	"io"
+)
+
+// Store is where MediaVault keeps objects: byte strings under
+// keys the caller chooses. Put a reader, read a range back, ask the size,
+// delete, list. Nothing else, so every backend can offer all of it.
+//
+// Keys follow one rule (see validKey) and form a tree, as files do: "a"
+// and "a/b" cannot both be objects, because a filesystem cannot hold both.
+type Store interface {
+	// Put stores r's bytes under key, replacing any object there. size is
+	// the exact length, or -1 when unknown. sha384, when not nil, is the
+	// SHA-384 the bytes must have; a mismatch is ErrDigestMismatch. The
+	// object becomes visible only once complete: a reader that ends early,
+	// runs long or fails, or a mismatch, leaves key as it was and no
+	// partial write behind.
+	Put(ctx context.Context, key string, r io.Reader, size int64, sha384 []byte) error
+	// Get reads n bytes from off (n == -1: to the end); a range past the
+	// end is cut at the end. Only Get(key, 0, -1) may read an empty object:
+	// any other range must start inside it, else ErrInvalidRange.
+	Get(ctx context.Context, key string, off, n int64) (io.ReadCloser, error)
+	// Head returns the object's size.
+	Head(ctx context.Context, key string) (size int64, err error)
+	// Delete removes the object; a missing one is not an error.
+	Delete(ctx context.Context, key string) error
+	// List returns up to limit objects whose keys start with prefix and
+	// sort after after, in byte order. next is the after of the following
+	// page, empty on the last one.
+	List(ctx context.Context, prefix, after string, limit int) (entries []Entry, next string, err error)
+}
+
+// Entry is one listed object.
+type Entry struct {
+	Key  string
+	Size int64
+}
+
+var (
+	// ErrNotFound is a missing object.
+	ErrNotFound = errors.New("objectstore: no such object")
+	// ErrInvalidKey is a key, prefix or cursor outside the key rule.
+	ErrInvalidKey = errors.New("objectstore: invalid key")
+	// ErrInvalidRange is a range that does not start inside the object.
+	ErrInvalidRange = errors.New("objectstore: range outside the object")
+	// ErrDigestMismatch is a Put whose bytes do not have the SHA-384 the
+	// caller expected.
+	ErrDigestMismatch = errors.New("objectstore: the bytes do not have the expected SHA-384")
+)
+
+// maxListLimit is S3's page size; a larger limit is cut to it.
+const maxListLimit = 1000
+
+// validKey is the key rule shared by every adapter: '/'-separated
+// segments of lower-case ASCII letters, digits, '.', '_' and '-', none
+// empty or starting with '.', at most 512 bytes. A filesystem can hold
+// every such key as a relative path that stays inside its root ('.' and
+// '..' cannot occur), case-insensitive filesystems cannot fold two keys
+// together, and the FS adapter's own files (which start with '.') can
+// never collide with one.
+func validKey(k string) bool {
+	if k == "" || len(k) > 512 {
+		return false
+	}
+	segStart := true
+	for i := 0; i < len(k); i++ {
+		c := k[i]
+		switch {
+		case c == '/':
+			if segStart {
+				return false
+			}
+			segStart = true
+			continue
+		case c == '.':
+			if segStart {
+				return false
+			}
+		case 'a' <= c && c <= 'z', '0' <= c && c <= '9', c == '_', c == '-':
+		default:
+			return false
+		}
+		segStart = false
+	}
+	return !segStart
+}
+
+// validPrefix accepts "" and anything a valid key can start with.
+func validPrefix(p string) bool {
+	return p == "" || validKey(p+"x")
+}
+
+func checkList(prefix, after string, limit int) (int, error) {
+	if !validPrefix(prefix) || (after != "" && !validKey(after)) {
+		return 0, ErrInvalidKey
+	}
+	if limit <= 0 || limit > maxListLimit {
+		limit = maxListLimit
+	}
+	return limit, nil
+}
+
+// digester hashes a Put's source as it is read, when the caller gave a
+// digest to check against.
+type digester struct {
+	want []byte
+	h    hash.Hash
+}
+
+func newDigester(r io.Reader, sha384 []byte) (io.Reader, *digester, error) {
+	if sha384 == nil {
+		return r, nil, nil
+	}
+	if len(sha384) != sha512.Size384 {
+		return nil, nil, errors.New("objectstore: the expected digest is not a SHA-384")
+	}
+	d := &digester{want: sha384, h: sha512.New384()}
+	return io.TeeReader(r, d.h), d, nil
+}
+
+// check compares what was read with the expected digest; a nil digester
+// checks nothing.
+func (d *digester) check() error {
+	if d == nil || subtle.ConstantTimeCompare(d.h.Sum(nil), d.want) == 1 {
+		return nil
+	}
+	return ErrDigestMismatch
+}
+
+func checkRange(off, n int64) error {
+	if off < 0 || n < -1 || n == 0 {
+		return ErrInvalidRange
+	}
+	return nil
+}
