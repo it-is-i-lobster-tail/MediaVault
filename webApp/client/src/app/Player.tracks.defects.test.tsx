@@ -194,4 +194,37 @@ describe('video tracks: edge cases', () => {
     await new Promise((r) => setTimeout(r, 10));
     expect(m.find('DELETE', '/api/v1/playback/sessions/s1')).toHaveLength(1);
   });
+
+  it('after a failed switch, Play starts a session and the audio choice works again', async () => {
+    let n = 0;
+    const { m } = await open((c) => {
+      n++;
+      const b = c.body as { audio_stream?: number };
+      if (n === 2) return { status: 503, body: { code: 'busy', title: 'busy', status: 503 } };
+      return session(`s${n === 1 ? 1 : n - 1}`, b.audio_stream ?? 1, 0);
+    });
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Audio' }), 'Commentary');
+    await userEvent.click(await screen.findByRole('button', { name: 'Play' }));
+    await waitFor(() => expect(document.querySelector('video')?.getAttribute('src')).toContain('/s2/'));
+    const sel = screen.getByRole('combobox', { name: 'Audio' });
+    expect((sel as HTMLSelectElement).disabled).toBe(false);
+    await userEvent.selectOptions(sel, 'Director');
+    await waitFor(() => expect(document.querySelector('video')?.getAttribute('src')).toContain('/s3/'));
+    expect(m.find('POST', '/api/v1/playback/sessions')).toHaveLength(4);
+  });
+
+  it('a double click on Play makes one session', async () => {
+    let n = 0;
+    const { m } = await open((c) => {
+      n++;
+      void c;
+      return n === 1 ? { status: 503, body: { code: 'busy', title: 'busy', status: 503 } } : session(`s${n - 1}`, 1, 0);
+    });
+    const play = await screen.findByRole('button', { name: 'Play' });
+    fireEvent.click(play);
+    fireEvent.click(play);
+    await waitFor(() => expect(document.querySelector('video')).not.toBeNull());
+    await new Promise((r) => setTimeout(r, 20));
+    expect(m.find('POST', '/api/v1/playback/sessions')).toHaveLength(2);
+  });
 });
