@@ -47,6 +47,21 @@ plus `client_ip` and `sni` (empty when the cipher suites or version
 already failed). A stock client that cannot meet the profile shows up
 there, which is what deciding on a hybrid fallback would rest on.
 
+Reading them (`docker compose logs --no-log-prefix frontdoor`, or
+`kubectl logs <pod> -c frontdoor`, piped into):
+
+```sh
+# Refused handshakes, newest last, with the reason and the offer.
+jq -c 'select(.msg == "tls_refused") | {time, client_ip, sni, ssl_err, versions, ciphers, groups}'
+# Refusals counted by client type: one ClientHello fingerprint per line.
+jq -r 'select(.msg == "tls_refused") | [.versions, .ciphers, .groups, .sigalgs] | join(" ")' | sort | uniq -c | sort -rn
+# One request across both logs: the front door's line and the server's.
+jq -c --arg id <request_id> 'select(.request_id == $id)'
+```
+
+A failed Apple fetch shows up as a `tls_refused` line whose `groups`
+lack `11EC`, whose `ciphers` lack `1302` or whose `versions` lack `0304`.
+
 ## Behind it
 
 The services listen on a private network only (a Compose network with no
