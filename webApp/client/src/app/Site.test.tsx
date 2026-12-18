@@ -129,7 +129,7 @@ describe('the media pages', () => {
   });
 
   it('starts a play session for a film and plays a file the browser can take', async () => {
-    const film = { id: 'film-1', library_id: 'lib-1', kind: 'movie', title: 'Night Train', child_count: 0, user_data: { played: false } };
+    const film = { id: 'film-1', library_id: 'lib-1', kind: 'movie', title: 'Night Train', child_count: 0, artwork: {}, user_data: { played: false } };
     const m = mockApi({
       'GET /api/v1/items/film-1': { body: film },
       'GET /api/v1/items/film-1/children': { body: { items: [], next_cursor: null } },
@@ -146,7 +146,7 @@ describe('the media pages', () => {
 
   it('explains a file that needs converting where the browser cannot play HLS', async () => {
     mockApi({
-      'GET /api/v1/items/film-1': { body: { id: 'film-1', library_id: 'lib-1', kind: 'movie', title: 'Night Train', child_count: 0, user_data: { played: false } } },
+      'GET /api/v1/items/film-1': { body: { id: 'film-1', library_id: 'lib-1', kind: 'movie', title: 'Night Train', child_count: 0, artwork: {}, user_data: { played: false } } },
       'GET /api/v1/items/film-1/children': { body: { items: [], next_cursor: null } },
       'POST /api/v1/playback/sessions': { status: 201, body: { id: 's1', mode: 'hls', url: '/api/v1/play/s1/tok/master.m3u8' } },
     });

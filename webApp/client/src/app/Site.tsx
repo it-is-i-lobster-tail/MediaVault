@@ -1,9 +1,11 @@
+import type { ReactNode } from 'react';
 import { configureSession, getSession } from '../api/client';
 import { Page, Section } from '../components/ui';
 import { Link } from '../router';
 import { Account } from '../screens/Account';
 import { NotFound, Shell } from '../shell';
-import { Audiobooks, Music, PodcastShows, Videos } from './Media';
+import { Albums, Artist, Books, Shows, VideoLibraries, VideoLibrary } from './Browse';
+import { Album, Book, Show, VideoItem } from './Media';
 
 configureSession('app');
 
@@ -44,20 +46,24 @@ export function route(path: string) {
   const user = getSession().user;
   if (path === '/') return <Home />;
   if (path === '/account' && user) return <Account user={user} />;
-  if (path === '/music') return <Music />;
-  if (path === '/audiobooks') return <Audiobooks />;
-  if (path === '/podcasts') return <PodcastShows />;
-  if (path === '/video') return <Videos />;
-  let id = under(path, '/music/albums/');
-  if (id) return <Music albumId={id} />;
-  id = under(path, '/audiobooks/');
-  if (id) return <Audiobooks bookId={id} />;
-  id = under(path, '/podcasts/');
-  if (id) return <PodcastShows showId={id} />;
-  id = under(path, '/video/libraries/');
-  if (id) return <Videos libraryId={id} />;
-  id = under(path, '/video/items/');
-  if (id) return <Videos itemId={id} />;
+  if (path === '/music') return <Albums />;
+  if (path === '/audiobooks') return <Books />;
+  if (path === '/podcasts') return <Shows />;
+  if (path === '/video') return <VideoLibraries />;
+  const pages: [string, (id: string) => ReactNode][] = [
+    ['/music/libraries/', (id) => <Albums library={id} />],
+    ['/music/albums/', (id) => <Album id={id} />],
+    ['/music/artists/', (id) => <Artist id={id} />],
+    ['/audiobooks/libraries/', (id) => <Books library={id} />],
+    ['/audiobooks/', (id) => <Book id={id} />],
+    ['/podcasts/', (id) => <Show id={id} />],
+    ['/video/libraries/', (id) => <VideoLibrary id={id} />],
+    ['/video/items/', (id) => <VideoItem id={id} />],
+  ];
+  for (const [prefix, page] of pages) {
+    const id = under(path, prefix);
+    if (id) return page(id);
+  }
   return <NotFound home="/" />;
 }
 
