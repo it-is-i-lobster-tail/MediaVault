@@ -41,8 +41,6 @@ func TestRewrite(t *testing.T) {
 		{`INSERT INTO t (integer, blob) VALUES (?, ?)`, `INSERT INTO t (integer, blob) VALUES ($1, $2)`, bindPlan{{pos: 1}, {pos: 2}}},
 		{`CREATE TABLE IF NOT EXISTS t (integer INTEGER NOT NULL CHECK (integer > 0), blob BLOB, "x" integer, PRIMARY KEY (integer))`,
 			`CREATE TABLE IF NOT EXISTS t (integer BIGINT NOT NULL CHECK (integer > 0), blob BYTEA, "x" BIGINT, PRIMARY KEY (integer))`, bindPlan{}},
-		{`ALTER TABLE t ADD COLUMN integer INTEGER; ALTER TABLE t ADD blob BLOB; SELECT integer FROM t`,
-			`ALTER TABLE t ADD COLUMN integer BIGINT; ALTER TABLE t ADD blob BYTEA; SELECT integer FROM t`, bindPlan{}},
 		{`CREATE TABLE u AS SELECT integer, blob FROM t`, `CREATE TABLE u AS SELECT integer, blob FROM t`, bindPlan{}},
 	}
 	for _, c := range cases {

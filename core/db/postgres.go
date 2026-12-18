@@ -28,8 +28,8 @@ import (
 //     cm_json_each(x) (Postgres's own json_each reads objects);
 //   - the type INTEGER becomes BIGINT (SQLite's INTEGER is 64 bits wide,
 //     Postgres's 32) and BLOB becomes BYTEA, where they are types: after
-//     AS in a CAST, and as a column's type in CREATE TABLE or ALTER TABLE
-//     ADD; elsewhere (a column or alias named blob) the words stay. A
+//     AS in a CAST, and as a column's type in CREATE TABLE; elsewhere (a
+//     column or alias named blob) the words stay. A
 //     blob literal x'0A1B' becomes '\x0A1B'::bytea;
 //   - a boolean in a result row is returned as the integer 0 or 1, and a
 //     boolean argument is sent as one, because the schema keeps booleans as
@@ -385,9 +385,10 @@ func rewrite(query string) (string, bindPlan, error) {
 // @name keeps its number.
 //
 // INTEGER and BLOB are types only after AS in a CAST, and after a column's
-// name in a CREATE TABLE's column list (first in an element) or in an
-// ALTER TABLE's ADD [COLUMN]; to tell, it keeps the open parentheses, the
-// statement's first word and the last two tokens.
+// name in a CREATE TABLE's column list (first in an element); to tell, it
+// keeps the open parentheses, the statement's first word and the last two
+// tokens. No query, schema or test adds a column with ALTER TABLE, so that
+// form is left alone.
 func rewriteText(query string) (string, bindPlan, error) {
 	var (
 		b       strings.Builder
@@ -526,8 +527,7 @@ func rewriteText(query string) (string, bindPlan, error) {
 				top = parens[len(parens)-1]
 			}
 			isType := (top == castParen && last == "AS") ||
-				(top == columnsParen && isName(last) && (before == "(" || before == ",")) ||
-				(first == "ALTER" && len(parens) == 0 && isName(last) && (before == "COLUMN" || (before == "ADD" && last != "COLUMN")))
+				(top == columnsParen && isName(last) && (before == "(" || before == ","))
 			switch {
 			case upper == "JSON_EACH" && j < n && query[j] == '(':
 				word = "cm_json_each"

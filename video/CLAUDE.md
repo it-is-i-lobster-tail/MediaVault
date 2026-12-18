@@ -95,7 +95,7 @@ Build tools are `tool` lines in go.mod and run as `go tool sqlc`,
   the connector in `core/db/postgres.go` rewrites only spelling (`?`,
   `?NNN`, `@name` to `$N`; the types `INTEGER` to `BIGINT` and `BLOB`
   to `BYTEA`, only where they are types: in a `CAST`, a column's type in
-  `CREATE TABLE` or `ALTER TABLE ... ADD`, so a column or alias named
+  `CREATE TABLE` (`ALTER TABLE` is left alone: nothing uses it), so a column or alias named
   `integer` or `blob` stays; `x'..'` blob literals; `json_each` to
   `cm_json_each`; each statement's rewrite is cached, bounded) and maps booleans
   in results to 0/1; parameters are numbered as SQLite numbers them (a
