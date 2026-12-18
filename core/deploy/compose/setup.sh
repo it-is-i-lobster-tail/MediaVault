@@ -4,8 +4,8 @@ set -eu
 umask 077
 
 # The server and the worker run as 65532 and keep their directories 0700.
-chown 65532:65532 /vol/data /vol/scratch /vol/backups
-chmod 0700 /vol/data /vol/scratch /vol/backups
+chown 65532:65532 /vol/data /vol/scratch
+chmod 0700 /vol/data /vol/scratch
 
 # The front door's certificate: ECDSA P-256, the only kind its profile
 # serves. A bundle that is already there (your own: leaf, chain, key) is

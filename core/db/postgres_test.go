@@ -82,8 +82,7 @@ func TestBind(t *testing.T) {
 }
 
 // TestPostgresMigrationsMirrorSQLite: each SQLite migration has a Postgres
-// one of the same name, so both record the same history and a backup
-// (always a SQLite file) restores into either at the same version.
+// one of the same name, so both record the same history.
 func TestPostgresMigrationsMirrorSQLite(t *testing.T) {
 	names := func(d Dialect) []string {
 		ms, err := migrations(d)

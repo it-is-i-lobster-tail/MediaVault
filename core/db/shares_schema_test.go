@@ -17,8 +17,7 @@ import (
 )
 
 // TestPostgresSchemaMatchesSQLite: the two schemas have the same tables
-// with the same columns in the same order, so a copy between them (a
-// backup or a restore) carries every column and the one query set reads
+// with the same columns in the same order, so the one query set reads
 // both alike.
 func TestPostgresSchemaMatchesSQLite(t *testing.T) {
 	if TestPostgresURL() == "" {
@@ -42,7 +41,7 @@ func TestPostgresSchemaMatchesSQLite(t *testing.T) {
 		}
 		out := map[string][]string{}
 		for _, tb := range tables {
-			cols, err := tableColumns(ctx, d, DialectOf(d), tb)
+			cols, err := tableColumns(ctx, d, tb)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -221,4 +220,27 @@ func TestSourceModeIsNeverUpdated(t *testing.T) {
 	if files < 200 {
 		t.Fatalf("read only %d files", files)
 	}
+}
+
+// tableColumns lists t's columns in d, in table order.
+func tableColumns(ctx context.Context, d *sql.DB, t string) ([]string, error) {
+	q := `SELECT name FROM pragma_table_info(?) ORDER BY cid`
+	if DialectOf(d) == Postgres {
+		q = `SELECT column_name FROM information_schema.columns
+WHERE table_schema = current_schema() AND table_name = ? ORDER BY ordinal_position`
+	}
+	rows, err := d.QueryContext(ctx, q, t)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var cols []string
+	for rows.Next() {
+		var c string
+		if err := rows.Scan(&c); err != nil {
+			return nil, err
+		}
+		cols = append(cols, c)
+	}
+	return cols, rows.Err()
 }

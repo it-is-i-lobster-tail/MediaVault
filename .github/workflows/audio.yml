@@ -98,8 +98,8 @@ jobs:
 
   test-postgres:
     # The same tests on PostgreSQL 18: one set of queries serves both
-    # databases, and only a run on each proves it. With them, the copy
-    # between the two (backup and restore) and the one server's start-up.
+    # databases, and only a run on each proves it. With them, the one
+    # server's start-up.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:

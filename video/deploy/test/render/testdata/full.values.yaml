@@ -148,14 +148,6 @@ persistence:
     keep: false
     annotations:
       example.com/backup: "no"
-backup:
-  enabled: true
-  schedule: "0 4 * * *"
-  timeZone: Europe/Berlin
-  keep: 14
-  claim:
-    storageClass: "-"
-    size: 100Gi
 rolloutToken: "2026-12-13"
 networkPolicy:
   dns:

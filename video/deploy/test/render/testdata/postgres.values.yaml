@@ -1,4 +1,4 @@
-# The database in an external PostgreSQL 18, backed up by the CronJob.
+# The database in an external PostgreSQL 18.
 database:
   type: postgres
   postgres:
@@ -10,8 +10,6 @@ media:
   roots:
     - name: films
       existingClaim: films
-backup:
-  enabled: true
 networkPolicy:
   postgres:
     cidrs:

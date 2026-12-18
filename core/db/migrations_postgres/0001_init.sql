@@ -5,7 +5,7 @@
 --   integers (times in unix milliseconds, booleans 0/1) are BIGINT, as
 --   SQLite's INTEGER is 64-bit; REAL is DOUBLE PRECISION; BLOB is BYTEA;
 --   foreign keys are DEFERRABLE (checked at once, as SQLite's are, unless
---   a transaction defers them: a restore copies children before parents).
+--   a transaction defers them).
 -- The queries are SQLite's (sqlc compiles them against migrations/); the
 -- functions below give Postgres the SQLite functions they use, for those
 -- uses only. Never write a '?' in this directory: the connector reads every

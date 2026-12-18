@@ -5,19 +5,13 @@
 # default. Compose does not start a database: put the connection string
 # (postgres://user:password@host:5432/db?sslmode=verify-full) into
 # secrets/postgres-url, readable by user 65532. Choose before the first
-# start: moving later is a backup and a restore (see README.md).
+# start: MediaVault does not move data between databases. Back up
+# Postgres your usual way; MediaVault has no backup command.
 services:
-  server: &postgres
+  server:
     environment:
       MEDIAVAULT_DATABASE: postgres
       MEDIAVAULT_POSTGRES_URL_FILE: /run/mediavault/secrets/postgres-url
       # `require` refuses a database link that is not TLS with a hybrid
       # post-quantum key exchange; `prefer` connects either way and warns.
       MEDIAVAULT_POSTGRES_PQC: ${MEDIAVAULT_POSTGRES_PQC:-prefer}
-
-  backup:
-    <<: *postgres
-    # The database is outside the internal network.
-    networks: [edge]
-    volumes:
-      - ${MEDIAVAULT_SECRETS_DIR:-./secrets}:/run/mediavault/secrets:ro

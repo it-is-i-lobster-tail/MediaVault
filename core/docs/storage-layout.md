@@ -25,12 +25,12 @@ business; this page says what they should be backed by.
 | Video media roots | `MEDIAVAULT_MEDIA_ROOTS` | The films, series and videos; read-only to both processes. | cold |
 | Audio libraries | `libraries`, `library_roots` | Music and audiobooks; read-only. | cold |
 | Podcast store | `podcasts.store` (with `podcasts.staging`, `podcasts.reports`, `podcasts.requests`) | Imported podcast audio by digest, and the collector's hand-over directories. | cold |
-| Backups | `mediavault-video backup --out DIR` | Verified SQLite copies of the database and its keys. | cold |
 
-Neither the artwork nor the caches are backed up: a scan or a request
-rebuilds them. A fast directory lost to a failed drive costs a rebuild,
-not data, except the database and the keys, which is why the fast tier
-is mirrored and backups go to the cold tier.
+The artwork and the caches need no backup: a scan or a request rebuilds
+them. A fast directory lost to a failed drive costs a rebuild, not data,
+except the database and the keys, which is why the fast tier is
+mirrored. Back up Postgres your usual way; MediaVault has no backup
+command.
 
 ## Start-up
 

@@ -292,7 +292,7 @@ func OpenDB(ctx context.Context, cfg config.Server, log *slog.Logger) (*sql.DB, 
 	}
 	var d *sql.DB
 	if cfg.Database.Kind == config.DatabasePostgres {
-		d, err = db.OpenPostgres(ctx, cfg.Database.PostgresURL.Reveal(), PGOptions(cfg.Database)...)
+		d, err = db.OpenPostgres(ctx, cfg.Database.PostgresURL.Reveal(), pgOptions(cfg.Database)...)
 	} else {
 		d, err = db.Open(ctx, cfg.DBPath())
 	}
@@ -322,8 +322,8 @@ func logPostgresTLS(ctx context.Context, d *sql.DB, log *slog.Logger) {
 	}
 }
 
-// PGOptions turns the database settings into Postgres connection options.
-func PGOptions(c config.Database) []db.PostgresOption {
+// pgOptions turns the database settings into Postgres connection options.
+func pgOptions(c config.Database) []db.PostgresOption {
 	if c.RequirePQC() {
 		return []db.PostgresOption{db.RequirePQC()}
 	}

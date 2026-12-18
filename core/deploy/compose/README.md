@@ -46,11 +46,10 @@ frontdoor | grep tls_refused` says what a refused client offered).
 | Data: the database (with SQLite), artwork, subtitle caches, keys | `MEDIAVAULT_DATA_DIR` (default: the Docker volume `data`) | fast storage (NVMe) |
 | Worker scratch: transcoding segments, emptied at every start | `MEDIAVAULT_SCRATCH_DIR` (default: the Docker volume `scratch`) | fast storage |
 | Media, read-only | `MEDIAVAULT_MEDIA_DIR` | the large disks |
-| Backups | `MEDIAVAULT_BACKUP_DIR` (default `./backups`, beside this file) | the large disks |
 
 The Docker volumes live under Docker's data root, wherever that is on
-your machine; name folders to put data and scratch on the fast disks and
-backups on the large ones. The set-up container gives the folders you
+your machine; name folders to put data and scratch on the fast disks.
+The set-up container gives the folders you
 name to the service user (65532) and makes them private to it.
 
 The server's Go heap is capped by `MEDIAVAULT_SERVER_GOMEMLIMIT` (2GiB)
@@ -133,24 +132,12 @@ signature algorithm`), because Go's TLS does not verify ML-DSA
 certificates yet. So on this link the key exchange is post-quantum and
 the certificate is classical.
 
-## Backups, restore, upgrades
+## Backups and upgrades
 
-```sh
-docker compose run --rm backup
-```
-
-writes one verified SQLite file (whichever database is in use) and the
-URL-signing key into `backups/` and keeps the newest seven; run it from
-cron. Artwork and subtitle caches are not in it: a scan rebuilds them.
-
-To restore, or to move between SQLite and PostgreSQL: stop the server
-(`docker compose stop server`), start from empty volumes or an empty
-database, copy the backup file into `backups/`, then
-
-```sh
-docker compose run --rm --entrypoint /mediavault backup restore --from /backups/<file>
-docker compose up -d
-```
+Back up Postgres your usual way; MediaVault has no backup command.
+Losing the URL-signing key stops outstanding play and download URLs
+working. Artwork and subtitle caches need no backup: a scan rebuilds
+them.
 
 To upgrade: back up, build or pull the new images, `docker compose up -d`.
 
@@ -173,4 +160,4 @@ core/deploy/compose/test.sh [mediavault-image] [frontdoor-image]
 starts the stack on SQLite and then against a PostgreSQL beside it,
 without the worker,
 and checks it through the front door: the certificate, the TLS profile,
-the API, the console, an admin made from the command line, a backup, and that nothing but the front door is published.
+the API, the console, an admin made from the command line, and that nothing but the front door is published.

@@ -1,6 +1,7 @@
 package servercmd
 
 import (
+	"bytes"
 	"encoding/hex"
 	"os"
 	"path/filepath"
@@ -9,6 +10,14 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 )
+
+// runCmd runs the command line in this process with env as its
+// environment.
+func runCmd(env map[string]string, args ...string) (string, string, int) {
+	var o, e bytes.Buffer
+	code := run(args, func(k string) string { return env[k] }, &o, &e)
+	return o.String(), e.String(), code
+}
 
 func TestKeysInit(t *testing.T) {
 	dir := t.TempDir()

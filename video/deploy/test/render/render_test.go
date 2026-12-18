@@ -294,7 +294,7 @@ func TestSecurity(t *testing.T) {
 			checkNetwork(t, r)
 			for _, o := range r.objs {
 				switch o["kind"] {
-				case "Secret", "Role", "RoleBinding", "ClusterRole", "ClusterRoleBinding":
+				case "Secret", "Role", "RoleBinding", "ClusterRole", "ClusterRoleBinding", "CronJob", "Job":
 					t.Errorf("chart renders a %s (%s)", o["kind"], str(o, "metadata", "name"))
 				}
 			}
@@ -591,9 +591,6 @@ func TestWiring(t *testing.T) {
 				if _, ok := wenv["NVIDIA_DRIVER_CAPABILITIES"]; ok {
 					t.Error("no-GPU worker sets NVIDIA_DRIVER_CAPABILITIES")
 				}
-				if r.find("CronJob", server+"-backup") != nil {
-					t.Error("backup is on by default")
-				}
 			case "gpu":
 				if wenv["MEDIAVAULT_MEDIA_HWACCEL"] != "nvidia" || str(ws, "runtimeClassName") != "nvidia" || gpu != float64(1) ||
 					wenv["NVIDIA_DRIVER_CAPABILITIES"] != "compute,video,utility" || wenv["MEDIAVAULT_MEDIA_MAX_GPU_TRANSCODES"] != "3" ||
@@ -680,40 +677,6 @@ func checkFull(t *testing.T, r render, senv, wenv map[string]string, sd, wd obj)
 	// NFS and hostPath roots become a static PV + PVC; the pods keep PVCs.
 	if pvs := r.all("PersistentVolume"); len(pvs) != 2 {
 		t.Errorf("want 2 static PVs (nfs, hostPath), got %d", len(pvs))
-	}
-	// The backup job runs beside the server pod and mounts the same data claim.
-	cj := r.find("CronJob", server+"-backup")
-	if cj == nil {
-		t.Fatal("no backup CronJob")
-	}
-	js := mapOf(cj, "spec", "jobTemplate", "spec", "template", "spec")
-	terms := list(js, "affinity", "podAffinity", "requiredDuringSchedulingIgnoredDuringExecution")
-	if len(terms) != 1 || str(terms[0], "topologyKey") != "kubernetes.io/hostname" ||
-		fmt.Sprint(mapOf(terms[0], "labelSelector", "matchLabels")) != fmt.Sprint(mapOf(sd, "spec", "selector", "matchLabels")) {
-		t.Errorf("backup is not pinned to the server pod's node: %v", terms)
-	}
-	claim := func(spec map[string]any) string {
-		for _, v := range list(spec, "volumes") {
-			if str(v, "name") == "data" {
-				return str(v, "persistentVolumeClaim", "claimName")
-			}
-		}
-		return ""
-	}
-	if c := claim(mapOf(sd, "spec", "template", "spec")); c == "" || c != claim(js) {
-		t.Errorf("backup data claim %q, server %q", claim(js), c)
-	}
-	for _, v := range list(js, "volumes") {
-		if get(v, "secret") != nil {
-			t.Errorf("the backup job mounts secret %s; it reads none", str(v, "name"))
-		}
-	}
-	bc := list(js, "containers")[0]
-	if args := fmt.Sprint(list(bc, "args")); args != "[backup --out /backup --keep 14]" {
-		t.Errorf("backup args %s", args)
-	}
-	if str(js, "restartPolicy") != "Never" || str(cj, "spec", "concurrencyPolicy") != "Forbid" {
-		t.Error("backup job may run twice at once")
 	}
 	if wd != nil && get(wd, "spec", "replicas") != float64(2) {
 		t.Error("worker replicas not taken from values")
@@ -847,8 +810,6 @@ func TestRequiredValues(t *testing.T) {
 		// External Postgres.
 		{"postgres without secret", "default", []string{"database.type=postgres", "networkPolicy.postgres.cidrs={10.0.0.5/32}"}, "database.postgres.url.existingSecret: required when database.type is postgres"},
 		{"postgres without egress", "default", []string{"database.type=postgres", "database.postgres.url.existingSecret=pg"}, "networkPolicy.postgres: the server may reach nothing"},
-		{"postgres backup without egress", "default", []string{"database.type=postgres", "database.postgres.url.existingSecret=pg", "backup.enabled=true",
-			`json:networkPolicy.extraEgress=[{"to":[{"ipBlock":{"cidr":"10.0.0.0/8"}}],"ports":[{"port":5432}]}]`}, "networkPolicy.postgres: the backup job may reach nothing"},
 		{"postgres secret with sqlite", "default", []string{"database.postgres.url.existingSecret=pg"}, "database.postgres.url.existingSecret: set without database.type postgres"},
 		{"unknown database", "default", []string{"database.type=mysql"}, "/database/type"},
 		{"postgres cidr not a cidr", "default", []string{"database.type=postgres", "database.postgres.url.existingSecret=pg", "networkPolicy.postgres.cidrs={db.example.com}"}, "/networkPolicy/postgres/cidrs/0"},
@@ -869,9 +830,8 @@ func TestRequiredValues(t *testing.T) {
 	}
 }
 
-// TestPostgresValues: with database.type postgres the server and the backup
-// job read the URL from the mounted Secret, the server reaches the database
-// by its policy, and the backup job reaches DNS and the database only.
+// TestPostgresValues: with database.type postgres the server reads the URL
+// from the mounted Secret and reaches the database by its policy.
 func TestPostgresValues(t *testing.T) {
 	tb := newToolbox(t)
 	r := tb.render(t, "postgres")
@@ -901,44 +861,13 @@ func TestPostgresValues(t *testing.T) {
 	if at := secretAt(ss, list(ss, "containers")[0]); at != "/run/secrets/mediavault/postgres" {
 		t.Errorf("server mounts the URL at %q", at)
 	}
-	cj := r.find("CronJob", server+"-backup")
-	js := mapOf(cj, "spec", "jobTemplate", "spec", "template", "spec")
-	bc := list(js, "containers")[0]
-	if at := secretAt(js, bc); at != "/run/secrets/mediavault/postgres" {
-		t.Errorf("backup job mounts the URL at %q", at)
-	}
-	if e := containerEnv(r, bc); e["MEDIAVAULT_DATABASE"] != "postgres" {
-		t.Errorf("backup job database %q", e["MEDIAVAULT_DATABASE"])
-	}
 	if !hasEgress(r, "10.20.0.15/32", 5432) {
 		t.Error("no server egress rule to the database")
 	}
-	bp := r.find("NetworkPolicy", server+"-backup")
-	if bp == nil {
-		t.Fatal("no backup NetworkPolicy")
-	}
-	if in := get(bp, "spec", "ingress"); in == nil || len(list(bp, "spec", "ingress")) != 0 {
-		t.Errorf("backup policy ingress %v", in)
-	}
-	eg := list(bp, "spec", "egress")
-	if len(eg) != 2 {
-		t.Fatalf("backup policy: want DNS and the database, got %v", eg)
-	}
-	db := eg[1]
-	if str(db, "to", "0", "ipBlock", "cidr") != "10.20.0.15/32" || str(db, "to", "1", "namespaceSelector", "matchLabels", "kubernetes.io/metadata.name") != "db" ||
-		fmt.Sprint(list(db, "ports")) != "[map[port:5432 protocol:TCP]]" {
-		t.Errorf("backup policy database rule %v", db)
-	}
-	if str(bp, "spec", "podSelector", "matchLabels", "app.kubernetes.io/component") != "backup" {
-		t.Errorf("backup policy selects %v", mapOf(bp, "spec", "podSelector", "matchLabels"))
-	}
-	// SQLite (the default) renders no database URL and no backup policy.
-	d := tb.render(t, "default", "backup.enabled=true")
+	// SQLite (the default) renders no database URL.
+	d := tb.render(t, "default")
 	if e := serverEnv(t, d); e["MEDIAVAULT_DATABASE"] != "sqlite" || e["MEDIAVAULT_POSTGRES_URL_FILE"] != "" || e["MEDIAVAULT_POSTGRES_PQC"] != "" {
 		t.Errorf("default database env %q, %q", e["MEDIAVAULT_DATABASE"], e["MEDIAVAULT_POSTGRES_URL_FILE"])
-	}
-	if d.find("NetworkPolicy", server+"-backup") != nil {
-		t.Error("a SQLite install renders a backup NetworkPolicy")
 	}
 }
 

@@ -7,7 +7,7 @@
 nameOverride: ""
 fullnameOverride: ""
 
-# Pull secrets for both images and the backup job.
+# Pull secrets for both images.
 imagePullSecrets: []
 #  - name: ghcr
 
@@ -86,7 +86,8 @@ server:
   # URL-signing key from an existing Secret (a text key of at least 32
   # bytes, e.g. `openssl rand -base64 48`), passed as
   # MEDIAVAULT_URL_SIGNING_KEY_FILE. Empty: the server generates one and keeps
-  # it in the data directory (the backup copies it).
+  # it in the data directory. Losing it stops outstanding play and download
+  # URLs working.
   urlSigningKey:
     existingSecret: ""
     key: url-signing-key
@@ -94,8 +95,8 @@ server:
   # Auth key from an existing Secret (at least 32 bytes, e.g.
   # `openssl rand -base64 48`), passed as MEDIAVAULT_AUTH_KEY_FILE: the HMAC
   # key under which email and pairing codes are stored. Empty: the server
-  # generates one into the data directory (auth.key). The backup does not
-  # copy it: losing it only voids codes at most 10 minutes old.
+  # generates one into the data directory (auth.key). Losing it only voids
+  # codes at most 10 minutes old.
   authKey:
     existingSecret: ""
     key: auth-key
@@ -107,7 +108,7 @@ server:
     configMap: ""
     key: ca.crt
 
-  # Extra /etc/hosts entries for the server and the backup job, for an
+  # Extra /etc/hosts entries for the server, for an
   # issuer or database whose name the cluster's DNS does not know:
   #   - ip: 192.0.2.10
   #     hostnames: [sso.home.arpa]
@@ -408,7 +409,7 @@ worker:
 #
 # mountBase is an absolute path without . or .. segments; no media mount
 # may be, contain or sit under the chart's own mounts (/data, /scratch,
-# /tmp, /backup, /run/secrets/mediavault, /etc/mediavault) or a system
+# /tmp, /run/secrets/mediavault, /etc/mediavault) or a system
 # directory (/proc, /sys, /dev, /etc, /usr, /bin, /sbin, /lib, /lib64,
 # /run, /var/run).
 media:
@@ -441,12 +442,13 @@ persistence:
 #   postgres: an external PostgreSQL 18 database. The connection URL
 #             (postgres://user:password@host:5432/mediavault?sslmode=verify-full)
 #             comes from an existing Secret, mounted as
-#             MEDIAVAULT_POSTGRES_URL_FILE into the server and the backup job.
+#             MEDIAVAULT_POSTGRES_URL_FILE into the server.
 #             The database must exist; the server creates its tables in the
 #             URL's schema (search_path, default public) and migrates them.
 # The data PVC is needed either way: artwork, subtitle caches and the
 # generated keys stay files. With postgres the server needs egress to the
-# database: networkPolicy.postgres.
+# database: networkPolicy.postgres. Back up Postgres your usual way;
+# MediaVault has no backup command.
 database:
   type: sqlite
   postgres:
@@ -463,48 +465,11 @@ database:
     # not (plain text included); use it with sslmode=verify-full.
     pqc: prefer
 
-# ---------------------------------------------------------------- backup
-# A CronJob running `mediavault backup --out /backup --keep N`. With
-# database.type postgres it writes a SQLite file from one consistent
-# snapshot of the database (`mediavault restore --from FILE` loads one into an
-# empty database of either kind). It mounts the data PVC and is pinned to the server pod's node (pod affinity), since the
-# data PVC is ReadWriteOnce (a ReadWriteOncePod data claim makes the backup
-# job impossible). The server pod also carries the backup claim as an
-# unused read-only volume, so the claim binds at install (WaitForFirstConsumer
-# storage) on the server's node.
-backup:
-  enabled: false
-  # Five cron fields or @hourly/@daily/@weekly/@monthly/@yearly; no TZ= in
-  # it (use timeZone).
-  schedule: "17 3 * * *"
-  # IANA time zone for schedule (Europe/Berlin); empty = the controller's
-  # (UTC).
-  timeZone: ""
-  keep: 7
-  claim:
-    existingClaim: ""
-    size: 20Gi
-    storageClass: ""
-    accessModes:
-      - ReadWriteOnce
-    keep: true
-  activeDeadlineSeconds: 3600
-  backoffLimit: 1
-  successfulJobsHistoryLimit: 3
-  failedJobsHistoryLimit: 3
-  resources:
-    requests:
-      cpu: 50m
-      memory: 64Mi
-    limits:
-      memory: 256Mi
-
 # ---------------------------------------------------------------- network
 # The release always has a default-deny policy (every pod of the release:
 # nothing in, nothing out) and the worker's policy (in from the server's
-# pods only, no egress rule at all, not even DNS); the backup job gets no
-# traffic, except DNS and the database (networkPolicy.postgres) when
-# database.type is postgres. `enabled` governs only the server's own policy: false leaves
+# pods only, no egress rule at all, not even DNS). `enabled` governs only
+# the server's own policy: false leaves
 # the server out of the default deny and unrestricted (for clusters where
 # another tool owns the server's policy).
 networkPolicy:
@@ -546,13 +511,11 @@ networkPolicy:
   smtp:
     cidrs: []
     ports: [587]
-  # The Postgres server (database.type postgres), for the server and the
-  # backup job: by CIDR, and/or by NetworkPolicyPeer entries for an
+  # The Postgres server (database.type postgres), for the server: by CIDR, and/or by NetworkPolicyPeer entries for an
   # in-cluster database, e.g.
   #  - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: db}}
   #    podSelector: {matchLabels: {cnpg.io/cluster: mediavault}}
-  # One of the two is required with postgres (extraEgress covers only the
-  # server, not the backup job).
+  # One of the two, or extraEgress, is required with postgres.
   postgres:
     cidrs: []
     peers: []

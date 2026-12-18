@@ -1,6 +1,6 @@
 // Package servercmd is the server's command line: `serve` runs the API, and
 // a few local admin subcommands work directly on the database (for the
-// first admin, backups, or when the API is not reachable). MediaVault, the
+// first admin, or when the API is not reachable). MediaVault, the
 // video server alone, and mediavault, the one server, are both this
 // command line with their own serve.
 package servercmd
@@ -17,7 +17,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -28,9 +27,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/storagelayout"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/backup"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/playback"
 	"github.com/it-is-i-lobster-tail/mediavault/video/server"
 )
 
@@ -105,15 +102,6 @@ commands:
   keys init --out PATH       write a new key file (for MEDIAVAULT_KEY_FILE) at PATH,
                             mode 0600, never over an existing file; prints the
                             path and the root key id
-  backup --out DIR [--keep N]
-                            copy the database (SQLite or Postgres, safe beside a
-                            running server) into DIR as the SQLite file
-                            mediavault-<UTC time>.db, verify it, copy the generated
-                            URL-signing key, keep the newest N (7)
-  restore --from FILE       load a backup file into the configured database, which
-                            must be empty (a new SQLite file or a Postgres database
-                            without MediaVault's tables), then migrate it; with the
-                            server stopped
   version                   print the version
   healthcheck               exit 0 if the server on MEDIAVAULT_LISTEN answers /api/v1/healthz
 
@@ -138,10 +126,6 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 		err = userCmd(args, getenv, stdout, stderr)
 	case "keys":
 		err = keysCmd(args, getenv, stdout, stderr)
-	case "backup":
-		err = backupCmd(args, getenv, stdout, stderr)
-	case "restore":
-		err = restoreCmd(args, getenv, stdout, stderr)
 	case "version":
 		fmt.Fprintln(stdout, buildVersion())
 	case "healthcheck":
@@ -470,104 +454,4 @@ func unwrapOpErr(err error) error {
 		return oe.Err
 	}
 	return err
-}
-
-// backupConfig is what `mediavault-video backup` reads of the server's
-// configuration: only the data directory, where the URL-signing key lives
-// and which database to copy (with Postgres, its connection string). It
-// runs in its own pod beside the server, so it must not need (or read)
-// anything else the server is given, such as the OIDC client secret file.
-type backupConfig struct {
-	DataDir string
-	// Database is the server's database setting: with Postgres, its
-	// connection string is the one secret the backup reads.
-	Database config.Database
-	// KeyFile is the URL-signing key's name inside DataDir, or "" when the
-	// key is configured outside it (an operator's secret, backed up with
-	// the operator's secrets, not here).
-	KeyFile string
-}
-
-func loadBackupConfig(getenv func(string) string) (backupConfig, error) {
-	var c backupConfig
-	switch d := strings.TrimSpace(getenv("MEDIAVAULT_DATA_DIR")); {
-	case d == "":
-		return c, &config.Error{Var: "MEDIAVAULT_DATA_DIR", Msg: "required"}
-	case !filepath.IsAbs(d):
-		return c, &config.Error{Var: "MEDIAVAULT_DATA_DIR", Msg: fmt.Sprintf("%q is not an absolute path", d)}
-	default:
-		c.DataDir = filepath.Clean(d)
-	}
-	d, err := config.LoadDatabase(getenv)
-	if err != nil {
-		return c, err
-	}
-	c.Database = d
-	c.KeyFile = playback.KeyFile
-	if f := strings.TrimSpace(getenv("MEDIAVAULT_URL_SIGNING_KEY_FILE")); f != "" {
-		c.KeyFile = ""
-		// A key file the operator placed inside the data directory is
-		// copied like the generated one.
-		if rel, err := filepath.Rel(c.DataDir, filepath.Clean(f)); err == nil && filepath.IsAbs(f) && filepath.IsLocal(rel) {
-			c.KeyFile = rel
-		}
-	}
-	return c, nil
-}
-
-const backupLine = "backup --out DIR [--keep N]"
-
-func backupCmd(args []string, getenv func(string) string, stdout, stderr io.Writer) error {
-	fs := flag.NewFlagSet("backup", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	out := fs.String("out", "", "existing directory to write the backup into (required)")
-	keep := fs.Int("keep", backup.DefaultKeep, "number of backups to keep in the directory, this one included")
-	if err := parseFlags(fs, args, backupLine); err != nil {
-		return err
-	}
-	switch {
-	case fs.NArg() > 0:
-		return usageError{msg: "backup takes no arguments; usage: " + prog + " " + backupLine}
-	case *out == "":
-		return usageError{msg: "backup: --out is required; usage: " + prog + " " + backupLine}
-	case *keep < 1:
-		return usageError{msg: fmt.Sprintf("backup: --keep %d: want 1 or more", *keep)}
-	}
-	dir, err := filepath.Abs(*out)
-	if err != nil {
-		return usageError{msg: fmt.Sprintf("backup: --out %q: %v", *out, err)}
-	}
-	server.RestrictUmask()
-	cfg, err := loadBackupConfig(getenv)
-	if err != nil {
-		return configError{err}
-	}
-	// A CronJob that is stopped mid-backup leaves no partial file behind.
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
-	defer stop()
-	res, err := backup.Run(ctx, backup.Options{
-		DataDir:         cfg.DataDir,
-		Database:        filepath.Base(config.Server{DataDir: cfg.DataDir}.DBPath()),
-		Postgres:        cfg.Database.PostgresURL.Reveal(),
-		PostgresOptions: server.PGOptions(cfg.Database),
-		KeyFile:         cfg.KeyFile,
-		OutDir:          dir,
-		Keep:            *keep,
-	})
-	if err != nil {
-		return fmt.Errorf("backup: %w", err)
-	}
-	key := "no url-signing key in the data directory"
-	switch {
-	case res.KeyPath != "":
-		key = "url-signing key copied to " + res.KeyPath
-	case cfg.KeyFile == "":
-		key = "url-signing key is configured outside the data directory, not copied"
-	}
-	for _, w := range res.Warnings {
-		fmt.Fprintf(stderr, prog+": backup: warning: %s\n", w)
-	}
-	fmt.Fprintf(stdout, "backup: %s (%d bytes, schema version %d, integrity ok); %s; pruned %d\n",
-		res.Path, res.Size, res.SchemaVersion, key, len(res.Pruned))
-	return nil
 }

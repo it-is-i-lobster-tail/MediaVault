@@ -135,7 +135,7 @@ Build tools are `tool` lines in go.mod and run as `go tool sqlc`,
   Keep write transactions short; never hold one across a worker call or file
   I/O, and never call `db.Tx`, or anything that writes, inside one: the gate
   is not re-entrant. `busy_timeout` (5 s) is only for another process
-  (`mediavault-video backup`). Best-effort "last seen" writes on hot read paths
+  (an admin subcommand beside the server). Best-effort "last seen" writes on hot read paths
   (auth's device touch, play-session media and API touches) use `db.TryTx`
   with a 250 ms wait and are skipped when the gate is busy. A panic in a Tx
   callback rolls back before the gate is released. Migrations read the
@@ -143,7 +143,7 @@ Build tools are `tool` lines in go.mod and run as `go tool sqlc`,
   file agree. On Postgres the gate stays, and each write Tx also takes a
   transaction-level advisory lock (`pg_advisory_xact_lock`, keyed by the
   schema) with a 5 s `lock_timeout`, so writers in other processes (a
-  second server, `mediavault-video restore`) take turns as well.
+  second server, an admin subcommand) take turns as well.
 
 ### API
 - `api/video.yaml` (OpenAPI 3.0) is the source of truth, written before the
@@ -175,8 +175,7 @@ Build tools are `tool` lines in go.mod and run as `go tool sqlc`,
   (a `postgres://` URL to a Postgres 18 the tests may create schemas in),
   `db.OpenMemory`, `db.OpenTest` and the e2e suite's binaries each get a
   fresh schema, dropped afterwards; unset, everything is SQLite. Tests
-  about SQLite itself (file modes, PRAGMAs, query plans, backups of a
-  SQLite file) stay SQLite or skip on Postgres. Both runs must pass before
+  about SQLite itself (file modes, PRAGMAs, query plans) stay SQLite or skip on Postgres. Both runs must pass before
   a merge.
 - Security behaviour has a test that fails if it regresses: the route access
   matrix (anonymous, user without library access, user, admin), token rotation
@@ -196,8 +195,8 @@ Build tools are `tool` lines in go.mod and run as `go tool sqlc`,
 ```
 api/video.yaml             the API spec
 cmd/mediavault-video  cmd/mediavault-media  cmd/mediavaultctl
-servercmd/       the server's command line (serve, user, backup, restore,
-                 version, healthcheck): cmd/mediavault-video runs it as it is,
+servercmd/       the server's command line (serve, user, version,
+                 healthcheck): cmd/mediavault-video runs it as it is,
                  core/cmd/mediavault with its own serve
 internal/
   config/        env-based configuration for all three binaries
@@ -239,10 +238,6 @@ internal/
                  middleware, route classes, problems)
   api/apigen/    generated
   ctl/           mediavaultctl commands (uses apigen's client)
-  backup/        `mediavault-video backup`: VACUUM INTO (in a private work directory),
-                 or from Postgres a SQLite file copied from one snapshot;
-                 integrity check, key copy, all or nothing,
-                 pruning (os.Root on the output directory)
 tools/fixtures/  fixture library generator
 test/e2e/        end-to-end suite over the built binaries
 deploy/docker/   the worker image (mediavault-media with its ffmpeg); the server
@@ -260,8 +255,7 @@ goes through an interface that `cmd/mediavault-video` fills with `mail`);
 `playback` -> `auth`, `library`, `worker`; `scan` -> `library`,
 `naming`, `metadata`, `worker`; `watch` -> `library`, `scan`, `naming`;
 `mediaworker` -> `worker`; `ctl` -> `api/apigen`, `passkey/passkeytest`; everything ->
-`db`/`config` as needed; `backup` imports nothing from MediaVault (`cmd/mediavault-video`
-gives it paths). `naming`, `metadata` and `events` import nothing
+`db`/`config` as needed. `naming`, `metadata` and `events` import nothing
 from MediaVault. `cmd/mediavault-video` wires the hooks (auth and scan to events and
 playback; playback to events).
 
@@ -918,18 +912,12 @@ read at start (`rolloutToken` restarts pods). The sign-in and watch values
 ranges; a relay with the server's
 policy on needs `networkPolicy.smtp.cidrs` holding its port (or
 `extraEgress`), and a non-empty app list makes the Ingress route
-`/.well-known/apple-app-site-association` when its path is not `/`. Backups are `mediavault-video backup`
-(a CronJob pinned to the server's node, data claim mounted, verified copy,
-pruned by name; the server pod holds the backup claim unmounted so it binds
-at install); artwork and subtitle caches are not backed up, a scan rebuilds
-them, nor is `auth.key` (it voids only codes under 10 minutes old). A
-backup is always a SQLite file: from Postgres it is copied (`db.Copy`)
-from one `REPEATABLE READ READ ONLY` snapshot. Restore is stop, `mediavault-video
-restore --from FILE` (into an empty database of either kind, then
-migrated forward; never overwrites), start. With `database.type:
-postgres` the chart mounts the URL Secret into the server and the backup
-job and gives both egress to `networkPolicy.postgres` (the backup job's
-own policy: DNS and the database only); still one replica, since the data
+`/.well-known/apple-app-site-association` when its path is not `/`.
+Back up Postgres your usual way; MediaVault has no backup command.
+Losing the URL-signing key stops outstanding play and download URLs
+working; artwork and subtitle caches need no backup, a scan rebuilds them. With `database.type:
+postgres` the chart mounts the URL Secret into the server and gives it
+egress to `networkPolicy.postgres`; still one replica, since the data
 claim is ReadWriteOnce. Releases need ci green on the tagged
 commit and appVersion equal to the tag. Upgrade rule: migrations only
 go forward, a database from a newer binary is refused at open, back up
@@ -948,7 +936,7 @@ built: the repository and CI; sign-in, setup code, scans with three
 classifiers, the worker for probes and artwork, browse, search, home, admin
 routes and the CLI; play sessions, direct play, HLS repackaging, WebVTT
 subtitles, progress and the event stream; video transcoding in software;
-transcoding on GPUs (NVIDIA; Intel and AMD through VA-API; Apple silicon through VideoToolbox); deployment (images, the Helm chart, backups,
+transcoding on GPUs (NVIDIA; Intel and AMD through VA-API; Apple silicon through VideoToolbox); deployment (images, the Helm chart,
 upgrade tests); email codes, passkeys, TV pairing, accounts without OIDC,
 the file watcher and scheduled scans. What remains unproven: every GPU
 encoder on real hardware (`gpu_real_test.go`), email through a real mailbox,

@@ -43,7 +43,6 @@ services:
       - ${MEDIAVAULT_TLS_DIR:-./tls}:/tls
       - ${MEDIAVAULT_DATA_DIR:-data}:/vol/data
       - ${MEDIAVAULT_SCRATCH_DIR:-scratch}:/vol/scratch
-      - ${MEDIAVAULT_BACKUP_DIR:-./backups}:/vol/backups
 
   # The only published port. TLS 1.3 with X25519MLKEM768 and AES-256-GCM,
   # nothing weaker (core/frontdoor).
@@ -100,27 +99,6 @@ services:
         read_only: true
     networks: [edge, inside]
 
-  # On demand: `docker compose run --rm backup` copies the database (as
-  # one verified SQLite file, whichever database is in use) and the
-  # URL-signing key into ./backups and keeps the newest seven. Safe
-  # beside the running server.
-  backup:
-    <<: *hardening
-    restart: "no"
-    profiles: [tools]
-    image: ${MEDIAVAULT_IMAGE:-mediavault:dev}
-    user: "65532:65532"
-    depends_on:
-      setup: {condition: service_completed_successfully}
-    command: ["backup", "--out", "/backups"]
-    environment:
-      MEDIAVAULT_DATA_DIR: /data
-    tmpfs: ["/tmp:mode=0700,uid=65532,gid=65532"]
-    volumes:
-      - ${MEDIAVAULT_DATA_DIR:-data}:/data
-      - ${MEDIAVAULT_BACKUP_DIR:-./backups}:/backups
-    networks: [inside]
-
   # The only process that opens media files with ffmpeg. No database, no
   # secrets, and no way out: `inside` has no route off the machine.
   media:
@@ -147,7 +125,7 @@ services:
 
 volumes:
   # The database (with SQLite), artwork, subtitle caches and generated
-  # keys. Back it up with `docker compose run --rm backup`.
+  # keys. MediaVault has no backup command.
   data:
   # The worker's transcoding scratch; emptied at every start.
   scratch:

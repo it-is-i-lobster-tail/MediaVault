@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -45,16 +44,6 @@ func TestWritesGoThroughTx(t *testing.T) {
 	writes := generatedWrites(t, root)
 	if len(writes) < 20 {
 		t.Fatalf("found only %d writing queries in the generated packages: %v", len(writes), writes)
-	}
-	// Known uses that are no write to the server's database.
-	allowed := map[string][]string{
-		"video/internal/backup/backup.go": {
-			// VACUUM INTO writes the backup file; on the database it is a read.
-			"VACUUM INTO",
-			// A Postgres backup sets the journal mode of its own new file,
-			// which no other connection has open.
-			"PRAGMA journal_mode = DELETE",
-		},
 	}
 	files := 0
 	fset := token.NewFileSet()
@@ -100,9 +89,6 @@ func TestWritesGoThroughTx(t *testing.T) {
 			pos := fset.Position(v.pos)
 			frel, _ := filepath.Rel(root, pos.Filename)
 			frel = filepath.ToSlash(frel)
-			if slices.ContainsFunc(allowed[frel], func(a string) bool { return strings.Contains(v.text, a) }) {
-				continue
-			}
 			t.Errorf("%s:%d: %s", frel, pos.Line, v.why)
 		}
 		return nil
@@ -260,9 +246,8 @@ func stripSQLComments(q string) string {
 }
 
 type writeViolation struct {
-	pos  token.Pos
-	why  string
-	text string // the call's string arguments
+	pos token.Pos
+	why string
 }
 
 // writeViolations finds the writes of a package's files that do not go
@@ -478,7 +463,7 @@ func writeViolations(files []*ast.File, writes map[string]bool) []writeViolation
 						return true
 					}
 					if isDBTx(inner) || txFuncs[calleeName(inner)] {
-						out = append(out, writeViolation{pos: inner.Pos(), text: stringArgs(inner),
+						out = append(out, writeViolation{pos: inner.Pos(),
 							why: exprString(inner.Fun) + " inside a Tx callback: the writer gate is not re-entrant (deadlock)"})
 						return false // its own callback is reported with it
 					}
@@ -496,7 +481,7 @@ func writeViolations(files []*ast.File, writes map[string]bool) []writeViolation
 			if !ok {
 				return true
 			}
-			v := writeViolation{pos: call.Pos(), text: stringArgs(call)}
+			v := writeViolation{pos: call.Pos()}
 			switch name := sel.Sel.Name; {
 			case name == "BeginTx" || name == "Begin":
 				v.why = "begins a transaction itself: write in db.Tx"
@@ -646,14 +631,4 @@ func exprString(e ast.Expr) string {
 		return e.Op.String() + exprString(e.X)
 	}
 	return "?"
-}
-
-func stringArgs(call *ast.CallExpr) string {
-	var b strings.Builder
-	for _, a := range call.Args {
-		if lit, ok := a.(*ast.BasicLit); ok && lit.Kind == token.STRING {
-			b.WriteString(lit.Value)
-		}
-	}
-	return b.String()
 }
