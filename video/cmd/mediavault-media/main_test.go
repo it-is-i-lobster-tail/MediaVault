@@ -19,6 +19,7 @@ func TestScratchRefusalsAreOneLine(t *testing.T) {
 		want []string
 	}{
 		{mediaworker.ErrScratchNotTmpfs, []string{"MEDIAVAULT_MEDIA_SCRATCH:", "MEDIAVAULT_MEDIA_SCRATCH_ON_DISK=allow"}},
+		{fmt.Errorf("%w: 1000 bytes of scratch, 3000 needed", mediaworker.ErrScratchTooSmall), []string{"MEDIAVAULT_MEDIA_SCRATCH:", "MEDIAVAULT_MEDIA_HLS_TOTAL_SCRATCH_BYTES", "MEDIAVAULT_MEDIA_DOWNLOAD_CACHE_BYTES", "MEDIAVAULT_MEDIA_SCRATCH_SIZE", "1000 bytes", "3000 needed"}},
 		{fmt.Errorf("%w: 3 bytes of cache, 2 of HLS total", mediaworker.ErrCacheOverScratch), []string{"MEDIAVAULT_MEDIA_DOWNLOAD_CACHE_BYTES:", "MEDIAVAULT_MEDIA_HLS_TOTAL_SCRATCH_BYTES"}},
 	} {
 		var out bytes.Buffer

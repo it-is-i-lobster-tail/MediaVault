@@ -5,6 +5,7 @@ beside it (not inside it) and 512Mi of segments being written and kept by
 encoded downloads: the worst case is in media/mediaworker/hls.go. */ -}}
 {{- $scratch := include "mediavault.bytes" (dict "v" $w.scratch.sizeLimit "path" "worker.scratch.sizeLimit") | int64 -}}
 {{- $minHLS := 67108864 -}}
+{{- /* mediaworker.ScratchMarginBytes: the worker refuses to start without it. */ -}}
 {{- $inFlight := 536870912 -}}
 {{- $cache := 0 -}}
 {{- if include "mediavault.str" $c.downloadCacheBytes -}}

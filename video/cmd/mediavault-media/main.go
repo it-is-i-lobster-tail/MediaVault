@@ -175,6 +175,8 @@ func startupErr(err error) error {
 		switch {
 		case errors.Is(e, mediaworker.ErrScratchNotTmpfs):
 			lines = append(lines, &config.Error{Var: "MEDIAVAULT_MEDIA_SCRATCH", Msg: "not a tmpfs; the worker keeps plaintext media only in memory: mount a tmpfs there, or set MEDIAVAULT_MEDIA_SCRATCH_ON_DISK=allow for tests and development only"})
+		case errors.Is(e, mediaworker.ErrScratchTooSmall):
+			lines = append(lines, &config.Error{Var: "MEDIAVAULT_MEDIA_SCRATCH", Msg: "too small for MEDIAVAULT_MEDIA_HLS_TOTAL_SCRATCH_BYTES plus MEDIAVAULT_MEDIA_DOWNLOAD_CACHE_BYTES plus 512 MiB for segments being written: grow the tmpfs (Compose: MEDIAVAULT_MEDIA_SCRATCH_SIZE) or lower the caps (" + e.Error() + ")"})
 		case errors.Is(e, mediaworker.ErrCacheOverScratch):
 			lines = append(lines, &config.Error{Var: "MEDIAVAULT_MEDIA_DOWNLOAD_CACHE_BYTES", Msg: "at most MEDIAVAULT_MEDIA_HLS_TOTAL_SCRATCH_BYTES; the cache is held beside that total, so the scratch tmpfs needs room for both (" + e.Error() + ")"})
 		case errors.As(e, &ge):

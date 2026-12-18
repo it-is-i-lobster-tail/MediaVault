@@ -109,3 +109,34 @@ func TestScratchSubdirSymlinkRefused(t *testing.T) {
 		}
 	}
 }
+
+// TestScratchFitsCaps: the scratch file system must hold the HLS total,
+// the download cache and ScratchMarginBytes, checked at its boundary, with
+// the override as without it.
+func TestScratchFitsCaps(t *testing.T) {
+	var asked string
+	const total, cache = 256 << 20, 128 << 20
+	need := int64(total + cache + ScratchMarginBytes)
+	caps := func(c *Config) { c.HLSTotalScratchBytes, c.DownloadCacheBytes = total, cache }
+	for _, onDisk := range []bool{false, true} {
+		cfg := Config{Roots: map[string]string{"a": t.TempDir()}, ScratchDir: t.TempDir(), ScratchOnDisk: onDisk,
+			onTmpfs:     fsAnswer(!onDisk, nil, &asked),
+			scratchSize: func(string) (int64, error) { return need - 1, nil }}
+		caps(&cfg)
+		if _, err := New(t.Context(), cfg); !errors.Is(err, ErrScratchTooSmall) {
+			t.Errorf("override %v, scratch one byte short: %v, want ErrScratchTooSmall", onDisk, err)
+		}
+	}
+	failed := errors.New("statfs failed")
+	if _, err := New(t.Context(), Config{Roots: map[string]string{"a": t.TempDir()}, ScratchDir: t.TempDir(), ScratchOnDisk: true,
+		scratchSize: func(string) (int64, error) { return 0, failed }}); !errors.Is(err, failed) {
+		t.Errorf("a failed size read: %v, want the failure", err)
+	}
+	e := newEnv(t, func(c *Config) {
+		caps(c)
+		c.scratchSize = func(string) (int64, error) { return need, nil }
+	})
+	if c := e.srv.cfg; c.HLSTotalScratchBytes != total || c.DownloadCacheBytes != cache {
+		t.Errorf("scratch of exactly the caps: started with %d and %d", c.HLSTotalScratchBytes, c.DownloadCacheBytes)
+	}
+}

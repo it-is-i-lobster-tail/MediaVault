@@ -145,6 +145,9 @@ type Config struct {
 	// onTmpfs reports whether a directory lies on a tmpfs; nil means the
 	// file system's own answer. Tests set it to try both answers.
 	onTmpfs func(dir string) (bool, error)
+	// scratchSize reports the size in bytes of the file system holding a
+	// directory; nil means statfs. Tests set it to try sizes at the bound.
+	scratchSize func(dir string) (int64, error)
 	// goos is the system the GPU backends are chosen for; empty means
 	// runtime.GOOS. Tests whose fake ffmpeg stands in for a Linux one set
 	// it, so a Mac running them does not find VideoToolbox.
@@ -208,6 +211,18 @@ var ErrScratchNotTmpfs = errors.New("mediaworker: scratch dir is not a tmpfs")
 // tmpfs holds both; the bound keeps downloads from taking more of it than
 // playback has.
 var ErrCacheOverScratch = errors.New("mediaworker: download cache larger than the HLS total")
+
+// ErrScratchTooSmall refuses a scratch file system smaller than the caps
+// plus ScratchMarginBytes: the tmpfs would fill before the caps stop the
+// jobs, and Compose has no render step that could catch it earlier.
+var ErrScratchTooSmall = errors.New("mediaworker: scratch smaller than its caps")
+
+// ScratchMarginBytes is the room beyond HLSTotalScratchBytes and
+// DownloadCacheBytes the scratch must have: segments being written and
+// the segments an encoded download always keeps (the worst case in
+// hls.go). The chart's check in worker-configmap.yaml ($inFlight) mirrors
+// it; change both together.
+const ScratchMarginBytes = 512 << 20
 
 // Server is the media worker's http.Handler.
 type Server struct {
@@ -367,6 +382,17 @@ func New(ctx context.Context, cfg Config) (*Server, error) {
 	}
 	if !scratchTmpfs && !cfg.ScratchOnDisk {
 		return nil, ErrScratchNotTmpfs
+	}
+	if cfg.scratchSize == nil {
+		cfg.scratchSize = fsSize
+	}
+	// With the override too: a disk can be smaller than the caps as well.
+	size, err := cfg.scratchSize(scratch)
+	if err != nil {
+		return nil, err
+	}
+	if need := cfg.HLSTotalScratchBytes + cfg.DownloadCacheBytes + ScratchMarginBytes; need > size {
+		return nil, fmt.Errorf("%w: %d bytes of scratch, %d needed", ErrScratchTooSmall, size, need)
 	}
 
 	var toolErrs []error
