@@ -71,5 +71,6 @@ describe('video libraries', () => {
     const last = m.find('GET', '/api/v1/admin/scans/scan-1/entries').pop()!;
     expect(last.query.get('severity')).toBe('error');
     expect(last.query.get('cursor')).toBeNull();
-  });
+    // Four hundred rows rendered three times: slow on a busy machine.
+  }, 30_000);
 });

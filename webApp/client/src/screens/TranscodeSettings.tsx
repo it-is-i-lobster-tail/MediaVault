@@ -22,14 +22,17 @@ const sources: Record<Kind, Rule['source'][]> = {
 };
 
 function Limit({ label, value, max, change }: { label: string; value: number; max: number; change: (v: number) => void }) {
-  return <Field label={label}>{(id) => <input id={id} type="number" min={0} max={max} required value={Number.isNaN(value) ? '' : value} onChange={(e) => change(e.target.valueAsNumber)} />}</Field>;
+  return <Field label={label}>{id => (
+    <input id={id} type="number" min={0} max={max} required value={Number.isNaN(value) ? '' : value}
+      onChange={e => change(e.target.valueAsNumber)} />
+  )}</Field>;
 }
 
 function Rules({ kind, policy, update }: { kind: Kind; policy: Policy; update: (p: Partial<Policy>) => void }) {
   const rules = policy.rules;
-  const unused = sources[kind].filter((s) => !rules.some((r) => r.source === s));
+  const unused = sources[kind].filter(s => !rules.some(r => r.source === s));
   const rates = profiles[kind].filter((p): p is Rule['profile'] => p !== 'flac' && policy.profiles.includes(p));
-  const replace = (index: number, rule: Rule) => update({ rules: rules.map((r, i) => (i === index ? rule : r)) });
+  const replace = (index: number, rule: Rule) => update({ rules: rules.map((r, i) => i === index ? rule : r) });
   const add = () => {
     const profile = rates[0];
     if (!profile || !unused[0]) return;
@@ -39,67 +42,40 @@ function Rules({ kind, policy, update }: { kind: Kind; policy: Policy; update: (
     <>
       <h3>Available qualities</h3>
       <div className="form-row">
-        {profiles[kind].map((p) => {
+        {profiles[kind].map(p => {
           const selected = policy.profiles.includes(p);
-          return (
-            <label key={p}>
-              <input
-                type="checkbox"
-                checked={selected}
-                disabled={selected && (policy.profiles.length === 1 || rules.some((r) => r.profile === p))}
-                onChange={() => update({ profiles: profiles[kind].filter((v) => (v === p ? !selected : policy.profiles.includes(v))) })}
-              />
-              {p === 'flac' ? 'FLAC' : p + ' kbps'}
-            </label>
-          );
+          return <label key={p}>
+            <input type="checkbox" checked={selected}
+              disabled={selected && (policy.profiles.length === 1 || rules.some(r => r.profile === p))}
+              onChange={() => update({ profiles: profiles[kind].filter(v => v === p ? !selected : policy.profiles.includes(v)) })} />
+            {p === 'flac' ? 'FLAC' : p + ' kbps'}
+          </label>;
         })}
       </div>
       <div className="card-head">
         <h3>Audio conversion rules</h3>
-        <button type="button" className="secondary" disabled={!unused.length || !rates.length} onClick={add}>
-          Add rule
-        </button>
+        <button type="button" className="secondary" disabled={!unused.length || !rates.length} onClick={add}>Add rule</button>
       </div>
       <p className="muted small">Each matching source offers one converted quality for streaming and downloads. Original stays available. Other formats use the server encoder. Rules never upscale lossy audio.</p>
       {rules.map((r, i) => (
         <div className="form-row" key={i} role="group" aria-label={'Rule ' + (i + 1)}>
-          <Field label="Source format">
-            {(id) => (
-              <select id={id} value={r.source} onChange={(e) => replace(i, { ...r, source: e.target.value as Rule['source'] })}>
-                {[r.source, ...unused].map((s) => (
-                  <option key={s} value={s}>
-                    {s.toUpperCase()}
-                  </option>
-                ))}
-              </select>
-            )}
-          </Field>
-          <Field label="Convert to">
-            {(id) => (
-              <select id={id} value={r.encoder} onChange={(e) => replace(i, { ...r, encoder: e.target.value as Rule['encoder'], profile: e.target.value === 'aac' && r.profile === '24' ? rates[0]! : r.profile })}>
-                <option value="aac" disabled={rates.every((v) => v === '24')}>
-                  AAC
-                </option>
-                <option value="opus-mp4">Opus in MP4</option>
-              </select>
-            )}
-          </Field>
-          <Field label="Target bitrate">
-            {(id) => (
-              <select id={id} value={r.profile} onChange={(e) => replace(i, { ...r, profile: e.target.value as Rule['profile'] })}>
-                {rates
-                  .filter((v) => r.encoder !== 'aac' || v !== '24')
-                  .map((v) => (
-                    <option key={v} value={v}>
-                      {v} kbps
-                    </option>
-                  ))}
-              </select>
-            )}
-          </Field>
-          <button type="button" className="secondary" onClick={() => update({ rules: rules.filter((_, n) => n !== i) })}>
-            Remove rule
-          </button>
+          <Field label="Source format">{id => (
+            <select id={id} value={r.source} onChange={e => replace(i, { ...r, source: e.target.value as Rule['source'] })}>
+              {[r.source, ...unused].map(s => <option key={s} value={s}>{s.toUpperCase()}</option>)}
+            </select>
+          )}</Field>
+          <Field label="Convert to">{id => (
+            <select id={id} value={r.encoder} onChange={e => replace(i, { ...r, encoder: e.target.value as Rule['encoder'], profile: e.target.value === 'aac' && r.profile === '24' ? rates[0]! : r.profile })}>
+              <option value="aac" disabled={rates.every(v => v === '24')}>AAC</option>
+              <option value="opus-mp4">Opus in MP4</option>
+            </select>
+          )}</Field>
+          <Field label="Target bitrate">{id => (
+            <select id={id} value={r.profile} onChange={e => replace(i, { ...r, profile: e.target.value as Rule['profile'] })}>
+              {rates.filter(v => r.encoder !== 'aac' || v !== '24').map(v => <option key={v} value={v}>{v} kbps</option>)}
+            </select>
+          )}</Field>
+          <button type="button" className="secondary" onClick={() => update({ rules: rules.filter((_, n) => n !== i) })}>Remove rule</button>
         </div>
       ))}
     </>
@@ -124,118 +100,67 @@ function Editor({ view, kind, select, report, reload, refreshStats }: EditorProp
   const dirty = JSON.stringify(draft) !== JSON.stringify(view.settings);
   const policy = draft[kind];
   const ceiling = Math.floor(view.ceiling_bytes / 1048576);
-  const change = (settings: View['settings']) => {
-    report('');
-    setDraft(settings);
-  };
+  const change = (settings: View['settings']) => { report(''); setDraft(settings); };
   const update = (props: Partial<Policy>) => change({ ...draft, [kind]: { ...policy, ...props } });
   const conflict = save.error instanceof ApiError && save.error.status === 409;
   return (
-    <form
-      aria-label="Transcoding and cache settings"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        if (!dirty || busy) return;
-        if (await save.run()) {
-          report('Settings saved.');
-          reload();
-          refreshStats();
-        }
-      }}
-    >
+    <form aria-label="Transcoding and cache settings" onSubmit={async e => {
+      e.preventDefault();
+      if (!dirty || busy) return;
+      if (await save.run()) {
+        report('Settings saved.');
+        reload();
+        refreshStats();
+      }
+    }}>
       <fieldset className="policy-fields" disabled={busy}>
         <div className="form-row">
-          <Limit label="Shared cache limit (MiB)" value={draft.shared_mib} max={ceiling} change={(shared_mib) => change({ ...draft, shared_mib })} />
+          <Limit label="Shared cache limit (MiB)" value={draft.shared_mib} max={ceiling} change={shared_mib => change({ ...draft, shared_mib })} />
           <p className="muted small">Server maximum {bytes(view.ceiling_bytes)}. Least recently used files are removed first.</p>
         </div>
         <div className="form-row" role="group" aria-label="Media type">
-          {kinds.map((k) => (
-            <button
-              type="button"
-              key={k}
-              aria-pressed={kind === k}
-              className={kind === k ? '' : 'secondary'}
-              onClick={(e) => {
-                if (e.currentTarget.form?.reportValidity()) select(k);
-              }}
-            >
-              {labels[k]} · {bytes(view.usage[k])}
-            </button>
-          ))}
+          {kinds.map(k => <button type="button" key={k} aria-pressed={kind === k} className={kind === k ? '' : 'secondary'}
+            onClick={e => { if (e.currentTarget.form?.reportValidity()) select(k); }}>{labels[k]} · {bytes(view.usage[k])}</button>)}
         </div>
         <div className="form-grid">
-          <Field label="Transcoding">
-            {(id) => (
-              <select id={id} value={policy.mode} onChange={(e) => update({ mode: e.target.value as Policy['mode'] })}>
-                <option value="on_demand">On demand</option>
-                <option value="cached">Wait for cached file</option>
-                <option value="original">Original only</option>
-              </select>
-            )}
-          </Field>
-          <Limit label="Cache limit (MiB)" value={policy.max_mib} max={ceiling} change={(max_mib) => update({ max_mib })} />
-          <Limit label="Expire after idle days" value={policy.idle_days} max={3650} change={(idle_days) => update({ idle_days })} />
-          <Limit label="Max source file (MiB)" value={policy.source_mib} max={1048576} change={(source_mib) => update({ source_mib })} />
-          <Limit label="Max cached file (MiB)" value={policy.file_mib} max={ceiling} change={(file_mib) => update({ file_mib })} />
+          <Field label="Transcoding">{id => (
+            <select id={id} value={policy.mode} onChange={e => update({ mode: e.target.value as Policy['mode'] })}>
+              <option value="on_demand">On demand</option>
+              <option value="cached">Wait for cached file</option>
+              <option value="original">Original only</option>
+            </select>
+          )}</Field>
+          <Limit label="Cache limit (MiB)" value={policy.max_mib} max={ceiling} change={max_mib => update({ max_mib })} />
+          <Limit label="Expire after idle days" value={policy.idle_days} max={3650} change={idle_days => update({ idle_days })} />
+          <Limit label="Max source file (MiB)" value={policy.source_mib} max={1048576} change={source_mib => update({ source_mib })} />
+          <Limit label="Max cached file (MiB)" value={policy.file_mib} max={ceiling} change={file_mib => update({ file_mib })} />
         </div>
         <p className="muted small">Use 0 for no extra limit or no expiry. Oversized sources play in original quality. Lower limits can evict cached files immediately.</p>
         {policy.mode !== 'original' && <Rules kind={kind} policy={policy} update={update} />}
         <div className="form-row">
-          <button type="submit" disabled={!dirty || conflict}>
-            Save settings
-          </button>
-          <button
-            type="button"
-            className="secondary"
-            disabled={!dirty}
-            onClick={() => {
-              change(view.settings);
-              save.clearError();
-            }}
-          >
-            Discard changes
-          </button>
+          <button type="submit" disabled={!dirty || conflict}>Save settings</button>
+          <button type="button" className="secondary" disabled={!dirty} onClick={() => { change(view.settings); save.clearError(); }}>Discard changes</button>
         </div>
         {view.usage.legacy > 0 && <p className="muted small">Older files without a media type use {bytes(view.usage.legacy)} of the shared cache.</p>}
         <div className="form-row">
-          <button type="button" className="secondary" onClick={() => ask(kind)}>
-            Clear cache for {labels[kind]}
-          </button>
-          <button type="button" className="secondary" onClick={() => ask('all')}>
-            Clear all caches
-          </button>
+          <button type="button" className="secondary" onClick={() => ask(kind)}>Clear cache for {labels[kind]}</button>
+          <button type="button" className="secondary" onClick={() => ask('all')}>Clear all caches</button>
         </div>
       </fieldset>
-      {conflict ? (
-        <p role="alert">
-          Another admin changed these settings.{' '}
-          <button type="button" onClick={reload}>
-            Reload saved settings
-          </button>
-        </p>
-      ) : (
-        <ErrorNote error={save.error} />
-      )}
+      {conflict ? <p role="alert">Another admin changed these settings. <button type="button" onClick={reload}>Reload saved settings</button></p> : <ErrorNote error={save.error} />}
       <ErrorNote error={clear.error} />
-      {asking && (
-        <Confirm
-          title={'Clear cache for ' + labels[asking] + '?'}
-          confirmLabel="Clear cache"
-          busy={clear.busy}
-          onCancel={() => ask(undefined)}
-          onConfirm={async () => {
-            const result = await clear.run(asking);
-            ask(undefined);
-            if (result) {
-              report('Cache entries removed: ' + result.removed);
-              reload();
-              refreshStats();
-            }
-          }}
-        >
-          <p>This server will remove idle converted files. Originals, active streams and files pinned for downloads are kept.</p>
-        </Confirm>
-      )}
+      {asking && <Confirm title={'Clear cache for ' + labels[asking] + '?'} confirmLabel="Clear cache" busy={clear.busy}
+        onCancel={() => ask(undefined)} onConfirm={async () => {
+          const result = await clear.run(asking);
+          ask(undefined);
+          if (result) {
+            report('Cache entries removed: ' + result.removed);
+            reload();
+            refreshStats();
+          }
+        }}>
+        <p>This server will remove idle converted files. Originals, active streams and files pinned for downloads are kept.</p>
+      </Confirm>}
     </form>
   );
 }

@@ -86,8 +86,11 @@ export function usePaged<R extends CursorPage, T>(fetchPage: (cursor: string | u
   });
   // Answers to an older request (before a reload or a deps change) are dropped.
   const generation = useRef(0);
+  // Set at once, so a second call in the same tick reads no page twice.
+  const fetchingMore = useRef(false);
   useEffect(() => {
     const g = ++generation.current;
+    fetchingMore.current = false;
     fns.current.fetchPage(undefined).then(
       (r) => g === generation.current && setState({ key, tick, first: r, items: fns.current.items(r), next: r.next_cursor || undefined, more: false }),
       (e: unknown) => g === generation.current && setState((p) => ({ ...(p?.key === key ? p : {}), key, tick, error: asError(e), more: false })),
@@ -98,18 +101,27 @@ export function usePaged<R extends CursorPage, T>(fetchPage: (cursor: string | u
   const next = settled ? state.next : undefined;
   const busy = settled && state.more;
   const loadMore = useCallback(() => {
-    if (!next || busy) return;
+    if (!next || busy || fetchingMore.current) return;
+    fetchingMore.current = true;
     const g = generation.current;
+    const done = (update: (p: PagedState<T, R>) => PagedState<T, R>) => {
+      if (g !== generation.current) return;
+      fetchingMore.current = false;
+      setState((p) => p && update(p));
+    };
     setState((p) => p && { ...p, more: true, error: undefined });
     fns.current.fetchPage(next).then(
-      (r) => g === generation.current && setState((p) => p && { ...p, items: [...(p.items ?? []), ...fns.current.items(r)], next: r.next_cursor || undefined, more: false }),
-      (e: unknown) => g === generation.current && setState((p) => p && { ...p, error: asError(e), more: false }),
+      (r) => done((p) => ({ ...p, items: [...(p.items ?? []), ...fns.current.items(r)], next: r.next_cursor || undefined, more: false })),
+      (e: unknown) => done((p) => ({ ...p, error: asError(e), more: false })),
     );
   }, [next, busy]);
   const error = settled ? state.error : undefined;
+  // Rows of another scope (an earlier search, filter or parent) are never
+  // shown; a reload of the same scope keeps its rows until the answer.
+  const sameScope = state?.key === key;
   return {
-    items: state?.items,
-    first: state?.first,
+    items: sameScope ? state.items : undefined,
+    first: sameScope ? state.first : undefined,
     error,
     loading: !settled,
     loadingMore: busy,

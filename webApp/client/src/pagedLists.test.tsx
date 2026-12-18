@@ -150,3 +150,52 @@ describe('axe on a list with more to load and on a failed next page', () => {
     expect(await violations()).toEqual([]);
   });
 });
+
+type Scoped = { items: string[]; next_cursor: string | null };
+
+describe('lists that change scope or load fast', () => {
+  it('a list that changes scope shows nothing of the old scope while the new one loads', async () => {
+    let release: (p: Scoped) => void = () => {};
+    const fetchPage = vi.fn(() => (fetchPage.mock.calls.length === 1 ? Promise.resolve<Scoped>({ items: ['old'], next_cursor: 'o2' }) : new Promise<Scoped>((r) => (release = r))));
+    const { result, rerender } = renderHook(({ scope }) => usePaged(fetchPage, (p) => p.items, [scope]), { initialProps: { scope: 'a' } });
+    await waitFor(() => expect(result.current.items).toEqual(['old']));
+    rerender({ scope: 'b' });
+    expect(result.current.loading).toBe(true);
+    expect(result.current.items).toBeUndefined();
+    await act(async () => release({ items: ['new'], next_cursor: null }));
+  });
+
+  it('two loadMore calls in one tick read the page once', async () => {
+    const fetchPage = vi.fn(async (c?: string): Promise<Scoped> => (c === 'b' ? { items: ['3'], next_cursor: null } : { items: ['1'], next_cursor: 'b' }));
+    const { result } = renderHook(() => usePaged(fetchPage, (p) => p.items));
+    await waitFor(() => expect(result.current.items).toEqual(['1']));
+    await act(async () => {
+      result.current.loadMore();
+      result.current.loadMore();
+    });
+    expect(fetchPage.mock.calls.filter((c) => c[0] === 'b')).toHaveLength(1);
+    expect(result.current.items).toEqual(['1', '3']);
+  });
+
+  it('the audit log does not label the old search’s rows with the new search while it loads', async () => {
+    configureSession('admin');
+    signedIn();
+    let release: () => void = () => {};
+    const e = (n: number) => ({ id: `${n}`.padStart(32, '0'), actor: `actor${n}`, operation: 'x.y', target: 't', created_at: '2026-12-01T10:00:00Z' });
+    mockApi({ 'GET /v1/admin/audit': (c) => (c.query.get('q') ? { body: { entries: [e(9)], next_cursor: '' } } : { body: { entries: [e(1), e(2)], next_cursor: '' } }) });
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (req: Request) => {
+      if (new URL(req.url).searchParams.get('q')) await new Promise<void>((r) => (release = r));
+      return real(req);
+    }) as typeof fetch;
+    window.history.replaceState(null, '', '/admin/audit');
+    render(<Console />);
+    await screen.findByText('actor1');
+    await userEvent.type(screen.getByLabelText('Search actor, operation or target'), 'zed');
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+    // The loading state is announced (the audit page has its own count status too).
+    await waitFor(() => expect(screen.getAllByRole('status').some((e) => e.textContent?.startsWith('Loading'))).toBe(true));
+    expect(screen.queryByText('actor1')).toBeNull();
+    release();
+  });
+});
