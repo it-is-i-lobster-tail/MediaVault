@@ -221,7 +221,8 @@ func TestSyncLeavesNoGoroutines(t *testing.T) {
 	n.reportEvery = 5 * time.Millisecond
 	stop1, _ := run(t, n.syncPolicy)
 	stop2, _ := run(t, n.sendReports)
-	waitFor(t, 5*time.Second, "200 polls", func() bool { return polls.Load() >= 200 })
+	// Polls are at least a second apart (pollGap); reports are not.
+	waitFor(t, 5*time.Second, "3 polls", func() bool { return polls.Load() >= 3 })
 	stop1()
 	stop2()
 	n.close()

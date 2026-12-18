@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math/rand/v2"
 	"net/http"
 	"strconv"
 	"time"
@@ -24,6 +25,9 @@ const (
 	// pollWait is the long poll's wait: below the link transport's 30 s
 	// response header timeout.
 	pollWait = 25 * time.Second
+	// pollGap is the least time from one poll's start to the next's
+	// (plus up to a quarter of it as jitter).
+	pollGap = time.Second
 	// firstBackoff doubles after each failure up to maxBackoff.
 	firstBackoff = time.Second
 	maxBackoff   = 5 * time.Minute
@@ -103,6 +107,7 @@ func (n *node) apply(ctx context.Context, p edge.Policy) {
 func (n *node) syncPolicy(ctx context.Context) {
 	backoff := time.Duration(0)
 	for ctx.Err() == nil {
+		began := time.Now()
 		err := n.pollPolicy(ctx)
 		switch {
 		case errors.Is(err, errRevoked):
@@ -116,6 +121,12 @@ func (n *node) syncPolicy(ctx context.Context) {
 			}
 		default:
 			backoff = 0
+			// A poll the core answered at once (a 304 at its shutdown, a
+			// proxy, a 200 whose tag did not stick) waits out the rest
+			// of the gap, so the loop is bounded whatever the answers.
+			if !sleep(ctx, pollGap-time.Since(began)+rand.N(pollGap/4)) {
+				return
+			}
 		}
 	}
 }
@@ -150,7 +161,7 @@ func (n *node) pollPolicy(ctx context.Context) error {
 		n.fail("policy_unavailable")
 		return fmt.Errorf("edgenode: policy: the core answered %d", status)
 	}
-	if t, err := strconv.ParseInt(header.Get("X-MediaVault-Core-Time"), 10, 64); err == nil {
+	if t, err := strconv.ParseInt(header.Get("MediaVault-Core-Time"), 10, 64); err == nil {
 		n.pmu.Lock()
 		n.sy.offset, n.sy.hasOffset = received-t, true
 		n.pmu.Unlock()

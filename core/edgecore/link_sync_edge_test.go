@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -259,9 +260,10 @@ func TestPollsNeverMissAChange(t *testing.T) {
 	}
 }
 
-// TestManyWaitingPollsLeaveNothing: 150 waiting polls from one edge all
-// end with a wake-up, and with clients that give up; afterwards the
-// goroutines are back where they began.
+// TestManyWaitingPollsLeaveNothing: of 150 polls from one edge at most
+// maxWaitingPolls wait (and end with the wake-up), the rest are 429, with
+// clients that give up besides; afterwards the goroutines are back where
+// they began.
 func TestManyWaitingPollsLeaveNothing(t *testing.T) {
 	e := newLinkEnv(t)
 	ed, code := e.createEdge()
@@ -301,10 +303,18 @@ func TestManyWaitingPollsLeaveNothing(t *testing.T) {
 	}
 	wg.Wait()
 	close(statuses)
+	woken := 0
 	for s := range statuses {
-		if s != 200 {
-			t.Fatalf("a woken poll answered %d", s)
+		switch s {
+		case 200:
+			woken++
+		case 429: // over maxWaitingPolls
+		default:
+			t.Fatalf("a poll answered %d", s)
 		}
+	}
+	if woken > maxWaitingPolls {
+		t.Fatalf("%d polls waited, the cap is %d", woken, maxWaitingPolls)
 	}
 	if took := time.Since(start); took > 5*time.Second {
 		t.Errorf("150 polls took %v to end", took)
@@ -322,18 +332,23 @@ func TestManyWaitingPollsLeaveNothing(t *testing.T) {
 	}
 }
 
-// TestEndWaitsReleasesEveryPoll: at shutdown all waiting polls answer at
-// once, whatever their number.
+// TestEndWaitsReleasesEveryPoll: at shutdown every waiting poll (as many
+// as the cap lets wait) answers at once.
 func TestEndWaitsReleasesEveryPoll(t *testing.T) {
 	e := newLinkEnv(t)
 	r := e.enrol(e.addEdge(edgeA))
 	const n = 100
 	var wg sync.WaitGroup
+	var released atomic.Int32
 	for i := 0; i < n; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if a := e.poll(r.Credential, `"0.7"`, 30000); a.status != 304 {
+			switch a := e.poll(r.Credential, `"0.7"`, 30000); a.status {
+			case 304:
+				released.Add(1)
+			case 429: // over maxWaitingPolls
+			default:
 				t.Errorf("a poll ended with %d", a.status)
 			}
 		}()
@@ -344,5 +359,8 @@ func TestEndWaitsReleasesEveryPoll(t *testing.T) {
 	wg.Wait()
 	if took := time.Since(start); took > 3*time.Second {
 		t.Fatalf("%d polls took %v to end", n, took)
+	}
+	if got := released.Load(); got != maxWaitingPolls {
+		t.Fatalf("%d waiting polls released, want %d", got, maxWaitingPolls)
 	}
 }

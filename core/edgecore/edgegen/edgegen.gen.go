@@ -399,7 +399,7 @@ type EdgeReport struct {
 	AppliedRevision int64 `json:"applied_revision"`
 
 	// ClockOffsetMs The edge's clock minus the core's, in milliseconds, measured at
-	// the last policy answer (`X-MediaVault-Core-Time`); absent until
+	// the last policy answer (`MediaVault-Core-Time`); absent until
 	// the edge has had one. Positive: the edge is ahead.
 	ClockOffsetMs *int64 `json:"clock_offset_ms,omitempty"`
 
@@ -2431,14 +2431,14 @@ func (r FetchEdgeMissResponse) ContentType() string {
 
 // GetEdgePolicyResponse200Headers the declared response headers of an HTTP 200 response for GetEdgePolicy
 type GetEdgePolicyResponse200Headers struct {
-	ETag                *string
-	XMediaVaultCoreTime *int64
+	ETag               *string
+	MediaVaultCoreTime *int64
 }
 
 // GetEdgePolicyResponse304Headers the declared response headers of an HTTP 304 response for GetEdgePolicy
 type GetEdgePolicyResponse304Headers struct {
-	ETag                *string
-	XMediaVaultCoreTime *int64
+	ETag               *string
+	MediaVaultCoreTime *int64
 }
 
 type GetEdgePolicyResponse struct {
@@ -3426,12 +3426,12 @@ func ParseGetEdgePolicyResponse(rsp *http.Response) (*GetEdgePolicyResponse, err
 			}
 			headers.ETag = &value
 		}
-		if values := rsp.Header.Values("X-MediaVault-Core-Time"); len(values) > 0 {
+		if values := rsp.Header.Values("MediaVault-Core-Time"); len(values) > 0 {
 			var value int64
-			if err := runtime.BindStyledParameterWithOptions("simple", "X-MediaVault-Core-Time", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int64"}); err != nil {
+			if err := runtime.BindStyledParameterWithOptions("simple", "MediaVault-Core-Time", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int64"}); err != nil {
 				return nil, err
 			}
-			headers.XMediaVaultCoreTime = &value
+			headers.MediaVaultCoreTime = &value
 		}
 		response.Headers200 = &headers
 	case rsp.StatusCode == 304:
@@ -3443,12 +3443,12 @@ func ParseGetEdgePolicyResponse(rsp *http.Response) (*GetEdgePolicyResponse, err
 			}
 			headers.ETag = &value
 		}
-		if values := rsp.Header.Values("X-MediaVault-Core-Time"); len(values) > 0 {
+		if values := rsp.Header.Values("MediaVault-Core-Time"); len(values) > 0 {
 			var value int64
-			if err := runtime.BindStyledParameterWithOptions("simple", "X-MediaVault-Core-Time", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int64"}); err != nil {
+			if err := runtime.BindStyledParameterWithOptions("simple", "MediaVault-Core-Time", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int64"}); err != nil {
 				return nil, err
 			}
-			headers.XMediaVaultCoreTime = &value
+			headers.MediaVaultCoreTime = &value
 		}
 		response.Headers304 = &headers
 	}
@@ -4838,8 +4838,8 @@ type GetEdgePolicyResponseObject interface {
 }
 
 type GetEdgePolicy200ResponseHeaders struct {
-	ETag                *string
-	XMediaVaultCoreTime *int64
+	ETag               *string
+	MediaVaultCoreTime *int64
 }
 
 type GetEdgePolicy200JSONResponse struct {
@@ -4863,13 +4863,13 @@ func (response GetEdgePolicy200JSONResponse) VisitGetEdgePolicyResponse(w http.R
 			w.Header().Set("ETag", v)
 		}
 	}
-	if response.Headers.XMediaVaultCoreTime != nil {
+	if response.Headers.MediaVaultCoreTime != nil {
 		{
-			v, err := runtime.StyleParamWithOptions("simple", false, "X-MediaVault-Core-Time", *response.Headers.XMediaVaultCoreTime, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int64"})
+			v, err := runtime.StyleParamWithOptions("simple", false, "MediaVault-Core-Time", *response.Headers.MediaVaultCoreTime, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int64"})
 			if err != nil {
-				return fmt.Errorf("error styling response header X-MediaVault-Core-Time: %w", err)
+				return fmt.Errorf("error styling response header MediaVault-Core-Time: %w", err)
 			}
-			w.Header().Set("X-MediaVault-Core-Time", v)
+			w.Header().Set("MediaVault-Core-Time", v)
 		}
 	}
 	w.WriteHeader(200)
@@ -4878,8 +4878,8 @@ func (response GetEdgePolicy200JSONResponse) VisitGetEdgePolicyResponse(w http.R
 }
 
 type GetEdgePolicy304ResponseHeaders struct {
-	ETag                *string
-	XMediaVaultCoreTime *int64
+	ETag               *string
+	MediaVaultCoreTime *int64
 }
 
 type GetEdgePolicy304Response struct {
@@ -4896,13 +4896,13 @@ func (response GetEdgePolicy304Response) VisitGetEdgePolicyResponse(w http.Respo
 			w.Header().Set("ETag", v)
 		}
 	}
-	if response.Headers.XMediaVaultCoreTime != nil {
+	if response.Headers.MediaVaultCoreTime != nil {
 		{
-			v, err := runtime.StyleParamWithOptions("simple", false, "X-MediaVault-Core-Time", *response.Headers.XMediaVaultCoreTime, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int64"})
+			v, err := runtime.StyleParamWithOptions("simple", false, "MediaVault-Core-Time", *response.Headers.MediaVaultCoreTime, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int64"})
 			if err != nil {
-				return fmt.Errorf("error styling response header X-MediaVault-Core-Time: %w", err)
+				return fmt.Errorf("error styling response header MediaVault-Core-Time: %w", err)
 			}
-			w.Header().Set("X-MediaVault-Core-Time", v)
+			w.Header().Set("MediaVault-Core-Time", v)
 		}
 	}
 	w.WriteHeader(304)

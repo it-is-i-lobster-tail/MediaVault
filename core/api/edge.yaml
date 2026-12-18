@@ -166,7 +166,7 @@ paths:
               description: '`"<policy revision>.<access revision>"`.'
               schema:
                 type: string
-            X-MediaVault-Core-Time:
+            MediaVault-Core-Time:
               description: The core's clock when it answered (after any `wait_ms`), unix milliseconds.
               schema:
                 type: integer
@@ -182,7 +182,7 @@ paths:
               description: '`"<policy revision>.<access revision>"`.'
               schema:
                 type: string
-            X-MediaVault-Core-Time:
+            MediaVault-Core-Time:
               description: The core's clock when it answered (after any `wait_ms`), unix milliseconds.
               schema:
                 type: integer
@@ -791,7 +791,7 @@ components:
           format: int64
           description: |
             The edge's clock minus the core's, in milliseconds, measured at
-            the last policy answer (`X-MediaVault-Core-Time`); absent until
+            the last policy answer (`MediaVault-Core-Time`); absent until
             the edge has had one. Positive: the edge is ahead.
         version:
           type: string

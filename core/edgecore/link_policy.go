@@ -29,6 +29,33 @@ const policyRecheck = time.Second
 // so the host sets no deadline of its own.
 const policyWrite = 10 * time.Second
 
+// maxWaitingPolls caps the policy polls one edge may have waiting at
+// once. Its sync has one; a few more cover a connection the edge gave up
+// on that the core has not noticed yet. Beyond it a poll that would wait
+// is refused (429) rather than ending another: the edge's live poll is
+// never the one cut short.
+const maxWaitingPolls = 4
+
+var errTooManyPolls = &httpapi.Error{Status: http.StatusTooManyRequests, Code: httpapi.CodeRateLimited, RetryAfter: 5 * time.Second, Detail: "too many waiting policy polls for this edge"}
+
+// holdPoll takes a waiting slot of the edge; the returned func gives it
+// back.
+func (s *Service) holdPoll(edgeID string) (release func(), ok bool) {
+	s.pollMu.Lock()
+	defer s.pollMu.Unlock()
+	if s.polling[edgeID] >= maxWaitingPolls {
+		return nil, false
+	}
+	s.polling[edgeID]++
+	return func() {
+		s.pollMu.Lock()
+		defer s.pollMu.Unlock()
+		if s.polling[edgeID]--; s.polling[edgeID] == 0 {
+			delete(s.polling, edgeID)
+		}
+	}, true
+}
+
 // wakeup wakes every waiting policy poll at once: each waiter takes the
 // current channel before it reads, and a change closes it.
 type wakeup struct {
@@ -91,6 +118,7 @@ func (l link) GetEdgePolicy(ctx context.Context, r edgegen.GetEdgePolicyRequestO
 		wait = time.Duration(*r.Params.WaitMs) * time.Millisecond
 	}
 	deadline := time.Now().Add(wait)
+	held := false
 	for {
 		woken := s.waiters.wait() // before the reads: a change after them still wakes this wait
 		e, err := s.q.GetEdge(ctx, c.id)
@@ -117,14 +145,22 @@ func (l link) GetEdgePolicy(ctx context.Context, r edgegen.GetEdgePolicyRequestO
 			now := s.now().UnixMilli()
 			return policyAnswer{edgegen.GetEdgePolicy200JSONResponse{
 				Body:    edgegen.EdgePolicyState{Policy: p, AccessRevision: rev, CoreTime: now},
-				Headers: edgegen.GetEdgePolicy200ResponseHeaders{ETag: &tag, XMediaVaultCoreTime: &now},
+				Headers: edgegen.GetEdgePolicy200ResponseHeaders{ETag: &tag, MediaVaultCoreTime: &now},
 			}}, nil
 		}
 		if left <= 0 {
 			now := s.now().UnixMilli()
 			return policyAnswer{edgegen.GetEdgePolicy304Response{
-				Headers: edgegen.GetEdgePolicy304ResponseHeaders{ETag: &tag, XMediaVaultCoreTime: &now},
+				Headers: edgegen.GetEdgePolicy304ResponseHeaders{ETag: &tag, MediaVaultCoreTime: &now},
 			}}, nil
+		}
+		if !held {
+			release, ok := s.holdPoll(c.id)
+			if !ok {
+				return nil, errTooManyPolls
+			}
+			defer release()
+			held = true
 		}
 		t := time.NewTimer(min(left, policyRecheck))
 		select {
