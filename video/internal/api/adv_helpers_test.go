@@ -195,7 +195,8 @@ func (pc *problemChecker) check(label string, status int, hdr http.Header, body 
 	case p.RequestID == "" || p.RequestID != hdr.Get("X-Request-Id"):
 		pc.t.Errorf("%s: request_id %q vs X-Request-Id %q", label, p.RequestID, hdr.Get("X-Request-Id"))
 	}
-	if status >= 500 && status != http.StatusServiceUnavailable {
+	// 501 not_implemented is an operation specified ahead of its handler.
+	if status >= 500 && status != http.StatusServiceUnavailable && (status != http.StatusNotImplemented || p.Code != "not_implemented") {
 		pc.t.Errorf("%s: server error %d %s", label, status, body)
 	}
 	if m := leakRE.FindString(string(body)); m != "" {

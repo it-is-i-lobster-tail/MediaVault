@@ -60,10 +60,7 @@ func (s *Server) VerifyEmailSignIn(ctx context.Context, req coregen.VerifyEmailS
 	if err != nil {
 		return nil, err
 	}
-	out, err := s.tokenSet(ctx, ts)
-	if err != nil {
-		return nil, err
-	}
+	out := s.tokenSet(ts)
 	return coregen.VerifyEmailSignIn200JSONResponse(out), nil
 }
 
@@ -108,10 +105,7 @@ func (s *Server) FinishPasskeySignIn(ctx context.Context, req coregen.FinishPass
 	if err != nil {
 		return nil, err
 	}
-	out, err := s.tokenSet(ctx, ts)
-	if err != nil {
-		return nil, err
-	}
+	out := s.tokenSet(ts)
 	return coregen.FinishPasskeySignIn200JSONResponse(out), nil
 }
 
@@ -281,10 +275,7 @@ func (s *Server) PollPairing(ctx context.Context, req coregen.PollPairingRequest
 	}
 	out := coregen.PollPairing200JSONResponse{Status: coregen.PairingStatus(r.Status)}
 	if r.Status == auth.PairApproved {
-		ts, err := s.tokenSet(ctx, r.Tokens)
-		if err != nil {
-			return nil, err
-		}
+		ts := s.tokenSet(r.Tokens)
 		out.Tokens = &ts
 	}
 	return out, nil

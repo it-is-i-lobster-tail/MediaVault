@@ -29,8 +29,8 @@ type Limits struct {
 	Global *auth.Limiter
 	// AllCallers is every request, all callers together.
 	AllCallers *auth.Limiter
-	// AuthAll is the routes marked as auth routes (sign-in, refresh,
-	// setup claim), all callers together.
+	// AuthAll is the routes marked as auth routes (sign-in and setup
+	// claim), all callers together.
 	AuthAll *auth.Limiter
 }
 

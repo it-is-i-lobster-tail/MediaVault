@@ -56,6 +56,10 @@ func specOperations(t *testing.T, file string) map[string]operation {
 				cur.class = classAdmin
 			case trim == "requestBody:":
 				cur.body = true
+			case trim == "tags: [edge]":
+				// Served on the edge's objects name, not under the
+				// API's base: not a route `check access` can walk.
+				cur.id, cur = "", nil
 			}
 		case cur != nil && indent == 8 && trim == "- adminAuth: []":
 			cur.class = classAdmin

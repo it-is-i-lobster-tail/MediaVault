@@ -172,9 +172,12 @@ at most 30 a day, five tries each, 150 guesses a day per address against
 Passkeys need a public URL whose host is a name, not an IP address: an https
 `MEDIAVAULT_PUBLIC_URL` (or `http://localhost:PORT` for development); the
 relying party id is its host and the only accepted origin its origin.
+User verification is required at registration and at every sign-in (an
+assertion without it is refused); a passkey registered without user
+verification is refused at sign-in and has to be registered again.
 mediavaultctl stands in for the app with a software authenticator for tests
 (an ES256 key in `<profile>.passkey.json`, 0600, next to the profile; it
-verifies nobody), so give it `--server` set to the public URL:
+reports user verification but verifies nobody), so give it `--server` set to the public URL:
 
 ```sh
 mediavaultctl --server https://media.example.com login --email you@example.com
@@ -637,7 +640,7 @@ the file named by its `_FILE` variable.
 | `MEDIAVAULT_OIDC_CLIENT_SECRET_FILE` | none | File holding the client secret. Setting `MEDIAVAULT_OIDC_CLIENT_SECRET` itself is an error. |
 | `MEDIAVAULT_OIDC_SCOPES` | none | Scopes requested in addition to `openid profile email` (e.g. `groups`), comma or space separated. |
 | `MEDIAVAULT_OIDC_REDIRECTS` | `http://127.0.0.1/callback` | Comma-separated client redirect URIs allowed at `/core/v1/auth/oidc/start` (exact match; a loopback http URI matches any port). |
-| `MEDIAVAULT_OIDC_ADMIN_GROUP` | none | When set, an OIDC user's admin status is what their last OIDC sign-in's groups claim said. A group change or a user disabled at the issuer takes effect at their next OIDC sign-in; until then their passkeys and paired devices keep working. To cut access at once, disable the user in MediaVault (`admin user update ID --disabled`), which ends their sessions and refuses every sign-in method. |
+| `MEDIAVAULT_OIDC_ADMIN_GROUP` | none | When set, an OIDC user's admin status is what their last OIDC sign-in's groups claim said (never demoting the last admin). The group `name` also matches Keycloak's full path `/name`. Group names match exactly (no trimming). An ID token without the groups claim, or with it `null`, changes nothing, and the server warns (at most once an hour) to check `MEDIAVAULT_OIDC_GROUPS_CLAIM`: Keycloak adds the claim only with a group membership mapper set to add it to the ID token. A group change or a user disabled at the issuer takes effect at their next OIDC sign-in; until then their passkeys and paired devices keep working. To cut access at once, disable the user in MediaVault (`admin user update ID --disabled`), which ends their sessions and refuses every sign-in method. |
 | `MEDIAVAULT_OIDC_GROUPS_CLAIM` | `groups` | ID token claim holding the groups. |
 | `MEDIAVAULT_OIDC_AUTO_PROVISION` | `true` | Create a user (with no library access) on first sign-in. |
 | `MEDIAVAULT_URL_SIGNING_KEY_FILE` | none | File holding the key that signs media URLs (`/api/v1/play/...`, signed once when the play session is created and valid until its 24 hour cap). It is read as text and trimmed of surrounding whitespace, so it must be a text key such as base64 or hex of at least 32 random bytes (`openssl rand -base64 48 > key`), never raw binary; at least 32 bytes after trimming. Unset: a key is generated once and kept at `<data dir>/url-signing.key`; an existing file there that is empty, short or over 64 KiB stops start-up. Setting `MEDIAVAULT_URL_SIGNING_KEY` itself is an error. |

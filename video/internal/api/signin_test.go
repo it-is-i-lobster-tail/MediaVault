@@ -267,7 +267,7 @@ func TestPasskeyHTTP(t *testing.T) {
 	var st coregen.PasskeyRegistrationStartResponse
 	e.mustJSON(e.do("POST", "/core/v1/auth/passkeys/register/start", aTok.AccessToken, nil), 200, &st)
 	o := st.Options
-	if o.RpID != testRPID || o.ResidentKey != "required" || o.UserVerification != "preferred" || o.Attestation != "none" ||
+	if o.RpID != testRPID || o.ResidentKey != "required" || o.UserVerification != "required" || o.Attestation != "none" ||
 		len(o.Algorithms) == 0 || o.TimeoutMs != 300000 || o.UserID != passkeytest.B64([]byte(alice.ID)) || o.UserName != "alice@example.com" {
 		t.Fatalf("creation options %+v", o)
 	}

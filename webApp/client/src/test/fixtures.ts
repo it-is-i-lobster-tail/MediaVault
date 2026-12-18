@@ -9,7 +9,7 @@ const nowMs = now * 1000;
 export const adminUser: Core['User'] = { id: '11111111-1111-4111-8111-111111111111', display_name: 'Avery Admin', email: 'avery@example.test', is_admin: true, all_libraries: true, may_download: true, created_at: nowMs - 90 * day * 1000 };
 export const viewerUser: Core['User'] = { id: '22222222-2222-4222-8222-222222222222', display_name: 'Vic Viewer', is_admin: false, all_libraries: false, may_download: true, created_at: nowMs - 30 * day * 1000 };
 
-export const serverInfo: Core['ServerInfo'] = { name: 'MediaVault', version: '0.1.0', api_version: '1', sign_in: { oidc: true, email: true, passkey: true }, setup_required: false };
+export const serverInfo: Core['ServerInfo'] = { name: 'MediaVault', version: '0.1.0', api_version: '1', sign_in: { oidc: true, email: true, passkey: true }, setup_required: false, services: ['video', 'music', 'audiobooks', 'podcasts', 'web'], search: { video: { at: 'core' }, music: { at: 'core' }, audiobooks: { at: 'core' }, podcasts: { at: 'core' } } };
 
 export const device: Core['Device'] = { id: '33333333-3333-4333-8333-333333333333', name: 'Firefox on Linux', platform: 'other', app_version: 'web', created_at: nowMs - day * 1000, last_seen_at: nowMs, current: true, sign_in_method: 'oidc', signed_in: true };
 

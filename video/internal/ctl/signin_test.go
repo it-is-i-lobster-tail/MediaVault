@@ -105,7 +105,7 @@ func newSigninFake(t *testing.T) *signinFake {
 		writeJSON(w, 200, map[string]any{"ceremony_id": "c1", "options": map[string]any{
 			"challenge": ch, "rp_id": "127.0.0.1", "rp_name": "fake", "user_id": b64(userHandle),
 			"user_name": "ann", "user_display_name": "Ann", "algorithms": []int{-7}, "timeout_ms": 300000,
-			"exclude_credentials": exclude, "resident_key": "required", "user_verification": "preferred", "attestation": "none",
+			"exclude_credentials": exclude, "resident_key": "required", "user_verification": "required", "attestation": "none",
 		}})
 	}))
 	m.HandleFunc("POST /core/v1/auth/passkeys/register/finish", s.authed(func(w http.ResponseWriter, r *http.Request) {
@@ -149,7 +149,7 @@ func newSigninFake(t *testing.T) *signinFake {
 		ch := s.challenge
 		s.mu.Unlock()
 		writeJSON(w, 200, map[string]any{"ceremony_id": "c2", "options": map[string]any{
-			"challenge": ch, "rp_id": "127.0.0.1", "timeout_ms": 300000, "user_verification": "preferred"}})
+			"challenge": ch, "rp_id": "127.0.0.1", "timeout_ms": 300000, "user_verification": "required"}})
 	})
 	m.HandleFunc("POST /core/v1/auth/passkey/finish", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {

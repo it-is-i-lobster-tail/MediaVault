@@ -74,9 +74,12 @@ func New(cfg Config) (*Service, error) {
 		// Attestation is not checked: there is no list of acceptable
 		// authenticators to check it against.
 		AttestationPreference: protocol.PreferNoAttestation,
+		// A passkey is a whole sign-in here, not a second factor: presence
+		// alone (a security key without a PIN, or a stolen one) is not
+		// enough. Platform passkeys always verify the user.
 		AuthenticatorSelection: protocol.AuthenticatorSelection{
 			ResidentKey:      protocol.ResidentKeyRequirementRequired,
-			UserVerification: protocol.VerificationPreferred,
+			UserVerification: protocol.VerificationRequired,
 		},
 		Timeouts: webauthn.TimeoutsConfig{
 			Login:        webauthn.TimeoutConfig{Enforce: true, Timeout: CeremonyTTL, TimeoutUVD: CeremonyTTL},
@@ -134,7 +137,7 @@ type CreationOptions struct {
 	Timeout          time.Duration
 	Exclude          []Descriptor
 	ResidentKey      string // "required"
-	UserVerification string // "preferred"
+	UserVerification string // "required"
 	Attestation      string // "none"
 }
 
@@ -308,6 +311,12 @@ func (s *Service) FinishRegistration(u User, state []byte, r RegistrationRespons
 	if err != nil {
 		return Credential{}, fmt.Errorf("%w: %v", ErrFailed, describe(err))
 	}
+	// The library checks the UV flag only when the stored ceremony asked
+	// for it; this reads it from the response itself, whatever the ceremony
+	// state says.
+	if !parsed.Response.AttestationObject.AuthData.Flags.HasUserVerified() {
+		return Credential{}, fmt.Errorf("%w: user not verified", ErrFailed)
+	}
 	return fromWA(c), nil
 }
 
@@ -337,7 +346,10 @@ type LookupFunc func(credentialID, userHandle []byte) (User, error)
 
 // FinishLogin verifies a sign-in. lookup finds the credential's owner; the
 // returned Credential carries the updated counter and flags to store. A
-// counter that did not increase is ErrCounterRegressed.
+// counter that did not increase is ErrCounterRegressed. User verification
+// is required: an assertion without the UV flag fails, and so does every
+// sign-in with a passkey stored as registered without user verification;
+// such a passkey has to be registered again (nothing migrates it).
 func (s *Service) FinishLogin(state []byte, r AssertionResponse, lookup LookupFunc) (User, Credential, error) {
 	var sd webauthn.SessionData
 	if err := json.Unmarshal(state, &sd); err != nil {
@@ -387,10 +399,30 @@ func (s *Service) FinishLogin(state []byte, r AssertionResponse, lookup LookupFu
 	if err != nil {
 		return User{}, Credential{}, fmt.Errorf("%w: %v", ErrFailed, describe(err))
 	}
+	// Both this assertion's own UV flag, whatever the ceremony asked for,
+	// and the stored credential's: one registered without user
+	// verification never signs in.
+	if !parsed.Response.AuthenticatorData.Flags.HasUserVerified() {
+		return User{}, Credential{}, fmt.Errorf("%w: user not verified", ErrFailed)
+	}
+	if !storedVerified(found, c.ID) {
+		return User{}, Credential{}, fmt.Errorf("%w: passkey registered without user verification", ErrFailed)
+	}
 	if c.Authenticator.CloneWarning {
 		return found, fromWA(c), ErrCounterRegressed
 	}
 	return found, fromWA(c), nil
+}
+
+// storedVerified reports whether u's stored credential id was registered
+// with user verification.
+func storedVerified(u User, id []byte) bool {
+	for _, c := range u.Credentials {
+		if bytes.Equal(c.ID, id) {
+			return c.UserVerified
+		}
+	}
+	return false
 }
 
 // describe flattens the library's error (its details and developer info)

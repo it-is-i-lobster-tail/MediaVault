@@ -63,7 +63,7 @@ type Limits struct {
 	// household's TVs share an address.
 	PairPoll   *auth.Limiter // pollPairing
 	AllCallers *auth.Limiter // every request, all callers together
-	AuthAll    *auth.Limiter // sign-in, refresh and setup claim, all callers together
+	AuthAll    *auth.Limiter // sign-in and setup claim, all callers together
 }
 
 // DefaultLimits are generous for people and apps, tight for the setup code.

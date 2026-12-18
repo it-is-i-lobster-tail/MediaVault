@@ -16,12 +16,31 @@ func (s *Server) GetServerInfo(ctx context.Context, _ coregen.GetServerInfoReque
 	if err != nil {
 		return nil, err
 	}
+	// Until requests through the edge are told apart, every request is a
+	// direct one: every service the server runs, searched at the core.
+	services := append([]coregen.ServiceName{}, s.d.Services...)
+	var search coregen.ServerSearch
+	for _, sv := range services {
+		at := &coregen.ServiceSearch{At: coregen.EdgeSearchAtCore}
+		switch sv {
+		case coregen.ServiceNameVideo:
+			search.Video = at
+		case coregen.ServiceNameMusic:
+			search.Music = at
+		case coregen.ServiceNameAudiobooks:
+			search.Audiobooks = at
+		case coregen.ServiceNamePodcasts:
+			search.Podcasts = at
+		}
+	}
 	return coregen.GetServerInfo200JSONResponse{
 		Name: s.d.ServerName, Version: s.d.Version, APIVersion: s.apiVersion,
 		SignIn: coregen.SignInMethods{
 			OIDC: s.d.OIDCEnabled, Email: s.d.Auth.EmailEnabled(), Passkey: s.d.Auth.PasskeysEnabled(),
 		},
 		SetupRequired: setup,
+		Services:      services,
+		Search:        search,
 	}, nil
 }
 
@@ -79,10 +98,7 @@ func (s *Server) ExchangeOIDCCode(ctx context.Context, req coregen.ExchangeOIDCC
 	if err != nil {
 		return nil, err
 	}
-	out, err := s.tokenSet(ctx, ts)
-	if err != nil {
-		return nil, err
-	}
+	out := s.tokenSet(ts)
 	return coregen.ExchangeOIDCCode200JSONResponse(out), nil
 }
 
@@ -92,34 +108,19 @@ func (s *Server) RefreshTokens(ctx context.Context, req coregen.RefreshTokensReq
 	if err != nil {
 		return nil, err
 	}
-	out, err := s.tokenSet(ctx, ts)
-	if err != nil {
-		return nil, err
-	}
+	out := s.tokenSet(ts)
 	return coregen.RefreshTokens200JSONResponse(out), nil
 }
 
-func (s *Server) tokenSet(ctx context.Context, ts auth.TokenSet) (coregen.TokenSet, error) {
-	u, err := s.d.Auth.GetUser(ctx, ts.UserID)
-	if err != nil {
-		return coregen.TokenSet{}, err
-	}
-	devs, err := s.d.Auth.ListDevices(ctx, ts.UserID)
-	if err != nil {
-		return coregen.TokenSet{}, err
-	}
-	out := coregen.TokenSet{
+// tokenSet is the answer to a sign-in or refresh. Everything in it was
+// read in the transaction that issued the tokens: a read after the commit
+// could fail and lose a sign-in that already replaced the device's session.
+func (s *Server) tokenSet(ts auth.TokenSet) coregen.TokenSet {
+	return coregen.TokenSet{
 		AccessToken: ts.AccessToken, AccessExpiresAt: ts.AccessExpiresAt,
 		RefreshToken: ts.RefreshToken, RefreshExpiresAt: ts.RefreshExpiresAt,
-		ServerTime: s.now().UnixMilli(), User: toUser(u),
+		ServerTime: s.now().UnixMilli(), User: toUser(ts.User), Device: toDevice(ts.Device, ts.DeviceID),
 	}
-	for _, d := range devs {
-		if d.ID == ts.DeviceID {
-			out.Device = toDevice(d, ts.DeviceID)
-			return out, nil
-		}
-	}
-	return coregen.TokenSet{}, errors.New("api: new session's device not found")
 }
 
 // SignOut ends the caller's session.

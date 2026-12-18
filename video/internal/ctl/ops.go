@@ -54,6 +54,18 @@ var coreOperations = []operation{
 	{id: "listMyDevices", method: "GET", path: "/me/devices", class: classUser},
 	{id: "deleteMyDevice", method: "DELETE", path: "/me/devices/{device_id}", class: classUser},
 	{id: "claimSetup", method: "POST", path: "/setup/claim", class: classUser, body: true},
+	{id: "createSearchPass", method: "POST", path: "/search-passes", class: classUser, body: true},
+	{id: "listEdges", method: "GET", path: "/admin/edges", class: classAdmin},
+	{id: "createEdge", method: "POST", path: "/admin/edges", class: classAdmin, body: true},
+	{id: "getEdge", method: "GET", path: "/admin/edges/{edge_id}", class: classAdmin},
+	{id: "updateEdge", method: "PATCH", path: "/admin/edges/{edge_id}", class: classAdmin, body: true},
+	{id: "deleteEdge", method: "DELETE", path: "/admin/edges/{edge_id}", class: classAdmin},
+	{id: "createEdgeEnrolmentCode", method: "POST", path: "/admin/edges/{edge_id}/enrolment-code", class: classAdmin},
+	{id: "getEdgePolicyAdmin", method: "GET", path: "/admin/edges/{edge_id}/policy", class: classAdmin},
+	{id: "putEdgePolicy", method: "PUT", path: "/admin/edges/{edge_id}/policy", class: classAdmin, body: true},
+	{id: "purgeEdge", method: "POST", path: "/admin/edges/{edge_id}/purge", class: classAdmin},
+	{id: "rebuildEdgeSearch", method: "POST", path: "/admin/edges/{edge_id}/search/{service}/rebuild", class: classAdmin},
+	{id: "dropEdgeSearch", method: "DELETE", path: "/admin/edges/{edge_id}/search/{service}", class: classAdmin},
 }
 
 // operations are every route `check access` walks.
