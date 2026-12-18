@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -192,6 +193,7 @@ type onDisk struct {
 	TicketKey     string `json:"ticket_key"`
 	EdgeID        string `json:"edge_id"`
 	RotatingSince int64  `json:"rotating_since"`
+	Pending       string `json:"pending_credential"`
 }
 
 func readDisk(t *testing.T, d edgeDirs) onDisk {
@@ -260,28 +262,41 @@ func TestFirstStartEnrolsThenReuses(t *testing.T) {
 }
 
 // checkingTransport asserts, on every request the edge sends, that the
-// credential it presents is the one in edge.json. drop names how a
-// rotation request fails: "before" never reaches the core, "after"
-// reaches it and loses the answer.
+// credential it presents is saved in edge.json (current or pending), and
+// that no credential is presented again after a newer one was. drop names
+// requests that fail: "before" (a rotation that never reaches the core),
+// "after" (a rotation whose answer is lost after the core made it),
+// "promote" (the call that would use the pending credential).
 type checkingTransport struct {
-	t     *testing.T
-	d     edgeDirs
-	next  http.RoundTripper
-	drop  string
-	calls atomic.Int32
+	t    *testing.T
+	d    edgeDirs
+	next http.RoundTripper
+	drop string
+
+	mu        sync.Mutex
+	presented []string
 }
 
 func (c *checkingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	if a := r.Header.Get("Authorization"); a != "" {
-		c.calls.Add(1)
-		if a != "Bearer "+readDisk(c.t, c.d).Credential {
-			c.t.Error("a credential was presented that is not the one saved in edge.json")
+	if a, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
+		o := readDisk(c.t, c.d)
+		if a != o.Credential && a != o.Pending {
+			c.t.Error("a credential was presented that is not saved in edge.json")
 		}
+		c.mu.Lock()
+		if i := slices.Index(c.presented, a); i >= 0 && i != len(c.presented)-1 {
+			c.t.Error("an older credential was presented again")
+		}
+		if len(c.presented) == 0 || c.presented[len(c.presented)-1] != a {
+			c.presented = append(c.presented, a)
+		}
+		c.mu.Unlock()
 	}
-	switch c.drop {
-	case "before":
+	rotating := strings.HasSuffix(r.URL.Path, "/credential")
+	switch {
+	case c.drop == "before" && rotating, c.drop == "promote" && strings.HasSuffix(r.URL.Path, "/policy"):
 		return nil, errors.New("connection reset")
-	case "after":
+	case c.drop == "after" && rotating:
 		resp, err := c.next.RoundTrip(r)
 		if err == nil {
 			resp.Body.Close()
@@ -298,9 +313,27 @@ func watch(t *testing.T, n *node, d edgeDirs) *checkingTransport {
 	return ct
 }
 
+// rotateOK rotates and checks that a new credential is current on disk
+// with nothing pending.
+func rotateOK(t *testing.T, n *node, d edgeDirs) string {
+	t.Helper()
+	before := readDisk(t, d).Credential
+	if err := n.rotateIfDue(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := n.rotate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	o := readDisk(t, d)
+	if o.Credential == before || o.Pending != "" || o.RotatingSince != 0 {
+		t.Fatal("the rotation did not end with a new current credential and nothing pending")
+	}
+	return o.Credential
+}
+
 // TestRotationSavedBeforeUse: each new credential is in edge.json before
-// any request presents it, and the old one is never presented again (the
-// core would revoke the edge).
+// any request presents it, it is promoted with one call, and the old one
+// is never presented again.
 func TestRotationSavedBeforeUse(t *testing.T) {
 	core := newTestCore(t, tls.X25519MLKEM768)
 	d := newEdgeDirs(t, core.code(t))
@@ -312,19 +345,21 @@ func TestRotationSavedBeforeUse(t *testing.T) {
 			t.Fatal(err)
 		}
 		o := readDisk(t, d)
-		if seen[o.Credential] || o.RotatingSince != 0 {
-			t.Fatalf("rotation did not save a new credential and end the rotation: %+v", o.RotatingSince)
+		if seen[o.Credential] || o.Pending != "" || o.RotatingSince != 0 {
+			t.Fatal("rotation did not save a new current credential and end the rotation")
 		}
 		seen[o.Credential] = true
 	}
-	if ct.calls.Load() != 3 {
-		t.Fatalf("%d calls", ct.calls.Load())
+	// Per rotation: the rotate call with the current credential, one call
+	// with the new one.
+	if len(ct.presented) != 4 {
+		t.Fatalf("%d credentials presented in turn, want 4", len(ct.presented))
 	}
 }
 
 // TestRotationCutShortBeforeTheCore: a rotation that never reached the
-// core keeps the previous credential on disk with the rotation marked; a
-// restarted edge says so and completes the rotation with it.
+// core keeps the current credential with the rotation marked; a restarted
+// edge completes the rotation with it.
 func TestRotationCutShortBeforeTheCore(t *testing.T) {
 	core := newTestCore(t, tls.X25519MLKEM768)
 	d := newEdgeDirs(t, core.code(t))
@@ -336,7 +371,7 @@ func TestRotationCutShortBeforeTheCore(t *testing.T) {
 	}
 	o := readDisk(t, d)
 	if o.Credential != before.Credential || o.RotatingSince == 0 {
-		t.Fatal("the previous credential was not kept with the rotation marked")
+		t.Fatal("the current credential was not kept with the rotation marked")
 	}
 	n.close() // the crash
 
@@ -345,6 +380,7 @@ func TestRotationCutShortBeforeTheCore(t *testing.T) {
 	if !strings.Contains(logs.String(), "rotation was cut short") {
 		t.Fatal("the restart does not say a rotation was cut short")
 	}
+	watch(t, n2, d)
 	if err := n2.rotateIfDue(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -353,24 +389,81 @@ func TestRotationCutShortBeforeTheCore(t *testing.T) {
 	}
 }
 
-// TestRotationAnswerLost: the one case keeping the previous credential
-// cannot cover, by design of the core's reuse rule. The core rotated but
-// the answer never arrived, so the edge holds only a credential the core
-// now treats as stolen: its next call revokes the edge, and the edge
-// stops saying it must be enrolled again.
+// TestRotationAnswerLost: the core made a new credential but the answer
+// never arrived. The current one still works, so the restarted edge asks
+// again, and stays enrolled.
 func TestRotationAnswerLost(t *testing.T) {
 	core := newTestCore(t, tls.X25519MLKEM768)
 	d := newEdgeDirs(t, core.code(t))
 	n := mustStart(t, d.environ(core), &logBuffer{})
+	before := readDisk(t, d).Credential
 	watch(t, n, d).drop = "after"
 	if err := n.rotate(context.Background()); err == nil {
 		t.Fatal("a lost answer reported success")
 	}
+	if o := readDisk(t, d); o.Credential != before || o.Pending != "" {
+		t.Fatal("a lost answer changed the saved credentials")
+	}
 	n.close()
 	n2 := mustStart(t, d.environ(core), &logBuffer{})
-	if err := n2.rotate(context.Background()); !errors.Is(err, errRevoked) {
-		t.Fatalf("want the edge revoked, got %v", err)
+	watch(t, n2, d)
+	rotateOK(t, n2, d)
+}
+
+// TestRotationCrashBeforePromotion: the new credential was saved as
+// pending but no call used it. A restarted edge promotes it first; if the
+// core replaced it meanwhile, the edge falls back to the current one and
+// rotates again. Both stay enrolled.
+func TestRotationCrashBeforePromotion(t *testing.T) {
+	core := newTestCore(t, tls.X25519MLKEM768)
+	d := newEdgeDirs(t, core.code(t))
+	n := mustStart(t, d.environ(core), &logBuffer{})
+	before := readDisk(t, d).Credential
+	watch(t, n, d).drop = "promote"
+	if err := n.rotate(context.Background()); err == nil {
+		t.Fatal("a rotation without promotion reported success")
 	}
+	o := readDisk(t, d)
+	if o.Credential != before || o.Pending == "" {
+		t.Fatal("the new credential was not saved as pending beside the current one")
+	}
+	pending := o.Pending
+	n.close()
+
+	// Restart: the pending credential is promoted, with no new rotation.
+	n2 := mustStart(t, d.environ(core), &logBuffer{})
+	watch(t, n2, d)
+	if err := n2.rotateIfDue(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if o := readDisk(t, d); o.Credential != pending || o.Pending != "" || o.RotatingSince != 0 {
+		t.Fatal("the restarted edge did not promote the pending credential")
+	}
+	rotateOK(t, n2, d)
+
+	// Again, but the core replaces the pending one before the restart.
+	watch(t, n2, d).drop = "promote"
+	if err := n2.rotate(context.Background()); err == nil {
+		t.Fatal("a rotation without promotion reported success")
+	}
+	cur := readDisk(t, d).Credential
+	n2.close()
+	req, _ := http.NewRequest(http.MethodPost, core.ts.URL+"/edge/v1/credential", nil)
+	req.Header.Set("Authorization", "Bearer "+cur)
+	resp, err := core.ts.Client().Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("rotating behind the edge's back: %v %v", resp, err)
+	}
+	resp.Body.Close()
+	n3 := mustStart(t, d.environ(core), &logBuffer{})
+	watch(t, n3, d)
+	if err := n3.rotateIfDue(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if o := readDisk(t, d); o.Credential == cur || o.Pending != "" {
+		t.Fatal("the edge did not fall back to the current credential and rotate")
+	}
+	rotateOK(t, n3, d)
 }
 
 // TestLinkRefusesWeakOrWrongCore: a core that cannot agree the hybrid

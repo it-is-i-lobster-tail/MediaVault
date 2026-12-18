@@ -5,7 +5,6 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -148,43 +147,57 @@ var allowedImports = map[string]bool{
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore/edgegen": true,
 }
 
-// TestImports reads every non-test file's imports, then checks the
-// package's whole build with go list: standard library and the allowed
-// packages (and what they bring) only, and never core/auth, core/db,
-// core/access or a product.
+// TestImports reads the imports of every non-test file of this package
+// and, through them, of every package of this module it builds with:
+// standard library and the allowed packages (and what they bring) only,
+// never core/auth, core/db, core/access or a product. It reads sources,
+// not the go command, so it runs wherever the tests do.
 func TestImports(t *testing.T) {
-	files, _ := filepath.Glob("*.go")
+	const module = "github.com/it-is-i-lobster-tail/mediavault/"
 	fset := token.NewFileSet()
-	for _, f := range files {
-		if strings.HasSuffix(f, "_test.go") {
-			continue
-		}
-		af, err := parser.ParseFile(fset, f, nil, parser.ImportsOnly)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, im := range af.Imports {
-			p, _ := strconv.Unquote(im.Path.Value)
-			if first, _, _ := strings.Cut(p, "/"); strings.Contains(first, ".") && !allowedImports[p] {
-				t.Errorf("%s imports %s", f, p)
+	imports := func(dir string) []string {
+		files, _ := filepath.Glob(filepath.Join(dir, "*.go"))
+		var out []string
+		for _, f := range files {
+			if strings.HasSuffix(f, "_test.go") {
+				continue
+			}
+			af, err := parser.ParseFile(fset, f, nil, parser.ImportsOnly)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, im := range af.Imports {
+				p, _ := strconv.Unquote(im.Path.Value)
+				out = append(out, p)
 			}
 		}
+		if len(files) == 0 {
+			t.Fatalf("no Go files in %s", dir)
+		}
+		return out
 	}
-	goBin, err := exec.LookPath("go")
-	if err != nil {
-		t.Skip("no go command for the dependency check")
+	for _, p := range imports(".") {
+		if first, _, _ := strings.Cut(p, "/"); strings.Contains(first, ".") && !allowedImports[p] {
+			t.Errorf("edgenode imports %s", p)
+		}
 	}
-	out, err := exec.Command(goBin, "list", "-deps", ".").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, p := range strings.Fields(string(out)) {
-		rest, ok := strings.CutPrefix(p, "github.com/it-is-i-lobster-tail/mediavault/")
-		if !ok {
+	seen := map[string]bool{}
+	queue := []string{module + "core/edgenode"}
+	for len(queue) > 0 {
+		p := queue[0]
+		queue = queue[1:]
+		rest, ok := strings.CutPrefix(p, module)
+		if !ok || seen[p] {
 			continue
 		}
+		seen[p] = true
 		if !allowedImports[p] && rest != "core/edgenode" {
 			t.Errorf("the edge mode builds with %s", p)
+			continue
 		}
+		queue = append(queue, imports(filepath.Join("..", "..", filepath.FromSlash(rest)))...)
+	}
+	if len(seen) < 2 {
+		t.Fatal("the walk found no package of the module")
 	}
 }

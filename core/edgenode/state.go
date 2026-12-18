@@ -24,13 +24,17 @@ type state struct {
 	edgeID    string
 	coreURL   string
 	objectURL string
-	// credential is the one the core knows as current. During a rotation
-	// it stays the one in use until the new one is on disk.
+	// credential is the one the core knows as current. pending is a new
+	// one the core answered and has not seen used yet: it is on disk before
+	// any call presents it, and becomes current once a call with it is
+	// accepted.
 	credential vault.Key
+	pending    vault.Key
+	hasPending bool
 	ticketKey  vault.Key
 	// rotatedAt is when the credential was last replaced (or enrolled);
 	// rotatingSince is set, and saved, before a rotation is sent, so a
-	// restart knows one may have been cut short.
+	// restart finishes one that was cut short.
 	rotatedAt     int64
 	rotatingSince int64
 	// purgeSeq is the last hot-cache purge counter applied.
@@ -75,6 +79,7 @@ func (f *keyField) UnmarshalJSON(b []byte) error {
 type stateJSON struct {
 	stateHead
 	Credential keyField `json:"credential"`
+	Pending    keyField `json:"pending_credential"`
 	TicketKey  keyField `json:"ticket_key"`
 }
 
@@ -97,7 +102,7 @@ func loadState(root *os.Root) (state, error) {
 		return state{}, fmt.Errorf("edgenode: %s in %s is not a valid state file; remove it and enrol the edge again", stateFile, envDataDir)
 	}
 	return state{
-		edgeID: j.EdgeID, coreURL: j.CoreURL, objectURL: j.ObjectURL, credential: j.Credential.k, ticketKey: j.TicketKey.k,
+		edgeID: j.EdgeID, coreURL: j.CoreURL, objectURL: j.ObjectURL, credential: j.Credential.k, pending: j.Pending.k, hasPending: j.Pending.ok, ticketKey: j.TicketKey.k,
 		rotatedAt: j.RotatedAt, rotatingSince: j.RotatingSince, purgeSeq: j.PurgeSeq,
 	}, nil
 }
@@ -111,12 +116,18 @@ func saveState(root *os.Root, st state) (err error) {
 		return fmt.Errorf("edgenode: state: %w", err)
 	}
 	var b bytes.Buffer
-	b.Grow(len(head) + 128) // one allocation: no stale copy of a secret is left behind
+	b.Grow(len(head) + 192) // one allocation: no stale copy of a secret is left behind
 	defer func() { clear(b.Bytes()[:b.Cap()]) }()
 	b.Write(head[:len(head)-1])
 	b.WriteString(`,"credential":"`)
 	if err := st.credential.WriteBase64URL(&b); err != nil {
 		return fmt.Errorf("edgenode: state: %w", err)
+	}
+	if st.hasPending {
+		b.WriteString(`","pending_credential":"`)
+		if err := st.pending.WriteBase64URL(&b); err != nil {
+			return fmt.Errorf("edgenode: state: %w", err)
+		}
 	}
 	b.WriteString(`","ticket_key":"`)
 	if err := st.ticketKey.WriteBase64URL(&b); err != nil {

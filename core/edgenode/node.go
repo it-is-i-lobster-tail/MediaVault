@@ -18,6 +18,7 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore/edgegen"
 	"github.com/it-is-i-lobster-tail/mediavault/core/objectstore"
+	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 )
 
 // rotateEvery is how old a credential may get; checkEvery is how often
@@ -204,9 +205,8 @@ func (n *node) loadOrEnrol(ctx context.Context, version string) error {
 		if n.s.CodeFile != "" {
 			n.log.Info("the edge is enrolled: the enrolment code is not used", "edge_id", st.edgeID)
 		}
-		if st.rotatingSince != 0 {
-			n.log.Warn("a credential rotation was cut short; if the core completed it, the core revokes this edge at its next call and it must be enrolled again",
-				"edge_id", st.edgeID, "rotating_since", st.rotatingSince)
+		if st.rotatingSince != 0 || st.hasPending {
+			n.log.Info("a credential rotation was cut short; finishing it", "edge_id", st.edgeID)
 		}
 		return nil
 	case !errors.Is(err, errNoState):
@@ -232,20 +232,22 @@ func (n *node) loadOrEnrol(ctx context.Context, version string) error {
 	return nil
 }
 
-// bearer adds the current credential; the caller holds n.mu.
-func (n *node) bearer(_ context.Context, req *http.Request) error {
-	var b strings.Builder
-	b.WriteString("Bearer ")
-	if err := n.st.credential.WriteBase64URL(&b); err != nil {
-		return err
+// bearerOf adds credential k to a link request; the caller holds n.mu.
+func (n *node) bearerOf(k vault.Key) edgegen.RequestEditorFn {
+	return func(_ context.Context, req *http.Request) error {
+		var b strings.Builder
+		b.WriteString("Bearer ")
+		if err := k.WriteBase64URL(&b); err != nil {
+			return err
+		}
+		req.Header.Set("Authorization", b.String())
+		return nil
 	}
-	req.Header.Set("Authorization", b.String())
-	return nil
 }
 
 func (n *node) rotateIfDue(ctx context.Context) error {
 	n.mu.Lock()
-	due := n.st.rotatingSince != 0 || n.now().Sub(time.UnixMilli(n.st.rotatedAt)) >= rotateEvery
+	due := n.st.hasPending || n.st.rotatingSince != 0 || n.now().Sub(time.UnixMilli(n.st.rotatedAt)) >= rotateEvery
 	n.mu.Unlock()
 	if !due {
 		return nil
@@ -253,24 +255,32 @@ func (n *node) rotateIfDue(ctx context.Context) error {
 	return n.rotate(ctx)
 }
 
-// rotate replaces the credential. The core makes the new one and from
-// then on revokes the edge if the old one comes back, so the new one is
-// on disk before anything presents it, and the old one stays in use (and
-// on disk, with the rotation marked) until then. The one case this cannot
-// cover is an answer lost after the core committed: the edge then holds
-// only the old credential and is revoked at its next call.
+// rotate replaces the credential in the core's two steps. The core
+// answers a new credential as pending and keeps the current one valid
+// until a call presents the pending one, so: mark the rotation on disk,
+// ask with the current credential, save the answer as pending before
+// anything presents it, promote it with one call, then save it as
+// current. A lost answer or a crash before the pending one is saved
+// costs nothing: the next try asks again with the current credential. A
+// pending one left by a crash is tried first; refused (the core replaced
+// it), the edge falls back to the current one and asks again.
 func (n *node) rotate(ctx context.Context) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	if n.st.hasPending {
+		done, err := n.promote(ctx)
+		if done || err != nil {
+			return err
+		}
+	}
 	if n.st.rotatingSince == 0 {
 		next := n.st
 		next.rotatingSince = n.now().UnixMilli()
-		if err := saveState(n.root, next); err != nil {
+		if err := n.save(next); err != nil {
 			return err
 		}
-		n.st = next
 	}
-	resp, err := n.link.RotateEdgeCredential(ctx, n.bearer)
+	resp, err := n.link.RotateEdgeCredential(ctx, n.bearerOf(n.st.credential))
 	if err != nil {
 		return fmt.Errorf("edgenode: rotating the credential: %w", err)
 	}
@@ -290,14 +300,58 @@ func (n *node) rotate(ctx context.Context) error {
 		return errors.New("edgenode: the core's credential answer is not what the link expects")
 	}
 	next := n.st
-	next.credential, next.rotatedAt, next.rotatingSince = a.Credential.k, n.now().UnixMilli(), 0
+	next.pending, next.hasPending = a.Credential.k, true
+	if err := n.save(next); err != nil {
+		return err // the current credential still works: the next try asks again
+	}
+	done, err := n.promote(ctx)
+	if err == nil && !done {
+		err = errors.New("edgenode: the core refused the new credential; rotating again later")
+	}
+	return err
+}
+
+// promote presents the pending credential once and, when the core takes
+// it, saves it as current. done is false when the core refused it (it was
+// replaced by a later rotation); the pending one is then dropped. The
+// call is the policy read without waiting: the cheapest authenticated
+// link call, and the core promotes at its gate whatever the route
+// answers.
+func (n *node) promote(ctx context.Context) (done bool, err error) {
+	wait := int32(0)
+	resp, err := n.link.GetEdgePolicy(ctx, &edgegen.GetEdgePolicyParams{WaitMs: &wait}, n.bearerOf(n.st.pending))
+	if err != nil {
+		return false, fmt.Errorf("edgenode: using the new credential: %w", err)
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxAnswer))
+	resp.Body.Close()
+	next := n.st
+	switch resp.StatusCode {
+	case http.StatusUnauthorized:
+		next.pending, next.hasPending = vault.Key{}, false
+		return false, n.save(next)
+	case http.StatusTooManyRequests, http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		// Not an answer from the gate: keep the pending one and try again.
+		return false, fmt.Errorf("edgenode: using the new credential: the core answered %s", resp.Status)
+	}
+	next.credential, next.pending, next.hasPending = n.st.pending, vault.Key{}, false
+	next.rotatedAt, next.rotatingSince = n.now().UnixMilli(), 0
+	if err := n.save(next); err != nil {
+		// The pending one is on disk and now current at the core: a
+		// restart promotes it again, which the core accepts.
+		return false, err
+	}
+	n.log.Info("edge credential rotated", "edge_id", next.edgeID)
+	return true, nil
+}
+
+// save writes next and makes it the state in memory; the caller holds
+// n.mu.
+func (n *node) save(next state) error {
 	if err := saveState(n.root, next); err != nil {
-		// The new credential is not on disk and the old one is revoked:
-		// a restart could not sign in, so stop now and say why.
-		return fmt.Errorf("%w: %w", errRevoked, err)
+		return err
 	}
 	n.st = next
-	n.log.Info("edge credential rotated", "edge_id", next.edgeID)
 	return nil
 }
 
