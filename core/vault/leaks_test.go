@@ -49,8 +49,12 @@ type leaky struct{ b [32]byte }
 type leakyWords struct{ w [4]uint64 }
 
 // TestLeaksFindsRealLeaks proves the detector still sees key bytes printed
-// the ways fmt can print them. Pairs the detector does not see are skipped
-// here and listed in the report that came with this change.
+// the ways fmt can print them. It does not see two forms, and the table
+// below skips them rather than pretend:
+//   - %q of bytes: the whole run is quoted once, so a window in the middle
+//     has no opening quote for the %q needle to match;
+//   - uint64 words under %v, %+v, %d, %o and %q: a word prints as one
+//     number, so no byte boundary shows.
 func TestLeaksFindsRealLeaks(t *testing.T) {
 	key := testKey(0xa0)
 	k := key.raw()[:]
@@ -78,7 +82,7 @@ func TestLeaksFindsRealLeaks(t *testing.T) {
 			// %q quotes each run on its own, so an escape-printed window has
 			// no opening quote the detector's %q form could match.
 			required := vb != "%q" && (c.verbs == nil || c.verbs[vb])
-			if got := leaks(out, k); got != required && required {
+			if got := leaks(out, k); required && !got {
 				t.Errorf("real leak missed: %s %s: %.120q", c.name, vb, out)
 			} else if !got {
 				t.Logf("not detected: %s %s", c.name, vb)
