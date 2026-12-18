@@ -88,7 +88,9 @@ func TestInputFuzzPathAndQuery(t *testing.T) {
 		// The callback is the one browser-facing route: it answers a static
 		// HTML page (checked in the OIDC tests).
 		isHTML := strings.Contains(target, "/auth/oidc/callback") && strings.HasPrefix(r.header.Get("Content-Type"), "text/html")
-		if r.status >= 400 && !isHTML {
+		// A core stream's failures are one 404 with no body, by design.
+		uniform := strings.HasPrefix(target, "/core/v1/streams/") && r.status == 404 && len(r.body) == 0
+		if r.status >= 400 && !isHTML && !uniform {
 			pc.check(label, r.status, r.header, r.body)
 		}
 		if r.status >= 500 && !notBuilt(result{status: r.status, body: r.body}) {

@@ -1,26 +1,17 @@
 import { useState, type FormEvent } from 'react';
 import { api, core, unwrap, video, type Video } from '../api/client';
-import { Badge, Confirm, ErrorNote, Field, Loading, Name, Page, Section, Table } from '../components/ui';
+import { Badge, Confirm, ErrorNote, Field, LoadMore, Loading, Name, Page, ResourceTable, Section } from '../components/ui';
 import { dateTimeMs, relativeMs } from '../format';
-import { useAction, useLoad } from '../hooks';
+import { useAction, useLoad, usePaged } from '../hooks';
 import { Link, navigate } from '../router';
 
 type User = Video['AdminUser'];
 
-/** Every page of a cursor-paged list. */
-async function all<T>(page: (cursor?: string) => Promise<{ items: T[]; next_cursor?: string | null }>): Promise<T[]> {
-  const out: T[] = [];
-  let cursor: string | undefined;
-  do {
-    const p = await page(cursor);
-    out.push(...p.items);
-    cursor = p.next_cursor ?? undefined;
-  } while (cursor);
-  return out;
-}
+const userPage = async (cursor?: string) => unwrap(await video.GET('/admin/users', { params: { query: { cursor, limit: 200 } } }));
+const videoLibraryPage = async (cursor?: string) => unwrap(await video.GET('/admin/libraries', { params: { query: { cursor, limit: 200 } } }));
 
-export const loadUsers = () => all<User>(async (cursor) => unwrap(await video.GET('/admin/users', { params: { query: { cursor, limit: 200 } } })));
-export const loadVideoLibraries = () => all<Video['AdminLibrary']>(async (cursor) => unwrap(await video.GET('/admin/libraries', { params: { query: { cursor, limit: 200 } } })));
+/** The video libraries, a page at a time. */
+export const useVideoLibraries = () => usePaged(videoLibraryPage, (p) => p.items);
 
 function Flags({ u }: { u: User }) {
   return (
@@ -66,31 +57,27 @@ function CreateUser({ onDone }: { onDone: (u: User) => void }) {
 }
 
 export function Users() {
-  const users = useLoad(loadUsers);
+  const users = usePaged(userPage, (p) => p.items);
   return (
     <Page title="Users">
-      <ErrorNote error={users.error} onRetry={users.reload} />
-      {users.loading && !users.data && <Loading />}
-      {users.data && (
-        <Section title="Everyone who can sign in">
-          <Table caption="Users" head={['Name', 'Email', 'Video libraries', 'Created', '']}>
-            {users.data.map((u) => (
-              <tr key={u.id}>
-                <td>
-                  <Link to={`/admin/users/${encodeURIComponent(u.id)}`}>
-                    <Name>{u.display_name}</Name>
-                  </Link>{' '}
-                  <Flags u={u} />
-                </td>
-                <td>{u.email ?? '—'}</td>
-                <td>{u.all_libraries ? 'all' : u.library_ids.length}</td>
-                <td title={dateTimeMs(u.created_at)}>{relativeMs(u.created_at)}</td>
-                <td />
-              </tr>
-            ))}
-          </Table>
-        </Section>
-      )}
+      <Section title="Everyone who can sign in">
+        <ResourceTable list={users} caption="Users" head={['Name', 'Email', 'Video libraries', 'Created', '']}>
+          {(u) => (
+            <tr key={u.id}>
+              <td>
+                <Link to={`/admin/users/${encodeURIComponent(u.id)}`}>
+                  <Name>{u.display_name}</Name>
+                </Link>{' '}
+                <Flags u={u} />
+              </td>
+              <td>{u.email ?? '—'}</td>
+              <td>{u.all_libraries ? 'all' : u.library_ids.length}</td>
+              <td title={dateTimeMs(u.created_at)}>{relativeMs(u.created_at)}</td>
+              <td />
+            </tr>
+          )}
+        </ResourceTable>
+      </Section>
       <CreateUser onDone={(u) => navigate(`/admin/users/${encodeURIComponent(u.id)}`)} />
     </Page>
   );
@@ -141,7 +128,7 @@ function Details({ u, self, onChange }: { u: User; self: boolean; onChange: () =
 }
 
 function VideoAccess({ u, onChange }: { u: User; onChange: () => void }) {
-  const libs = useLoad(loadVideoLibraries);
+  const libs = useVideoLibraries();
   const [allLibs, setAllLibs] = useState(u.all_libraries);
   const [ids, setIds] = useState(() => new Set(u.library_ids));
   const save = useAction(async () => {
@@ -155,7 +142,7 @@ function VideoAccess({ u, onChange }: { u: User; onChange: () => void }) {
         <input type="checkbox" checked={allLibs} onChange={(e) => setAllLibs(e.target.checked)} /> All libraries, including ones added later
       </label>
       {!allLibs &&
-        libs.data?.map((l) => (
+        libs.items?.map((l) => (
           <label className="check" key={l.id}>
             <input
               type="checkbox"
@@ -170,7 +157,8 @@ function VideoAccess({ u, onChange }: { u: User; onChange: () => void }) {
             <Name>{l.name}</Name> <span className="muted small">({l.kind})</span>
           </label>
         ))}
-      {!allLibs && libs.data?.length === 0 && <p className="muted">No video libraries yet.</p>}
+      {!allLibs && libs.items?.length === 0 && <p className="muted">No video libraries yet.</p>}
+      {!allLibs && <LoadMore list={libs} />}
       <ErrorNote error={save.error} />
       <button type="button" disabled={save.busy} onClick={() => void save.run()}>
         Save video access
@@ -223,7 +211,11 @@ function AudioAccess({ u }: { u: User }) {
 }
 
 function Devices({ u }: { u: User }) {
-  const devices = useLoad(() => all<Video['Device']>(async (cursor) => unwrap(await video.GET('/admin/users/{user_id}/devices', { params: { path: { user_id: u.id }, query: { cursor, limit: 200 } } }))), [u.id]);
+  const devices = usePaged(
+    async (cursor) => unwrap(await video.GET('/admin/users/{user_id}/devices', { params: { path: { user_id: u.id }, query: { cursor, limit: 200 } } })),
+    (p) => p.items,
+    [u.id],
+  );
   const [removing, setRemoving] = useState<Video['Device']>();
   const remove = useAction(async (d: Video['Device']) => {
     unwrap(await video.DELETE('/admin/devices/{device_id}', { params: { path: { device_id: d.id } } }));
@@ -232,9 +224,9 @@ function Devices({ u }: { u: User }) {
   });
   return (
     <Section title="Devices">
-      <ErrorNote error={devices.error ?? remove.error} onRetry={devices.reload} />
-      <Table caption="Devices" head={['Device', 'Signed in by', 'Last seen', 'Last address', '']} empty="No devices.">
-        {devices.data?.map((d) => (
+      <ErrorNote error={remove.error} />
+      <ResourceTable list={devices} caption="Devices" head={['Device', 'Signed in by', 'Last seen', 'Last address', '']} empty="No devices.">
+        {(d) => (
           <tr key={d.id}>
             <td>
               <Name>{d.name}</Name> <span className="muted small">{d.platform}</span> {d.current && <Badge tone="info">this browser</Badge>} {!d.signed_in && <Badge>signed out</Badge>}
@@ -250,8 +242,8 @@ function Devices({ u }: { u: User }) {
               )}
             </td>
           </tr>
-        ))}
-      </Table>
+        )}
+      </ResourceTable>
       {removing && (
         <Confirm title={`Remove ${removing.name}?`} confirmLabel="Remove device" busy={remove.busy} onConfirm={() => void remove.run(removing)} onCancel={() => setRemoving(undefined)}>
           <p>The device is signed out at once and has to sign in again.</p>

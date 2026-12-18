@@ -84,7 +84,7 @@ func replaceGoneGPU(c *cmdCtx, cl *apigen.ClientWithResponses, req apigen.PlaySe
 		return r, nil
 	}
 	was := string(*ps.Video.Encoder)
-	nr, err := cl.CreatePlaySessionWithResponse(c.ctx, req)
+	nr, err := cl.CreatePlaySessionWithResponse(c.ctx, nil, req)
 	if err := check(nr, err); err != nil {
 		return nil, fmt.Errorf("new session after the video of %s session %s could not be served: %w", was, ps.ID, err)
 	}

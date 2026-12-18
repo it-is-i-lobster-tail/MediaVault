@@ -20,6 +20,7 @@ var audioRoutes = []audioRoute{
 	{"GET", []string{"v1", "admin", "transcodes"}, "admin"},                                      // getTranscodes
 	{"GET", []string{"v1", "albums"}, "music"},                                                   // listAlbums
 	{"GET", []string{"v1", "artists"}, "music"},                                                  // listArtists
+	{"POST", []string{"v1", "artwork", "objects"}, "audio_shared"},                               // resolveArtworkObjects
 	{"GET", []string{"v1", "books"}, "audiobooks"},                                               // listBooks
 	{"GET", []string{"v1", "genres"}, "music"},                                                   // listGenres
 	{"GET", []string{"v1", "libraries"}, "audio_shared"},                                         // listLibraries
@@ -57,6 +58,7 @@ var audioRoutes = []audioRoute{
 	{"GET", []string{"v1", "books", "{id}", "representations"}, "audiobooks"},                    // listBookRepresentations
 	{"GET", []string{"v1", "books", "{id}"}, "audiobooks"},                                       // getBook
 	{"GET", []string{"v1", "episodes", "{id}", "audio"}, "podcasts"},                             // getEpisodeAudio
+	{"GET", []string{"v1", "episodes", "{id}", "delivery"}, "podcasts"},                          // getEpisodeDelivery
 	{"GET", []string{"v1", "episodes", "{id}", "representations"}, "podcasts"},                   // listEpisodeRepresentations
 	{"GET", []string{"v1", "episodes", "{id}"}, "podcasts"},                                      // getEpisode
 	{"DELETE", []string{"v1", "me", "bookmarks", "{id}"}, "audio_shared"},                        // deleteBookmark
@@ -78,11 +80,13 @@ var audioRoutes = []audioRoute{
 	{"GET", []string{"v1", "me", "progress", "{id}"}, "audiobooks"},                              // getBookProgress
 	{"PUT", []string{"v1", "me", "progress", "{id}"}, "audiobooks"},                              // putBookProgress
 	{"GET", []string{"v1", "music", "tracks", "{id}", "audio"}, "music"},                         // getMusicTrackAudio
+	{"GET", []string{"v1", "music", "tracks", "{id}", "delivery"}, "music"},                      // getMusicTrackDelivery
 	{"GET", []string{"v1", "music", "tracks", "{id}", "representations"}, "music"},               // listMusicTrackRepresentations
 	{"GET", []string{"v1", "music", "tracks", "{id}"}, "music"},                                  // getMusicTrack
 	{"GET", []string{"v1", "shows", "{id}", "episodes"}, "podcasts"},                             // listShowEpisodes
 	{"GET", []string{"v1", "shows", "{id}"}, "podcasts"},                                         // getShow
 	{"GET", []string{"v1", "tracks", "{id}", "audio"}, "audiobooks"},                             // getTrackAudio
+	{"GET", []string{"v1", "tracks", "{id}", "delivery"}, "audiobooks"},                          // getBookTrackDelivery
 	{"GET", []string{"v1", "me", "downloads", "{id}", "files", "{fileId}"}, "audio_shared"},      // getDownloadFile
 	{"DELETE", []string{"v1", "me", "favourites", "{kind}", "{id}"}, "audio_shared"},             // removeFavourite
 	{"PUT", []string{"v1", "me", "favourites", "{kind}", "{id}"}, "audio_shared"},                // addFavourite

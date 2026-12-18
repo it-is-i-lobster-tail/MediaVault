@@ -6,7 +6,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 tag=mediavault-frontdoor:test
-run=mvfd-$$
+run=${MV_FRONTDOOR_TEST_PREFIX:-mvfd}-$$
 net=$run-net
 work=$(mktemp -d)
 chmod 0755 "$work"
@@ -23,6 +23,44 @@ trap cleanup EXIT
 fail=0
 pass() { printf 'ok   %s\n' "$1"; }
 bad() { printf 'FAIL %s\n' "$1"; fail=1; }
+
+# The log formats, read from the configuration itself. Every log variable
+# and every sample expression in them must be on an allowlist, so nothing
+# that can hold a request line, URL, header or cookie (%r, %HU, %HQ,
+# %hr, %CC, req.hdr, path, query, capture.*) gets in by a later edit, and
+# the prefix may only ever be set to a fixed string.
+formats=$(grep -E '^\s*(error-)?log-format ' "$here/haproxy.cfg" | sed -E 's/^\s*(error-)?log-format "(.*)"$/\2/')
+[ "$(grep -c . <<<"$formats")" -eq 2 ] && pass "two log formats" || bad "log formats: $formats"
+# Field names (%(name)) dropped, the rest split into sample expressions
+# and log variables.
+formats=$(sed -E 's/%\([a-z_]+\)/%/g' <<<"$formats")
+exprs=$(grep -o '%\[[^]]*\]' <<<"$formats" | sort -u)
+vars=$(sed -E 's/%\[[^]]*\]//g' <<<"$formats" | grep -oE '%(\{[^}]*\})?[A-Za-z]+' | sed -E 's/%(\{[^}]*\})?//' | sort -u)
+allowed_vars='B HM ST Ta Tc TR Tr Tw ci o sslc sslv ts'
+allowed_exprs='%[date(0,ms),ms_utime(%Y-%m-%dT%H:%M:%S.%3NZ)]
+%[fc_err,bool,iif(tls_refused,http_not_forwarded)]
+%[fc_err_str,regsub(^Success\$,)]
+%[ssl_fc_cipherlist_bin(1),hex]
+%[ssl_fc_curve]
+%[ssl_fc_eclist_bin(1),hex]
+%[ssl_fc_err_str]
+%[ssl_fc_sigalgs_bin,hex]
+%[ssl_fc_sni]
+%[ssl_fc_supported_versions_bin(1),hex]
+%[str(frontdoor)]
+%[str(http_request)]
+%[var(txn.prefix)]
+%[var(txn.request_id)]
+%[var(sess.cipher)]
+%[var(sess.group)]
+%[var(sess.tls_version)]'
+stray=$(comm -23 <(tr ' ' '\n' <<<"$vars") <(tr ' ' '\n' <<<"$allowed_vars" | sort -u))
+[ -z "$stray" ] && pass "log formats use only allowed log variables" || bad "log variables not on the allowlist: $stray"
+stray=$(comm -23 <(cat <<<"$exprs") <(sort -u <<<"$allowed_exprs"))
+[ -z "$stray" ] && pass "log formats use only allowed sample expressions" || bad "sample expressions not on the allowlist: $stray"
+grep -Eq '^\s*(http-request|http-response|tcp-request [a-z]+) capture|^\s*capture |^\s*(option (httplog|tcplog|httpslog)|log-format-sd)' "$here/haproxy.cfg" &&
+	bad "the configuration captures headers or uses a stock log format" || pass "no header captures, no stock log format"
+grep -E 'set-var\(txn\.prefix\)' "$here/haproxy.cfg" | grep -Ev 'set-var\(txn\.prefix\) str\(' && bad "txn.prefix set from something other than a constant" || pass "prefix only from constants"
 
 docker build -q -t "$tag" "$here" >/dev/null
 docker network create --internal "$net" >/dev/null
@@ -47,7 +85,7 @@ defaults
     timeout server 10s
 frontend be
     bind :8080
-    http-request return status 200 content-type text/plain lf-string "backend=%[env(NAME)] path=%[path] xff=%[req.hdr(X-Forwarded-For)] fwd=%[req.hdr(Forwarded)] proto=%[req.hdr(X-Forwarded-Proto)]\n"
+    http-request return status 200 content-type text/plain lf-string "backend=%[env(NAME)] path=%[path] rid=%[req.fhdr(X-Request-Id)] rids=%[req.fhdr_cnt(X-Request-Id)] xff=%[req.hdr(X-Forwarded-For)] fwd=%[req.hdr(Forwarded)] proto=%[req.hdr(X-Forwarded-Proto)]\n"
 CFG
 for be in server; do
 	docker run -d --name "$run-$be" --network "$net" --network-alias "$be" \
@@ -117,14 +155,87 @@ refused "classical X25519 only" -tls1_3 -groups X25519
 refused "classical P-256 only" -tls1_3 -groups P-256
 refused "TLS 1.2" -tls1_2
 
-# Each refusal is logged with what the client offered: the X25519-only
-# client's groups are exactly 001d, the AES-128-only client's ciphers 1301.
+# Requests that carry credentials in every place a client can put them:
+# a play URL's path, the sign-in callback's query, a cookie, the
+# Authorization header and the User-Agent. None of it may reach the log.
+secret_req() {
+	printf 'GET %s HTTP/1.1\r\nHost: frontdoor.test\r\nCookie: s=cookieSECRET\r\nAuthorization: Bearer authSECRET\r\nUser-Agent: uaSECRET\r\n%sConnection: close\r\n\r\n' "$1" "${2:-}" |
+		client s_client -connect frontdoor.test:8443 -servername frontdoor.test -ign_eof -quiet 2>/dev/null | grep '^backend=' || true
+}
+secret_req /api/v1/play/sessSECRET/tokSECRET/master.m3u8 >/dev/null
+secret_req '/core/v1/auth/oidc/callback?code=codeSECRET&state=stateSECRET' >/dev/null
+# Request ids: one is made when the client sent none, a client's id in
+# the server's format (24 lower-case hex) is kept, anything else replaced.
+# Request ids are always the front door's own: whatever X-Request-Id the
+# client sent, well-formed or not, once or repeated, is replaced, the
+# server sees exactly one, and the client's value is never logged.
+own=0123456789abcdef01234567 own2=76543210fedcba9876543210
+got_none=$(secret_req /api/v1/system)
+got_own=$(secret_req /v1/libraries "X-Request-Id: $own"$'\r\n')
+got_two=$(secret_req /o/v1/x "X-Request-Id: $own"$'\r\n'"X-Request-Id: $own2"$'\r\n')
+got_bad=$(secret_req /admin/x "X-Request-Id: ridSECRET-0123456789abcdef"$'\r\n')
+rid() { sed -n 's/.* rid=\([^ ]*\) rids=1 .*/\1/p' <<<"$1"; }
+rid_none=$(rid "$got_none") rid_own=$(rid "$got_own") rid_two=$(rid "$got_two") rid_bad=$(rid "$got_bad")
+grep -Eqx '[0-9a-f]{24}' <<<"$rid_none" && pass "a request id is made in the server's format" || bad "made request id: $got_none"
+grep -Eqx '[0-9a-f]{24}' <<<"$rid_own" && [ "$rid_own" != "$own" ] && pass "a client's well-formed request id is replaced" || bad "well-formed request id: $got_own"
+grep -Eqx '[0-9a-f]{24}' <<<"$rid_two" && [ "$rid_two" != "$own" ] && [ "$rid_two" != "$own2" ] && pass "repeated request ids are replaced by one" || bad "repeated request ids: $got_two"
+grep -Eqx '[0-9a-f]{24}' <<<"$rid_bad" && pass "a malformed request id is replaced" || bad "malformed request id: $got_bad"
+
 sleep 1
-logs=$(docker logs "$run-fd" 2>&1)
-n=$(grep -c 'tls_refused' <<<"$logs" || true)
+# Standard output holds the log; HAProxy's own notices go to standard error.
+logs=$(docker logs "$run-fd" 2>/dev/null)
+if jq -e -s 'length > 0' <<<"$logs" >/dev/null 2>&1; then pass "every log line is JSON"; else bad "log is not JSON lines: $(head -3 <<<"$logs")"; fi
+if grep -Eqi 'secret|m3u8|callback|code=|state=|\?' <<<"$logs"; then
+	bad "the log holds a path, query, header or cookie: $(grep -Ei 'secret|m3u8|callback|\?' <<<"$logs" | head -3)"
+else
+	pass "no path, query, token, cookie, Authorization or User-Agent in the log"
+fi
+reqs=$(jq -c 'select(.msg == "http_request")' <<<"$logs")
+fields='["time","service","msg","request_id","client_ip","method","prefix","status","bytes","duration_ms","request_ms","queue_ms","connect_ms","response_ms","termination","tls_version","cipher","group","sni"]'
+jq -e -s --argjson f "$fields" 'length > 0 and all(.[]; (keys_unsorted == $f))' <<<"$reqs" >/dev/null && pass "request lines have exactly the documented fields" || bad "request fields: $(head -1 <<<"$reqs")"
+jq -e -s 'all(.[]; .tls_version == "TLSv1.3" and .cipher == "TLS_AES_256_GCM_SHA384" and .group == "X25519MLKEM768" and .sni == "frontdoor.test" and (.status | type) == "number")' <<<"$reqs" >/dev/null &&
+	pass "request lines carry the agreed version, cipher and group" || bad "request TLS fields: $(head -1 <<<"$reqs")"
+if grep -Eq "$own|$own2" <<<"$logs"; then bad "a client's request id was logged"; else pass "client request ids never logged"; fi
+for id in "$rid_none" "$rid_own" "$rid_two" "$rid_bad"; do
+	jq -e -s --arg id "$id" 'any(.[]; .request_id == $id)' <<<"$reqs" >/dev/null && pass "request id $id logged" || bad "request id $id not in the log"
+done
+for p in /api/v1 /core/v1 /v1 /o/v1 /admin other; do
+	jq -e -s --arg p "$p" 'any(.[]; .prefix == $p)' <<<"$reqs" >/dev/null && pass "prefix $p logged" || bad "prefix $p never logged"
+done
+jq -e -s 'all(.[]; .prefix | IN("/api/v1", "/core/v1", "/v1", "/o/v1", "/admin", "other"))' <<<"$reqs" >/dev/null && pass "prefixes from the fixed list only" || bad "prefixes: $(jq -r .prefix <<<"$reqs" | sort -u)"
+
+# Each refusal is logged with what the client offered: the X25519-only
+# client's groups are exactly 001D, the AES-128-only client's ciphers 1301.
+refusals=$(jq -c 'select(.msg == "tls_refused")' <<<"$logs")
+n=$(grep -c . <<<"$refusals" || true)
 [ "$n" -ge 5 ] && pass "refusals logged ($n tls_refused lines)" || bad "refusal log lines: $n"
-grep -q 'tls_refused.* groups=001D ' <<<"$logs" && pass "refusal log names the offered groups" || bad "groups not logged: $(grep tls_refused <<<"$logs" | head -3)"
-grep -Eq 'ua="[^"]*" tls=TLSv1.3/TLS_AES_256_GCM_SHA384 group=X25519MLKEM768' <<<"$logs" && pass "requests logged with User-Agent and agreed group" || bad "request log: $(grep -v tls_refused <<<"$logs" | tail -2)"
-grep -q 'tls_refused.* ciphers=1301 ' <<<"$logs" && pass "refusal log names the offered ciphers" || bad "ciphers not logged: $(grep tls_refused <<<"$logs" | head -3)"
+jq -e -s 'any(.[]; .groups == "001D")' <<<"$refusals" >/dev/null && pass "refusal log names the offered groups" || bad "groups not logged: $(head -3 <<<"$refusals")"
+jq -e -s 'any(.[]; .ciphers == "1301")' <<<"$refusals" >/dev/null && pass "refusal log names the offered ciphers" || bad "ciphers not logged: $(head -3 <<<"$refusals")"
+# OpenSSL reads the SNI only after the cipher suites, so a client refused
+# for its ciphers or version has none on record.
+jq -e -s 'all(.[]; (.client_ip | length) > 0 and (.err | length) > 0 and .err != "Success" and .tls_version == "" and .cipher == "" and .group == "") and any(.[]; .sni == "frontdoor.test")' <<<"$refusals" >/dev/null && pass "refusal lines name the client, SNI and reason" || bad "refusal fields: $(head -1 <<<"$refusals")"
+
+# One connection at a time, so its line is the only new one: a handshake
+# that completes and closes without a request is http_not_forwarded with the
+# agreed parameters and no error; a classical-only offer is tls_refused.
+new_line() {
+	local before
+	before=$(docker logs "$run-fd" 2>/dev/null | grep -c . || true)
+	client s_client -connect frontdoor.test:8443 -servername frontdoor.test "$@" </dev/null >/dev/null 2>&1 || true
+	sleep 0.5
+	docker logs "$run-fd" 2>/dev/null | tail -n +"$((before + 1))"
+}
+line=$(new_line)
+jq -e -s 'length == 1 and .[0].msg == "http_not_forwarded" and .[0].status == 400 and .[0].termination == "CR" and .[0].err == "" and .[0].ssl_err == "" and .[0].tls_version == "TLSv1.3" and .[0].cipher == "TLS_AES_256_GCM_SHA384" and .[0].group == "X25519MLKEM768"' <<<"$line" >/dev/null &&
+	pass "handshake then close is http_not_forwarded (400 CR) with the agreed parameters" || bad "handshake then close: $line"
+line=$(new_line -tls1_3 -groups X25519)
+jq -e -s 'length == 1 and .[0].msg == "tls_refused" and .[0].status == 0 and .[0].termination == "PR" and .[0].groups == "001D" and (.[0].ssl_err | length) > 0 and .[0].group == ""' <<<"$line" >/dev/null &&
+	pass "an X25519-only offer is tls_refused" || bad "X25519-only offer: $line"
+
+# The rest: canaries in every place a client can put text (HTTP/1.1 and
+# HTTP/2, rejected requests included), thousands of request ids, each kind
+# of connection that ends without a request, odd SNIs, and hammering with
+# failed handshakes, against a front door of its own.
+"$here/independent_test.sh" || fail=1
 
 exit $fail

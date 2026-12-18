@@ -29,7 +29,9 @@ podcasts) Apple apps, plus the web app. See `README.md` for the layout.
   remuxing live in `media/`.
 - **Dependencies are a closed list**: what `go.mod` and
   `webApp/client/package.json` hold today. Adding one needs
-  the owner's say-so.
+  the owner's say-so. `@playwright/test` (exact version) is there for
+  the browser tests in `webApp/e2e` only (owner, 2026-12-18): it is a
+  development dependency, and nothing of it ships in an image.
 - **Package boundaries.** `music`, `audiobooks` and `podcasts` never import
   one another (`shared/audiocore/imports_test.go`); `video/internal` is
   private to `video/`.

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -120,6 +121,25 @@ func TestRouteTableMatchesSpec(t *testing.T) {
 		if _, ok := table[pat]; !ok {
 			t.Errorf("%s is in the spec but not served", pat)
 		}
+	}
+	// The public routes are fixed: a new one is a decision, not a side
+	// effect of a spec edit. getCoreStream's ticket is its credential.
+	var public []string
+	for pat, c := range spec {
+		if c == httpapi.ClassPublic {
+			method, path, _ := strings.Cut(pat, " ")
+			public = append(public, method+" "+strings.TrimPrefix(path, BaseURL))
+		}
+	}
+	slices.Sort(public)
+	wantPublic := []string{
+		"GET /auth/oidc/callback", "GET /server", "GET /streams/{ticket}",
+		"POST /auth/email/start", "POST /auth/email/verify", "POST /auth/oidc/exchange",
+		"POST /auth/oidc/start", "POST /auth/pair/poll", "POST /auth/pair/start",
+		"POST /auth/passkey/finish", "POST /auth/passkey/start", "POST /auth/refresh",
+	}
+	if !slices.Equal(public, wantPublic) {
+		t.Errorf("public routes:\n got %q\nwant %q", public, wantPublic)
 	}
 	if table["POST "+BaseURL+"/auth/sign-out"] != httpapi.ClassUser || table["POST "+BaseURL+"/auth/oidc/start"] != httpapi.ClassPublic {
 		t.Errorf("sign-out or sign-in start misclassified: %v", table)
