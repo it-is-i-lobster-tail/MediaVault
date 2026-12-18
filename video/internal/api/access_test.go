@@ -131,6 +131,7 @@ func TestAccessMatrix(t *testing.T) {
 	adminIDs := map[string]string{
 		"{user_id}": missingID, "{library_id}": missingID, "{device_id}": missingID,
 		"{scan_id}": missingID, "{root}": "films", "{index}": "video",
+		"{edge_id}": missingID, "{service}": "video",
 	}
 	fill := func(pat string, ids map[string]string) (string, string) {
 		method, p, _ := strings.Cut(pat, " ")
@@ -217,7 +218,7 @@ func TestAccessMatrix(t *testing.T) {
 					t.Error("401 without WWW-Authenticate")
 				}
 				for _, r := range []result{bobR, aliceR, adminR} {
-					if r.status == http.StatusUnauthorized || r.status == http.StatusForbidden || r.status >= 500 {
+					if r.status == http.StatusUnauthorized || r.status == http.StatusForbidden || (r.status >= 500 && !notBuilt(r)) {
 						t.Errorf("user route answered %d: %s", r.status, r.body)
 					}
 				}
@@ -233,7 +234,7 @@ func TestAccessMatrix(t *testing.T) {
 				e.problem(anon, http.StatusUnauthorized, "unauthenticated")
 				e.problem(bobR, http.StatusForbidden, "forbidden")
 				e.problem(aliceR, http.StatusForbidden, "forbidden")
-				if adminR.status == http.StatusUnauthorized || adminR.status == http.StatusForbidden || adminR.status >= 500 {
+				if adminR.status == http.StatusUnauthorized || adminR.status == http.StatusForbidden || (adminR.status >= 500 && !notBuilt(adminR)) {
 					t.Errorf("admin answered %d: %s", adminR.status, adminR.body)
 				}
 			case api.ClassSigned:
@@ -261,6 +262,12 @@ func TestAccessMatrix(t *testing.T) {
 	e.problem(e.do("GET", "/elsewhere", "", nil), http.StatusUnauthorized, "unauthenticated")
 	e.problem(e.do("GET", "/api/v1/nope", alice.AccessToken, nil), http.StatusNotFound, "not_found")
 	e.problem(e.do("DELETE", "/api/v1/libraries", alice.AccessToken, nil), http.StatusNotFound, "not_found")
+}
+
+// notBuilt reports a 501 not_implemented: an operation specified ahead of
+// its handler, reached only after the access check passed.
+func notBuilt(r result) bool {
+	return r.status == http.StatusNotImplemented && strings.Contains(string(r.body), `"code":"not_implemented"`)
 }
 
 // TestTokenOnlyInHeader checks a token in the query or a cookie is ignored

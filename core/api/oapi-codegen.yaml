@@ -17,6 +17,10 @@ compatibility:
   # video API's do, so code using both reads the same.
   always-prefix-enum-values: true
 output-options:
+  # Operations tagged edge are served at the root of another origin (the
+  # edge's objects name), not under /core/v1; the server registers its
+  # object route by hand and the edge serves search itself.
+  exclude-tags: [edge]
   name-normalizer: ToCamelCaseWithInitialisms
   additional-initialisms: [OIDC, SDH]
   type-mapping:

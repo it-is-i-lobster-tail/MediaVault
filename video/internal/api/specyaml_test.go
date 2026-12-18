@@ -243,6 +243,11 @@ func (s *spec) operations() []specOp {
 			switch method {
 			case "get", "put", "post", "patch", "delete":
 				n := asMap(on)
+				if tags := asList(n["tags"]); len(tags) == 1 && tags[0] == "edge" {
+					// Served on another origin (the edge's objects name),
+					// not under this spec's base.
+					continue
+				}
 				id := asStr(n["operationId"])
 				ids[id] = true
 				out = append(out, specOp{id: id, method: strings.ToUpper(method), path: s.base + path, node: n})
@@ -286,6 +291,12 @@ func (s *spec) problemCodes(t testing.TB) map[string]bool {
 	}
 	if len(out) < 15 {
 		t.Fatalf("read only %d problem codes from the spec: %v", len(out), out)
+	}
+	// Core routes answer with the core spec's codes.
+	if s.core != nil {
+		for c := range s.core.problemCodes(t) {
+			out[c] = true
+		}
 	}
 	return out
 }

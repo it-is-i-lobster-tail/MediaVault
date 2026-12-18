@@ -360,6 +360,32 @@ func TestSpecConformance(t *testing.T) {
 		t.Errorf("reportProgress with an unknown member: %d, want 400", r.status)
 	}
 
+	// Edge operations are specified ahead of their handlers: past the
+	// access check they answer 501 not_implemented.
+	edgePath := "/core/v1/admin/edges/" + missingID
+	for _, s := range []struct {
+		id, method, path string
+		body             any
+	}{
+		{"createSearchPass", "POST", "/core/v1/search-passes", map[string]any{"service": "video"}},
+		{"listEdges", "GET", "/core/v1/admin/edges", nil},
+		{"createEdge", "POST", "/core/v1/admin/edges", map[string]any{"name": "edge", "object_url": "https://objects.example"}},
+		{"getEdge", "GET", edgePath, nil},
+		{"updateEdge", "PATCH", edgePath, map[string]any{"name": "edge"}},
+		{"deleteEdge", "DELETE", edgePath, nil},
+		{"createEdgeEnrolmentCode", "POST", edgePath + "/enrolment-code", nil},
+		{"getEdgePolicyAdmin", "GET", edgePath + "/policy", nil},
+		{"purgeEdge", "POST", edgePath + "/purge", nil},
+		{"rebuildEdgeSearch", "POST", edgePath + "/search/video/rebuild", nil},
+		{"dropEdgeSearch", "DELETE", edgePath + "/search/video", nil},
+	} {
+		step(s.id, s.method, s.path, adminTok, s.body, 501)
+	}
+	covered["putEdgePolicy"] = true
+	if r := e.doHeaders("PUT", edgePath+"/policy", adminTok, map[string]any{"revision": 0, "services": map[string]any{}, "hot": map[string]any{"max_bytes": 0}, "cold": map[string]any{"max_bytes": 0}, "placements": []any{}, "purge_seq": 0}, map[string]string{"If-Match": `"0"`}); r.status != 501 {
+		t.Errorf("putEdgePolicy: %d %s", r.status, r.body)
+	}
+
 	outTok, _, _ := login("sub-alice", "Alice", "dev-a3")
 	step("signOut", "POST", "/core/v1/auth/sign-out", outTok, nil, 204)
 	step("getMe", "GET", "/core/v1/me", outTok, nil, 401)

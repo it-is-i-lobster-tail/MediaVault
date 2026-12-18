@@ -16,12 +16,31 @@ func (s *Server) GetServerInfo(ctx context.Context, _ coregen.GetServerInfoReque
 	if err != nil {
 		return nil, err
 	}
+	// Until requests through the edge are told apart, every request is a
+	// direct one: every service the server runs, searched at the core.
+	services := append([]coregen.ServiceName{}, s.d.Services...)
+	var search coregen.ServerSearch
+	for _, sv := range services {
+		at := &coregen.ServiceSearch{At: coregen.EdgeSearchAtCore}
+		switch sv {
+		case coregen.ServiceNameVideo:
+			search.Video = at
+		case coregen.ServiceNameMusic:
+			search.Music = at
+		case coregen.ServiceNameAudiobooks:
+			search.Audiobooks = at
+		case coregen.ServiceNamePodcasts:
+			search.Podcasts = at
+		}
+	}
 	return coregen.GetServerInfo200JSONResponse{
 		Name: s.d.ServerName, Version: s.d.Version, APIVersion: s.apiVersion,
 		SignIn: coregen.SignInMethods{
 			OIDC: s.d.OIDCEnabled, Email: s.d.Auth.EmailEnabled(), Passkey: s.d.Auth.PasskeysEnabled(),
 		},
 		SetupRequired: setup,
+		Services:      services,
+		Search:        search,
 	}, nil
 }
 

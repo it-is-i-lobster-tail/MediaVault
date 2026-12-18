@@ -14,10 +14,13 @@ import (
 
 // specRoutes reads core.yaml with a deliberately simple line parser,
 // independent of the generated code: "METHOD /core/v1/path" -> class.
-func specRoutes(t *testing.T) map[string]httpapi.Class {
+// Operations tagged edge live on another origin and are left out; they
+// are returned apart, with their classes.
+func specRoutes(t *testing.T) (map[string]httpapi.Class, map[string]httpapi.Class) {
 	t.Helper()
 	out := map[string]httpapi.Class{}
-	var inPaths bool
+	edge := map[string]httpapi.Class{}
+	var inPaths, inSecurity bool
 	var path, op string
 	sc := bufio.NewScanner(bytes.NewReader(coreapi.YAML))
 	for sc.Scan() {
@@ -36,8 +39,9 @@ func specRoutes(t *testing.T) map[string]httpapi.Class {
 		indent := len(line) - len(strings.TrimLeft(line, " "))
 		switch {
 		case indent == 2 && strings.HasSuffix(trim, ":"):
-			path, op = strings.TrimSuffix(trim, ":"), ""
+			path, op, inSecurity = strings.TrimSuffix(trim, ":"), "", false
 		case indent == 4 && strings.HasSuffix(trim, ":"):
+			inSecurity = false
 			switch m := strings.TrimSuffix(trim, ":"); m {
 			case "get", "post", "put", "patch", "delete":
 				op = strings.ToUpper(m) + " " + BaseURL + path
@@ -45,16 +49,35 @@ func specRoutes(t *testing.T) map[string]httpapi.Class {
 			default:
 				op = ""
 			}
-		case op != "" && indent == 6 && trim == "security: []":
-			out[op] = httpapi.ClassPublic
-		case op != "" && indent == 6 && trim == "security:":
-			t.Fatalf("%s: the core API has only the global bearer scheme", op)
+		case op != "" && indent == 6:
+			inSecurity = false
+			switch trim {
+			case "security: []":
+				out[op] = httpapi.ClassPublic
+			case "security:":
+				inSecurity = true
+			case "tags: [edge]":
+				edge[op] = 0
+			}
+		case op != "" && inSecurity && indent == 8:
+			switch trim {
+			case "- adminAuth: []":
+				out[op] = httpapi.ClassAdmin
+			case "- bearerAuth: []":
+				out[op] = httpapi.ClassUser
+			default:
+				t.Fatalf("%s: unexpected security entry %q", op, trim)
+			}
 		}
+	}
+	for op := range edge {
+		edge[op] = out[op]
+		delete(out, op)
 	}
 	if len(out) < 20 {
 		t.Fatalf("parsed only %d operations from the spec", len(out))
 	}
-	return out
+	return out, edge
 }
 
 // TestRouteTableMatchesSpec fails if any generated route is unclassified or
@@ -72,7 +95,20 @@ func TestRouteTableMatchesSpec(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	spec := specRoutes(t)
+	spec, edge := specRoutes(t)
+	if len(edge) != 2 {
+		t.Errorf("edge operations: %v", edge)
+	}
+	for op, c := range edge {
+		if c != httpapi.ClassPublic {
+			t.Errorf("%s: an edge operation's credential is its ticket or pass, so it must be security: []", op)
+		}
+	}
+	for pat, c := range spec {
+		if strings.Contains(pat, "/admin/") && c != httpapi.ClassAdmin {
+			t.Errorf("%s: an admin route must use adminAuth, not %v", pat, c)
+		}
+	}
 	for pat, c := range table {
 		if sc, ok := spec[pat]; !ok {
 			t.Errorf("%s is served but not in the spec", pat)

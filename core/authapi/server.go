@@ -78,9 +78,13 @@ type Deps struct {
 	// AppleAppIDs ("TEAMID.bundle.id") are listed as webcredentials apps
 	// at /.well-known/apple-app-site-association; none means a 404 there.
 	AppleAppIDs []string
-	Limits      Limits
-	Now         func() time.Time
-	Logger      *slog.Logger
+	// Services are the services this server runs, as getServerInfo lists
+	// them to a request that reached it directly ("video", "music",
+	// "audiobooks", "podcasts", "web"). The composition root sets them.
+	Services []coregen.ServiceName
+	Limits   Limits
+	Now      func() time.Time
+	Logger   *slog.Logger
 }
 
 // Server implements coregen.StrictServerInterface.
@@ -99,6 +103,9 @@ var _ coregen.StrictServerInterface = (*Server)(nil)
 
 // Scope is the route class the generated wrapper marked on ctx.
 func Scope(ctx context.Context) httpapi.Class {
+	if ctx.Value(coregen.AdminAuthScopes) != nil {
+		return httpapi.ClassAdmin
+	}
 	if ctx.Value(coregen.BearerAuthScopes) != nil {
 		return httpapi.ClassUser
 	}
