@@ -9,7 +9,10 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
+	"regexp"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -47,7 +50,7 @@ type readiness struct {
 
 // probe answers from the cache or runs head. The lock is held across
 // head so that probes arriving together send one request.
-func (r *readiness) probe(ctx context.Context, head func(context.Context, string) (int64, error)) error {
+func (r *readiness) probe(ctx context.Context, kind string, head func(context.Context, string) (int64, error)) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if !r.at.IsZero() && time.Since(r.at) < readyTTL {
@@ -57,59 +60,140 @@ func (r *readiness) probe(ctx context.Context, head func(context.Context, string
 	defer cancel()
 	_, err := head(ctx, ReadyKey)
 	if err != nil {
-		err = fmt.Errorf("objectstore: not ready: %w", err)
+		err = healthErr("ready", kind, err)
 	}
 	r.at, r.err = time.Now(), err
 	return err
 }
 
 // Ready reports whether the directory still holds ReadyKey.
-func (f *FS) Ready(ctx context.Context) error { return f.ready.probe(ctx, f.Head) }
+func (f *FS) Ready(ctx context.Context) error { return f.ready.probe(ctx, "fs", f.Head) }
 
 // Ready reports whether the bucket answers and still holds ReadyKey.
-func (s *S3) Ready(ctx context.Context) error { return s.ready.probe(ctx, s.Head) }
+func (s *S3) Ready(ctx context.Context) error { return s.ready.probe(ctx, "s3", s.Head) }
 
 // SetAbortIncompleteUploads sets the bucket's lifecycle rule that drops
 // multipart uploads left unfinished for a day (see
-// Client.SetAbortIncompleteUploads: it replaces any other rule).
+// Client.SetAbortIncompleteUploads: it replaces any other rule). Its
+// error is a *HealthError.
 func (s *S3) SetAbortIncompleteUploads(ctx context.Context) error {
-	return s.c.SetAbortIncompleteUploads(ctx, s.bucket, abortUploadsDays)
+	if err := s.c.SetAbortIncompleteUploads(ctx, s.bucket, abortUploadsDays); err != nil {
+		return healthErr("lifecycle", "s3", err)
+	}
+	return nil
 }
 
 // Check is the start-up check: it puts a canary object under health/,
 // reads it back, deletes it, then writes ReadyKey. A store that fails
-// any step cannot hold MediaVault's objects.
+// any step cannot hold MediaVault's objects. Its error is a
+// *HealthError.
 func Check(ctx context.Context, s Store) error {
+	kind := kindOf(s)
 	var rnd [16]byte
 	_, _ = rand.Read(rnd[:])
 	key := "health/canary-" + hex.EncodeToString(rnd[:])
 	body := []byte("mediavault store check " + key + "\n")
 	if err := s.Put(ctx, key, bytes.NewReader(body), int64(len(body)), nil); err != nil {
-		return fmt.Errorf("put a canary object: %w", err)
+		return healthErr("canary put", kind, err)
 	}
 	rc, err := s.Get(ctx, key, 0, -1)
 	if err != nil {
-		return fmt.Errorf("read the canary object: %w", err)
+		return healthErr("canary get", kind, err)
 	}
 	got, err := io.ReadAll(io.LimitReader(rc, int64(len(body))+1))
 	rc.Close()
 	if err != nil {
-		return fmt.Errorf("read the canary object: %w", err)
+		return healthErr("canary get", kind, err)
 	}
 	if !bytes.Equal(got, body) {
-		return errors.New("the canary object read back differs from what was written")
+		return healthErr("canary get", kind, errCanaryDiffers)
 	}
 	if err := s.Delete(ctx, key); err != nil {
-		return fmt.Errorf("delete the canary object: %w", err)
+		return healthErr("canary delete", kind, err)
 	}
 	if _, err := s.Head(ctx, key); !errors.Is(err, ErrNotFound) {
-		return fmt.Errorf("the canary object is still there after its delete: %w", err)
+		if err == nil {
+			err = errCanaryKept
+		}
+		return healthErr("canary delete", kind, err)
 	}
 	ready := []byte("mediavault\n")
 	if err := s.Put(ctx, ReadyKey, bytes.NewReader(ready), int64(len(ready)), nil); err != nil {
-		return fmt.Errorf("put %s: %w", ReadyKey, err)
+		return healthErr("ready put", kind, err)
 	}
 	return nil
+}
+
+var (
+	errCanaryDiffers = errors.New("objectstore: the canary read back differs")
+	errCanaryKept    = errors.New("objectstore: the canary is still there after its delete")
+)
+
+func kindOf(s Store) string {
+	switch s.(type) {
+	case *FS:
+		return "fs"
+	case *S3:
+		return "s3"
+	}
+	return "store"
+}
+
+// HealthError is a failed Check or Ready. Its text is fixed: the step,
+// the store's kind and the failure's class (an HTTP status and S3 code,
+// a timeout, a connection or filesystem error number), never the
+// request's path, the key, the endpoint or the bucket, which the cause's
+// own text can hold. The cause is kept for errors.Is and errors.As only.
+type HealthError struct {
+	Step  string
+	Kind  string
+	Class string
+	err   error
+}
+
+func healthErr(step, kind string, err error) *HealthError {
+	return &HealthError{Step: step, Kind: kind, Class: class(err), err: err}
+}
+
+func (e *HealthError) Error() string {
+	return "objectstore: " + e.Kind + " store check failed at " + e.Step + " (" + e.Class + ")"
+}
+
+func (e *HealthError) Unwrap() error { return e.err }
+
+// s3Code is an S3 error code as AWS and Garage write them; a store that
+// sends anything else gets only its status reported.
+var s3Code = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9.]{0,63}$`)
+
+// class names what kind of failure err is, in words that cannot carry a
+// path or a name.
+func class(err error) string {
+	var e *Error
+	var errno syscall.Errno
+	switch {
+	case errors.As(err, &e):
+		if s3Code.MatchString(e.Code) && e.Code != http.StatusText(e.Status) {
+			return fmt.Sprintf("HTTP %d %s", e.Status, e.Code)
+		}
+		return fmt.Sprintf("HTTP %d", e.Status)
+	case errors.Is(err, errTimeout), errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	case errors.Is(err, ErrNotFound):
+		return "not found"
+	case errors.Is(err, errCanaryDiffers):
+		return "read back differs"
+	case errors.Is(err, errCanaryKept):
+		return "delete had no effect"
+	case errors.As(err, &errno):
+		return "errno " + errno.Error()
+	}
+	var ne net.Error
+	if errors.As(err, &ne) {
+		return "network error"
+	}
+	return "error"
 }
 
 // Fault is the S3 setting a failed call points at.
@@ -166,21 +250,4 @@ func ClockSkew(err error, now time.Time) (time.Duration, bool) {
 		return 0, false
 	}
 	return now.Sub(e.date), true
-}
-
-// Cause says why an S3 call failed without what the request's own text
-// holds (the bucket and key in its path) or the store's message: the
-// connection error, a timeout, or the store's status and code.
-func Cause(err error) string {
-	var e *Error
-	var oe *net.OpError
-	switch {
-	case errors.As(err, &e):
-		return fmt.Sprintf("the store answered %d %s", e.Status, e.Code)
-	case errors.Is(err, errTimeout):
-		return errTimeout.Error()
-	case errors.As(err, &oe):
-		return oe.Error()
-	}
-	return "the store's answer was not understood"
 }

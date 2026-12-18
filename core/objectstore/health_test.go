@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -92,9 +94,7 @@ func TestCheckFaults(t *testing.T) {
 		if got, code := FaultOf(err); got != c.want || code != c.code {
 			t.Fatalf("%s: fault %d %q, want %d %q (%v)", c.name, got, code, c.want, c.code, err)
 		}
-		if strings.Contains(Cause(err), "health/") {
-			t.Fatalf("%s: the cause names the key: %v", c.name, Cause(err))
-		}
+		pathFree(t, c.name, err, "health/", c.s.bucket, strings.TrimPrefix(f.srv.URL, "http://"), strings.TrimPrefix(dead.srv.URL, "http://"))
 	}
 }
 
@@ -187,5 +187,83 @@ func TestReadyWithoutReadyKey(t *testing.T) {
 	fs.ready.at = time.Time{}
 	if err := fs.Ready(ctx); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("Ready without %s: %v", ReadyKey, err)
+	}
+}
+
+// pathFree fails when err's text holds any of the names, and when it is
+// not a *HealthError.
+func pathFree(t *testing.T, name string, err error, names ...string) {
+	t.Helper()
+	var he *HealthError
+	if !errors.As(err, &he) {
+		t.Fatalf("%s: %T is not a *HealthError", name, err)
+	}
+	for _, n := range names {
+		if n != "" && strings.Contains(err.Error(), n) {
+			t.Fatalf("%s: %q holds %q", name, err.Error(), n)
+		}
+	}
+}
+
+// TestHealthErrorsArePathFree: whatever fails, the text of a Check or
+// Ready error says the step, the kind and the class, and never the key,
+// the directory, the endpoint or the bucket, even when the store's own
+// message quotes them.
+func TestHealthErrorsArePathFree(t *testing.T) {
+	ctx := context.Background()
+
+	dir := t.TempDir()
+	store := filepath.Join(dir, "objects")
+	fs, err := NewFS(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fs.Close()
+	if err := os.Chmod(store, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	if err := Check(ctx, fs); err == nil {
+		if os.Geteuid() != 0 {
+			t.Fatal("the check passed in a read-only directory")
+		}
+	} else {
+		pathFree(t, "fs check", err, "health/", dir)
+		if !strings.Contains(err.Error(), "fs store") || !strings.Contains(err.Error(), "errno") {
+			t.Fatalf("fs check: %q", err.Error())
+		}
+	}
+	if err := os.Chmod(store, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := fs.Delete(ctx, ReadyKey); err != nil {
+		t.Fatal(err)
+	}
+	fs.ready.at = time.Time{}
+	err = fs.Ready(ctx)
+	pathFree(t, "fs ready", err, "health/", dir)
+
+	f := newFakeS3(t)
+	s := newFakeS3Store(t, f.client(t), fakeBucket)
+	host := strings.TrimPrefix(f.srv.URL, "http://")
+	f.setHook(func(w http.ResponseWriter, r *http.Request, _ []byte) bool {
+		s3Error(w, http.StatusForbidden, "AccessDenied", "denied "+r.URL.Path+" at "+host)
+		return true
+	})
+	err = Check(ctx, s)
+	pathFree(t, "s3 check", err, "health/", fakeBucket, host, "denied")
+	if !strings.Contains(err.Error(), "s3 store") || !strings.Contains(err.Error(), "HTTP 403 AccessDenied") {
+		t.Fatalf("s3 check: %q", err.Error())
+	}
+	err = s.Ready(ctx)
+	pathFree(t, "s3 ready", err, "health/", fakeBucket, host, "denied")
+	err = s.SetAbortIncompleteUploads(ctx)
+	pathFree(t, "s3 lifecycle", err, fakeBucket, host, "denied")
+	f.setHook(func(w http.ResponseWriter, r *http.Request, _ []byte) bool {
+		s3Error(w, http.StatusForbidden, "Bad <"+r.URL.Path+">", "x")
+		return true
+	})
+	s.ready.at = time.Time{}
+	if err := s.Ready(ctx); !strings.HasSuffix(err.Error(), "(HTTP 403)") {
+		t.Fatalf("a code that is not one: %q", err.Error())
 	}
 }

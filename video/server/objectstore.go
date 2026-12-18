@@ -103,5 +103,5 @@ func s3Problem(step string, err error) (cerr *config.Error, skew time.Duration, 
 	if errors.Is(err, context.DeadlineExceeded) {
 		return &config.Error{Var: "MEDIAVAULT_S3_ENDPOINT", Msg: what + ": the store did not answer in time"}, 0, false
 	}
-	return &config.Error{Var: "MEDIAVAULT_S3_ENDPOINT", Msg: what + ": " + objectstore.Cause(err)}, 0, false
+	return &config.Error{Var: "MEDIAVAULT_S3_ENDPOINT", Msg: what + ": " + err.Error()}, 0, false
 }
