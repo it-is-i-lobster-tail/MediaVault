@@ -8,7 +8,7 @@
 // %p, %v of a pointer and %b, %o, %d, %x of one print an address as
 // digits, and the heap's hex digits spell "abcd" often enough that the
 // raw form would match an address, not a leak, in some runs and not in
-// others. Its hex, decimal and base64 forms stay, as does the raw form
+// others (the decimal form has one such window too, see forms). Its hex, decimal and base64 forms stay, as does the raw form
 // of every other window. A needle left with no raw form at all is
 // refused, since nothing of it could be told from an address.
 package secrettest
@@ -29,6 +29,13 @@ import (
 // Window is the shortest run of a needle's bytes looked for: a print of
 // any Window consecutive bytes, in any form, is a leak.
 const Window = 4
+
+// HexWindow is the shortest run looked for in hex. It is longer than
+// Window because %p, %v and %x of a pointer print its address as hex
+// digits: with a randomised heap base 8 hex digits (4 bytes) of a needle
+// matched an address in roughly one run in a thousand across a package's
+// tests, 10 digits (5 bytes) in about one in a million.
+const HexWindow = 5
 
 // Verbs are the format strings every shape is printed with: every verb
 // letter fmt knows, the flag forms that print differently, and one verb
@@ -57,9 +64,24 @@ func hexDigits(b []byte) bool {
 	return true
 }
 
+// digitText reports whether text reads "30 31 32 33": the tokens % x
+// prints for the ASCII digits "0123", which a temporary directory's name
+// or a port puts in an error. A decimal or octal form of that shape cannot
+// be told from such text, so it is not looked for.
+func digitText(text string) bool {
+	for _, tok := range strings.Fields(text) {
+		if len(tok) != 2 || tok[0] != '3' || tok[1] < '0' || tok[1] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 // forms returns the forms of each needle that NeverPrinted looks for:
-// every Window-byte window raw (unless it is only hex digits), in hex (lower and upper case) and in the
-// decimal form fmt prints a byte slice or array in ("1 2 3 4"), and the
+// every Window-byte window raw (unless it is only hex digits) and in the
+// decimal form fmt prints a byte slice or array in ("1 2 3 4") and the
+// other separated forms, every HexWindow-byte window in hex (lower and
+// upper case), and the
 // needle in base64 (standard and URL alphabets, with and without
 // padding) cut into windows at every alignment. A needle shorter than
 // Window is looked for whole.
@@ -85,11 +107,16 @@ func forms(needles ...[]byte) ([]form, []int) {
 				out = append(out, form{"raw", ni, string(b)})
 				raw = true
 			}
-			out = append(out,
-				form{"hex", ni, hex.EncodeToString(b)},
-				form{"HEX", ni, strings.ToUpper(hex.EncodeToString(b))},
-				form{"decimal", ni, strings.Join(dec, " ")},
-			)
+			if len(n)-i >= HexWindow || len(n) < HexWindow && i == 0 && len(b) == len(n) {
+				hb := n[i:min(i+HexWindow, len(n))]
+				out = append(out,
+					form{"hex", ni, hex.EncodeToString(hb)},
+					form{"HEX", ni, strings.ToUpper(hex.EncodeToString(hb))},
+				)
+			}
+			if d := strings.Join(dec, " "); !digitText(d) {
+				out = append(out, form{"decimal", ni, d})
+			}
 		}
 		if !raw {
 			noRaw = append(noRaw, ni)

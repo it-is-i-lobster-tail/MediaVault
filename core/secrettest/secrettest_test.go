@@ -202,8 +202,13 @@ func TestHexDigitWindowsHaveNoRawForm(t *testing.T) {
 		if has("raw", w) {
 			t.Errorf("raw window %q is still looked for", w)
 		}
-		if !has("hex", fmt.Sprintf("%x", w)) || !has("decimal", fmt.Sprintf("%d %d %d %d", w[0], w[1], w[2], w[3])) {
-			t.Errorf("window %q lost its hex or decimal form", w)
+		if !has("decimal", fmt.Sprintf("%d %d %d %d", w[0], w[1], w[2], w[3])) {
+			t.Errorf("window %q lost its decimal form", w)
+		}
+	}
+	for _, w := range []string{"abcde", "bcdef"} {
+		if !has("hex", fmt.Sprintf("%x", w)) {
+			t.Errorf("hex window %q is not looked for", w)
 		}
 	}
 	if !has("raw", "PQRS") {
@@ -249,5 +254,28 @@ func TestHexOnlyNeedleRefused(t *testing.T) {
 				t.Errorf("failure holds the needle: %q", e)
 			}
 		}
+	}
+}
+
+// digitsPrinter prints what % x prints for the text "0123456789" in a path.
+type digitsPrinter struct{}
+
+func (digitsPrinter) Format(f fmt.State, _ rune) { f.Write([]byte("30 31 32 33 34 35 36 37 38 39")) }
+
+// TestDigitTextIsNotDecimalLeak: spaced hex of digit text equals the
+// decimal form of bytes 30 to 39, and failed one run in a hundred in
+// core/vault through a temporary directory's name. The neighbouring
+// windows keep their decimal form, so a printed byte slice is still found.
+func TestDigitTextIsNotDecimalLeak(t *testing.T) {
+	needle := seqBytes(0x10, 32)
+	r := &recorder{TB: t}
+	NeverPrinted(r, "x", digitsPrinter{}, needle)
+	if len(r.errors) != 0 {
+		t.Errorf("digit text matched: %q", r.errors)
+	}
+	r = &recorder{TB: t}
+	NeverPrinted(r, "x", leakDecimal{needle}, needle)
+	if !r.has("(decimal)") {
+		t.Errorf("a printed byte slice was not found: %q", r.errors)
 	}
 }
