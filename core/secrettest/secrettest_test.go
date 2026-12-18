@@ -28,6 +28,15 @@ func (r *recorder) Errorf(format string, args ...any) {
 	r.errors = append(r.errors, fmt.Sprintf(format, args...))
 }
 
+// refused is what Fatalf panics with, so a test can stop NeverPrinted where
+// the real one would end the test.
+type refused struct{}
+
+func (r *recorder) Fatalf(format string, args ...any) {
+	r.Errorf(format, args...)
+	panic(refused{})
+}
+
 func (r *recorder) has(sub string) bool {
 	for _, e := range r.errors {
 		if strings.Contains(e, sub) {
@@ -155,5 +164,90 @@ func TestOnlyTestsImport(t *testing.T) {
 	}
 	if checked < 100 {
 		t.Fatalf("checked only %d files", checked)
+	}
+}
+
+// addressPrinter prints what %p or %v of a pointer prints: hex digits that
+// spell "abcd", "bcde" and "cdef" without holding any key bytes.
+type addressPrinter struct{}
+
+func (addressPrinter) Format(f fmt.State, _ rune) { f.Write([]byte("0xc0000abcdef0")) }
+
+func seqBytes(start byte, n int) []byte {
+	b := make([]byte, n)
+	for i := range b {
+		b[i] = start + byte(i)
+	}
+	return b
+}
+
+// TestHexDigitWindowsHaveNoRawForm: the needle that failed in core/vault by
+// chance of the heap's address (bytes 0x50..0x6f, which hold "abcdef")
+// keeps every form but the raw one of the windows an address can spell.
+func TestHexDigitWindowsHaveNoRawForm(t *testing.T) {
+	needle := seqBytes(0x50, 32)
+	fs, noRaw := forms(needle)
+	if len(noRaw) != 0 {
+		t.Fatalf("noRaw = %v", noRaw)
+	}
+	has := func(kind, text string) bool {
+		for _, f := range fs {
+			if f.kind == kind && f.text == text {
+				return true
+			}
+		}
+		return false
+	}
+	for _, w := range []string{"abcd", "bcde", "cdef"} {
+		if has("raw", w) {
+			t.Errorf("raw window %q is still looked for", w)
+		}
+		if !has("hex", fmt.Sprintf("%x", w)) || !has("decimal", fmt.Sprintf("%d %d %d %d", w[0], w[1], w[2], w[3])) {
+			t.Errorf("window %q lost its hex or decimal form", w)
+		}
+	}
+	if !has("raw", "PQRS") {
+		t.Error("a window with a non-hex byte lost its raw form")
+	}
+
+	// Today's failure as a fixed case: an address prints no leak, and a raw
+	// print of the whole needle is still found through its other windows.
+	r := &recorder{TB: t}
+	NeverPrinted(r, "x", addressPrinter{}, needle)
+	if len(r.errors) != 0 {
+		t.Errorf("an address matched: %q", r.errors)
+	}
+	r = &recorder{TB: t}
+	NeverPrinted(r, "x", leakRaw{string(needle)}, needle)
+	if !r.has("(raw)") {
+		t.Errorf("a raw leak was not found: %q", r.errors)
+	}
+}
+
+// TestHexOnlyNeedleRefused: a needle with no window an address cannot
+// spell is refused before anything is printed, naming its index, not its
+// bytes.
+func TestHexOnlyNeedleRefused(t *testing.T) {
+	for _, n := range [][]byte{[]byte("cafe1234deadbeef"), []byte("ab12"), []byte("abc"), []byte("20260101")} {
+		r := &recorder{TB: t}
+		func() {
+			defer func() {
+				if p := recover(); p != nil {
+					if _, ok := p.(refused); !ok {
+						panic(p)
+					}
+				}
+			}()
+			NeverPrinted(r, "x", struct{}{}, secret, n)
+			t.Errorf("a needle of %d bytes not refused", len(n))
+		}()
+		if !r.has("needle 1 is only ASCII hex digits") {
+			t.Errorf("failure does not name needle 1: %q", r.errors)
+		}
+		for _, e := range r.errors {
+			if strings.Contains(e, string(n)) {
+				t.Errorf("failure holds the needle: %q", e)
+			}
+		}
 	}
 }

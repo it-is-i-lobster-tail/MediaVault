@@ -3,6 +3,14 @@
 // and through slog, encoding/json and encoding/xml. It is for tests only:
 // only _test.go files import it (TestOnlyTestsImport checks), and it uses
 // the standard library alone.
+//
+// A window of a needle made only of ASCII hex digits has no raw form:
+// %p, %v of a pointer and %b, %o, %d, %x of one print an address as
+// digits, and the heap's hex digits spell "abcd" often enough that the
+// raw form would match an address, not a leak, in some runs and not in
+// others. Its hex, decimal and base64 forms stay, as does the raw form
+// of every other window. A needle left with no raw form at all is
+// refused, since nothing of it could be told from an address.
 package secrettest
 
 import (
@@ -38,31 +46,53 @@ type form struct {
 	text   string
 }
 
+// hexDigits reports whether b is only ASCII hex digits, a run an address
+// can spell.
+func hexDigits(b []byte) bool {
+	for _, c := range b {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
+			return false
+		}
+	}
+	return true
+}
+
 // forms returns the forms of each needle that NeverPrinted looks for:
-// every Window-byte window raw, in hex (lower and upper case) and in the
+// every Window-byte window raw (unless it is only hex digits), in hex (lower and upper case) and in the
 // decimal form fmt prints a byte slice or array in ("1 2 3 4"), and the
 // needle in base64 (standard and URL alphabets, with and without
 // padding) cut into windows at every alignment. A needle shorter than
 // Window is looked for whole.
-func forms(needles ...[]byte) []form {
+//
+// The second result lists the needles left with no raw form: every one of
+// their windows is hex digits.
+func forms(needles ...[]byte) ([]form, []int) {
 	var out []form
+	var noRaw []int
 	for ni, n := range needles {
 		w := min(Window, len(n))
 		if w == 0 {
 			continue
 		}
+		raw := false
 		for i := 0; i+w <= len(n); i++ {
 			b := n[i : i+w]
 			dec := make([]string, len(b))
 			for j, c := range b {
 				dec[j] = strconv.Itoa(int(c))
 			}
+			if !hexDigits(b) {
+				out = append(out, form{"raw", ni, string(b)})
+				raw = true
+			}
 			out = append(out,
-				form{"raw", ni, string(b)},
 				form{"hex", ni, hex.EncodeToString(b)},
 				form{"HEX", ni, strings.ToUpper(hex.EncodeToString(b))},
 				form{"decimal", ni, strings.Join(dec, " ")},
 			)
+		}
+		if !raw {
+			noRaw = append(noRaw, ni)
 		}
 		// Base64 of a part of the needle lines up with the needle's own
 		// encoding only at a 3-byte boundary: encode from each of the three
@@ -85,7 +115,7 @@ func forms(needles ...[]byte) []form {
 			}
 		}
 	}
-	return out
+	return out, noRaw
 }
 
 // shape is one way a caller might hold v.
@@ -124,7 +154,11 @@ func shapes[T any](v T) []shape {
 // which any form of a needle appears.
 func NeverPrinted[T any](t testing.TB, name string, v T, needles ...[]byte) {
 	t.Helper()
-	m := newMatcher(forms(needles...))
+	fs, noRaw := forms(needles...)
+	if len(noRaw) > 0 {
+		t.Fatalf("%s: needle %d is only ASCII hex digits, which a printed address can spell: choose other bytes", name, noRaw[0])
+	}
+	m := newMatcher(fs)
 	for _, s := range shapes(v) {
 		for _, p := range prints(s.v) {
 			if f, ok := m.find(p.out); ok {
