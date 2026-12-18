@@ -9,10 +9,13 @@ are `core/api/edge.yaml` (the link, `/edge/v1`) and `core/api/core.yaml`
 ## Policy (`policy.go`)
 
 One JSON document per edge (`EdgePolicy` in both specs), edited by an
-admin, with a new `revision` on every change. `DecodePolicy` is strict (an
-unknown member or data after the document is refused) and `Validate`
-reports every problem at once, each naming its field by JSON path
-(`services.video.on_miss`, `placements[3].tier`).
+admin, with a new `revision` on every change. `DecodePolicy` is strict:
+member names must match exactly (no other case), no member may appear
+twice at any level, every value must have the specs' type (whole
+numbers within int64, no `null`), and nothing may follow the document;
+the document is then refused whole. Those misses and `Validate`'s are
+reported at once, each naming its field by JSON path
+(`services.video.on_miss`, `placements[3].tier`, `$` for the document).
 
 Rules beyond the enumerations:
 - A missing service, and the default policy (`Default`: what a newly

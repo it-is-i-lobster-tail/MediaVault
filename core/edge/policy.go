@@ -8,9 +8,7 @@ package edge
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"strings"
 )
 
@@ -205,17 +203,23 @@ func (e *ValidationError) Error() string {
 	return "edge policy:\n" + strings.Join(lines, "\n")
 }
 
-// DecodePolicy reads a policy strictly (no unknown member, nothing after
-// the document) and validates it.
+// DecodePolicy reads a policy strictly and validates it. Member names
+// must be exact, each member appears once, every value has the specs'
+// type and nothing follows the document; a miss is a *ValidationError
+// whose problems name their JSON paths, like Validate's.
 func DecodePolicy(b []byte) (Policy, error) {
+	ps, err := shapeProblems(b)
+	if err != nil {
+		return Policy{}, fmt.Errorf("edge policy: %w", err)
+	}
+	if len(ps) > 0 {
+		return Policy{}, &ValidationError{Problems: ps}
+	}
 	var p Policy
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&p); err != nil {
 		return Policy{}, fmt.Errorf("edge policy: %w", err)
-	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return Policy{}, errors.New("edge policy: data after the document")
 	}
 	if err := p.Validate(); err != nil {
 		return Policy{}, err
