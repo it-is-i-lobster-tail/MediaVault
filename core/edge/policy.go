@@ -8,6 +8,7 @@ package edge
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -64,6 +65,14 @@ const (
 
 // MaxPlacements bounds the placements of one policy.
 const MaxPlacements = 1000
+
+// MaxPolicyBytes bounds a policy document. The largest legal policy
+// (every service with every member and the largest numbers, 1000
+// placements with the longest values) is about 175 KB written compactly
+// and about 233 KB indented by two spaces; the next power of two above
+// both is 256 KiB. DecodePolicy refuses a longer input before parsing
+// it, and a handler reads at most this many bytes plus one.
+const MaxPolicyBytes = 256 << 10
 
 // Policy is one edge's policy document (EdgePolicy in core/api/edge.yaml
 // and core.yaml; the JSON names are the specs').
@@ -208,6 +217,9 @@ func (e *ValidationError) Error() string {
 // type and nothing follows the document; a miss is a *ValidationError
 // whose problems name their JSON paths, like Validate's.
 func DecodePolicy(b []byte) (Policy, error) {
+	if len(b) > MaxPolicyBytes {
+		return Policy{}, errors.New("edge policy: longer than MaxPolicyBytes")
+	}
 	ps, err := shapeProblems(b)
 	if err != nil {
 		return Policy{}, fmt.Errorf("edge policy: %w", err)
@@ -238,9 +250,9 @@ func oneOf(v string, allowed ...string) bool {
 
 // Validate reports every problem of the policy, or nil.
 func (p Policy) Validate() error {
-	var ps []Problem
+	var ps problemList
 	bad := func(field, format string, args ...any) {
-		ps = append(ps, Problem{Field: field, Message: fmt.Sprintf(format, args...)})
+		ps.add(field, fmt.Sprintf(format, args...))
 	}
 	if p.Revision < 0 {
 		bad("revision", "must not be negative")
@@ -325,13 +337,16 @@ func (p Policy) Validate() error {
 	if p.Placements == nil {
 		bad("placements", "is required (an empty list for none)")
 	}
-	if len(p.Placements) > MaxPlacements {
+	placements := p.Placements
+	if len(placements) > MaxPlacements {
+		// Past the limit nothing is checked: one problem for the list.
 		bad("placements", "at most %d", MaxPlacements)
+		placements = nil
 	}
 	ids := map[string]bool{}
 	type target struct{ service, scope, ref, tier string }
 	targets := map[target]bool{}
-	for i, pl := range p.Placements {
+	for i, pl := range placements {
 		f := fmt.Sprintf("placements[%d].", i)
 		if !validUUID(pl.ID) {
 			bad(f+"id", "must be a lower-case UUID")
@@ -360,8 +375,8 @@ func (p Policy) Validate() error {
 		}
 		targets[t] = true
 	}
-	if len(ps) > 0 {
-		return &ValidationError{Problems: ps}
+	if l := ps.done(); len(l) > 0 {
+		return &ValidationError{Problems: l}
 	}
 	return nil
 }

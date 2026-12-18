@@ -20,6 +20,13 @@ A problem never quotes the document: an unknown member is reported once
 at its parent (`services: has an unknown member`), since its name is the
 document's text.
 
+Work is bounded: a document over `MaxPolicyBytes` (256 KiB; the largest
+legal policy is about 175 KB compact, 233 KB indented by two spaces) is
+refused before it is parsed, and a handler reads at most that many bytes
+plus one; past 1000 placements the list gets one problem and its other
+elements are neither checked nor kept; at most `MaxPolicyProblems` (50)
+problems are returned, the last saying there are more.
+
 Rules beyond the enumerations:
 - A missing service, and the default policy (`Default`: what a newly
   enrolled edge gets), is `off`; the default also has no placements, so

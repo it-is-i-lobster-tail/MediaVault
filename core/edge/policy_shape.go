@@ -21,7 +21,7 @@ import (
 func shapeProblems(b []byte) ([]Problem, error) {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.UseNumber()
-	var ps []Problem
+	var ps problemList
 	tok, err := dec.Token()
 	if err != nil {
 		return nil, errors.New("not a JSON document")
@@ -32,7 +32,40 @@ func shapeProblems(b []byte) ([]Problem, error) {
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return nil, errors.New("data after the document")
 	}
-	return ps, nil
+	return ps.done(), nil
+}
+
+// MaxPolicyProblems bounds the problems one policy reports; past it the
+// last problem says there are more.
+const MaxPolicyProblems = 50
+
+// problemList collects problems up to MaxPolicyProblems.
+type problemList struct {
+	list []Problem
+	more bool
+}
+
+func (l *problemList) add(field, msg string) {
+	if len(l.list) < MaxPolicyProblems-1 {
+		l.list = append(l.list, Problem{Field: field, Message: msg})
+	} else {
+		l.more = true
+	}
+}
+
+func (l *problemList) done() []Problem {
+	if l.more {
+		return append(l.list, Problem{Field: "$", Message: "more problems not listed"})
+	}
+	return l.list
+}
+
+// listLimit is the most elements a list of elem may hold, 0 for none.
+func listLimit(elem reflect.Type) int {
+	if elem == reflect.TypeFor[Placement]() {
+		return MaxPlacements
+	}
+	return 0
 }
 
 // fieldOf is the struct field whose JSON name is exactly name.
@@ -59,13 +92,13 @@ func joinPath(path, member string) string {
 // A problem's field is built from the specs' names and list indexes only,
 // never from the document: an unknown member is reported at its parent
 // (once per parent), so no text of the document reaches a problem.
-func walkShape(dec *json.Decoder, tok json.Token, t reflect.Type, path string, ps *[]Problem) error {
+func walkShape(dec *json.Decoder, tok json.Token, t reflect.Type, path string, ps *problemList) error {
 	field := path
 	if field == "" {
 		field = "$"
 	}
 	bad := func(msg string) error {
-		*ps = append(*ps, Problem{Field: field, Message: msg})
+		ps.add(field, msg)
 		return skipValue(dec, tok)
 	}
 	if tok == nil {
@@ -96,7 +129,7 @@ func walkShape(dec *json.Decoder, tok json.Token, t reflect.Type, path string, p
 			switch {
 			case !ok:
 				if !unknown {
-					*ps = append(*ps, Problem{Field: field, Message: "has an unknown member (names are exact and lower case)"})
+					ps.add(field, "has an unknown member (names are exact and lower case)")
 					unknown = true
 				}
 				if err := skipValue(dec, vt); err != nil {
@@ -104,7 +137,7 @@ func walkShape(dec *json.Decoder, tok json.Token, t reflect.Type, path string, p
 				}
 				continue
 			case seen[name]:
-				*ps = append(*ps, Problem{Field: mp, Message: "appears more than once"})
+				ps.add(mp, "appears more than once")
 			}
 			seen[name] = true
 			if err := walkShape(dec, vt, f.Type, mp, ps); err != nil {
@@ -117,10 +150,20 @@ func walkShape(dec *json.Decoder, tok json.Token, t reflect.Type, path string, p
 		if tok != json.Delim('[') {
 			return bad("must be an array")
 		}
+		limit := listLimit(t.Elem())
 		for i := 0; dec.More(); i++ {
 			vt, err := dec.Token()
 			if err != nil {
 				return err
+			}
+			if limit > 0 && i == limit {
+				// Past the limit nothing is checked: the list gets one
+				// problem and the rest is only read past.
+				ps.add(field, "at most "+strconv.Itoa(limit))
+				if err := skipValue(dec, vt); err != nil {
+					return err
+				}
+				return skipValue(dec, json.Delim('['))
 			}
 			if err := walkShape(dec, vt, t.Elem(), path+"["+strconv.Itoa(i)+"]", ps); err != nil {
 				return err
