@@ -207,7 +207,7 @@ function ItemRow({ i }: { i: Item }) {
       </Titled>
       <td className="num">{i.year ?? ''}</td>
       <td>
-        {containers.includes(i.kind) ? `${i.child_count} inside` : i.runtime_ms ? playLength(i.runtime_ms) : ''} {i.user_data.played && <Badge tone="ok">watched</Badge>}
+        {containers.includes(i.kind) ? `${i.child_count} inside` : i.runtime_ms ? playLength(i.runtime_ms) : ''} {i.user_data.played ? <Badge tone="ok">watched</Badge> : i.user_data.position_ms > 0 && <Badge tone="info">started</Badge>}
       </td>
     </tr>
   );

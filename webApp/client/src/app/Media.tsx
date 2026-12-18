@@ -1,84 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
-import { api, keepSessionFresh, refreshSession, unwrap, video, type Schemas, type Video } from '../api/client';
-import { Badge, ErrorNote, Name, Page, ResourceTable, Section, Table } from '../components/ui';
+import { useState } from 'react';
+import { api, unwrap, video, type Schemas } from '../api/client';
+import { Badge, Name, Page, ResourceTable, Section, Table } from '../components/ui';
 import { playLength } from '../format';
-import { useAction, useLoad, usePaged } from '../hooks';
+import { useLoad, usePaged } from '../hooks';
 import { Link } from '../router';
 import { Artwork, audioArt, videoArt } from './Artwork';
 import { Children, Loaded, SeriesEpisodes, artistPath, containers } from './Browse';
-
-/**
- * The browser's own player. The request carries no header a script could
- * add, so the server takes this page's session cookie for it: the cookie is
- * kept fresh while it plays, and a load that failed (a token that expired
- * anyway, say after the computer slept) is retried once after a refresh,
- * from where it stopped.
- */
-function Player({ src, title }: { src: string; title: string }) {
-  const ref = useRef<HTMLAudioElement>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    let stop: (() => void) | undefined;
-    let retried = false;
-    let last = 0;
-    const halt = () => {
-      stop?.();
-      stop = undefined;
-    };
-    const playing = () => {
-      retried = false;
-      stop ??= keepSessionFresh();
-    };
-    const progress = () => {
-      if (el.currentTime > 0) last = el.currentTime;
-    };
-    const failed = () => {
-      halt();
-      if (retried) return;
-      retried = true;
-      const at = el.currentTime || last;
-      void refreshSession().then((r) => {
-        if (r !== 'ok' || ref.current !== el) return;
-        el.addEventListener(
-          'loadedmetadata',
-          () => {
-            el.currentTime = at;
-            void el.play().catch(() => {});
-          },
-          { once: true },
-        );
-        el.load();
-      });
-    };
-    el.addEventListener('playing', playing);
-    el.addEventListener('pause', halt);
-    el.addEventListener('ended', halt);
-    el.addEventListener('timeupdate', progress);
-    el.addEventListener('error', failed);
-    return () => {
-      halt();
-      el.removeEventListener('playing', playing);
-      el.removeEventListener('pause', halt);
-      el.removeEventListener('ended', halt);
-      el.removeEventListener('timeupdate', progress);
-      el.removeEventListener('error', failed);
-    };
-  }, [src]);
-  return (
-    <div className="player" role="region" aria-label={`Playing ${title}`}>
-      <p>
-        <Name>{title}</Name>
-      </p>
-      <audio ref={ref} key={src} src={src} controls autoPlay preload="metadata" />
-    </div>
-  );
-}
-
-interface Playing {
-  src: string;
-  title: string;
-}
+import { AudioPlayer, BookPlace, bookResume, episodeResume, VideoPlayer, type Playing } from './Player';
 
 export function Album({ id }: { id: string }) {
   const [playing, setPlaying] = useState<Playing>();
@@ -123,7 +51,7 @@ export function Album({ id }: { id: string }) {
           </Section>
         )}
       </Loaded>
-      {playing && <Player {...playing} />}
+      {playing && <AudioPlayer {...playing} />}
     </Page>
   );
 }
@@ -145,14 +73,15 @@ export function Book({ id }: { id: string }) {
                 <Name>{[b.author, b.narrator && `read by ${b.narrator}`].filter(Boolean).join(', ')}</Name>
               </p>
             </div>
+            <BookPlace bookId={b.id} tracks={b.tracks ?? []} />
             <Table caption="Parts" head={['Part', 'Length', '']} empty="This book has no audio.">
-              {(b.tracks ?? []).map((t, i) => (
+              {(b.tracks ?? []).map((t, i, all) => (
                 <tr key={t.id}>
                   <td>Part {(t.index ?? i) + 1}</td>
                   <td className="num">{playLength(t.duration_ms)}</td>
                   <td>
                     {t.available ? (
-                      <button type="button" className="secondary" onClick={() => setPlaying({ src: `/v1/tracks/${encodeURIComponent(t.id)}/audio`, title: `${b.title}, part ${(t.index ?? i) + 1}` })}>
+                      <button type="button" className="secondary" onClick={() => setPlaying({ src: `/v1/tracks/${encodeURIComponent(t.id)}/audio`, title: `${b.title}, part ${(t.index ?? i) + 1}`, resume: bookResume(b.id, t, all[i + 1]?.available ? all[i + 1] : undefined) })}>
                         Play
                       </button>
                     ) : (
@@ -165,7 +94,7 @@ export function Book({ id }: { id: string }) {
           </Section>
         )}
       </Loaded>
-      {playing && <Player {...playing} />}
+      {playing && <AudioPlayer {...playing} />}
     </Page>
   );
 }
@@ -207,14 +136,15 @@ export function Show({ id }: { id: string }) {
                     <span className="titled">
                       <Artwork src={audioArt(e.artwork_hash, 'thumb')} size="thumb" />
                       <Name>{e.title}</Name>
-                    </span>
+                    </span>{' '}
+                    {e.completed && <Badge tone="ok">played</Badge>}
                     <div className="muted small mono">{e.id}</div>
                   </td>
                   <td>{e.published_at.slice(0, 10)}</td>
                   <td className="num">{e.duration_ms ? playLength(e.duration_ms) : ''}</td>
                   <td>
                     {e.availability === 'available' ? (
-                      <button type="button" className="secondary" onClick={() => setPlaying({ src: `/v1/episodes/${encodeURIComponent(e.id)}/audio`, title: e.title })}>
+                      <button type="button" className="secondary" onClick={() => setPlaying({ src: `/v1/episodes/${encodeURIComponent(e.id)}/audio`, title: e.title, resume: episodeResume(e) })}>
                         Play
                       </button>
                     ) : (
@@ -227,41 +157,9 @@ export function Show({ id }: { id: string }) {
           </Section>
         )}
       </Loaded>
-      {playing && <Player {...playing} />}
+      {playing && <AudioPlayer {...playing} />}
     </Page>
   );
-}
-
-type Item = Video['ItemSummary'];
-
-/** What a browser's own player can be trusted with, stated conservatively. */
-const browserPlays: Video['Capabilities'] = { video_codecs: ['h264'], max_width: 1920, max_height: 1080, audio_codecs: ['aac'], max_audio_channels: 2, containers: ['mp4'] };
-
-function hlsBuiltIn(): boolean {
-  return document.createElement('video').canPlayType('application/vnd.apple.mpegurl') !== '';
-}
-
-function VideoPlayer({ item }: { item: Item }) {
-  const start = useAction(async () => unwrap(await video.POST('/playback/sessions', { body: { item_id: item.id, capabilities: browserPlays } })));
-  const [session, setSession] = useState<Video['PlaySession']>();
-  if (!session) {
-    return (
-      <>
-        <ErrorNote error={start.error} />
-        <button type="button" className="secondary" disabled={start.busy} onClick={() => void start.run().then((s) => s && setSession(s))}>
-          Play
-        </button>
-      </>
-    );
-  }
-  if (session.mode !== 'direct' && !hlsBuiltIn()) {
-    return (
-      <p className="notice notice-info" role="status">
-        This file needs converting, which this browser cannot play without extra software. Safari can, and so can the CueMark app.
-      </p>
-    );
-  }
-  return <video className="video" src={session.url} controls autoPlay />;
 }
 
 export function VideoItem({ id }: { id: string }) {

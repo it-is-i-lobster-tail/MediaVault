@@ -1,0 +1,382 @@
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { api, ApiError, keepSessionFresh, refreshSession, unwrap, video, type Schemas, type Video } from '../api/client';
+import { Badge, ErrorNote, Loading, Name } from '../components/ui';
+import { useAction, useLoad } from '../hooks';
+
+/** How often a playing element says where it is; the servers keep at most one position per 5 s. */
+const reportEvery = 10_000;
+
+/** A position as a clock: "3:07" or "1:02:03". */
+function clock(ms: number): string {
+  const s = Math.floor(ms / 1000);
+  const h = Math.floor(s / 3600);
+  const mm = String(Math.floor((s % 3600) / 60));
+  const ss = String(s % 60).padStart(2, '0');
+  return h > 0 ? `${h}:${mm.padStart(2, '0')}:${ss}` : `${mm}:${ss}`;
+}
+
+/**
+ * What a playing element says. ms is undefined when it has no position worth
+ * keeping (nothing played yet, or reloading after a failure): a 0 then would
+ * overwrite the place it was started from.
+ */
+type Report = (state: 'playing' | 'paused' | 'ended' | 'stopped', ms?: number) => void;
+
+/**
+ * Starts the element at startMs and reports where it is: every 10 s while it
+ * plays, on pause, at the end, and once when it goes away.
+ */
+function usePosition(ref: RefObject<HTMLMediaElement | null>, startMs: number, report: Report) {
+  // StrictMode mounts twice in development: a stop that a mount follows at
+  // once is not a stop, and must not end a video's play session.
+  const stopping = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => {
+    clearTimeout(stopping.current);
+    const el = ref.current;
+    if (!el) return;
+    const at = () => (el.currentTime > 0 ? Math.round(el.currentTime * 1000) : undefined);
+    const seek = () => {
+      el.currentTime = startMs / 1000;
+    };
+    if (startMs > 0) {
+      if (el.readyState >= HTMLMediaElement.HAVE_METADATA) seek();
+      else el.addEventListener('loadedmetadata', seek, { once: true });
+    }
+    let tick: ReturnType<typeof setInterval> | undefined;
+    const quiet = () => {
+      clearInterval(tick);
+      tick = undefined;
+    };
+    const playing = () => {
+      quiet();
+      tick = setInterval(() => report('playing', at()), reportEvery);
+    };
+    const paused = () => {
+      quiet();
+      // At the end the element pauses before it ends; that is reported as the end.
+      if (!el.ended) report('paused', at());
+    };
+    const ended = () => {
+      quiet();
+      report('ended', at());
+    };
+    el.addEventListener('playing', playing);
+    el.addEventListener('pause', paused);
+    el.addEventListener('ended', ended);
+    return () => {
+      quiet();
+      el.removeEventListener('loadedmetadata', seek);
+      el.removeEventListener('playing', playing);
+      el.removeEventListener('pause', paused);
+      el.removeEventListener('ended', ended);
+      const ms = at();
+      stopping.current = setTimeout(() => report('stopped', ms), 0);
+    };
+  }, [ref, startMs, report]);
+}
+
+/**
+ * The audio routes take this page's session cookie, as the element's
+ * requests carry no header a script could add: the cookie is kept fresh
+ * while it plays, and a load that failed (a token that expired anyway, say
+ * after the computer slept) is retried once after a refresh, from where it
+ * stopped.
+ */
+function useCookieSession(ref: RefObject<HTMLMediaElement | null>, src: string) {
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    let stop: (() => void) | undefined;
+    let retried = false;
+    let last = 0;
+    const halt = () => {
+      stop?.();
+      stop = undefined;
+    };
+    const playing = () => {
+      retried = false;
+      stop ??= keepSessionFresh();
+    };
+    const progress = () => {
+      if (el.currentTime > 0) last = el.currentTime;
+    };
+    const failed = () => {
+      halt();
+      if (retried) return;
+      retried = true;
+      const at = el.currentTime || last;
+      void refreshSession().then((r) => {
+        if (r !== 'ok' || ref.current !== el) return;
+        el.addEventListener(
+          'loadedmetadata',
+          () => {
+            el.currentTime = at;
+            void el.play().catch(() => {});
+          },
+          { once: true },
+        );
+        el.load();
+      });
+    };
+    el.addEventListener('playing', playing);
+    el.addEventListener('pause', halt);
+    el.addEventListener('ended', halt);
+    el.addEventListener('timeupdate', progress);
+    el.addEventListener('error', failed);
+    return () => {
+      halt();
+      el.removeEventListener('playing', playing);
+      el.removeEventListener('pause', halt);
+      el.removeEventListener('ended', halt);
+      el.removeEventListener('timeupdate', progress);
+      el.removeEventListener('error', failed);
+    };
+  }, [ref, src]);
+}
+
+/** Where an audiobook track or an episode was left, and how to keep it. */
+export interface Resume {
+  startMs: number;
+  /** Saves a position; ended says the element played to the end. */
+  save: (ms: number, ended: boolean) => void;
+  /** Set when a save failed. */
+  onError?: (e: Error) => void;
+}
+
+/** What an audio page plays: resume loads the stored position when it is started. */
+export interface Playing {
+  src: string;
+  title: string;
+  resume?: () => Promise<Resume>;
+}
+
+const noReport: Report = () => {};
+
+function AudioElement({ src, resume }: { src: string; resume?: Resume }) {
+  const ref = useRef<HTMLAudioElement>(null);
+  const report = useCallback<Report>(
+    (state, ms) => {
+      if (!resume || ms === undefined) return;
+      resume.save(ms, state === 'ended');
+    },
+    [resume],
+  );
+  useCookieSession(ref, src);
+  usePosition(ref, resume?.startMs ?? 0, resume ? report : noReport);
+  return <audio ref={ref} src={src} controls autoPlay preload="metadata" />;
+}
+
+/** Loads the stored position, then plays from it. */
+function Resumed({ src, resume }: { src: string; resume: () => Promise<Resume> }) {
+  const [saveError, setSaveError] = useState<Error>();
+  const r = useLoad(async () => {
+    const res = await resume();
+    res.onError = setSaveError;
+    return res;
+  }, [src]);
+  if (r.error) return <ErrorNote error={r.error} onRetry={r.reload} />;
+  if (r.loading || !r.data) return <Loading />;
+  return (
+    <>
+      <ErrorNote error={saveError} />
+      <AudioElement src={src} resume={r.data} />
+    </>
+  );
+}
+
+/** The browser's own audio player. */
+export function AudioPlayer({ src, title, resume }: Playing) {
+  return (
+    <div className="player" role="region" aria-label={`Playing ${title}`}>
+      <p>
+        <Name>{title}</Name>
+      </p>
+      {resume ? <Resumed key={src} src={src} resume={resume} /> : <AudioElement key={src} src={src} />}
+    </div>
+  );
+}
+
+type Precondition = { 'If-Match': string } | { 'If-None-Match': '*' };
+
+/**
+ * Writes a position the server keeps under a revision: one write at a time,
+ * each against the revision the last returned, and none that repeats the
+ * last. A stale revision (another device saved meanwhile) ends the writing:
+ * the server's rule is to let the listener choose, never to overwrite.
+ */
+function revisionWriter<B>(revision: string | undefined, put: (body: B, pre: Precondition) => Promise<{ revision: string }>, failed: () => ((e: Error) => void) | undefined) {
+  let queue = Promise.resolve();
+  let last = '';
+  let stale = false;
+  return (body: B) => {
+    const key = JSON.stringify(body);
+    queue = queue.then(async () => {
+      if (stale || key === last) return;
+      try {
+        revision = (await put(body, revision ? { 'If-Match': `"${revision}"` } : { 'If-None-Match': '*' })).revision;
+        last = key;
+      } catch (e) {
+        stale = e instanceof ApiError && e.status === 412;
+        failed()?.(e instanceof Error ? e : new Error(String(e)));
+      }
+    });
+  };
+}
+
+/** The stored position, or undefined when there is none yet (404). */
+async function stored<T>(get: () => Promise<T>): Promise<T | undefined> {
+  try {
+    return await get();
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) return undefined;
+    throw e;
+  }
+}
+
+type BookTrack = Schemas['BookTrack'];
+
+function bookPosition(id: string) {
+  return stored(async () => unwrap(await api.GET('/me/progress/{id}', { params: { path: { id } } })));
+}
+
+/**
+ * Plays a book's track from the book's stored position when that is in this
+ * track. At the end of a track the place moves to the start of the next; at
+ * the end of the last the book is finished.
+ */
+export function bookResume(bookId: string, track: BookTrack, next: BookTrack | undefined): () => Promise<Resume> {
+  return async () => {
+    const p = await bookPosition(bookId);
+    const r: Resume = { startMs: p && !p.completed && p.track_id === track.id ? p.position_ms : 0, save: () => {} };
+    const write = revisionWriter(
+      p?.revision,
+      async (body: Schemas['BookPositionUpdate'], header) => unwrap(await api.PUT('/me/progress/{id}', { params: { path: { id: bookId }, header }, body })),
+      () => r.onError,
+    );
+    r.save = (ms, ended) => {
+      if (ended && next) write({ track_id: next.id, position_ms: 0, media_revision: next.media_revision, completed: false });
+      else write({ track_id: track.id, position_ms: Math.min(ms, track.duration_ms), media_revision: track.media_revision, completed: ended });
+    };
+    return r;
+  };
+}
+
+/** Where the book was left, for its page. */
+export function BookPlace({ bookId, tracks }: { bookId: string; tracks: BookTrack[] }) {
+  const p = useLoad(() => bookPosition(bookId), [bookId]).data;
+  if (!p) return null;
+  if (p.completed) return <Badge tone="ok">finished</Badge>;
+  const t = tracks.find((t) => t.id === p.track_id);
+  if (!t || (t.index === 0 && p.position_ms === 0)) return null;
+  return (
+    <p>
+      Resume part {(t.index ?? 0) + 1} at {clock(p.position_ms)}
+    </p>
+  );
+}
+
+/** Plays an episode from its stored position when that is in the edition playing now. */
+export function episodeResume(episode: Schemas['Episode']): (() => Promise<Resume>) | undefined {
+  const edition = episode.edition_id;
+  if (!edition) return undefined;
+  return async () => {
+    const path = { id: episode.id };
+    const p = await stored(async () => unwrap(await api.GET('/me/episodes/{id}/progress', { params: { path } })));
+    const same = p?.edition_id === edition;
+    const r: Resume = { startMs: p && same && !p.completed ? p.position_ms : 0, save: () => {} };
+    const write = revisionWriter(
+      p?.revision,
+      async (body: Schemas['EpisodePositionUpdate'], header) => unwrap(await api.PUT('/me/episodes/{id}/progress', { params: { path, header }, body })),
+      () => r.onError,
+    );
+    // Playing another edition moves the place to it: it is the one the listener chose.
+    r.save = (ms, ended) => write({ edition_id: edition, position_ms: ms, completed: ended, accept_edition_change: p !== undefined && !same });
+    return r;
+  };
+}
+
+/** What a browser's own player can be trusted with, stated conservatively. */
+const browserPlays: Video['Capabilities'] = { video_codecs: ['h264'], max_width: 1920, max_height: 1080, audio_codecs: ['aac'], max_audio_channels: 2, containers: ['mp4'] };
+
+function hlsBuiltIn(): boolean {
+  return document.createElement('video').canPlayType('application/vnd.apple.mpegurl') !== '';
+}
+
+function stopSession(id: string, ms?: number) {
+  void video.DELETE('/playback/sessions/{play_session_id}', { params: { path: { play_session_id: id } }, body: ms === undefined ? {} : { position_ms: ms } }).catch(() => {});
+}
+
+/**
+ * Plays a session's file. Positions in a session are within its file, so
+ * they go to the server as the element has them; the session ends when the
+ * element goes away (another item, another page).
+ */
+function SessionVideo({ session }: { session: Video['PlaySession'] }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const report = useCallback<Report>(
+    (state, ms) => {
+      if (state === 'stopped') return stopSession(session.id, ms);
+      if (ms === undefined) return;
+      const body: Video['ProgressReport'] = { position_ms: ms, state: state === 'playing' ? 'playing' : 'paused' };
+      void video.POST('/playback/sessions/{play_session_id}/progress', { params: { path: { play_session_id: session.id } }, body }).catch(() => {});
+    },
+    [session.id],
+  );
+  usePosition(ref, session.resume_position_ms, report);
+  return <video ref={ref} className="video" src={session.url} controls autoPlay />;
+}
+
+type Item = Video['ItemDetail'];
+
+/** Watched or where to resume, with the switch between watched and not. */
+function PlayedState({ item }: { item: Item }) {
+  const [data, setData] = useState(item.user_data);
+  const mark = useAction(async (played: boolean) => {
+    const params = { params: { path: { item_id: item.id } } };
+    setData(unwrap(played ? await video.PUT('/items/{item_id}/played', params) : await video.DELETE('/items/{item_id}/played', params)));
+  });
+  return (
+    <p>
+      {data.played ? <Badge tone="ok">watched</Badge> : data.position_ms > 0 && <>Resume at {clock(data.position_ms)} </>}{' '}
+      <button type="button" className="link" disabled={mark.busy} onClick={() => void mark.run(!data.played)}>
+        {data.played ? 'Mark unwatched' : 'Mark watched'}
+      </button>
+      <ErrorNote error={mark.error} />
+    </p>
+  );
+}
+
+/** A video item's player: a play session, started from the item's resume position. */
+export function VideoPlayer({ item }: { item: Item }) {
+  const start = useAction(async () => {
+    const s = unwrap(await video.POST('/playback/sessions', { body: { item_id: item.id, capabilities: browserPlays } }));
+    if (s.mode !== 'direct' && !hlsBuiltIn()) stopSession(s.id);
+    return s;
+  });
+  const [session, setSession] = useState<Video['PlaySession']>();
+  let player;
+  if (!session) {
+    player = (
+      <>
+        <ErrorNote error={start.error} />
+        <button type="button" className="secondary" disabled={start.busy} onClick={() => void start.run().then((s) => s && setSession(s))}>
+          Play
+        </button>
+      </>
+    );
+  } else if (session.mode !== 'direct' && !hlsBuiltIn()) {
+    player = (
+      <p className="notice notice-info" role="status">
+        This file needs converting, which this browser cannot play without extra software. Safari can, and so can the CueMark app.
+      </p>
+    );
+  } else {
+    player = <SessionVideo session={session} />;
+  }
+  return (
+    <>
+      <PlayedState item={item} />
+      {player}
+    </>
+  );
+}
