@@ -371,6 +371,21 @@ type EdgePolicy struct {
 	Services EdgeServices `json:"services"`
 }
 
+// EdgePolicyState defines model for EdgePolicyState.
+type EdgePolicyState struct {
+	// AccessRevision The current global access revision (`core/access`). The edge
+	// refuses tickets and search passes minted under an older one.
+	AccessRevision int64 `json:"access_revision"`
+
+	// Policy The edge's policy: one document per edge, edited by an admin, with
+	// a new `revision` on every change. Decoding is strict (a member not
+	// defined here is refused) and every problem is reported at once,
+	// each naming its field. An edge without a policy treats every
+	// service as `off`. Admin routes and the admin console are never
+	// reachable through the edge, whatever the policy says.
+	Policy EdgePolicy `json:"policy"`
+}
+
 // EdgeReport defines model for EdgeReport.
 type EdgeReport struct {
 	// AppliedRevision The policy revision the edge applies.
@@ -520,6 +535,9 @@ type EnrolRequest struct {
 
 // EnrolResponse defines model for EnrolResponse.
 type EnrolResponse struct {
+	// AccessRevision The current global access revision.
+	AccessRevision int64 `json:"access_revision"`
+
 	// Credential The edge's credential (base64url of 32 bytes); the core keeps only its SHA-256.
 	Credential string `json:"credential"`
 	EdgeID     string `json:"edge_id"`
@@ -656,6 +674,9 @@ type SessionCheckRequest struct {
 
 // SessionCheckResponse defines model for SessionCheckResponse.
 type SessionCheckResponse struct {
+	// AccessRevision The current global access revision; the edge refuses tickets and passes minted under an older one.
+	AccessRevision int64 `json:"access_revision"`
+
 	// Ended The ids asked about whose session has ended or is unknown.
 	Ended []string `json:"ended"`
 }
@@ -858,17 +879,25 @@ type ClientInterface interface {
 	// ListEdgeInventory The objects the edge should hold, ordered by object id.
 	//
 	// Derived from the policy's placements (and `artwork: all | placed`).
-	// Keyset-paged by object id. The ETag covers the whole list at the
-	// time of the first page: the edge deletes an object only when two
-	// complete pulls agree that it is gone.
+	// Every entry is a committed blob (store prefix `b/`): wrapped
+	// library keys (`k/`), upload parts (`u/`) and anything not committed
+	// are never listed or served on the link. Keyset-paged by object id.
+	// The ETag covers the whole list at the time of the first page and
+	// changes whenever an object is added to it or withdrawn from it
+	// (a placement removed, a blob retired, a share revoked): the edge
+	// deletes an object only when two complete pulls agree that it is
+	// gone.
 	//
 	// Corresponds with GET /inventory (the `ListEdgeInventory` operationId).
 	ListEdgeInventory(ctx context.Context, params *ListEdgeInventoryParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetInventoryObject The ciphertext of an object in the edge's inventory.
 	//
-	// Only objects in the edge's current inventory; any other id is a 404.
-	// Single ranges are honoured. The edge verifies the whole object's
+	// Only committed blobs in the edge's current inventory; any other id
+	// (an object outside the edge's desired set, a key, an upload part,
+	// anything not committed) is a 404. The core serves the stored
+	// ciphertext as it is: it never encrypts, publishes or copies
+	// anything for this route. Single ranges are honoured. The edge verifies the whole object's
 	// digest before it serves a byte of it.
 	//
 	// Corresponds with GET /inventory/objects/{object_id} (the `GetInventoryObject` operationId).
@@ -885,11 +914,12 @@ type ClientInterface interface {
 	// Corresponds with GET /objects/{ticket} (the `FetchEdgeMiss` operationId).
 	FetchEdgeMiss(ctx context.Context, ticket TicketPath, params *FetchEdgeMissParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// GetEdgePolicy The edge's current policy, as a long poll.
+	// GetEdgePolicy The edge's current policy and the access revision, as a long poll.
 	//
-	// With `If-None-Match: "<revision>"` naming the current revision the
-	// core waits up to `wait_ms` for a new one, then answers 304. The ETag
-	// is the revision in quotes.
+	// The ETag is `"<policy revision>.<access revision>"`. With
+	// `If-None-Match` naming the current pair the core waits up to
+	// `wait_ms` until either the policy revision or the access revision
+	// changes, then answers 304 if neither did.
 	//
 	// Corresponds with GET /policy (the `GetEdgePolicy` operationId).
 	GetEdgePolicy(ctx context.Context, params *GetEdgePolicyParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -1023,9 +1053,14 @@ func (c *Client) EnrolEdge(ctx context.Context, body EnrolEdgeJSONRequestBody, r
 // ListEdgeInventory The objects the edge should hold, ordered by object id.
 //
 // Derived from the policy's placements (and `artwork: all | placed`).
-// Keyset-paged by object id. The ETag covers the whole list at the
-// time of the first page: the edge deletes an object only when two
-// complete pulls agree that it is gone.
+// Every entry is a committed blob (store prefix `b/`): wrapped
+// library keys (`k/`), upload parts (`u/`) and anything not committed
+// are never listed or served on the link. Keyset-paged by object id.
+// The ETag covers the whole list at the time of the first page and
+// changes whenever an object is added to it or withdrawn from it
+// (a placement removed, a blob retired, a share revoked): the edge
+// deletes an object only when two complete pulls agree that it is
+// gone.
 //
 // Corresponds with GET /inventory (the `ListEdgeInventory` operationId).
 func (c *Client) ListEdgeInventory(ctx context.Context, params *ListEdgeInventoryParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -1042,8 +1077,11 @@ func (c *Client) ListEdgeInventory(ctx context.Context, params *ListEdgeInventor
 
 // GetInventoryObject The ciphertext of an object in the edge's inventory.
 //
-// Only objects in the edge's current inventory; any other id is a 404.
-// Single ranges are honoured. The edge verifies the whole object's
+// Only committed blobs in the edge's current inventory; any other id
+// (an object outside the edge's desired set, a key, an upload part,
+// anything not committed) is a 404. The core serves the stored
+// ciphertext as it is: it never encrypts, publishes or copies
+// anything for this route. Single ranges are honoured. The edge verifies the whole object's
 // digest before it serves a byte of it.
 //
 // Corresponds with GET /inventory/objects/{object_id} (the `GetInventoryObject` operationId).
@@ -1080,11 +1118,12 @@ func (c *Client) FetchEdgeMiss(ctx context.Context, ticket TicketPath, params *F
 	return c.Client.Do(req)
 }
 
-// GetEdgePolicy The edge's current policy, as a long poll.
+// GetEdgePolicy The edge's current policy and the access revision, as a long poll.
 //
-// With `If-None-Match: "<revision>"` naming the current revision the
-// core waits up to `wait_ms` for a new one, then answers 304. The ETag
-// is the revision in quotes.
+// The ETag is `"<policy revision>.<access revision>"`. With
+// `If-None-Match` naming the current pair the core waits up to
+// `wait_ms` until either the policy revision or the access revision
+// changes, then answers 304 if neither did.
 //
 // Corresponds with GET /policy (the `GetEdgePolicy` operationId).
 func (c *Client) GetEdgePolicy(ctx context.Context, params *GetEdgePolicyParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -1825,9 +1864,14 @@ type ClientWithResponsesInterface interface {
 	// ListEdgeInventoryWithResponse The objects the edge should hold, ordered by object id.
 	//
 	// Derived from the policy's placements (and `artwork: all | placed`).
-	// Keyset-paged by object id. The ETag covers the whole list at the
-	// time of the first page: the edge deletes an object only when two
-	// complete pulls agree that it is gone.
+	// Every entry is a committed blob (store prefix `b/`): wrapped
+	// library keys (`k/`), upload parts (`u/`) and anything not committed
+	// are never listed or served on the link. Keyset-paged by object id.
+	// The ETag covers the whole list at the time of the first page and
+	// changes whenever an object is added to it or withdrawn from it
+	// (a placement removed, a blob retired, a share revoked): the edge
+	// deletes an object only when two complete pulls agree that it is
+	// gone.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -1836,8 +1880,11 @@ type ClientWithResponsesInterface interface {
 
 	// GetInventoryObjectWithResponse The ciphertext of an object in the edge's inventory.
 	//
-	// Only objects in the edge's current inventory; any other id is a 404.
-	// Single ranges are honoured. The edge verifies the whole object's
+	// Only committed blobs in the edge's current inventory; any other id
+	// (an object outside the edge's desired set, a key, an upload part,
+	// anything not committed) is a 404. The core serves the stored
+	// ciphertext as it is: it never encrypts, publishes or copies
+	// anything for this route. Single ranges are honoured. The edge verifies the whole object's
 	// digest before it serves a byte of it.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -1858,11 +1905,12 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /objects/{ticket} (the `FetchEdgeMiss` operationId).
 	FetchEdgeMissWithResponse(ctx context.Context, ticket TicketPath, params *FetchEdgeMissParams, reqEditors ...RequestEditorFn) (*FetchEdgeMissResponse, error)
 
-	// GetEdgePolicyWithResponse The edge's current policy, as a long poll.
+	// GetEdgePolicyWithResponse The edge's current policy and the access revision, as a long poll.
 	//
-	// With `If-None-Match: "<revision>"` naming the current revision the
-	// core waits up to `wait_ms` for a new one, then answers 304. The ETag
-	// is the revision in quotes.
+	// The ETag is `"<policy revision>.<access revision>"`. With
+	// `If-None-Match` naming the current pair the core waits up to
+	// `wait_ms` until either the policy revision or the access revision
+	// changes, then answers 304 if neither did.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -2272,7 +2320,7 @@ type GetEdgePolicyResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *EdgePolicy
+	JSON200 *EdgePolicyState
 	// ApplicationProblemJSON400 the response for an HTTP 400 `application/problem+json` response
 	ApplicationProblemJSON400 *BadRequest
 	// ApplicationProblemJSON401 the response for an HTTP 401 `application/problem+json` response
@@ -2282,7 +2330,7 @@ type GetEdgePolicyResponse struct {
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r GetEdgePolicyResponse) GetJSON200() *EdgePolicy {
+func (r GetEdgePolicyResponse) GetJSON200() *EdgePolicyState {
 	return r.JSON200
 }
 
@@ -2615,9 +2663,14 @@ func (c *ClientWithResponses) EnrolEdgeWithResponse(ctx context.Context, body En
 // ListEdgeInventoryWithResponse The objects the edge should hold, ordered by object id.
 //
 // Derived from the policy's placements (and `artwork: all | placed`).
-// Keyset-paged by object id. The ETag covers the whole list at the
-// time of the first page: the edge deletes an object only when two
-// complete pulls agree that it is gone.
+// Every entry is a committed blob (store prefix `b/`): wrapped
+// library keys (`k/`), upload parts (`u/`) and anything not committed
+// are never listed or served on the link. Keyset-paged by object id.
+// The ETag covers the whole list at the time of the first page and
+// changes whenever an object is added to it or withdrawn from it
+// (a placement removed, a blob retired, a share revoked): the edge
+// deletes an object only when two complete pulls agree that it is
+// gone.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -2632,8 +2685,11 @@ func (c *ClientWithResponses) ListEdgeInventoryWithResponse(ctx context.Context,
 
 // GetInventoryObjectWithResponse The ciphertext of an object in the edge's inventory.
 //
-// Only objects in the edge's current inventory; any other id is a 404.
-// Single ranges are honoured. The edge verifies the whole object's
+// Only committed blobs in the edge's current inventory; any other id
+// (an object outside the edge's desired set, a key, an upload part,
+// anything not committed) is a 404. The core serves the stored
+// ciphertext as it is: it never encrypts, publishes or copies
+// anything for this route. Single ranges are honoured. The edge verifies the whole object's
 // digest before it serves a byte of it.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -2666,11 +2722,12 @@ func (c *ClientWithResponses) FetchEdgeMissWithResponse(ctx context.Context, tic
 	return ParseFetchEdgeMissResponse(rsp)
 }
 
-// GetEdgePolicyWithResponse The edge's current policy, as a long poll.
+// GetEdgePolicyWithResponse The edge's current policy and the access revision, as a long poll.
 //
-// With `If-None-Match: "<revision>"` naming the current revision the
-// core waits up to `wait_ms` for a new one, then answers 304. The ETag
-// is the revision in quotes.
+// The ETag is `"<policy revision>.<access revision>"`. With
+// `If-None-Match` naming the current pair the core waits up to
+// `wait_ms` until either the policy revision or the access revision
+// changes, then answers 304 if neither did.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -3154,7 +3211,7 @@ func ParseGetEdgePolicyResponse(rsp *http.Response) (*GetEdgePolicyResponse, err
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest EdgePolicy
+		var dest EdgePolicyState
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -3389,7 +3446,7 @@ type ServerInterface interface {
 	// FetchEdgeMiss Fetch an object the edge does not hold (a miss), by ticket.
 	// (GET /objects/{ticket})
 	FetchEdgeMiss(w http.ResponseWriter, r *http.Request, ticket TicketPath, params FetchEdgeMissParams)
-	// GetEdgePolicy The edge's current policy, as a long poll.
+	// GetEdgePolicy The edge's current policy and the access revision, as a long poll.
 	// (GET /policy)
 	GetEdgePolicy(w http.ResponseWriter, r *http.Request, params GetEdgePolicyParams)
 	// PostEdgeReport The edge's state.
@@ -4529,7 +4586,7 @@ type GetEdgePolicy200ResponseHeaders struct {
 }
 
 type GetEdgePolicy200JSONResponse struct {
-	Body    EdgePolicy
+	Body    EdgePolicyState
 	Headers GetEdgePolicy200ResponseHeaders
 }
 
@@ -4869,7 +4926,7 @@ type StrictServerInterface interface {
 	// FetchEdgeMiss Fetch an object the edge does not hold (a miss), by ticket.
 	// (GET /objects/{ticket})
 	FetchEdgeMiss(ctx context.Context, request FetchEdgeMissRequestObject) (FetchEdgeMissResponseObject, error)
-	// GetEdgePolicy The edge's current policy, as a long poll.
+	// GetEdgePolicy The edge's current policy and the access revision, as a long poll.
 	// (GET /policy)
 	GetEdgePolicy(ctx context.Context, request GetEdgePolicyRequestObject) (GetEdgePolicyResponseObject, error)
 	// PostEdgeReport The edge's state.

@@ -15,7 +15,16 @@ info:
     token, a title on disk, user data or origin store credentials. This
     link gives it nothing more. **No operation here deletes or changes a
     catalog row or an origin object**: the link has no route that does,
-    and removing anything from the edge happens on the edge alone.
+    and removing anything from the edge happens on the edge alone. No
+    route can make the core encrypt, publish or copy anything: the link
+    only reads committed objects and the edge's own state.
+
+    Access revision: tickets and search passes carry the global access
+    revision (`core/access`) they were minted under, and the edge refuses
+    one minted under a revision older than the current one (`core/edge`).
+    The link tells the edge the current revision in `getEdgePolicy`
+    (whose long poll also ends when it changes) and in
+    `checkEdgeSessions`.
 
     Conventions (the same as the core API's):
     - JSON field names are snake_case; enumerations are lower-case strings.
@@ -117,11 +126,12 @@ paths:
     get:
       operationId: getEdgePolicy
       tags: [sync]
-      summary: The edge's current policy, as a long poll.
+      summary: The edge's current policy and the access revision, as a long poll.
       description: |
-        With `If-None-Match: "<revision>"` naming the current revision the
-        core waits up to `wait_ms` for a new one, then answers 304. The ETag
-        is the revision in quotes.
+        The ETag is `"<policy revision>.<access revision>"`. With
+        `If-None-Match` naming the current pair the core waits up to
+        `wait_ms` until either the policy revision or the access revision
+        changes, then answers 304 if neither did.
       parameters:
         - name: If-None-Match
           in: header
@@ -138,18 +148,18 @@ paths:
             default: 0
       responses:
         '200':
-          description: The policy.
+          description: The policy and the access revision.
           headers:
             ETag:
-              description: The revision, quoted.
+              description: '`"<policy revision>.<access revision>"`.'
               schema:
                 type: string
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/EdgePolicy'
+                $ref: '#/components/schemas/EdgePolicyState'
         '304':
-          description: The revision named in `If-None-Match` is still current.
+          description: The pair named in `If-None-Match` is still current.
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -162,9 +172,14 @@ paths:
       summary: The objects the edge should hold, ordered by object id.
       description: |
         Derived from the policy's placements (and `artwork: all | placed`).
-        Keyset-paged by object id. The ETag covers the whole list at the
-        time of the first page: the edge deletes an object only when two
-        complete pulls agree that it is gone.
+        Every entry is a committed blob (store prefix `b/`): wrapped
+        library keys (`k/`), upload parts (`u/`) and anything not committed
+        are never listed or served on the link. Keyset-paged by object id.
+        The ETag covers the whole list at the time of the first page and
+        changes whenever an object is added to it or withdrawn from it
+        (a placement removed, a blob retired, a share revoked): the edge
+        deletes an object only when two complete pulls agree that it is
+        gone.
       parameters:
         - $ref: '#/components/parameters/Cursor'
         - $ref: '#/components/parameters/Limit'
@@ -191,8 +206,11 @@ paths:
       tags: [sync]
       summary: The ciphertext of an object in the edge's inventory.
       description: |
-        Only objects in the edge's current inventory; any other id is a 404.
-        Single ranges are honoured. The edge verifies the whole object's
+        Only committed blobs in the edge's current inventory; any other id
+        (an object outside the edge's desired set, a key, an upload part,
+        anything not committed) is a 404. The core serves the stored
+        ciphertext as it is: it never encrypts, publishes or copies
+        anything for this route. Single ranges are honoured. The edge verifies the whole object's
         digest before it serves a byte of it.
       parameters:
         - $ref: '#/components/parameters/ObjectIdPath'
@@ -572,8 +590,13 @@ components:
 
     EnrolResponse:
       type: object
-      required: [edge_id, credential, ticket_key, object_url, policy]
+      required: [edge_id, credential, ticket_key, object_url, policy, access_revision]
       properties:
+        access_revision:
+          type: integer
+          format: int64
+          minimum: 0
+          description: The current global access revision.
         edge_id:
           type: string
           format: uuid
@@ -592,6 +615,20 @@ components:
           description: The https base URL of the edge's objects name, as tickets for this edge use it.
         policy:
           $ref: '#/components/schemas/EdgePolicy'
+
+    EdgePolicyState:
+      type: object
+      required: [policy, access_revision]
+      properties:
+        policy:
+          $ref: '#/components/schemas/EdgePolicy'
+        access_revision:
+          type: integer
+          format: int64
+          minimum: 0
+          description: |
+            The current global access revision (`core/access`). The edge
+            refuses tickets and search passes minted under an older one.
 
     CredentialResponse:
       type: object
@@ -647,8 +684,13 @@ components:
 
     SessionCheckResponse:
       type: object
-      required: [ended]
+      required: [ended, access_revision]
       properties:
+        access_revision:
+          type: integer
+          format: int64
+          minimum: 0
+          description: The current global access revision; the edge refuses tickets and passes minted under an older one.
         ended:
           type: array
           description: The ids asked about whose session has ended or is unknown.
