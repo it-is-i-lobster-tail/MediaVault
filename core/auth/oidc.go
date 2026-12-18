@@ -330,11 +330,17 @@ func parseIdentity(sub string, c map[string]json.RawMessage, groupsClaim string)
 	if id.name == "" {
 		id.name = "User"
 	}
-	if raw, ok := c[groupsClaim]; ok {
-		var list []string
-		if json.Unmarshal(raw, &list) == nil {
+	// null says no more than a missing claim. Group names are compared
+	// exactly in both shapes, so a single string is not trimmed.
+	if raw, ok := c[groupsClaim]; ok && strings.TrimSpace(string(raw)) != "null" {
+		var (
+			list []string
+			one  string
+		)
+		switch {
+		case json.Unmarshal(raw, &list) == nil:
 			id.groups, id.hasGroups = list, true
-		} else if one := str(groupsClaim); one != "" {
+		case json.Unmarshal(raw, &one) == nil && one != "":
 			id.groups, id.hasGroups = []string{one}, true
 		}
 	}

@@ -311,9 +311,10 @@ func (s *Service) FinishRegistration(u User, state []byte, r RegistrationRespons
 	if err != nil {
 		return Credential{}, fmt.Errorf("%w: %v", ErrFailed, describe(err))
 	}
-	// The library checks the flag only when the stored ceremony asked for
-	// it; this holds whatever the ceremony state says.
-	if !c.Flags.UserVerified {
+	// The library checks the UV flag only when the stored ceremony asked
+	// for it; this reads it from the response itself, whatever the ceremony
+	// state says.
+	if !parsed.Response.AttestationObject.AuthData.Flags.HasUserVerified() {
 		return Credential{}, fmt.Errorf("%w: user not verified", ErrFailed)
 	}
 	return fromWA(c), nil
@@ -345,7 +346,10 @@ type LookupFunc func(credentialID, userHandle []byte) (User, error)
 
 // FinishLogin verifies a sign-in. lookup finds the credential's owner; the
 // returned Credential carries the updated counter and flags to store. A
-// counter that did not increase is ErrCounterRegressed.
+// counter that did not increase is ErrCounterRegressed. User verification
+// is required: an assertion without the UV flag fails, and so does every
+// sign-in with a passkey stored as registered without user verification;
+// such a passkey has to be registered again (nothing migrates it).
 func (s *Service) FinishLogin(state []byte, r AssertionResponse, lookup LookupFunc) (User, Credential, error) {
 	var sd webauthn.SessionData
 	if err := json.Unmarshal(state, &sd); err != nil {
@@ -395,13 +399,30 @@ func (s *Service) FinishLogin(state []byte, r AssertionResponse, lookup LookupFu
 	if err != nil {
 		return User{}, Credential{}, fmt.Errorf("%w: %v", ErrFailed, describe(err))
 	}
-	if !c.Flags.UserVerified {
+	// Both this assertion's own UV flag, whatever the ceremony asked for,
+	// and the stored credential's: one registered without user
+	// verification never signs in.
+	if !parsed.Response.AuthenticatorData.Flags.HasUserVerified() {
 		return User{}, Credential{}, fmt.Errorf("%w: user not verified", ErrFailed)
+	}
+	if !storedVerified(found, c.ID) {
+		return User{}, Credential{}, fmt.Errorf("%w: passkey registered without user verification", ErrFailed)
 	}
 	if c.Authenticator.CloneWarning {
 		return found, fromWA(c), ErrCounterRegressed
 	}
 	return found, fromWA(c), nil
+}
+
+// storedVerified reports whether u's stored credential id was registered
+// with user verification.
+func storedVerified(u User, id []byte) bool {
+	for _, c := range u.Credentials {
+		if bytes.Equal(c.ID, id) {
+			return c.UserVerified
+		}
+	}
+	return false
 }
 
 // describe flattens the library's error (its details and developer info)

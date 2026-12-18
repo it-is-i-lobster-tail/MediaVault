@@ -71,7 +71,6 @@ type Host struct {
 	perRoute  map[string]*auth.Limiter
 	perIP     map[string]*auth.Limiter
 	authRoute map[string]bool
-	allRoute  map[string]*auth.Limiter
 	streaming map[string]bool
 
 	// proxyWarnedAt is when warnUntrustedProxy last logged (unix ms).
@@ -100,7 +99,7 @@ func New(o Options) (*Host, error) {
 		realm: o.Realm, proxyVar: o.ProxyVariable, now: o.Now, log: o.Logger,
 		mux: http.NewServeMux(), routes: RouteTable{},
 		perRoute: map[string]*auth.Limiter{}, perIP: map[string]*auth.Limiter{},
-		authRoute: map[string]bool{}, allRoute: map[string]*auth.Limiter{}, streaming: map[string]bool{},
+		authRoute: map[string]bool{}, streaming: map[string]bool{},
 	}, nil
 }
 
@@ -153,16 +152,6 @@ func (h *Host) Limit(pattern string, l *auth.Limiter, authRoute bool) error {
 	if authRoute {
 		h.authRoute[pattern] = true
 	}
-	return nil
-}
-
-// LimitAll adds a limiter of all callers together (key GlobalKey) to a
-// mounted route, a budget of its own that no other route spends.
-func (h *Host) LimitAll(pattern string, l *auth.Limiter) error {
-	if err := h.known(pattern); err != nil {
-		return err
-	}
-	h.allRoute[pattern] = l
 	return nil
 }
 

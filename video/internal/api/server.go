@@ -50,7 +50,7 @@ type Limits struct {
 	Callback   *auth.Limiter // oidcCallback
 	Exchange   *auth.Limiter // exchangeOidcCode
 	Refresh    *auth.Limiter // refreshTokens
-	RefreshAll *auth.Limiter // refreshTokens, all callers together
+	RefreshAll *auth.Limiter // failed refreshTokens, all callers together
 	SetupClaim *auth.Limiter // claimSetup
 	Search     *auth.Limiter // search
 	// Sign-in without OIDC, per IP (authapi.Limits). The per-address and

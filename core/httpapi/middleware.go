@@ -235,10 +235,6 @@ func (h *Host) gate(next http.Handler) http.Handler {
 				return
 			}
 		}
-		if err := allow(h.allRoute[pattern], GlobalKey); known && err != nil {
-			h.WriteError(w, r, err)
-			return
-		}
 		if known && (class == ClassPublic || class == ClassSigned) {
 			// A signed route never looks at Authorization: a token sent
 			// there is neither checked nor needed.

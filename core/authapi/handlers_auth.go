@@ -87,6 +87,15 @@ func (s *Server) ExchangeOIDCCode(ctx context.Context, req coregen.ExchangeOIDCC
 func (s *Server) RefreshTokens(ctx context.Context, req coregen.RefreshTokensRequestObject) (coregen.RefreshTokensResponseObject, error) {
 	ts, err := s.d.Auth.Refresh(ctx, req.Body.RefreshToken, httpapi.ClientIP(ctx))
 	if err != nil {
+		// Only a token that is malformed, unknown or dead spends the budget
+		// of all callers: a flood of guesses cannot refuse a live token,
+		// which the per-address limit alone bounds. A replay is answered
+		// as one (its session is already revoked).
+		if l := s.d.Limits.RefreshAll; l != nil && errors.Is(err, auth.ErrUnauthenticated) && !errors.Is(err, auth.ErrTokenReused) {
+			if lerr := l.Allow(httpapi.GlobalKey); lerr != nil {
+				return nil, lerr
+			}
+		}
 		return nil, err
 	}
 	out := s.tokenSet(ts)

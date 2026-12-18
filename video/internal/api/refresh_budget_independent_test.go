@@ -27,49 +27,54 @@ func refreshFrom(e *env, ip, token string) result {
 	return e.doHeaders("POST", "/core/v1/auth/refresh", "", map[string]any{"refresh_token": token}, map[string]string{"X-Forwarded-For": ip})
 }
 
-// TestRefreshBudgetFloodCost measures what it takes to starve honest
-// refreshes under the default limits: requests carrying unknown tokens spend
-// refresh's all-callers budget exactly as real ones do. It asserts the
-// designed shape (a bounded budget that answers 429 with Retry-After and
-// recovers by itself) and logs the numbers.
+// TestRefreshBudgetFloodCost measures what a flood of unknown refresh
+// tokens costs honest refreshes under the default limits. Only failed
+// refreshes spend refresh's all-callers budget: the flood drains it and is
+// answered 429 (with Retry-After), while a live token is never refused by
+// it, at any flood rate.
 func TestRefreshBudgetFloodCost(t *testing.T) {
 	clk := &fakeClock{}
 	clk.ns.Store(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).UnixNano())
 	lim := api.DefaultLimits(clk.now)
 	e := newAdvEnv(t, advOpts{limits: &lim, trustedProxies: []string{"127.0.0.0/8"}})
 	honest := e.signIn("sub-honest", "Honest", "").RefreshToken
+	refresh := func(ip string) result {
+		t.Helper()
+		r := refreshFrom(e, ip, honest)
+		if r.status == 200 {
+			var ts struct {
+				RefreshToken string `json:"refresh_token"`
+			}
+			e.mustJSON(r, 200, &ts)
+			honest = ts.RefreshToken
+		}
+		return r
+	}
 
-	// Burst: networks of 30 unknown-token requests each, until an honest
-	// refresh (from its own address) is refused.
-	sent, nets := 0, 0
+	// Burst: networks of 30 unknown-token requests each (6000 in all, three
+	// times the budget's burst), an honest refresh after each network.
+	sent, junk429 := 0, 0
 	var refused result
-	for ; nets < 200; nets++ {
+	for nets := range 200 {
 		for range 30 {
-			refreshFrom(e, network(nets), unknownToken(sent))
+			if r := refreshFrom(e, network(nets), unknownToken(sent)); r.status == 429 {
+				junk429++
+				refused = r
+			}
 			sent++
 		}
-		r := refreshFrom(e, honestIP(nets), honest)
-		if r.status == 429 {
-			refused = r
-			break
+		if r := refresh(honestIP(nets)); r.status != 200 {
+			t.Fatalf("honest refresh after %d unknown-token requests: %d %s", sent, r.status, r.body)
 		}
-		if r.status != 200 {
-			t.Fatalf("honest refresh: %d %s", r.status, r.body)
-		}
-		var ts struct {
-			RefreshToken string `json:"refresh_token"`
-		}
-		e.mustJSON(r, 200, &ts)
-		honest = ts.RefreshToken
 	}
-	if refused.status != 429 {
-		t.Fatalf("%d unknown-token refreshes from %d networks never starved an honest one", sent, nets)
+	if junk429 == 0 {
+		t.Fatalf("%d unknown-token refreshes never drained the budget", sent)
 	}
 	ra := refused.header.Get("Retry-After")
 	if n, err := strconv.Atoi(ra); err != nil || n < 1 {
 		t.Errorf("429 without a usable Retry-After: %q", ra)
 	}
-	t.Logf("burst: %d unknown-token requests from %d distinct /64s drained the budget; honest refresh then got 429 Retry-After %ss", sent, nets+1, ra)
+	t.Logf("burst: %d unknown-token requests from 200 distinct /64s, %d answered 429 (Retry-After %ss); honest refresh succeeded 200 of 200 tries", sent, junk429, ra)
 
 	// Sustained: for each flood rate, how often an honest refresh succeeds
 	// (one honest try per 100 flood requests, 10 s of flood).
@@ -82,23 +87,23 @@ func TestRefreshBudgetFloodCost(t *testing.T) {
 			sent++
 			if i%100 == 99 {
 				tries++
-				r := refreshFrom(e, honestIP(1000+i), honest)
-				if r.status == 200 {
+				if refresh(honestIP(1000+i)).status == 200 {
 					ok++
-					var ts struct {
-						RefreshToken string `json:"refresh_token"`
-					}
-					e.mustJSON(r, 200, &ts)
-					honest = ts.RefreshToken
 				}
 			}
 		}
 		t.Logf("sustained %4d unknown-token req/s over 10 s: honest refresh succeeded %d of %d tries", rate, ok, tries)
+		if ok != tries {
+			t.Errorf("at %d unknown-token req/s only %d of %d honest refreshes succeeded", rate, ok, tries)
+		}
 	}
 
 	// The budget is refilled by time alone: nothing sticks.
 	clk.advance(30 * time.Second)
-	if r := refreshFrom(e, honestIP(5), honest); r.status != 200 {
+	if r := refreshFrom(e, network(9999), unknownToken(sent)); r.status != 401 {
+		t.Fatalf("unknown token 30 s after the flood: %d %s, want 401", r.status, r.body)
+	}
+	if r := refresh(honestIP(5)); r.status != 200 {
 		t.Fatalf("refresh 30 s after the flood: %d %s", r.status, r.body)
 	}
 }
@@ -151,9 +156,10 @@ func TestRefreshIPNotDodgedByForgedForwardedFor(t *testing.T) {
 	}
 }
 
-// TestRefusedRefreshKeepsToken: a refresh answered 429, by the all-callers
-// budget or by the per-address one, neither rotates nor revokes the token:
-// the same token works once the limit lets it through.
+// TestRefusedRefreshKeepsToken: a refresh answered 429 by the per-address
+// budget neither rotates nor revokes the token: the same token works once
+// the limit lets it through. The all-callers budget, spent only by failed
+// refreshes, never refuses a live token.
 func TestRefusedRefreshKeepsToken(t *testing.T) {
 	for _, mode := range []string{"all", "ip"} {
 		t.Run(mode, func(t *testing.T) {
@@ -168,6 +174,15 @@ func TestRefusedRefreshKeepsToken(t *testing.T) {
 			e := newAdvEnv(t, advOpts{limits: l, trustedProxies: []string{"127.0.0.0/8"}})
 			tok := e.signIn("sub-keep", "Keep", "").RefreshToken
 			refreshFrom(e, "203.0.113.1", unknownToken(1)) // spends the one token
+			if mode == "all" {
+				if r := refreshFrom(e, "203.0.113.1", unknownToken(2)); r.status != 429 {
+					t.Fatalf("unknown token over the all-callers budget: %d %s", r.status, r.body)
+				}
+				if r := refreshFrom(e, "203.0.113.1", tok); r.status != 200 {
+					t.Fatalf("a live token refused by the drained all-callers budget: %d %s", r.status, r.body)
+				}
+				return
+			}
 			for range 3 {
 				if r := refreshFrom(e, "203.0.113.1", tok); r.status != 429 {
 					t.Fatalf("refresh over the budget: %d %s", r.status, r.body)

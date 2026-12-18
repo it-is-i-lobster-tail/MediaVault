@@ -304,7 +304,7 @@ never by email, and redirects to the client with a one-time code redeemed at
 (`MEDIAVAULT_OIDC_ADMIN_GROUP`), an OIDC user's admin status is whatever their
 last OIDC sign-in's groups claim said (never demoting the last admin; the
 group `name` also matches Keycloak's full path `/name`; an ID token without
-the claim changes nothing and warns, at most once an hour, naming
+the claim, or with it null, changes nothing and warns, at most once an hour, naming
 `MEDIAVAULT_OIDC_GROUPS_CLAIM`): a group change or a user disabled at the issuer takes effect at their next
 OIDC sign-in, and until then their passkeys and paired devices keep
 working. An admin disables the user in MediaVault to cut access at once:

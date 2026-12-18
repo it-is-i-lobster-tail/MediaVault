@@ -574,3 +574,27 @@ func TestX6PasskeyCeremonyTableBounded(t *testing.T) {
 		t.Fatalf("after expiry: %v", err)
 	}
 }
+
+// TestPasskeySignInWithoutUVRefusedWhateverTheCeremonySays: the sign-in
+// itself, not only the options it was given, refuses an assertion whose
+// authenticator data lacks the UV flag. A ceremony begun before the upgrade
+// asked only for "preferred"; finishing it after must not let presence
+// alone sign in.
+func TestPasskeySignInWithoutUVRefusedWhateverTheCeremonySays(t *testing.T) {
+	ctx := context.Background()
+	e, _, _, pa, _ := x6Two(t)
+	a, _ := registerPasskey(t, e.s, pa)
+	id, opts, err := e.s.PasskeySignInStart(ctx, "192.0.2.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	softenCeremony(t, e)
+	a.Flags = 0 // user present, not verified
+	as, err := a.Get(opts.RPID, opts.Challenge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.s.PasskeySignInFinish(ctx, id, asResp(as), dev("tv"), "192.0.2.9"); !errors.Is(err, auth.ErrPasskeyFailed) {
+		t.Fatalf("an assertion without UV on a ceremony that only preferred it: %v, want ErrPasskeyFailed", err)
+	}
+}

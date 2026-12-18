@@ -26,14 +26,16 @@ func TestAdminGroupClaimShapes(t *testing.T) {
 		warns bool
 	}{
 		{"absent", absent, true, true},
-		// null is a present claim holding no groups: it decides. Recorded as
-		// designed: an issuer that writes null means "member of nothing".
-		{"null", nil, false, false},
+		// null says no more than a missing claim: it decides nothing.
+		{"null", nil, true, true},
 		{"empty list", []string{}, false, false},
 		{"list without the group", []string{"a", "b"}, false, false},
 		{"list with the group", []string{"a", grp}, true, false},
 		{"single string", grp, true, false},
 		{"single other string", "other", false, false},
+		// Matching is exact in both shapes: a single string is not trimmed.
+		{"leading space as a string", " " + grp, false, false},
+		{"trailing space as a string", grp + " ", false, false},
 		{"list with a non-string", []any{grp, 7}, true, true},
 		{"list of numbers", []any{1, 2}, true, true},
 		{"nested object", map[string]any{"groups": []string{grp}}, true, true},
