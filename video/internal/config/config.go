@@ -6,6 +6,7 @@
 package config
 
 import (
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"io"
@@ -27,14 +28,46 @@ import (
 )
 
 // Secret holds a secret read from a <VAR>_FILE. Every way of printing or
-// encoding it (fmt verbs including %#v, encoding/json, encoding.TextMarshaler,
-// slog) yields "[redacted]"; only Reveal returns the value.
-type Secret string
+// encoding it (fmt verbs including %#v and %p, encoding/json,
+// encoding.TextMarshaler, slog) yields "[redacted]" or an address; only
+// Reveal returns the value. The zero Secret is unset.
+//
+// The value sits two pointers from the Secret: %p on a non-pointer, and
+// any verb wrong for a pointer, print the operand again with methods
+// off, following one pointer, and a Secret in an unexported field gets
+// no methods at all, so a String method alone is not enough.
+type Secret struct {
+	p **string
+}
 
 const redacted = "[redacted]"
 
-// Reveal returns the secret itself, for handing to the code that uses it.
-func (s Secret) Reveal() string { return string(s) }
+// NewSecret holds s; an empty s is the unset Secret.
+func NewSecret(s string) Secret {
+	if s == "" {
+		return Secret{}
+	}
+	p := &s
+	return Secret{&p}
+}
+
+// Reveal returns the secret itself, for handing to the code that uses it;
+// "" when unset.
+func (s Secret) Reveal() string {
+	if s.p == nil || *s.p == nil {
+		return ""
+	}
+	return **s.p
+}
+
+// IsSet reports whether the secret was given.
+func (s Secret) IsSet() bool { return s.Reveal() != "" }
+
+// Equal compares two secrets' values in constant time: == on Secrets
+// compares where they are held, not what they hold.
+func (s Secret) Equal(o Secret) bool {
+	return subtle.ConstantTimeCompare([]byte(s.Reveal()), []byte(o.Reveal())) == 1
+}
 
 // String implements fmt.Stringer.
 func (Secret) String() string { return redacted }
@@ -247,7 +280,7 @@ func LoadServer(getenv func(string) string) (Server, error) {
 		if err != nil {
 			add(errf("MEDIAVAULT_OIDC_CLIENT_SECRET_FILE", "%v", err))
 		}
-		o.ClientSecret = Secret(sec)
+		o.ClientSecret = NewSecret(sec)
 	}
 	o.AutoProvision = true
 	if v := get("MEDIAVAULT_OIDC_AUTO_PROVISION"); v != "" {
@@ -306,7 +339,7 @@ func LoadServer(getenv func(string) string) (Server, error) {
 		case len(sec) < MinURLSigningKey:
 			add(errf("MEDIAVAULT_URL_SIGNING_KEY_FILE", "the key must be at least %d bytes", MinURLSigningKey))
 		default:
-			c.URLSigningKey = Secret(sec)
+			c.URLSigningKey = NewSecret(sec)
 		}
 	}
 
@@ -360,7 +393,7 @@ func (c Server) LogValue() slog.Value {
 		slog.Any("trusted_proxies", proxies),
 		slog.String("log_level", c.LogLevel.String()),
 		slog.String("log_format", c.LogFormat),
-		slog.Bool("url_signing_key_set", c.URLSigningKey != ""),
+		slog.Bool("url_signing_key_set", c.URLSigningKey.IsSet()),
 		slog.String("key_file", c.KeyFile),
 		slog.Any("watch", c.Watch),
 		slog.Any("database", c.Database),
@@ -371,20 +404,10 @@ func (c Server) LogValue() slog.Value {
 
 // Redacted returns a copy safe to print with %v or %+v.
 func (c Server) Redacted() Server {
-	if c.OIDC.ClientSecret != "" {
-		c.OIDC.ClientSecret = redacted
-	}
-	if c.URLSigningKey != "" {
-		c.URLSigningKey = redacted
-	}
-	if c.Database.PostgresURL != "" {
-		c.Database.PostgresURL = redacted
-	}
-	if c.SignIn.AuthKey != "" {
-		c.SignIn.AuthKey = redacted
-	}
-	if c.SignIn.SMTP.Password != "" {
-		c.SignIn.SMTP.Password = redacted
+	for _, sec := range []*Secret{&c.OIDC.ClientSecret, &c.URLSigningKey, &c.Database.PostgresURL, &c.SignIn.AuthKey, &c.SignIn.SMTP.Password} {
+		if sec.IsSet() {
+			*sec = NewSecret(redacted)
+		}
 	}
 	return c
 }
@@ -394,7 +417,7 @@ func (o OIDC) LogValue() slog.Value {
 	return slog.GroupValue(
 		slog.String("issuer", o.Issuer),
 		slog.String("client_id", o.ClientID),
-		slog.Bool("client_secret_set", o.ClientSecret != ""),
+		slog.Bool("client_secret_set", o.ClientSecret.IsSet()),
 		slog.Any("scopes", o.Scopes),
 		slog.Any("redirects", o.Redirects),
 		slog.String("admin_group", o.AdminGroup),
@@ -405,7 +428,7 @@ func (o OIDC) LogValue() slog.Value {
 
 // String keeps the secret out of fmt output.
 func (o OIDC) String() string {
-	o.ClientSecret = ""
+	o.ClientSecret = Secret{}
 	type plain OIDC // no String method: no recursion
 	return fmt.Sprintf("%+v", plain(o))
 }

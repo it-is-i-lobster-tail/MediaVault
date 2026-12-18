@@ -51,7 +51,7 @@ func TestSignInConfig(t *testing.T) {
 
 	// Defaults: nothing configured, email off.
 	c, err = LoadServer(envOf(signinEnv(t, nil)))
-	if err != nil || c.SignIn.EmailEnabled() || c.SignIn.AuthKey != "" {
+	if err != nil || c.SignIn.EmailEnabled() || c.SignIn.AuthKey.IsSet() {
 		t.Fatalf("%v %+v", err, c.SignIn)
 	}
 }

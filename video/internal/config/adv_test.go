@@ -152,7 +152,7 @@ func TestSecretFiles(t *testing.T) {
 		s, err := LoadServer(envOf(base(c.path)))
 		if c.want == "" {
 			if err == nil {
-				t.Errorf("%s: no error, secret length %d", c.name, len(s.OIDC.ClientSecret))
+				t.Errorf("%s: no error, secret length %d", c.name, len(s.OIDC.ClientSecret.Reveal()))
 			} else if !strings.Contains(err.Error(), "MEDIAVAULT_OIDC_CLIENT_SECRET_FILE") {
 				t.Errorf("%s: %v does not name the variable", c.name, err)
 			}

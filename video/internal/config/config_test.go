@@ -76,7 +76,7 @@ func TestLoadServer(t *testing.T) {
 		{name: "unclean root", env: base(map[string]string{"MEDIAVAULT_MEDIA_ROOTS": "films=/media/../etc"}), wantVar: []string{"MEDIAVAULT_MEDIA_ROOTS"}},
 		{name: "duplicate root", env: base(map[string]string{"MEDIAVAULT_MEDIA_ROOTS": "a=/m,a=/n"}), wantVar: []string{"MEDIAVAULT_MEDIA_ROOTS"}},
 		{name: "oidc", env: oidc(nil), check: func(t *testing.T, c Server) {
-			if c.OIDC.ClientSecret != "s3cret-value" || c.CallbackURL() != "https://media.example/core/v1/auth/oidc/callback" {
+			if c.OIDC.ClientSecret.Reveal() != "s3cret-value" || c.CallbackURL() != "https://media.example/core/v1/auth/oidc/callback" {
 				t.Fatalf("%+v %s", c.OIDC, c.CallbackURL())
 			}
 		}},
@@ -184,7 +184,7 @@ func TestSecretNeverPrinted(t *testing.T) {
 	if !strings.Contains(buf.String(), "client_secret_set") {
 		t.Fatalf("log lacks client_secret_set: %s", buf.String())
 	}
-	if c.OIDC.ClientSecret != "s3cret-value" {
+	if c.OIDC.ClientSecret.Reveal() != "s3cret-value" {
 		t.Fatal("Redacted changed the original")
 	}
 }
