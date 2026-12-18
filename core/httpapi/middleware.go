@@ -199,7 +199,10 @@ func (h *Host) outer(next http.Handler) http.Handler {
 			h.log.LogAttrs(r.Context(), levelFor(status, route), "http request",
 				slog.String("request_id", ri.id), slog.String("method", r.Method), slog.String("route", route),
 				slog.Int("status", status), slog.Duration("duration", h.now().Sub(start)),
-				slog.String("user_id", ri.userID), slog.String("client_ip", ri.clientIP), slog.Int64("bytes", rec.bytes))
+				slog.String("user_id", ri.userID), slog.String("client_ip", ri.clientIP), slog.Int64("bytes", rec.bytes),
+				// Which entry point the request came through, so an
+				// operator can tell edge traffic apart.
+				slog.Bool("via_edge", edge.Via(r.Context())))
 		}()
 		next.ServeHTTP(rec, r)
 	})
