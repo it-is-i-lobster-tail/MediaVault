@@ -38,6 +38,8 @@ var (
 	ErrTokenReused = kind("auth: refresh token reused; session revoked", ErrUnauthenticated)
 	// ErrLastAdmin: the change would leave no enabled admin. Wraps ErrConflict.
 	ErrLastAdmin = kind("auth: would remove the last admin", ErrConflict)
+	// ErrOwnsLibraries: the user to delete owns a library. Wraps ErrConflict.
+	ErrOwnsLibraries = kind("auth: the user owns libraries", ErrConflict)
 	// ErrAdminExists: a setup code cannot be claimed once an admin exists.
 	// Wraps ErrConflict.
 	ErrAdminExists = kind("auth: an admin already exists", ErrConflict)

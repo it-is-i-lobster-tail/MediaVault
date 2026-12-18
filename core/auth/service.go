@@ -124,6 +124,10 @@ type Principal struct {
 	SessionID    string
 	IsAdmin      bool
 	AllLibraries bool
+	// AccessRevision is the access revision as of the token check, so the
+	// request gets its access set from the cache (access.Service.For)
+	// without another query while nothing has changed.
+	AccessRevision int64
 	// SignInMethod is how the caller's session was signed in (SignInOIDC,
 	// ...). A session started by pairing may not approve a pairing.
 	SignInMethod string

@@ -11,7 +11,8 @@ import (
 
 const authenticateAccess = `-- name: AuthenticateAccess :one
 SELECT s.id, s.device_id, s.user_id, s.access_expires_at, s.sign_in_method,
-       u.is_admin, u.all_libraries, u.disabled, d.last_seen_at
+       u.is_admin, u.all_libraries, u.disabled, d.last_seen_at,
+       (SELECT revision FROM access_state WHERE id = 1) AS access_revision
 FROM sessions s
 JOIN users u ON u.id = s.user_id
 JOIN devices d ON d.id = s.device_id
@@ -28,6 +29,7 @@ type AuthenticateAccessRow struct {
 	AllLibraries    int64
 	Disabled        int64
 	LastSeenAt      int64
+	AccessRevision  int64
 }
 
 func (q *Queries) AuthenticateAccess(ctx context.Context, accessHash []byte) (AuthenticateAccessRow, error) {
@@ -43,6 +45,7 @@ func (q *Queries) AuthenticateAccess(ctx context.Context, accessHash []byte) (Au
 		&i.AllLibraries,
 		&i.Disabled,
 		&i.LastSeenAt,
+		&i.AccessRevision,
 	)
 	return i, err
 }
