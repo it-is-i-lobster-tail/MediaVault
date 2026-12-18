@@ -7,7 +7,8 @@ package edge
 const (
 	labelTicketEdgeMAC = "MediaVault edge v1 ticket edge-mac"
 	labelTicketCoreMAC = "MediaVault edge v1 ticket core-mac"
+	labelSearchPassMAC = "MediaVault edge v1 search-pass mac"
 )
 
 // labels lists every label for the distinctness test.
-var labels = []string{labelTicketEdgeMAC, labelTicketCoreMAC}
+var labels = []string{labelTicketEdgeMAC, labelTicketCoreMAC, labelSearchPassMAC}
