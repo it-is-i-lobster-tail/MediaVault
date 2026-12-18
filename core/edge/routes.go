@@ -13,7 +13,11 @@ type Class string
 
 // Request classes. Admin and link requests never pass through the edge,
 // whatever the policy says. Account requests pass whenever any service is
-// available there; audio-shared ones whenever an audio service is.
+// available there; audio-shared ones whenever an audio service is. For an
+// audio-shared request that came through the edge, the core filters the
+// answer to the audio services whose mode is not off before it counts,
+// pages or makes cursors, so nothing of a service that is off shows, not
+// even in a total (MV-189 builds it).
 const (
 	ClassAccount     Class = "account"
 	ClassAdmin       Class = "admin"
