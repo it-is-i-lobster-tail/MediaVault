@@ -8,11 +8,15 @@ package websession
 
 import (
 	"bytes"
+	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
@@ -57,6 +61,7 @@ func refreshCookie(session string) string { return "__Secure-mv-" + session + "-
 // neither the header nor a session cookie pass through untouched, so apps
 // and the command-line client see no difference.
 func Wrap(next http.Handler) http.Handler {
+	refreshes := &flights{calls: map[[sha256.Size]byte]*flight{}}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		session := r.Header.Get(Header)
 		if session == "" {
@@ -93,9 +98,9 @@ func Wrap(next http.Handler) http.Handler {
 			r.Body = io.NopCloser(bytes.NewReader(body))
 			r.ContentLength = int64(len(body))
 			r.Header.Set("Content-Type", "application/json")
-			issue(w, r, next, session)
+			refreshes.do(c.Value, func() *answer { return issue(r, next, session) }).write(w)
 		case tokenPaths[r.URL.Path]:
-			issue(w, r, next, session)
+			issue(r, next, session).write(w)
 		default:
 			authorize(r, session)
 			if r.URL.Path == signOutPath {
@@ -155,9 +160,71 @@ func sameOrigin(r *http.Request) bool {
 	return true
 }
 
+// flights joins the refreshes of one web session that arrive together.
+// Tabs share the cookie, so two of them that refresh at once present the
+// same refresh token; the second would be a reuse, which revokes the
+// session. A refresh that finds another for the same token in flight waits
+// for it and answers as it did: one rotation, and both tabs get the new
+// cookies. Nothing is kept once the first one has answered, so a token
+// presented after that is checked as always.
+type flights struct {
+	mu    sync.Mutex
+	calls map[[sha256.Size]byte]*flight
+}
+
+type flight struct {
+	done chan struct{}
+	ans  *answer
+}
+
+func (f *flights) do(token string, run func() *answer) *answer {
+	key := sha256.Sum256([]byte(token))
+	f.mu.Lock()
+	if c, ok := f.calls[key]; ok {
+		f.mu.Unlock()
+		<-c.done
+		if c.ans == nil {
+			// The first one never answered (it panicked).
+			return refusal(http.StatusBadGateway, "internal", "unexpected sign-in answer")
+		}
+		return c.ans
+	}
+	c := &flight{done: make(chan struct{})}
+	f.calls[key] = c
+	f.mu.Unlock()
+	defer func() {
+		f.mu.Lock()
+		delete(f.calls, key)
+		f.mu.Unlock()
+		close(c.done)
+	}()
+	c.ans = run()
+	return c.ans
+}
+
+// answer is a token operation's response, ready to write any number of
+// times.
+type answer struct {
+	status int
+	header http.Header
+	body   []byte
+}
+
+func (a *answer) write(w http.ResponseWriter) {
+	h := w.Header()
+	for k, v := range a.header {
+		h[k] = slices.Clone(v)
+	}
+	w.WriteHeader(a.status)
+	_, _ = w.Write(a.body)
+}
+
 // issue runs a token operation and moves the tokens of a 200 answer out of
 // the body into cookies. The body keeps its shape with both tokens empty.
-func issue(w http.ResponseWriter, r *http.Request, next http.Handler, session string) {
+// The operation runs to its end even if this client goes away: others may
+// be waiting for its answer, and a rotation it made must reach them.
+func issue(r *http.Request, next http.Handler, session string) *answer {
+	r = r.WithContext(context.WithoutCancel(r.Context()))
 	rec := &recorder{header: http.Header{}, status: http.StatusOK}
 	next.ServeHTTP(rec, r)
 	out := rec.body.Bytes()
@@ -180,26 +247,19 @@ func issue(w http.ResponseWriter, r *http.Request, next http.Handler, session st
 			out, _ = json.Marshal(set)
 		} else {
 			// Never hand a script a body that may hold tokens.
-			refuse(w, http.StatusBadGateway, "internal", "unexpected sign-in answer")
-			return
+			return refusal(http.StatusBadGateway, "internal", "unexpected sign-in answer")
 		}
 	}
 	if rec.overflow {
-		refuse(w, http.StatusBadGateway, "internal", "unexpected sign-in answer")
-		return
+		return refusal(http.StatusBadGateway, "internal", "unexpected sign-in answer")
 	}
 	if rec.status == http.StatusUnauthorized && r.URL.Path == refreshPath {
 		for _, c := range expired(session) {
 			rec.header.Add("Set-Cookie", c)
 		}
 	}
-	h := w.Header()
-	for k, v := range rec.header {
-		h[k] = v
-	}
-	h.Del("Content-Length")
-	w.WriteHeader(rec.status)
-	_, _ = w.Write(out)
+	rec.header.Del("Content-Length")
+	return &answer{status: rec.status, header: rec.header, body: out}
 }
 
 func cookie(name, value, path string, expires time.Time) string {
@@ -220,11 +280,16 @@ func forget(w http.ResponseWriter, session string) {
 
 // refuse answers in the APIs' problem shape.
 func refuse(w http.ResponseWriter, status int, code, detail string) {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{"type": "about:blank", "title": http.StatusText(status), "status": status, "code": code, "detail": detail})
+	refusal(status, code, detail).write(w)
+}
+
+func refusal(status int, code, detail string) *answer {
+	h := http.Header{}
+	h.Set("Content-Type", "application/problem+json")
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Content-Type-Options", "nosniff")
+	body, _ := json.Marshal(map[string]any{"type": "about:blank", "title": http.StatusText(status), "status": status, "code": code, "detail": detail})
+	return &answer{status: status, header: h, body: append(body, '\n')}
 }
 
 // recorder holds a token operation's answer until its tokens are moved.

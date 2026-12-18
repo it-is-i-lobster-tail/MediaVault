@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -298,5 +299,111 @@ func TestLayoutDirs(t *testing.T) {
 	}
 	if n := len(layoutDirs(vcfg, nil)); n != 2 {
 		t.Errorf("video alone: %d directories", n)
+	}
+}
+
+// TestWebRefreshesTogether: tabs of one browser that refresh at once share
+// the cookie, so they present the same refresh token. Against the real
+// sign-in service they make one rotation, all succeed and the session
+// lives on; a cookie from before a sign-out is still refused.
+func TestWebRefreshesTogether(t *testing.T) {
+	env := map[string]string{
+		"MEDIAVAULT_DATA_DIR":    t.TempDir(),
+		"MEDIAVAULT_MEDIA_ROOTS": "films=" + t.TempDir(),
+		"MEDIAVAULT_MEDIA_URL":   "http://127.0.0.1:1",
+		"MEDIAVAULT_VIDEO_WATCH": "off",
+	}
+	if db.TestPostgresURL() != "" {
+		dsn, drop, err := db.NewTestPostgresSchema(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(drop)
+		file := filepath.Join(t.TempDir(), "postgres-url")
+		if err := os.WriteFile(file, []byte(dsn), 0600); err != nil {
+			t.Fatal(err)
+		}
+		env["MEDIAVAULT_DATABASE"], env["MEDIAVAULT_POSTGRES_URL_FILE"] = "postgres", file
+	}
+	vcfg, err := video.LoadConfig(func(k string) string { return env[k] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := signIn(t, vcfg)
+	ctx, cancel := context.WithCancel(context.Background())
+	vs, err := video.Start(ctx, vcfg, "test", slog.New(slog.DiscardHandler))
+	if err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cancel()
+		vs.Close(context.Background())
+	})
+	// The refresh is held a moment so that every tab's request arrives
+	// while the first is in flight, as when tabs wake together.
+	slow := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/core/v1/auth/refresh" {
+			time.Sleep(300 * time.Millisecond)
+		}
+		vs.Handler().ServeHTTP(w, r)
+	})
+	srv := httptest.NewServer(routes(slow, nil, nil, nil))
+	t.Cleanup(srv.Close)
+
+	const refreshName, accessName = "__Secure-mv-app-refresh", "__Host-mv-app-access"
+	browser := func(method, path string, c *http.Cookie) (int, map[string]string) {
+		req, _ := http.NewRequest(method, srv.URL+path, nil)
+		req.Header.Set(websession.Header, websession.App)
+		req.AddCookie(c)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Error(err)
+			return 0, nil
+		}
+		defer res.Body.Close()
+		_, _ = io.Copy(io.Discard, res.Body)
+		set := map[string]string{}
+		for _, c := range res.Cookies() {
+			set[c.Name] = c.Value
+		}
+		return res.StatusCode, set
+	}
+
+	var wg sync.WaitGroup
+	type result struct {
+		status          int
+		refresh, access string
+	}
+	results := make([]result, 20)
+	for i := range results {
+		wg.Go(func() {
+			st, set := browser("POST", "/core/v1/auth/refresh", &http.Cookie{Name: refreshName, Value: ts.RefreshToken})
+			results[i] = result{st, set[refreshName], set[accessName]}
+		})
+	}
+	wg.Wait()
+	fresh := results[0]
+	for i, r := range results {
+		if r.status != 200 || r != fresh {
+			t.Errorf("tab %d: %+v, want 200 and the same cookies as tab 0 (%+v)", i, r, fresh)
+		}
+	}
+	if fresh.refresh == "" || fresh.refresh == ts.RefreshToken {
+		t.Fatalf("no rotation: %+v", fresh)
+	}
+	if st, _ := browser("GET", "/core/v1/me", &http.Cookie{Name: accessName, Value: fresh.access}); st != 200 {
+		t.Fatalf("the session did not survive: /me %d", st)
+	}
+	st, set := browser("POST", "/core/v1/auth/refresh", &http.Cookie{Name: refreshName, Value: fresh.refresh})
+	if st != 200 {
+		t.Fatalf("the next refresh: %d", st)
+	}
+	before := set[refreshName]
+	if st, _ := browser("POST", "/core/v1/auth/sign-out", &http.Cookie{Name: accessName, Value: set[accessName]}); st != 204 {
+		t.Fatalf("sign-out: %d", st)
+	}
+	if st, _ := browser("POST", "/core/v1/auth/refresh", &http.Cookie{Name: refreshName, Value: before}); st != 401 {
+		t.Errorf("a refresh cookie from before the sign-out: %d, want 401", st)
 	}
 }

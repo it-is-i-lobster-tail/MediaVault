@@ -6,7 +6,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 const (
@@ -221,5 +224,75 @@ func TestWithoutTheHeader(t *testing.T) {
 				t.Fatalf("calls %d, Authorization %q, want %q", a.calls, a.auth, tc.want)
 			}
 		})
+	}
+}
+
+// rotating stands in for core/auth's refresh: each refresh token works
+// once, and presenting a used one again revokes the session.
+type rotating struct {
+	mu      sync.Mutex
+	current string
+	revoked bool
+	calls   atomic.Int32
+}
+
+func (a *rotating) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	a.calls.Add(1)
+	var in struct {
+		RefreshToken string `json:"refresh_token"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&in)
+	// Long enough for every other tab's request to arrive meanwhile.
+	time.Sleep(100 * time.Millisecond)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.revoked || in.RefreshToken != a.current {
+		a.revoked = true
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	a.current = strings.Repeat("C", 43)
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write([]byte(`{"access_token":"` + tokA + `","refresh_token":"` + a.current + `","access_expires_at":1,"refresh_expires_at":4102444800000,"server_time":0}`))
+}
+
+func refreshWith(h http.Handler, token string) *http.Response {
+	r := httptest.NewRequest("POST", "https://vault.test"+refreshPath, nil)
+	r.Header.Set(Header, App)
+	r.AddCookie(&http.Cookie{Name: refreshCookie(App), Value: token})
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w.Result()
+}
+
+func TestRefreshesTogetherRotateOnce(t *testing.T) {
+	a := &rotating{current: tokR}
+	h := Wrap(a)
+	var wg sync.WaitGroup
+	results := make([]*http.Response, 20)
+	for i := range results {
+		wg.Go(func() { results[i] = refreshWith(h, tokR) })
+	}
+	wg.Wait()
+	if n := a.calls.Load(); n != 1 {
+		t.Errorf("%d refreshes reached the API, want 1", n)
+	}
+	for i, res := range results {
+		var got string
+		for _, c := range res.Cookies() {
+			if c.Name == refreshCookie(App) {
+				got = c.Value
+			}
+		}
+		if res.StatusCode != 200 || got != a.current {
+			t.Errorf("tab %d: %d with refresh cookie %q, want 200 and %q", i, res.StatusCode, got, a.current)
+		}
+	}
+	if a.revoked {
+		t.Fatal("the session was revoked")
+	}
+	// Once answered, the old token is checked as always: a reuse.
+	if res := refreshWith(h, tokR); res.StatusCode != 401 || !a.revoked {
+		t.Errorf("a used token after the flight: %d, revoked %v", res.StatusCode, a.revoked)
 	}
 }
