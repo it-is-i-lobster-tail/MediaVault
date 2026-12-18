@@ -426,6 +426,31 @@
         "caBundle": {
           "$ref": "#/definitions/configMapRef"
         },
+        "hostAliases": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "ip": {
+                "type": "string",
+                "minLength": 1
+              },
+              "hostnames": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "required": [
+              "ip",
+              "hostnames"
+            ]
+          }
+        },
         "smtp": {
           "type": "object",
           "additionalProperties": false,
@@ -1298,6 +1323,11 @@
             "port": {
               "type": "integer",
               "minimum": 1,
+              "maximum": 65535
+            },
+            "nodePort": {
+              "type": "integer",
+              "minimum": 0,
               "maximum": 65535
             },
             "externalTrafficPolicy": {

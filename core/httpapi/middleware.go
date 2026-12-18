@@ -191,7 +191,7 @@ func (h *Host) outer(next http.Handler) http.Handler {
 			}
 			// Never the URL: query strings carry login codes on the
 			// callback, and an unmatched path is attacker-chosen.
-			h.log.LogAttrs(r.Context(), levelFor(status), "http request",
+			h.log.LogAttrs(r.Context(), levelFor(status, route), "http request",
 				slog.String("request_id", ri.id), slog.String("method", r.Method), slog.String("route", route),
 				slog.Int("status", status), slog.Duration("duration", h.now().Sub(start)),
 				slog.String("user_id", ri.userID), slog.String("client_ip", ri.clientIP), slog.Int64("bytes", rec.bytes))
@@ -434,9 +434,14 @@ func (c *capReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func levelFor(status int) slog.Level {
+func levelFor(status int, route string) slog.Level {
 	if status >= 500 {
 		return slog.LevelError
+	}
+	// Probes ask every few seconds; at info they bury the real requests.
+	// A failing one is still an error above.
+	if status == http.StatusOK && strings.HasSuffix(route, "/healthz") {
+		return slog.LevelDebug
 	}
 	return slog.LevelInfo
 }

@@ -16,6 +16,13 @@ make -C video image-mediavault image-cuemarkd-media
 docker build -t mediavault-frontdoor:dev core/frontdoor
 ```
 
+Without `make` on the machine, the same builds are
+
+```sh
+docker build -f core/deploy/docker/mediavault.Dockerfile -t mediavault:dev .
+docker build -f video/deploy/docker/cuemarkd-media.Dockerfile -t cuemarkd-media:dev .
+```
+
 Then, in this folder:
 
 ```sh
@@ -118,6 +125,13 @@ the first start. The server offers the hybrid post-quantum key exchange
 on that link and logs what the database agreed;
 `MEDIAVAULT_POSTGRES_PQC=require` in `.env` refuses a link without it
 (the database needs `ssl_groups = 'X25519MLKEM768'`).
+
+The database's certificate must be one the server can check: ECDSA or
+RSA. A PostgreSQL that presents only an ML-DSA certificate is refused in
+the handshake (`tls: handshake failure`; the database logs `no suitable
+signature algorithm`), because Go's TLS does not verify ML-DSA
+certificates yet. So on this link the key exchange is post-quantum and
+the certificate is classical.
 
 ## Backups, restore, upgrades
 

@@ -147,7 +147,7 @@ services:
 
 volumes:
   # The database (with SQLite), artwork, subtitle caches and generated
-  # keys. Back it up with `docker compose run --rm server backup`.
+  # keys. Back it up with `docker compose run --rm backup`.
   data:
   # The worker's transcoding scratch; emptied at every start.
   scratch:

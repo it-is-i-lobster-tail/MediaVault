@@ -45,6 +45,10 @@ securityContext:
 imagePullSecrets:
   {{- toYaml . | nindent 2 }}
 {{- end }}
+{{- with $p.hostAliases }}
+hostAliases:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
 {{- with $p.nodeSelector }}
 nodeSelector:
   {{- toYaml . | nindent 2 }}

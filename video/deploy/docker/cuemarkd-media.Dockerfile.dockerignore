@@ -11,6 +11,9 @@
 !shared/
 !shared/**
 core/frontdoor
+# Deployment files are not source, and a running Compose stack keeps its
+# secrets there.
+core/deploy
 video/.git
 video/.github
 video/bin
