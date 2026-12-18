@@ -4,6 +4,7 @@ import (
 	"crypto/hkdf"
 	"crypto/hmac"
 	"crypto/sha512"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -177,6 +178,24 @@ func (Keyring) GoString() string { return "[redacted]" }
 
 // Format writes "[redacted]" for every verb.
 func (Keyring) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, "[redacted]") }
+
+// WriteBase64URL writes the key's bytes to w as unpadded base64url: the
+// one way a key's bytes leave the package, for the answer that hands an
+// edge its ticket key at enrolment and the edge's own state file. Only w
+// sees them; nothing returned holds them.
+func (k Key) WriteBase64URL(w io.Writer) error {
+	if !k.valid() {
+		return errNoKey
+	}
+	enc := base64.NewEncoder(base64.RawURLEncoding, w)
+	if _, err := enc.Write(k.raw()[:]); err != nil {
+		return fmt.Errorf("vault: write key: %w", err)
+	}
+	if err := enc.Close(); err != nil {
+		return fmt.Errorf("vault: write key: %w", err)
+	}
+	return nil
+}
 
 // MAC returns the HMAC of msg under the key with the given hash. Only
 // the tag leaves the package: an hmac hash.Hash holds the key's pads,

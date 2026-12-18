@@ -241,6 +241,10 @@ func (h *Host) gate(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		if known && class == ClassEdge {
+			h.edgeGate(w, r, next)
+			return
+		}
 		tok, err := bearerToken(r)
 		if err == nil {
 			var p auth.Principal
@@ -265,6 +269,29 @@ func (h *Host) gate(next http.Handler) http.Handler {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="`+h.realm+`"`)
 		h.WriteError(w, r, err)
 	})
+}
+
+// edgeGate admits a ClassEdge request only with the edge's credential:
+// the user Authenticator is never asked, so a sign-in token is just an
+// unknown credential here.
+func (h *Host) edgeGate(w http.ResponseWriter, r *http.Request, next http.Handler) {
+	tok, err := bearerToken(r)
+	ctx := r.Context()
+	if err == nil {
+		if h.edgeAuth == nil {
+			err = auth.ErrUnauthenticated
+		} else {
+			ctx, err = h.edgeAuth.AuthenticateEdge(ctx, tok)
+		}
+	}
+	if err != nil {
+		if errors.Is(err, auth.ErrUnauthenticated) {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="`+h.realm+`"`)
+		}
+		h.WriteError(w, r, err)
+		return
+	}
+	next.ServeHTTP(w, r.WithContext(ctx))
 }
 
 func allow(l *auth.Limiter, key string) error {

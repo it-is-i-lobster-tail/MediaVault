@@ -7,6 +7,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -141,6 +142,7 @@ func TestEveryResultNeverPrinted(t *testing.T) {
 	call("UnwrapKEK", must2(UnwrapKEK(kr.m.roots[0].wrap, wrapped[:], testKB.LibraryID, 1, rootID)))
 	call("Key.String", kek.String())
 	call("Key.GoString", kek.GoString())
+	call("Key.WriteBase64URL", kek.WriteBase64URL(io.Discard))
 	call("Key.MAC", must2(kek.MAC(sha512.New384, marker)))
 	call("Key.Clone", must2(kek.Clone()))
 	call("ParseKeyBlock", must2(ParseKeyBlock(obj.Bytes()[:128])))

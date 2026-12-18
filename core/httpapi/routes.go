@@ -23,6 +23,10 @@ const (
 	// authorises itself (a signature in the path): no bearer token is read
 	// or needed.
 	ClassSigned
+	// ClassEdge needs the edge node's credential (edgeAuth in
+	// core/api/edge.yaml): a sign-in token is never accepted there, and
+	// the edge credential is accepted nowhere else.
+	ClassEdge
 )
 
 func (c Class) String() string {
@@ -35,6 +39,8 @@ func (c Class) String() string {
 		return "admin"
 	case ClassSigned:
 		return "signed"
+	case ClassEdge:
+		return "edge"
 	}
 	return "unknown"
 }

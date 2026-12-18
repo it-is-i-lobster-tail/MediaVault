@@ -6,9 +6,9 @@ import (
 	"testing"
 )
 
-// TestEdgeRoutesRefuseBeforeNotImplemented: the operations core.yaml
-// specifies ahead of their handlers answer 501 only to a caller who passes
-// the access check. Whatever the body (valid, malformed, empty, of another
+// TestEdgeRoutesRefuseBeforeNotImplemented: the edge operations of
+// core.yaml, built or still answering 501, reach their handler only for a
+// caller who passes the access check. Whatever the body (valid, malformed, empty, of another
 // type), the headers and the token's state, an anonymous caller gets 401
 // and a signed-in non-admin gets 403 on an admin route, never 400, 404 or 501.
 func TestEdgeRoutesRefuseBeforeNotImplemented(t *testing.T) {
@@ -78,8 +78,11 @@ func TestEdgeRoutesRefuseBeforeNotImplemented(t *testing.T) {
 				if got := do(admin.RefreshToken); got.status != http.StatusUnauthorized {
 					t.Errorf("%s with a refresh token: %d", label, got.status)
 				}
+				// Built routes answer as built (404 for the missing edge,
+				// 400 for a bad body, 201 for a create); unbuilt ones 501.
 				got := do(admin.AccessToken)
-				if got.status != http.StatusNotImplemented && got.status != http.StatusBadRequest {
+				if got.status == http.StatusUnauthorized || got.status == http.StatusForbidden ||
+					(got.status >= 500 && got.status != http.StatusNotImplemented) {
 					t.Errorf("%s as admin: %d %s", label, got.status, got.body)
 				}
 			} else {
@@ -107,7 +110,7 @@ func TestEdgeRoutesRefuseBeforeNotImplemented(t *testing.T) {
 func TestSignedOutTokenRefusedOnEdgeRoutes(t *testing.T) {
 	e := newEnv(t, envOpts{limits: noLimits()})
 	_, _, admin := e.personas()
-	if r := e.do("GET", "/core/v1/admin/edges", admin.AccessToken, nil); r.status != http.StatusNotImplemented {
+	if r := e.do("GET", "/core/v1/admin/edges", admin.AccessToken, nil); r.status != http.StatusOK {
 		t.Fatalf("admin before sign-out: %d %s", r.status, r.body)
 	}
 	if r := e.do("POST", "/core/v1/auth/sign-out", admin.AccessToken, nil); r.status != http.StatusNoContent {

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api"
 )
 
@@ -127,7 +128,7 @@ func TestAccessMatrix(t *testing.T) {
 		"{artwork_id}": e.f.MatrixPosterID, "{size}": "small", "{device_id}": missingID,
 		"{play_session_id}": missingID, "{token}": strings.Repeat("A", 54), "{resource...}": "file",
 		"{passkey_id}": missingID, "{download_id}": missingID,
-		"{publication_id}": missingID, "{ticket}": strings.Repeat("A", 40),
+		"{publication_id}": missingID, "{ticket}": strings.Repeat("A", 40), "{object_id}": missingID, "{index}": "video",
 	}
 	adminIDs := map[string]string{
 		"{user_id}": missingID, "{library_id}": missingID, "{device_id}": missingID,
@@ -209,6 +210,11 @@ func TestAccessMatrix(t *testing.T) {
 						e.problem(r, http.StatusUnauthorized, "unauthenticated")
 						continue
 					}
+					if pat == "POST /edge/v1/enrol" {
+						// No code is an unknown one, whatever bearer comes along.
+						e.problem(r, http.StatusUnauthorized, "invalid_enrolment_code")
+						continue
+					}
 					if r.status == http.StatusUnauthorized || r.status == http.StatusForbidden {
 						t.Errorf("public route answered %d: %s", r.status, r.body)
 					}
@@ -250,6 +256,12 @@ func TestAccessMatrix(t *testing.T) {
 				if anon.header.Get("WWW-Authenticate") != "" {
 					t.Error("a signed route asked for a bearer token")
 				}
+			case httpapi.ClassEdge:
+				// Only the edge credential opens a link route: no
+				// sign-in token does, an admin's included.
+				for _, r := range []result{anon, bobR, aliceR, adminR} {
+					e.problem(r, http.StatusUnauthorized, "unauthenticated")
+				}
 			default:
 				t.Fatalf("unclassified route")
 			}
@@ -263,6 +275,30 @@ func TestAccessMatrix(t *testing.T) {
 	e.problem(e.do("GET", "/elsewhere", "", nil), http.StatusUnauthorized, "unauthenticated")
 	e.problem(e.do("GET", "/api/v1/nope", alice.AccessToken, nil), http.StatusNotFound, "not_found")
 	e.problem(e.do("DELETE", "/api/v1/libraries", alice.AccessToken, nil), http.StatusNotFound, "not_found")
+}
+
+// TestEdgeCredentialOnlyOnTheLink: an enrolled edge's credential opens no
+// route of the core or video APIs, the admin routes included.
+func TestEdgeCredentialOnlyOnTheLink(t *testing.T) {
+	e := newEnv(t, envOpts{limits: noLimits()})
+	_, _, admin := e.personas()
+	var created struct{ Code string }
+	e.mustJSON(e.do("POST", "/core/v1/admin/edges", admin.AccessToken, map[string]string{"name": "Edge", "object_url": "https://objects.example"}), 201, &created)
+	var enrolled struct{ Credential string }
+	e.mustJSON(e.do("POST", "/edge/v1/enrol", "", map[string]string{"code": created.Code, "version": "1"}), 200, &enrolled)
+	routes := e.srv.Routes()
+	for _, pat := range routes.Patterns() {
+		if c := routes[pat]; c != api.ClassUser && c != api.ClassAdmin {
+			continue
+		}
+		method, path, _ := strings.Cut(pat, " ")
+		path = strings.NewReplacer("{", "", "}", "").Replace(path)
+		e.problem(e.do(method, path, enrolled.Credential, nil), http.StatusUnauthorized, "unauthenticated")
+	}
+	// The credential still works where it belongs.
+	if r := e.do("POST", "/edge/v1/credential", enrolled.Credential, nil); r.status != http.StatusOK {
+		t.Fatalf("rotation: %d %s", r.status, r.body)
+	}
 }
 
 // notBuilt reports a 501 not_implemented: an operation specified ahead of

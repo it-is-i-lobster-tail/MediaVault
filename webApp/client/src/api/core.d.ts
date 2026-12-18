@@ -745,8 +745,10 @@ export interface paths {
         put?: never;
         /**
          * A new enrolment code, for an edge re-enrolling after a wipe.
-         * @description Revokes the edge's current credential and ticket key: the edge must
-         *     enrol again with this code (valid 24 hours, shown once).
+         * @description Gives the edge a new id and with it a new ticket key, so every
+         *     ticket made for it before stops working, and revokes its current
+         *     credential: the edge must enrol again with this code (valid 24
+         *     hours, shown once). Its name, objects URL and policy are kept.
          */
         post: operations["createEdgeEnrolmentCode"];
         delete?: never;
@@ -773,7 +775,9 @@ export interface paths {
          *     A stale revision is 412 `revision_mismatch`; a request without
          *     `If-Match` is 428 `revision_required`. An invalid policy is
          *     400 `invalid_request` whose `detail` has one line per problem, each
-         *     naming its field.
+         *     naming its field. A placement of a single collection or item is
+         *     422 `placement_scope_unsupported` in this version (whole libraries
+         *     only).
          */
         put: operations["putEdgePolicy"];
         post?: never;
@@ -1048,6 +1052,9 @@ export interface components {
              *       (one edge in this version).
              *     - 412 `revision_mismatch`: `If-Match` does not name the current
              *       revision.
+             *     - 422 `placement_scope_unsupported`: an edge placement names a
+             *       single collection or item; this version places whole
+             *       libraries only.
              *     - 428 `revision_required`: a change that needs `If-Match` came
              *       without it.
              *     - 413 `body_too_large`: the request body is over 1 MiB.
@@ -1524,6 +1531,11 @@ export interface components {
             expires_at: number;
         };
         EnrolmentCode: {
+            /**
+             * Format: uuid
+             * @description The edge's new id.
+             */
+            edge_id: string;
             /** @description The enrolment code; shown once. */
             code: string;
             /** Format: int64 */
@@ -1533,6 +1545,13 @@ export interface components {
         EdgeStatus: {
             /** Format: int64 */
             reported_at: number;
+            /**
+             * Format: int64
+             * @description The edge's clock minus the core's, in milliseconds, as the edge
+             *     last measured it; null until it has. Positive: the edge is
+             *     ahead. Tickets and passes allow 60 seconds; warn above 30.
+             */
+            clock_offset_ms?: number | null;
             services: components["schemas"]["EdgeServiceStatus"][];
             placements: components["schemas"]["EdgePlacementStatus"][];
             indexes: components["schemas"]["EdgeIndexStatus"][];
@@ -3035,6 +3054,15 @@ export interface operations {
             404: components["responses"]["NotFound"];
             /** @description The revision is not the current one (`revision_mismatch`). */
             412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A placement names a single collection or item (`placement_scope_unsupported`). */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

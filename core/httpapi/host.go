@@ -39,9 +39,19 @@ type Authenticator interface {
 	Authenticate(ctx context.Context, token string) (auth.Principal, error)
 }
 
+// EdgeAuthenticator checks an edge credential (core/edgecore) and returns
+// ctx carrying whatever its handlers need to know about the caller. An
+// unknown credential is auth.ErrUnauthenticated.
+type EdgeAuthenticator interface {
+	AuthenticateEdge(ctx context.Context, credential string) (context.Context, error)
+}
+
 // Options configure a Host.
 type Options struct {
-	Auth           Authenticator
+	Auth Authenticator
+	// EdgeAuth checks the credential of ClassEdge routes; nil refuses
+	// every one.
+	EdgeAuth       EdgeAuthenticator
 	TrustedProxies []netip.Prefix
 	Limits         Limits
 	// MapError maps product errors to problems before the host's own
@@ -59,6 +69,7 @@ type Options struct {
 // Host serves every mounted API.
 type Host struct {
 	auth      Authenticator
+	edgeAuth  EdgeAuthenticator
 	proxies   []netip.Prefix
 	limits    Limits
 	mapErr    Mapper
@@ -95,7 +106,7 @@ func New(o Options) (*Host, error) {
 		o.ProxyVariable = "the trusted proxy setting"
 	}
 	return &Host{
-		auth: o.Auth, proxies: o.TrustedProxies, limits: o.Limits, mapErr: o.MapError,
+		auth: o.Auth, edgeAuth: o.EdgeAuth, proxies: o.TrustedProxies, limits: o.Limits, mapErr: o.MapError,
 		realm: o.Realm, proxyVar: o.ProxyVariable, now: o.Now, log: o.Logger,
 		mux: http.NewServeMux(), routes: RouteTable{},
 		perRoute: map[string]*auth.Limiter{}, perIP: map[string]*auth.Limiter{},

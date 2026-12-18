@@ -75,8 +75,10 @@ paths:
       description: |
         The edge's first start. The code (32 random bytes, base64url) was
         made by an admin, is valid 24 hours and is consumed here. The answer
-        holds the only copy of the credential and of the ticket key the
-        edge will ever get; a new code revokes them. Limited per client IP.
+        holds the only copy of the credential and of the ticket key. The
+        ticket key follows from the edge's id; a new enrolment code gives
+        the edge a new id and with it a new ticket key, and revokes the
+        credential. Limited per client IP.
       security: []
       requestBody:
         required: true
@@ -108,12 +110,22 @@ paths:
       tags: [enrolment]
       summary: Replace the edge's credential.
       description: |
-        The edge rotates its credential daily. The previous credential stays
-        known: presenting it again after a rotation revokes the edge (as a
-        reused refresh token ends a session). The ticket key does not change.
+        The edge rotates its credential daily, in two steps, so an answer
+        lost on the way does not strand it. This call answers a new
+        credential, pending until the edge first uses it; the credential
+        used for the call stays current. Calling again with the current
+        credential replaces the pending one, which is then refused with 401
+        `unauthenticated`. The first call with the pending credential (this
+        one included) makes it current and the one before it previous. For
+        60 seconds after that a call with the previous credential is
+        refused with 401 `unauthenticated` (a request already in flight);
+        after them it revokes the edge (401 `edge_revoked`, as a reused
+        refresh token ends a session), since one of its two holders is not
+        the edge. An older credential is unknown: 401 `unauthenticated`.
+        The ticket key does not change.
       responses:
         '200':
-          description: The new credential; the one used for this call is now the previous one.
+          description: The new credential, pending until the edge first uses it.
           content:
             application/json:
               schema:
@@ -641,8 +653,8 @@ components:
           description: |
             The edge's ticket key (base64url of 32 bytes): it checks the edge
             MAC of tickets and search passes made for this edge. Derived on
-            the core from the key file for this edge and its enrolment
-            generation; never stored in the database.
+            the core from the key file for this edge's id; never stored in
+            the database.
         object_url:
           type: string
           description: The https base URL of the edge's objects name, as tickets for this edge use it.

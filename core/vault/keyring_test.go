@@ -479,3 +479,43 @@ func TestLoadKeyFileOwner(t *testing.T) {
 		t.Fatalf("another user's file: %v", err)
 	}
 }
+
+// TestWriteBase64URL: the written text is the key's bytes, so the edge
+// rebuilds the very key the core derived; an unset key writes nothing.
+func TestWriteBase64URL(t *testing.T) {
+	k, err := KeyFromBytes(seq(0x61, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b bytes.Buffer
+	if err := k.WriteBase64URL(&b); err != nil {
+		t.Fatal(err)
+	}
+	if b.String() != b64(seq(0x61, 32)) {
+		t.Fatal("the written text is not the key's bytes in base64url")
+	}
+	b.Reset()
+	if err := (Key{}).WriteBase64URL(&b); err == nil || b.Len() != 0 {
+		t.Fatal("an unset key was written")
+	}
+}
+
+// TestWriteBase64URLNeverPrinted: what the method returns, and the key
+// after it wrote, print none of the key's bytes.
+func TestWriteBase64URLNeverPrinted(t *testing.T) {
+	raw := seq(0x71, 32)
+	k, err := KeyFromBytes(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	needles := keyBytesAndPads(k)
+	var b bytes.Buffer
+	secrettest.NeverPrinted(t, "WriteBase64URL result", k.WriteBase64URL(&b), needles...)
+	secrettest.NeverPrinted(t, "key after WriteBase64URL", k, needles...)
+	secrettest.NeverPrinted(t, "WriteBase64URL of an unset key", (Key{}).WriteBase64URL(&b), needles...)
+	secrettest.NeverPrinted(t, "WriteBase64URL to a failing writer", k.WriteBase64URL(failingWriter{}), needles...)
+}
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("write failed") }

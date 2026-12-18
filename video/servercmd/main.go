@@ -222,7 +222,7 @@ func serve(args []string, getenv func(string) string, stderr io.Writer) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
 
-	s, err := server.Start(ctx, cfg, ver, log)
+	s, err := server.Start(ctx, cfg, ver, log, nil)
 	if err != nil {
 		return err
 	}
