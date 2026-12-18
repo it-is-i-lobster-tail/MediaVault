@@ -138,3 +138,69 @@ limit of at least 2 GiB leave room for search many times over.
 **Recommended:** two mirrored NVMe drives of 1 TB for the fast tier, and
 24 GB of RAM for the VM, so that the page cache can hold the grid-size
 artwork the warm-up reads beside the server and the worker.
+
+### Search, real data
+
+`TestRealLibrary` (`music/realdata_test.go`) imports a real music library
+through the real path (`mediavault-catalog-indexer` probing every file
+with ffprobe, then the music import) and measures it; its doc comment
+says how to run it. Measured in Dec 2026 at commit 4f4e1d7 (the rename
+since changes no behaviour) on a shared VM with 4 vCPUs (Intel Xeon
+2.10 GHz) and 15 GB of RAM, PostgreSQL 18.7 in a container on the same
+VM, one run each.
+
+The library: the Free Music Archive's `fma_medium` set (25,000 MP3s,
+23.8 GB, with their uploaders' ID3 tags; Creative Commons licences,
+about 4% public domain) laid out as `Artist/Album/NN Title.mp3` from
+the set's own metadata, with a COCO 2017 photo as each album's
+`cover.jpg` (5,000 photos, so the last 2,495 albums reuse one). The 1, 5
+and 10 GB libraries are whole albums taken in a fixed shuffled order, each
+inside the next. 15 files were refused as malformed media.
+
+| Library | Tracks | Albums | Artists | Index documents | Indexer scan | First import | Catalog part, SQLite / PostgreSQL | Database, SQLite / PostgreSQL |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 GB | 967 | 267 | 326 | 1,646 | 43 s | 69 s | 1.4 s / 4.1 s | 3.6 MB / 8.3 MB |
+| 5 GB | 4,813 | 1,219 | 1,473 | 7,704 | 3.6 min | 5.9 min | 8.3 s / 20 s | 13 MB / 27 MB |
+| 10 GB | 9,617 | 2,208 | 2,680 | 14,802 | 7.1 min | 11.2 min | 17 s / 39 s | 24 MB / 50 MB |
+| 25 GB | 24,985 | 5,326 | 5,960 | 36,779 | 18.3 min | 19.4 min | 43 s / 116 s | 60 MB / 123 MB |
+
+The first import is the same on both databases: it is almost all
+artwork. Every new cover is resized to four sizes by ffmpeg, one cover
+at a time, about 0.23 s each, and this happens before the catalog is
+written, so a new library shows nothing until its last cover is done
+(19 minutes for 5,000 covers here). The catalog part is the same import
+with every cover already cached.
+
+| Library | Index bytes | Heap the index adds | Index build at a restart, SQLite / PostgreSQL | Artwork cached (grid sizes) | Warm-up from a cold page cache |
+| --- | --- | --- | --- | --- | --- |
+| 1 GB | 0.4 MB | 0.5 MB | 0.02 s / 0.04 s | 54 MB (8 MB) | 556 files, 0.9 s |
+| 5 GB | 1.6 MB | 1.8 MB | 0.07 s / 0.5 s | 291 MB (42 MB) | 2,914 files, 4.5 s |
+| 10 GB | 3.0 MB | 3.2 MB | 0.12 s / 1.8 s | 573 MB (83 MB) | 5,744 files, 8.6 s |
+| 25 GB | 7.1 MB | 7.3 MB | 0.30 s / 1.0 s | 994 MB (143 MB) | 10,000 files, 14 s |
+
+The warm-up reads the 96 and 300 sizes only; its pace is mostly its
+1 ms pause between files. The whole test process peaked at 176 MB of
+memory (RSS) at 25 GB.
+
+Search latency at 25 GB, whole requests through `GET /v1/search` signed
+in, 400 requests per kind of query drawn from the library's own titles,
+albums and artists (p50 / p95 / p99, milliseconds). 99–100% of them
+found something.
+
+| Query | SQLite | PostgreSQL, right after the import | PostgreSQL after `ANALYZE` | The index alone, p99 |
+| --- | --- | --- | --- | --- |
+| prefix (3 letters) | 1.6 / 2.0 / 2.9 | 18.5 / 23.2 / 25.4 | 3.5 / 6.8 / 8.9 | 0.52 |
+| one word | 1.4 / 1.9 / 2.7 | 18.9 / 22.9 / 24.2 | 2.9 / 4.3 / 5.5 | 0.42 |
+| two words | 0.9 / 1.7 / 2.0 | 14.4 / 23.1 / 24.7 | 2.2 / 3.9 / 4.8 | 0.47 |
+| three words | 0.8 / 1.8 / 2.1 | 9.2 / 21.4 / 23.4 | 2.1 / 4.0 / 5.2 | 0.43 |
+| typo | 1.2 / 1.8 / 2.2 | 13.8 / 21.1 / 22.8 | 2.6 / 4.1 / 5.0 | 0.26 |
+
+On SQLite every size answered within 3.3 ms at p99. On PostgreSQL right
+after an import, latency grows with the library (p99 up to 10, 11, 13
+and 25 ms from 1 to 25 GB): a fresh import leaves the planner without
+statistics, so it loads the track hits through the library index
+(`music_tracks_by_library`) and filters every track of the library by
+id, 24,970 rows thrown away per search at 25 GB, instead of fetching
+them by primary key. `ANALYZE`, or autovacuum's next pass over the
+tables, gives the plan back; the start-up index build after an import
+varied between 1 and 22 s on PostgreSQL for the same reason.
