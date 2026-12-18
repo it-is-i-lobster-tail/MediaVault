@@ -76,9 +76,13 @@ server:
     scopes: []
     # MEDIAVAULT_OIDC_REDIRECTS; empty = the CLI's loopback redirect only.
     redirects: []
-    # MEDIAVAULT_OIDC_ADMIN_GROUP
+    # MEDIAVAULT_OIDC_ADMIN_GROUP: admin status follows membership of this
+    # group ("name" or Keycloak's full path "/name") in the ID token's groups
+    # claim; a token without the claim changes nothing.
     adminGroup: ""
-    # MEDIAVAULT_OIDC_GROUPS_CLAIM
+    # MEDIAVAULT_OIDC_GROUPS_CLAIM: the ID token claim holding the groups
+    # (default "groups"). Keycloak needs a group membership mapper with
+    # "Add to ID token" on.
     groupsClaim: ""
     # MEDIAVAULT_OIDC_AUTO_PROVISION: "", "true" or "false".
     autoProvision: ""

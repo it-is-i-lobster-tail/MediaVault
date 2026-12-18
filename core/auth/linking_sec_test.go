@@ -3,8 +3,10 @@ package auth_test
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth/oidctest"
@@ -324,6 +326,73 @@ func TestSecAdminGroup(t *testing.T) {
 			t.Fatal("the remaining admin was demoted")
 		}
 	})
+}
+
+// TestOIDCAdminGroupClaimMissingKeepsStatus: with an admin group set, an ID
+// token without the groups claim (Keycloak without a mapper on the ID
+// token) neither demotes nor promotes, and the operator is told which
+// setting to check, at most once an hour and without naming the user.
+func TestOIDCAdminGroupClaimMissingKeepsStatus(t *testing.T) {
+	const grp = "mediavault-admins"
+	logs := &lockedBuf{}
+	e := newEnv(t, envOpts{
+		mut: func(c *auth.Config) { c.AdminGroup = grp },
+		log: slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
+	})
+	// A second admin, so that the last-admin rule does not keep u1.
+	e.adminLogin("boss")
+	who := map[string]any{"name": "Alice Example", "email": "alice@example.com"}
+	with := func(groups any) map[string]any {
+		m := map[string]any{"groups": groups}
+		for k, v := range who {
+			m[k] = v
+		}
+		return m
+	}
+	if ts := e.login("u1", with([]string{grp}), ""); !e.principal(ts).IsAdmin {
+		t.Fatal("group membership did not grant admin")
+	}
+	warnings := func() int { return strings.Count(logs.String(), "MEDIAVAULT_OIDC_GROUPS_CLAIM") }
+	for range 3 {
+		if ts := e.login("u1", who, ""); !e.principal(ts).IsAdmin {
+			t.Fatal("an ID token without the groups claim demoted an admin")
+		}
+	}
+	if ts := e.login("u2", who, ""); e.principal(ts).IsAdmin {
+		t.Fatal("an ID token without the groups claim made a new user admin")
+	}
+	if n := warnings(); n != 1 {
+		t.Fatalf("%d warnings naming MEDIAVAULT_OIDC_GROUPS_CLAIM in one hour, want 1:\n%s", n, logs)
+	}
+	for _, leak := range []string{"Alice", "alice@example.com", "u1", "u2"} {
+		if strings.Contains(logs.String(), leak) {
+			t.Errorf("the log names the user (%q):\n%s", leak, logs)
+		}
+	}
+	e.clk.add(time.Hour)
+	e.login("u1", who, "")
+	if n := warnings(); n != 2 {
+		t.Fatalf("%d warnings after an hour, want 2", n)
+	}
+	// A claim that is present but lists no admin group still decides.
+	if ts := e.login("u1", with([]string{}), ""); e.principal(ts).IsAdmin {
+		t.Fatal("an empty groups claim kept admin")
+	}
+}
+
+// TestOIDCAdminGroupKeycloakFullPath: Keycloak's full group path "/name"
+// matches the configured group "name"; other paths and spellings do not.
+func TestOIDCAdminGroupKeycloakFullPath(t *testing.T) {
+	const grp = "mediavault-admins"
+	e := newEnv(t, envOpts{mut: func(c *auth.Config) { c.AdminGroup = grp }})
+	if ts := e.login("u1", map[string]any{"groups": []string{"/other", "/" + grp}}, ""); !e.principal(ts).IsAdmin {
+		t.Fatal("the full path /" + grp + " did not grant admin")
+	}
+	for i, g := range []string{"//" + grp, "/parent/" + grp, "/" + grp + "/", grp + "/", "/" + grp + "/child", "/Mediavault-Admins", " /" + grp} {
+		if ts := e.login("u"+string(rune('a'+i)), map[string]any{"groups": []string{g}}, ""); e.principal(ts).IsAdmin {
+			t.Errorf("group %q granted admin", g)
+		}
+	}
 }
 
 func TestSecProfileClaimsAreBounded(t *testing.T) {

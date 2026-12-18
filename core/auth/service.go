@@ -53,7 +53,9 @@ type Config struct {
 	// port on that loopback address (RFC 8252 section 7.3).
 	Redirects []string
 	// AdminGroup, when set, makes admin status follow membership of this
-	// group in GroupsClaim on every sign-in.
+	// group in GroupsClaim on every OIDC sign-in whose ID token carries the
+	// claim; "/name", Keycloak's full path, counts as "name". A token
+	// without the claim changes nothing.
 	AdminGroup string
 	// GroupsClaim names the ID token claim holding groups; default "groups".
 	GroupsClaim string
@@ -163,6 +165,8 @@ type Service struct {
 	claimLimit *Limiter
 	// warnLimit throttles warnings about ceilings (warnOnce).
 	warnLimit *Limiter
+	// groupsWarn throttles the missing groups claim warning.
+	groupsWarn *Limiter
 
 	oidcMu       sync.Mutex
 	provider     *oidc.Provider
@@ -222,6 +226,7 @@ func New(d *sql.DB, cfg Config, now func() time.Time, log *slog.Logger) (*Servic
 		db: d, q: authdb.New(d), cfg: cfg, now: now, log: log, http: hc,
 		claimLimit: NewLimiter(SetupCodeTTL/maxSetupTries, maxSetupTries, 0, now),
 		warnLimit:  NewLimiter(time.Minute, 1, 1000, now),
+		groupsWarn: NewLimiter(groupsClaimWarnInterval, 1, 1, now),
 	}, nil
 }
 

@@ -302,8 +302,10 @@ never by email, and redirects to the client with a one-time code redeemed at
 `POST /auth/oidc/exchange`. New users have no library access and no email
 (the issuer's email claim is never copied). With an admin group configured
 (`MEDIAVAULT_OIDC_ADMIN_GROUP`), an OIDC user's admin status is whatever their
-last OIDC sign-in's groups claim said (never demoting the last admin): a
-group change or a user disabled at the issuer takes effect at their next
+last OIDC sign-in's groups claim said (never demoting the last admin; the
+group `name` also matches Keycloak's full path `/name`; an ID token without
+the claim changes nothing and warns, at most once an hour, naming
+`MEDIAVAULT_OIDC_GROUPS_CLAIM`): a group change or a user disabled at the issuer takes effect at their next
 OIDC sign-in, and until then their passkeys and paired devices keep
 working. An admin disables the user in MediaVault to cut access at once:
 that ends their sessions and refuses every sign-in method.
