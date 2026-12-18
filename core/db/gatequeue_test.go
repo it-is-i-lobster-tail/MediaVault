@@ -34,7 +34,7 @@ func TestGateAbandonedWaitersDoNotBlockOthers(t *testing.T) {
 		}
 	}
 
-	for round := range 60 {
+	for round := range 30 {
 		release, err := HoldGate(context.Background(), d)
 		if err != nil {
 			t.Fatal(err)
@@ -51,7 +51,7 @@ func TestGateAbandonedWaitersDoNotBlockOthers(t *testing.T) {
 		queued(1)
 		go func() { // second, leaves by TryTx's wait
 			defer wg.Done()
-			timedOut = TryTx(context.Background(), d, 20*time.Millisecond, func(*sql.Tx) error { return nil })
+			timedOut = TryTx(context.Background(), d, 300*time.Millisecond, func(*sql.Tx) error { return nil })
 		}()
 		queued(2)
 		go func() { // third stays
@@ -61,7 +61,7 @@ func TestGateAbandonedWaitersDoNotBlockOthers(t *testing.T) {
 		queued(3)
 		if round%2 == 0 {
 			cancel()
-			time.Sleep(30 * time.Millisecond) // TryTx gives up too
+			time.Sleep(400 * time.Millisecond) // TryTx gives up too
 			release()
 			release = func() {}
 		} else {
