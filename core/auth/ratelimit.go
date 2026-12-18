@@ -158,12 +158,29 @@ func ClientIP(r *http.Request, trusted []netip.Prefix) netip.Addr {
 	return client
 }
 
-// ForwardedByUntrusted reports whether r carries X-Forwarded-For from a
-// direct peer outside trusted: ClientIP ignored the header and took the
-// peer as the client, which behind a proxy missing from
-// MEDIAVAULT_TRUSTED_PROXIES makes every client look like the proxy.
+// ViaHeader is the mark the core front door's edge bind sets on every
+// request the edge forwarded (and its main bind strips).
+const ViaHeader = "X-MediaVault-Via"
+
+// ViaEdge reports whether r came in through the edge: exactly one
+// X-MediaVault-Via, exactly "edge", from a trusted direct peer. Like
+// X-Forwarded-For, the mark means nothing from any other peer.
+func ViaEdge(r *http.Request, trusted []netip.Prefix) bool {
+	v := r.Header.Values(ViaHeader)
+	if len(v) != 1 || v[0] != "edge" {
+		return false
+	}
+	peer := parseHostAddr(r.RemoteAddr)
+	return peer.IsValid() && isTrusted(peer, trusted)
+}
+
+// ForwardedByUntrusted reports whether r carries X-Forwarded-For or
+// X-MediaVault-Via from a direct peer outside trusted: ClientIP and ViaEdge
+// ignored them and took the peer as the client, which behind a proxy
+// missing from MEDIAVAULT_TRUSTED_PROXIES makes every client look like the
+// proxy and no request come through the edge.
 func ForwardedByUntrusted(r *http.Request, trusted []netip.Prefix) bool {
-	if len(r.Header.Values("X-Forwarded-For")) == 0 {
+	if len(r.Header.Values("X-Forwarded-For")) == 0 && len(r.Header.Values(ViaHeader)) == 0 {
 		return false
 	}
 	peer := parseHostAddr(r.RemoteAddr)

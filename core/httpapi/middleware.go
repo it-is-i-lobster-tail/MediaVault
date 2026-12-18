@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/core/edge"
 )
 
 const (
@@ -125,9 +126,9 @@ func newRequestID() string {
 const untrustedProxyWarnEvery = time.Hour
 
 // warnUntrustedProxy logs, at most once an hour, that a request carried
-// X-Forwarded-For from a peer that is not a trusted proxy. Nothing can be
+// X-Forwarded-For or X-MediaVault-Via from a peer that is not a trusted proxy. Nothing can be
 // known at start-up (the server cannot tell whether it sits behind a
-// proxy), so this is the hint. The header's value is never logged: it is
+// proxy), so this is the hint. A header's value is never logged: it is
 // whatever the client wrote.
 func (h *Host) warnUntrustedProxy(ctx context.Context, peer string) {
 	now := h.now().UnixMilli()
@@ -138,7 +139,7 @@ func (h *Host) warnUntrustedProxy(ctx context.Context, peer string) {
 	if !h.proxyWarnedAt.CompareAndSwap(last, now) {
 		return
 	}
-	h.log.WarnContext(ctx, "api: a request carried X-Forwarded-For from a peer that is not a trusted proxy, so the header was ignored and the peer taken as the client; "+
+	h.log.WarnContext(ctx, "api: a request carried X-Forwarded-For or X-MediaVault-Via from a peer that is not a trusted proxy, so the headers were ignored and the peer taken as the client; "+
 		"if the server is behind a proxy, list it in "+h.proxyVar+", or every client looks like the proxy (per-IP limits become server-wide)",
 		"peer", peer)
 }
@@ -159,7 +160,11 @@ func (h *Host) outer(next http.Handler) http.Handler {
 		if auth.ForwardedByUntrusted(r, h.proxies) {
 			h.warnUntrustedProxy(r.Context(), ri.clientIP)
 		}
-		r = r.WithContext(context.WithValue(r.Context(), keyInfo, ri))
+		ctx := context.WithValue(r.Context(), keyInfo, ri)
+		if auth.ViaEdge(r, h.proxies) {
+			ctx = edge.WithVia(ctx)
+		}
+		r = r.WithContext(ctx)
 
 		hd := rec.Header()
 		hd.Set("X-Request-Id", ri.id)

@@ -30,7 +30,8 @@ offered, as hex TLS code points with GREASE left out: `versions`,
 `ciphers` (`1302` is TLS_AES_256_GCM_SHA384), `groups` (`11EC` is
 X25519MLKEM768, `001D` X25519, `0017` P-256) and `sigalgs`, plus the SNI.
 A stock client that cannot meet the profile shows up there, which is what
-deciding on a hybrid fallback would rest on.
+deciding on a hybrid fallback would rest on. No request line is logged:
+paths and query strings carry titles, tokens and sign-in codes.
 
 ## Behind it
 
@@ -40,6 +41,26 @@ HTTP to the front door. The front door drops any `X-Forwarded-For`,
 `Forwarded` or `X-Real-IP` a client sent and sets `X-Forwarded-For` from
 the connection, so the server's `MEDIAVAULT_TRUSTED_PROXIES` names the
 front door's address and nothing else.
+
+## The edge bind
+
+With an edge node, the edge's front door forwards the TCP stream for the
+core's name unopened (by SNI) to a second bind here, with the client's
+address in PROXY v2; the edge never holds a certificate for the core's
+name. That bind terminates TLS under the same profile, sets
+`X-Forwarded-For` from the PROXY v2 client address and sets
+`X-MediaVault-Via: edge`, replacing whatever the client sent. The main
+bind strips any `X-MediaVault-Via`. The server honours the mark only from
+`MEDIAVAULT_TRUSTED_PROXIES`, like `X-Forwarded-For`, and applies the
+edge policy to those requests.
+
+| Setting | Meaning |
+| --- | --- |
+| `MV_FRONTDOOR_EDGE_ADDR` | `address:port` of the edge bind. Unset: no edge bind. |
+
+Whoever reaches the edge bind can claim any client address and the edge
+mark, so bind it only on an address the edge node alone reaches (a
+private link or a firewalled interface), never on the public one.
 
 Everything goes to the one mediavault server (`MV_SERVER_ADDR`): sign-in
 and accounts under `/core/v1`, video under `/api/v1`, music, audiobooks
@@ -55,3 +76,7 @@ Needs Docker. It builds the image, starts it in front of a stub backend
 and checks the accepted session (TLS 1.3, TLS_AES_256_GCM_SHA384,
 X25519MLKEM768), the refusals (AES-128 only, classical X25519 only,
 TLS 1.2) and that a forged `X-Forwarded-For` never reaches the backend.
+Through a stand-in edge (TCP, `send-proxy-v2`) it checks the edge bind:
+the same profile, the client's own address in `X-Forwarded-For`, exactly
+one `X-MediaVault-Via: edge`, and no connection without PROXY v2; and
+that the main bind strips the mark and no request line is logged.
