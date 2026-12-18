@@ -151,3 +151,22 @@ func TestViaEdgeRateLimitKeysOnTheClient(t *testing.T) {
 		t.Fatalf("first client again: %d, want 429", code)
 	}
 }
+
+// The access log line says whether the request came through the edge.
+func TestAccessLogNamesTheEntryPoint(t *testing.T) {
+	var logs bytes.Buffer
+	hd := viaHost(t, Limits{}, &logs)
+	probe(t, hd, frontDoor, map[string][]string{"X-MediaVault-Via": {"edge"}})
+	probe(t, hd, stranger, map[string][]string{"X-MediaVault-Via": {"edge"}})
+	lines := strings.Split(strings.TrimSpace(logs.String()), "\n")
+	var got []string
+	for _, l := range lines {
+		if strings.Contains(l, "http request") {
+			_, v, _ := strings.Cut(l, "via_edge=")
+			got = append(got, v)
+		}
+	}
+	if len(got) != 2 || got[0] != "true" || got[1] != "false" {
+		t.Fatalf("via_edge %q:\n%s", got, logs.String())
+	}
+}
