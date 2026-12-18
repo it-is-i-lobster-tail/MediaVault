@@ -636,7 +636,7 @@ func (p *playFake) addPeer(t *testing.T) {
 	t.Helper()
 	b, _ := json.Marshal(profile{Server: p.srv.URL, AccessToken: peerToken, AccessExpiresAt: time.Now().Add(time.Hour).UnixMilli(),
 		RefreshToken: "secret-peer-refresh", RefreshExpiresAt: time.Now().Add(time.Hour).UnixMilli(), UserID: "22222222-2222-4222-8222-222222222222", DeviceID: devicePeer})
-	if err := os.WriteFile(filepath.Join(p.cfg, "cuemarkdctl", "peer.json"), b, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(p.cfg, "mediavaultctl", "peer.json"), b, 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -880,7 +880,7 @@ func TestCheckPlayback(t *testing.T) {
 }
 
 // TestCheckPlaybackHostile: a server that hands out URIs pointing elsewhere,
-// or serves media wrongly, fails the check, and cuemarkdctl never requests
+// or serves media wrongly, fails the check, and mediavaultctl never requests
 // anything outside the play session's signed prefix.
 func TestCheckPlaybackHostile(t *testing.T) {
 	evil := newRecorder(t, func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "#EXTM3U\n") })
@@ -930,7 +930,7 @@ func TestCheckPlaybackHostile(t *testing.T) {
 		})
 	}
 	if s := evil.seen(); s != "" {
-		t.Errorf("cuemarkdctl followed a URI to another server:\n%s", s)
+		t.Errorf("mediavaultctl followed a URI to another server:\n%s", s)
 	}
 }
 
@@ -985,8 +985,8 @@ func TestCheckProgressFailures(t *testing.T) {
 	p.mu.Lock()
 	p.extra[peerToken] = deviceMain
 	p.mu.Unlock()
-	b, _ := os.ReadFile(filepath.Join(p.cfg, "cuemarkdctl", "peer.json"))
-	os.WriteFile(filepath.Join(p.cfg, "cuemarkdctl", "peer.json"), bytes.Replace(b, []byte(devicePeer), []byte(deviceMain), 1), 0o600)
+	b, _ := os.ReadFile(filepath.Join(p.cfg, "mediavaultctl", "peer.json"))
+	os.WriteFile(filepath.Join(p.cfg, "mediavaultctl", "peer.json"), bytes.Replace(b, []byte(devicePeer), []byte(deviceMain), 1), 0o600)
 	if r := p.run("check", "progress", "--peer", "peer"); r.code != ExitFailure || !strings.Contains(r.stdout, "same device") {
 		t.Errorf("same device: exit %d\n%s", r.code, r.stdout)
 	}
@@ -1088,7 +1088,7 @@ func TestRateLimitedRequestIsRetried(t *testing.T) {
 // the play session's url is appended to the whole base URL.
 func TestCheckPlaybackUnderPrefix(t *testing.T) {
 	p := newPlayFake(t)
-	p.prefix = "/media/cuemarkd"
+	p.prefix = "/media/mediavault"
 	signIn(t, p.fakeServer)
 	r := p.run("check", "playback", "--profiles", "iphone", "--probe=false")
 	if _, fail := summaryCounts(t, r.stdout, "playback"); r.code != 0 || fail != 0 {

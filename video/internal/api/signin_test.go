@@ -20,8 +20,8 @@ import (
 // The relying party of the test servers. It is decoupled from the test
 // server's own address (127.0.0.1, which WebAuthn refuses as an RP id).
 const (
-	testRPID   = "cuemarkd.test"
-	testOrigin = "https://cuemarkd.test"
+	testRPID   = "mediavault.test"
+	testOrigin = "https://mediavault.test"
 )
 
 // recMailer records the codes a test server would mail.
@@ -58,7 +58,7 @@ func signInMethods(t *testing.T, e *env, cfg *auth.Config) {
 	t.Helper()
 	e.mail = &recMailer{}
 	cfg.Mailer = e.mail
-	pk, err := passkey.New(passkey.Config{RPID: testRPID, RPName: "cueMarkD", Origin: testOrigin})
+	pk, err := passkey.New(passkey.Config{RPID: testRPID, RPName: "MediaVault", Origin: testOrigin})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -65,12 +65,12 @@ func TestNewMediaFetcherRefuses(t *testing.T) {
 func TestMediaFetcherUnderPrefix(t *testing.T) {
 	c := &cmdCtx{env: Env{HTTPClient: &http.Client{}}}
 	sig := testPSID + "/" + testToken + "/"
-	for _, base := range []string{"https://media.example/cuemarkd", "https://media.example/cuemarkd/"} {
+	for _, base := range []string{"https://media.example/mediavault", "https://media.example/mediavault/"} {
 		m, u, err := newMediaFetcher(c, base, ptr(playPrefix+sig+"hls/master.m3u8"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := "https://media.example/cuemarkd" + playPrefix + sig
+		want := "https://media.example/mediavault" + playPrefix + sig
 		if u != want+"hls/master.m3u8" || m.prefix != want {
 			t.Fatalf("base %q: url %q prefix %q", base, u, m.prefix)
 		}

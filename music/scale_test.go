@@ -17,8 +17,8 @@ import (
 )
 
 // TestImportScale imports a generated library, re-imports a changed
-// manifest and times the hot read paths. NEPTONE_SCALE sets the track count
-// (default 2000; `make test-scale` uses 50000). NEPTONE_SCALE_PLANS=1 logs
+// manifest and times the hot read paths. MEDIAVAULT_TEST_SCALE sets the track count
+// (default 2000; `make test-scale` uses 50000). MEDIAVAULT_TEST_SCALE_PLANS=1 logs
 // EXPLAIN QUERY PLAN of every list, sort, genre and sync query (search is
 // the in-memory index; its documents' load is the "search docs" plans).
 // Import times exclude the index catching up, which is logged apart.
@@ -31,23 +31,23 @@ import (
 // up to three times, before failing: only growth that holds in every attempt
 // fails the test.
 //
-// Opt-in (NEPTONE_SCALE_BOUNDS=1, and any run that sets NEPTONE_SCALE):
+// Opt-in (MEDIAVAULT_TEST_SCALE_BOUNDS=1, and any run that sets MEDIAVAULT_TEST_SCALE):
 // absolute bounds, scaled linearly from the 50k targets: first import 60 s,
 // re-import 30 s; list, sort and search pages keep a p95 under 150 ms with 8
 // concurrent clients at any size. They are machine- and load-dependent, so
 // the default suite only logs them.
 func TestImportScale(t *testing.T) {
 	n := 2000
-	if v := os.Getenv("NEPTONE_SCALE"); v != "" {
+	if v := os.Getenv("MEDIAVAULT_TEST_SCALE"); v != "" {
 		var e error
 		if n, e = strconv.Atoi(v); e != nil || n < 100 {
-			t.Fatalf("NEPTONE_SCALE=%q", v)
+			t.Fatalf("MEDIAVAULT_TEST_SCALE=%q", v)
 		}
 	}
 	if testing.Short() {
 		n = 1000
 	}
-	enforce := os.Getenv("NEPTONE_SCALE_BOUNDS") == "1" || os.Getenv("NEPTONE_SCALE") != ""
+	enforce := os.Getenv("MEDIAVAULT_TEST_SCALE_BOUNDS") == "1" || os.Getenv("MEDIAVAULT_TEST_SCALE") != ""
 	factor := float64(n) / 50000
 	bound := func(d time.Duration) time.Duration {
 		b := time.Duration(float64(d) * factor)
@@ -146,7 +146,7 @@ func TestImportScale(t *testing.T) {
 		}
 	}
 	t.Logf("%-28s %v each", "favourite PUT", time.Since(s)/2000)
-	if os.Getenv("NEPTONE_SCALE_PLANS") != "" {
+	if os.Getenv("MEDIAVAULT_TEST_SCALE_PLANS") != "" {
 		logPlans(t, l)
 	}
 }

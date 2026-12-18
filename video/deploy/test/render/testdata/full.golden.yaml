@@ -217,50 +217,50 @@ metadata:
     app.kubernetes.io/managed-by: "Helm"
     helm.sh/chart: "mediavault-0.1.0"
     team: media
-# Every CUEMARKD_* variable of `mediavault serve`. No secret values: the
+# Every MEDIAVAULT_* variable of `mediavault serve`. No secret values: the
 # secrets are files (the *_FILE paths below) mounted from existing Secrets.
 # An empty value is the server's default.
 data:
-  CUEMARKD_LISTEN: ":8080"
-  CUEMARKD_DATA_DIR: "/data/mediavault"
-  CUEMARKD_DATABASE: "sqlite"
-  CUEMARKD_POSTGRES_URL_FILE: ""
-  CUEMARKD_POSTGRES_PQC: ""
-  CUEMARKD_MEDIA_ROOTS: "films=/srv/media/films,tv_shows=/srv/media/tv_shows,clips=/srv/media/clips"
-  CUEMARKD_PUBLIC_URL: "https://media.example.com"
-  CUEMARKD_SERVER_NAME: "Home cinema"
-  CUEMARKD_WORKER_URL: "http://cm-mediavault-media.media.svc:8081"
-  CUEMARKD_OIDC_ISSUER: "https://id.example.com"
-  CUEMARKD_OIDC_CLIENT_ID: "mediavault"
-  CUEMARKD_OIDC_CLIENT_SECRET_FILE: "/run/secrets/mediavault/oidc/oidc-client-secret"
-  CUEMARKD_OIDC_SCOPES: "groups,offline_access"
-  CUEMARKD_OIDC_REDIRECTS: "http://127.0.0.1/callback,cuemark://auth/callback"
-  CUEMARKD_OIDC_ADMIN_GROUP: "media-admins"
-  CUEMARKD_OIDC_GROUPS_CLAIM: "roles"
-  CUEMARKD_OIDC_AUTO_PROVISION: "false"
-  CUEMARKD_URL_SIGNING_KEY_FILE: "/run/secrets/mediavault/url-signing/url-signing-key"
-  CUEMARKD_AUTH_KEY_FILE: "/run/secrets/mediavault/auth/auth-key"
-  CUEMARKD_SMTP_ADDR: "smtp.example.com:465"
-  CUEMARKD_SMTP_FROM: "MediaVault <media@example.com>"
-  CUEMARKD_SMTP_USERNAME: "media@example.com"
-  CUEMARKD_SMTP_PASSWORD_FILE: "/run/secrets/mediavault/smtp/smtp-password"
-  CUEMARKD_SMTP_TLS: "tls"
-  CUEMARKD_SMTP_CA_FILE: "/run/secrets/mediavault/smtp-ca/ca.crt"
-  CUEMARKD_APPLE_APP_IDS: "ABCDE12345.com.example.cuemark,ABCDE12345.com.example.cuemark.tv"
-  CUEMARKD_WATCH: "poll"
-  CUEMARKD_WATCH_POLL_INTERVAL: "2m30s"
-  CUEMARKD_WATCH_QUIET: "45s"
-  CUEMARKD_WATCH_MAX_DIRS: "10000000"
-  CUEMARKD_SCAN_INTERVAL: "12h"
-  CUEMARKD_SCAN_MISSING_GRACE: "72h"
-  CUEMARKD_DOWNLOADS: "true"
-  CUEMARKD_DOWNLOADS_LEVELS: "low,highest"
-  CUEMARKD_DOWNLOADS_LOSSY_HDR: "false"
-  CUEMARKD_DOWNLOADS_MAX_PER_DEVICE: "50"
-  CUEMARKD_DOWNLOADS_LIFETIME: "336h"
-  CUEMARKD_TRUSTED_PROXIES: "10.244.0.0/16,192.168.10.5,127.0.0.1"
-  CUEMARKD_LOG_LEVEL: "debug"
-  CUEMARKD_LOG_FORMAT: "text"
+  MEDIAVAULT_LISTEN: ":8080"
+  MEDIAVAULT_DATA_DIR: "/data/mediavault"
+  MEDIAVAULT_DATABASE: "sqlite"
+  MEDIAVAULT_POSTGRES_URL_FILE: ""
+  MEDIAVAULT_POSTGRES_PQC: ""
+  MEDIAVAULT_MEDIA_ROOTS: "films=/srv/media/films,tv_shows=/srv/media/tv_shows,clips=/srv/media/clips"
+  MEDIAVAULT_PUBLIC_URL: "https://media.example.com"
+  MEDIAVAULT_SERVER_NAME: "Home cinema"
+  MEDIAVAULT_MEDIA_URL: "http://cm-mediavault-media.media.svc:8081"
+  MEDIAVAULT_OIDC_ISSUER: "https://id.example.com"
+  MEDIAVAULT_OIDC_CLIENT_ID: "mediavault"
+  MEDIAVAULT_OIDC_CLIENT_SECRET_FILE: "/run/secrets/mediavault/oidc/oidc-client-secret"
+  MEDIAVAULT_OIDC_SCOPES: "groups,offline_access"
+  MEDIAVAULT_OIDC_REDIRECTS: "http://127.0.0.1/callback,cuemark://auth/callback"
+  MEDIAVAULT_OIDC_ADMIN_GROUP: "media-admins"
+  MEDIAVAULT_OIDC_GROUPS_CLAIM: "roles"
+  MEDIAVAULT_OIDC_AUTO_PROVISION: "false"
+  MEDIAVAULT_URL_SIGNING_KEY_FILE: "/run/secrets/mediavault/url-signing/url-signing-key"
+  MEDIAVAULT_AUTH_KEY_FILE: "/run/secrets/mediavault/auth/auth-key"
+  MEDIAVAULT_SMTP_ADDR: "smtp.example.com:465"
+  MEDIAVAULT_SMTP_FROM: "MediaVault <media@example.com>"
+  MEDIAVAULT_SMTP_USERNAME: "media@example.com"
+  MEDIAVAULT_SMTP_PASSWORD_FILE: "/run/secrets/mediavault/smtp/smtp-password"
+  MEDIAVAULT_SMTP_TLS: "tls"
+  MEDIAVAULT_SMTP_CA_FILE: "/run/secrets/mediavault/smtp-ca/ca.crt"
+  MEDIAVAULT_APPLE_APP_IDS: "ABCDE12345.com.example.cuemark,ABCDE12345.com.example.cuemark.tv"
+  MEDIAVAULT_VIDEO_WATCH: "poll"
+  MEDIAVAULT_VIDEO_WATCH_POLL_INTERVAL: "2m30s"
+  MEDIAVAULT_VIDEO_WATCH_QUIET: "45s"
+  MEDIAVAULT_VIDEO_WATCH_MAX_DIRS: "10000000"
+  MEDIAVAULT_VIDEO_SCAN_INTERVAL: "12h"
+  MEDIAVAULT_VIDEO_SCAN_MISSING_GRACE: "72h"
+  MEDIAVAULT_VIDEO_DOWNLOADS: "true"
+  MEDIAVAULT_VIDEO_DOWNLOADS_LEVELS: "low,highest"
+  MEDIAVAULT_VIDEO_DOWNLOADS_LOSSY_HDR: "false"
+  MEDIAVAULT_VIDEO_DOWNLOADS_MAX_PER_DEVICE: "50"
+  MEDIAVAULT_VIDEO_DOWNLOADS_LIFETIME: "336h"
+  MEDIAVAULT_TRUSTED_PROXIES: "10.244.0.0/16,192.168.10.5,127.0.0.1"
+  MEDIAVAULT_LOG_LEVEL: "debug"
+  MEDIAVAULT_LOG_FORMAT: "text"
   # Go reads the system roots and every file in SSL_CERT_DIR.
   SSL_CERT_DIR: "/etc/mediavault/ca"
 
@@ -280,35 +280,35 @@ metadata:
     app.kubernetes.io/managed-by: "Helm"
     helm.sh/chart: "mediavault-0.1.0"
     team: media
-# Every CUEMARKD_* variable of cuemarkd-media. The worker has no secrets.
+# Every MEDIAVAULT_* variable of mediavault-media. The worker has no secrets.
 # An empty value is the worker's default.
 data:
-  CUEMARKD_MEDIA_LISTEN: ":8081"
-  CUEMARKD_MEDIA_ROOTS: "films=/srv/media/films,tv_shows=/srv/media/tv_shows,clips=/srv/media/clips"
-  CUEMARKD_MEDIA_SCRATCH: "/scratch"
-  CUEMARKD_MEDIA_MAX_CONCURRENT: "3"
-  CUEMARKD_MEDIA_MAX_INTERACTIVE: "6"
-  CUEMARKD_MEDIA_MAX_HLS_JOBS: "20"
-  CUEMARKD_MEDIA_DOWNLOAD_MAX_JOBS: "4"
-  CUEMARKD_MEDIA_HLS_SCRATCH_BYTES: "2147483648"
-  CUEMARKD_MEDIA_HLS_TOTAL_SCRATCH_BYTES: "8589934592"
-  CUEMARKD_MEDIA_MAX_TRANSCODES: "4"
-  CUEMARKD_MEDIA_X264_PRESET: "faster"
-  CUEMARKD_MEDIA_DOWNLOAD_MAX_ENCODES: "2"
-  CUEMARKD_MEDIA_DOWNLOAD_X265_PRESET: "slow"
-  CUEMARKD_MEDIA_DOWNLOAD_CRF_HIGH: ""
-  CUEMARKD_MEDIA_DOWNLOAD_CRF_MEDIUM: ""
-  CUEMARKD_MEDIA_DOWNLOAD_CRF_LOW: "21"
-  CUEMARKD_MEDIA_DOWNLOAD_MAXRATE_HIGH: "30000000"
-  CUEMARKD_MEDIA_DOWNLOAD_MAXRATE_MEDIUM: ""
-  CUEMARKD_MEDIA_DOWNLOAD_MAXRATE_LOW: ""
-  CUEMARKD_MEDIA_DOWNLOAD_CACHE_BYTES: "2147483648"
-  CUEMARKD_MEDIA_HWACCEL: "auto"
-  CUEMARKD_MEDIA_MAX_GPU_TRANSCODES: "2"
-  CUEMARKD_MEDIA_NVENC_PRESET: "p3"
-  CUEMARKD_MEDIA_VAAPI_DEVICE: ""
-  CUEMARKD_FFMPEG: "/usr/local/bin/ffmpeg"
-  CUEMARKD_FFPROBE: "/usr/local/bin/ffprobe"
+  MEDIAVAULT_MEDIA_LISTEN: ":8081"
+  MEDIAVAULT_MEDIA_ROOTS: "films=/srv/media/films,tv_shows=/srv/media/tv_shows,clips=/srv/media/clips"
+  MEDIAVAULT_MEDIA_SCRATCH: "/scratch"
+  MEDIAVAULT_MEDIA_MAX_CONCURRENT: "3"
+  MEDIAVAULT_MEDIA_MAX_INTERACTIVE: "6"
+  MEDIAVAULT_MEDIA_MAX_HLS_JOBS: "20"
+  MEDIAVAULT_MEDIA_DOWNLOAD_MAX_JOBS: "4"
+  MEDIAVAULT_MEDIA_HLS_SCRATCH_BYTES: "2147483648"
+  MEDIAVAULT_MEDIA_HLS_TOTAL_SCRATCH_BYTES: "8589934592"
+  MEDIAVAULT_MEDIA_MAX_TRANSCODES: "4"
+  MEDIAVAULT_MEDIA_X264_PRESET: "faster"
+  MEDIAVAULT_MEDIA_DOWNLOAD_MAX_ENCODES: "2"
+  MEDIAVAULT_MEDIA_DOWNLOAD_X265_PRESET: "slow"
+  MEDIAVAULT_MEDIA_DOWNLOAD_CRF_HIGH: ""
+  MEDIAVAULT_MEDIA_DOWNLOAD_CRF_MEDIUM: ""
+  MEDIAVAULT_MEDIA_DOWNLOAD_CRF_LOW: "21"
+  MEDIAVAULT_MEDIA_DOWNLOAD_MAXRATE_HIGH: "30000000"
+  MEDIAVAULT_MEDIA_DOWNLOAD_MAXRATE_MEDIUM: ""
+  MEDIAVAULT_MEDIA_DOWNLOAD_MAXRATE_LOW: ""
+  MEDIAVAULT_MEDIA_DOWNLOAD_CACHE_BYTES: "2147483648"
+  MEDIAVAULT_MEDIA_HWACCEL: "auto"
+  MEDIAVAULT_MEDIA_MAX_GPU_TRANSCODES: "2"
+  MEDIAVAULT_MEDIA_NVENC_PRESET: "p3"
+  MEDIAVAULT_MEDIA_VAAPI_DEVICE: ""
+  MEDIAVAULT_MEDIA_FFMPEG: "/usr/local/bin/ffmpeg"
+  MEDIAVAULT_MEDIA_FFPROBE: "/usr/local/bin/ffprobe"
 
 ---
 # Source: mediavault/templates/media-volumes.yaml
@@ -620,7 +620,7 @@ spec:
         team: media
         tier: app
       annotations:
-        checksum/config: 72855af9d601297f29ac33f5b46bef72cd14e2148f8e2419ea89897fc662c858
+        checksum/config: 3aedc67bef5dcda1ce63d595a927766b7965efb5ad73a4ef1dc55f774489452f
         mediavault/rollout-token: "2026-12-13"
         example.com/owner: media
     spec:
@@ -887,7 +887,7 @@ spec:
         helm.sh/chart: "mediavault-0.1.0"
         team: media
       annotations:
-        checksum/config: 9dbebf52e1b38d1c4474f3187d454080e0314346738d5cbd868074df401e227c
+        checksum/config: fdecb7a7bae6eafc628455836e66d9f357d842304642ec5c714f28b3e0c3b24d
         mediavault/rollout-token: "2026-12-13"
     spec:
       serviceAccountName: "cm-mediavault-media"
@@ -906,8 +906,8 @@ spec:
       imagePullSecrets:
         - name: ghcr
       containers:
-        - name: cuemarkd-media
-          image: "ghcr.io/it-is-i-lobster-tail/cuemarkd-media:0.1.0-rc1"
+        - name: mediavault-media
+          image: "ghcr.io/it-is-i-lobster-tail/mediavault-media:0.1.0-rc1"
           imagePullPolicy: "IfNotPresent"
           envFrom:
             - configMapRef:

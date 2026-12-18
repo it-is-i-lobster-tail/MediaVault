@@ -15,7 +15,7 @@ import (
 
 // TestXClientDoesNotFollowRedirects: the worker answers; it never sends
 // the client elsewhere. A redirect from a worker that parses hostile media
-// must not make cuemarkd connect to another host (the trust boundary says
+// must not make MediaVault connect to another host (the trust boundary says
 // the worker is the only outbound target) or accept that host's bytes as
 // an init or media segment.
 func TestXClientDoesNotFollowRedirects(t *testing.T) {
@@ -31,7 +31,7 @@ func TestXClientDoesNotFollowRedirects(t *testing.T) {
 		w := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, target.URL+"/pwn", status)
 		}))
-		cl := NewClient(w.URL, nil) // the default client, as cuemarkd uses it
+		cl := NewClient(w.URL, nil) // the default client, as MediaVault uses it
 		if b, err := cl.HLSInit(ctx, testID); err == nil {
 			t.Errorf("%d: init followed the redirect and returned %q", status, b)
 		}
@@ -54,7 +54,7 @@ func TestXClientDoesNotFollowRedirects(t *testing.T) {
 
 // TestXHLSCreateAnswerMustMatchTheRequest: the reply to a create names the
 // job and the number of segments; an answer that disagrees with the
-// request is a broken or hostile worker, and cuemarkd would index a plan of
+// request is a broken or hostile worker, and MediaVault would index a plan of
 // the wrong length.
 func TestXHLSCreateAnswerMustMatchTheRequest(t *testing.T) {
 	ctx := context.Background()
@@ -83,7 +83,7 @@ func TestXHLSCreateAnswerMustMatchTheRequest(t *testing.T) {
 }
 
 // TestXKeyframesAnswerMustBeAPlan: the contract says times are strictly
-// increasing; cuemarkd's segment planner relies on it.
+// increasing; MediaVault's segment planner relies on it.
 func TestXKeyframesAnswerMustBeAPlan(t *testing.T) {
 	ctx := context.Background()
 	for name, body := range map[string]string{

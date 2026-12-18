@@ -1036,7 +1036,7 @@
             "sqlite",
             "postgres"
           ],
-          "description": "CUEMARKD_DATABASE"
+          "description": "MEDIAVAULT_DATABASE"
         },
         "postgres": {
           "type": "object",
@@ -1050,7 +1050,7 @@
                 "prefer",
                 "require"
               ],
-              "description": "CUEMARKD_POSTGRES_PQC"
+              "description": "MEDIAVAULT_POSTGRES_PQC"
             }
           },
           "required": [

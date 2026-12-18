@@ -317,7 +317,7 @@ func TestVobSubIndexHeader(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "# VobSub index file, v7 (cuemarkd)\nsize: 720x576\norg: 0, 0\npalette: " + testPalette + "\nlangidx: 0\nid: --, index: 0\n"
+	want := "# VobSub index file, v7 (MediaVault)\nsize: 720x576\norg: 0, 0\npalette: " + testPalette + "\nlangidx: 0\nid: --, index: 0\n"
 	if string(h) != want {
 		t.Fatalf("got\n%s\nwant\n%s", h, want)
 	}

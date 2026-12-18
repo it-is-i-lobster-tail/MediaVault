@@ -19,11 +19,11 @@ import (
 
 // TestCorpus scans the fixture corpus's music-main root with the real
 // scanner and local ffprobe/ffmpeg, imports it and checks it through the
-// API. NEPTONE_CORPUS names a libraries directory (default: the real corpus
+// API. MEDIAVAULT_TEST_CORPUS names a libraries directory (default: the real corpus
 // from `make fixtures`); the test skips when it is absent. `make test-corpus`
 // runs it on Linux; FIXTURE_SET=synthetic uses the generated set.
 func TestCorpus(t *testing.T) {
-	dir := os.Getenv("NEPTONE_CORPUS")
+	dir := os.Getenv("MEDIAVAULT_TEST_CORPUS")
 	if dir == "" {
 		dir = "../shared/audiofixtures/cache/real/libraries"
 	}
@@ -31,7 +31,7 @@ func TestCorpus(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if _, e := os.Stat(filepath.Join(root, ".neptone-library")); e != nil {
+	if _, e := os.Stat(filepath.Join(root, ".mediavault-library")); e != nil {
 		t.Skipf("no corpus at %s (run make fixtures)", root)
 	}
 	ffprobe, e1 := exec.LookPath("ffprobe")

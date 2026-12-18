@@ -376,10 +376,10 @@ func TestX5ScratchCaps(t *testing.T) {
 				t.Fatal(r.err)
 			}
 			d := x5Config(r.render, "cm-mediavault-media")
-			if d["CUEMARKD_MEDIA_HLS_TOTAL_SCRATCH_BYTES"] != strconv.FormatInt(tc.wantTotal, 10) ||
-				d["CUEMARKD_MEDIA_HLS_SCRATCH_BYTES"] != strconv.FormatInt(tc.wantPerJob, 10) ||
-				(tc.wantConc != "" && d["CUEMARKD_MEDIA_MAX_CONCURRENT"] != tc.wantConc) {
-				t.Errorf("total %v per job %v concurrent %v; want %d %d %s", d["CUEMARKD_MEDIA_HLS_TOTAL_SCRATCH_BYTES"], d["CUEMARKD_MEDIA_HLS_SCRATCH_BYTES"], d["CUEMARKD_MEDIA_MAX_CONCURRENT"], tc.wantTotal, tc.wantPerJob, tc.wantConc)
+			if d["MEDIAVAULT_MEDIA_HLS_TOTAL_SCRATCH_BYTES"] != strconv.FormatInt(tc.wantTotal, 10) ||
+				d["MEDIAVAULT_MEDIA_HLS_SCRATCH_BYTES"] != strconv.FormatInt(tc.wantPerJob, 10) ||
+				(tc.wantConc != "" && d["MEDIAVAULT_MEDIA_MAX_CONCURRENT"] != tc.wantConc) {
+				t.Errorf("total %v per job %v concurrent %v; want %d %d %s", d["MEDIAVAULT_MEDIA_HLS_TOTAL_SCRATCH_BYTES"], d["MEDIAVAULT_MEDIA_HLS_SCRATCH_BYTES"], d["MEDIAVAULT_MEDIA_MAX_CONCURRENT"], tc.wantTotal, tc.wantPerJob, tc.wantConc)
 			}
 		})
 	}
@@ -792,7 +792,7 @@ func TestX5GPU(t *testing.T) {
 		t.Errorf("env %v", env)
 	}
 	cfg := x5Config(r.render, "cm-mediavault-media")
-	if cfg["CUEMARKD_MEDIA_HWACCEL"] != "nvidia" || cfg["CUEMARKD_MEDIA_MAX_GPU_TRANSCODES"] != "4" || cfg["CUEMARKD_MEDIA_NVENC_PRESET"] != "p4" {
+	if cfg["MEDIAVAULT_MEDIA_HWACCEL"] != "nvidia" || cfg["MEDIAVAULT_MEDIA_MAX_GPU_TRANSCODES"] != "4" || cfg["MEDIAVAULT_MEDIA_NVENC_PRESET"] != "p4" {
 		t.Errorf("config %v", cfg)
 	}
 	ns := x5Labels(pod, "nodeSelector")
@@ -815,7 +815,7 @@ func TestX5GPU(t *testing.T) {
 	c = get(pod, "containers", "0")
 	cfg = x5Config(r.render, "cm-mediavault-media")
 	if pod["runtimeClassName"] != nil || get(c, "resources", "limits", "nvidia.com/gpu") != nil || x5Env(c)["NVIDIA_DRIVER_CAPABILITIES"] != "" ||
-		cfg["CUEMARKD_MEDIA_HWACCEL"] != "none" || cfg["CUEMARKD_MEDIA_MAX_GPU_TRANSCODES"] != "" || cfg["CUEMARKD_MEDIA_NVENC_PRESET"] != "" ||
+		cfg["MEDIAVAULT_MEDIA_HWACCEL"] != "none" || cfg["MEDIAVAULT_MEDIA_MAX_GPU_TRANSCODES"] != "" || cfg["MEDIAVAULT_MEDIA_NVENC_PRESET"] != "" ||
 		len(x5Labels(pod, "nodeSelector")) != 0 || len(list(pod, "tolerations")) != 0 {
 		t.Errorf("GPU settings leaked with gpu.enabled=false: %v %v", cfg, pod)
 	}
@@ -859,8 +859,8 @@ func TestX5GPUVendors(t *testing.T) {
 				t.Errorf("supplemental groups %v", g)
 			}
 			cfg := x5Config(r.render, "cm-mediavault-media")
-			if cfg["CUEMARKD_MEDIA_HWACCEL"] != "vaapi" || cfg["CUEMARKD_MEDIA_VAAPI_DEVICE"] != "/dev/dri/renderD129" ||
-				cfg["CUEMARKD_MEDIA_NVENC_PRESET"] != "" || cfg["CUEMARKD_MEDIA_MAX_GPU_TRANSCODES"] != "5" {
+			if cfg["MEDIAVAULT_MEDIA_HWACCEL"] != "vaapi" || cfg["MEDIAVAULT_MEDIA_VAAPI_DEVICE"] != "/dev/dri/renderD129" ||
+				cfg["MEDIAVAULT_MEDIA_NVENC_PRESET"] != "" || cfg["MEDIAVAULT_MEDIA_MAX_GPU_TRANSCODES"] != "5" {
 				t.Errorf("config %v", cfg)
 			}
 		})
@@ -876,7 +876,7 @@ func TestX5GPUVendors(t *testing.T) {
 		}
 		pod := mapOf(r.find("Deployment", "cm-mediavault-media"), "spec", "template", "spec")
 		cfg := x5Config(r.render, "cm-mediavault-media")
-		if get(pod, "securityContext", "supplementalGroups") != nil || cfg["CUEMARKD_MEDIA_VAAPI_DEVICE"] != "" {
+		if get(pod, "securityContext", "supplementalGroups") != nil || cfg["MEDIAVAULT_MEDIA_VAAPI_DEVICE"] != "" {
 			t.Errorf("%v: VA-API values leaked: %v %v", set, cfg, pod["securityContext"])
 		}
 	}
@@ -896,7 +896,7 @@ func TestX5ManyRootsAndMounts(t *testing.T) {
 	}
 	for _, cm := range []string{"cm-mediavault", "cm-mediavault-media"} {
 		d := x5Config(r.render, cm)
-		got, _ := d["CUEMARKD_MEDIA_ROOTS"].(string)
+		got, _ := d["MEDIAVAULT_MEDIA_ROOTS"].(string)
 		if got != strings.Join(want, ",") {
 			t.Errorf("%s roots %.200s", cm, got)
 		}
@@ -929,7 +929,7 @@ func TestX5ManyRootsAndMounts(t *testing.T) {
 func TestX5MediaMountsDoNotShadowTheChartsOwn(t *testing.T) {
 	tb := newToolbox(t)
 	for _, tc := range []struct{ base, root string }{
-		{"/data", "mediavault"}, {"/scratch", "cuemarkd-media"}, {"/tmp", "x"}, {"/data", "films"}, {"/run/secrets/mediavault", "oidc"},
+		{"/data", "mediavault"}, {"/scratch", "mediavault-media"}, {"/tmp", "x"}, {"/data", "films"}, {"/run/secrets/mediavault", "oidc"},
 		{"/etc/mediavault", "ca"}, {"/data/mediavault", "films"},
 	} {
 		t.Run(tc.base+"/"+tc.root, func(t *testing.T) {
@@ -949,9 +949,9 @@ func TestX5MediaMountsDoNotShadowTheChartsOwn(t *testing.T) {
 						env[k], _ = v.(string)
 					}
 				}
-				for _, v := range []string{env["CUEMARKD_DATA_DIR"], env["CUEMARKD_MEDIA_SCRATCH"] + "/cuemarkd-media"} {
+				for _, v := range []string{env["MEDIAVAULT_DATA_DIR"], env["MEDIAVAULT_MEDIA_SCRATCH"] + "/mediavault-media"} {
 					for _, p := range paths {
-						if v != "" && v != "/cuemarkd-media" && strings.HasPrefix(p, tc.base) && (p == v || strings.HasPrefix(v, p+"/")) && p != "/data" && p != "/scratch" {
+						if v != "" && v != "/mediavault-media" && strings.HasPrefix(p, tc.base) && (p == v || strings.HasPrefix(v, p+"/")) && p != "/data" && p != "/scratch" {
 							t.Errorf("%s: the media mount %s hides %s", n, p, v)
 						}
 					}
@@ -1156,7 +1156,7 @@ func TestX5BackupJob(t *testing.T) {
 			t.Errorf("backup mounts data at %s, server at %s", str(m, "mountPath"), mount)
 		}
 	}
-	if dd, _ := d["CUEMARKD_DATA_DIR"].(string); !strings.HasPrefix(dd, mount+"/") && dd != mount {
+	if dd, _ := d["MEDIAVAULT_DATA_DIR"].(string); !strings.HasPrefix(dd, mount+"/") && dd != mount {
 		t.Errorf("data dir %s outside the data mount %s", dd, mount)
 	}
 	for _, bad := range []string{"0", "-1", "abc", "7.5", ""} {
@@ -1375,7 +1375,7 @@ func TestFrontDoor(t *testing.T) {
 	if str(get(svc, "spec"), "type") != "LoadBalancer" || str(get(svc, "spec"), "externalTrafficPolicy") != "Local" {
 		t.Errorf("front door Service: %v", get(svc, "spec"))
 	}
-	if !strings.Contains(r.text, `CUEMARKD_TRUSTED_PROXIES: "127.0.0.1"`) {
+	if !strings.Contains(r.text, `MEDIAVAULT_TRUSTED_PROXIES: "127.0.0.1"`) {
 		t.Error("the server does not trust the front door's loopback address")
 	}
 	if !strings.Contains(r.text, "port: https") {

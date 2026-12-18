@@ -1,12 +1,12 @@
 # Audiobooks
 
 The audiobook module (`audiobooks`) serves books from a library scan
-manifest written by `neptone-indexer`. It never reads podcast or music data;
+manifest written by `mediavault-catalog-indexer`. It never reads podcast or music data;
 an audiobook is never a podcast, and the two use separate kinds everywhere.
 
 ## Scanning
 
-`neptone-indexer` walks each library root and groups audio files (MP3, AAC in
+`mediavault-catalog-indexer` walks each library root and groups audio files (MP3, AAC in
 MP4/M4A/M4B) into books by folder; the manifest records each track's path,
 size, mtime, SHA-256, codec, duration, disc/track number and chapters, and the
 book's title, author, narrator and series (from tags, else the folder name).

@@ -19,7 +19,7 @@ import (
 
 // collectorURI is the one client identity this link accepts: a collector's
 // own namespace, so no other credential can stand in for it.
-var collectorURI = regexp.MustCompile(`^urn:neptone:collector:[a-z0-9][a-z0-9-]{0,62}$`)
+var collectorURI = regexp.MustCompile(`^urn:mediavault:podcasts:collector:[a-z0-9][a-z0-9-]{0,62}$`)
 
 func ml65(c *x509.Certificate) bool {
 	p, ok := c.PublicKey.(*mldsa.PublicKey)

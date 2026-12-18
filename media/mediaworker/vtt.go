@@ -8,7 +8,7 @@ import (
 	"unicode/utf8"
 )
 
-// sanitizeVTT rewrites the WebVTT document ffmpeg wrote into one cuemarkd
+// sanitizeVTT rewrites the WebVTT document ffmpeg wrote into one MediaVault
 // can hand to players as is. ffmpeg copies subtitle text into cue payloads
 // without escaping, so text from the file could otherwise add markup, end a
 // cue early or forge blocks. The document is rebuilt cue by cue:

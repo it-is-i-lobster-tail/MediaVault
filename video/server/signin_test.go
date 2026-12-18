@@ -27,8 +27,8 @@ func TestSetupSignIn(t *testing.T) {
 	data := t.TempDir()
 	cfg, err := config.LoadServer(func(k string) string {
 		return map[string]string{
-			"CUEMARKD_DATA_DIR": data, "CUEMARKD_PUBLIC_URL": "https://media.example.com",
-			"CUEMARKD_SMTP_ADDR": srv.Addr, "CUEMARKD_SMTP_FROM": "noreply@example.com", "CUEMARKD_SMTP_CA_FILE": ca,
+			"MEDIAVAULT_DATA_DIR": data, "MEDIAVAULT_PUBLIC_URL": "https://media.example.com",
+			"MEDIAVAULT_SMTP_ADDR": srv.Addr, "MEDIAVAULT_SMTP_FROM": "noreply@example.com", "MEDIAVAULT_SMTP_CA_FILE": ca,
 		}[k]
 	})
 	if err != nil {

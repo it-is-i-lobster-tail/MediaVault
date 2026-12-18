@@ -71,7 +71,7 @@ func (r hlsRendition) playlist() string {
 }
 
 // hlsSession serves a master playlist over a video and an audio job of the
-// worker, the way cuemarkd does, for a player under test.
+// worker, the way MediaVault does, for a player under test.
 func (e *env) hlsSession(t *testing.T, video, audio hlsRendition, audioCodecs string) *httptest.Server {
 	t.Helper()
 	ir := e.initSeg(video.id)

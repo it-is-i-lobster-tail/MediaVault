@@ -30,7 +30,7 @@ import (
 // scans the fixture library, then for every playable item and every device
 // profile downloads everything a player would and decodes it with ffmpeg.
 //
-//	E2E_BINDIR=<dir with cuemarkd cuemarkd-media cuemarkdctl fixtures> \
+//	E2E_BINDIR=<dir with mediavault-video mediavault-media mediavaultctl fixtures> \
 //	  go test ./test/e2e -run TestXRealPlayback -v -timeout 60m
 //
 // AVFoundation's verdict comes from test/e2e/avcheck/avcheck.swift (run by
@@ -560,7 +560,7 @@ func dirEntries(dir string) []string {
 // directory, which must exist (it is created at start-up) and be empty.
 func (st *stack) waitIdle(d time.Duration) (time.Duration, []string, []string) {
 	t0 := time.Now()
-	scratch := filepath.Join(st.dir, "scratch", "cuemarkd-media")
+	scratch := filepath.Join(st.dir, "scratch", "mediavault-media")
 	for {
 		procs := descendantsOf(st.worker.cmd.Process.Pid)
 		files := dirEntries(scratch)

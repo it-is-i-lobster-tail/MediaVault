@@ -94,7 +94,7 @@ func TestHLSCopyMPEG4(t *testing.T) {
 }
 
 // TestProbeBFrames: the probe says whether video has B-frames, which
-// decides whether cuemarkd copies MPEG-4 Part 2.
+// decides whether MediaVault copies MPEG-4 Part 2.
 func TestProbeBFrames(t *testing.T) {
 	needEncoders(t, "mpeg4")
 	e := newEnv(t, nil)

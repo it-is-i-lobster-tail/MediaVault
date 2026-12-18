@@ -262,7 +262,7 @@ func (ep *endpoint) get(ctx context.Context, u *url.URL, etag, modified string) 
 		return nil, errors.New("origin_path_blocked")
 	}
 	req.Header.Set("Accept-Encoding", "identity")
-	req.Header.Set("User-Agent", "Neptone-Collector/1")
+	req.Header.Set("User-Agent", "MediaVault-Podcasts-Collector/1")
 	if etag != "" {
 		req.Header.Set("If-None-Match", etag)
 	}

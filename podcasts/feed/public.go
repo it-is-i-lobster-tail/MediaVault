@@ -22,7 +22,7 @@ import (
 )
 
 // Version is reported in the public-mode User-Agent. Override it at link time
-// with -ldflags "-X neptone/internal/podfeed.Version=1.2.3".
+// with -ldflags "-X github.com/it-is-i-lobster-tail/mediavault/podcasts/feed.Version=1.2.3".
 var Version = "0.1.0"
 
 var versionToken = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z.+_-]{0,31}$`)
@@ -32,7 +32,7 @@ func userAgent() string {
 	if !versionToken.MatchString(v) {
 		v = "dev"
 	}
-	return "NeptoneD-collector/" + v
+	return "MediaVault-Podcasts-Collector/" + v
 }
 
 // Public-mode limits. Upstream hosts are untrusted; everything is bounded.

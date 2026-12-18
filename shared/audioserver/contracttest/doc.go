@@ -1,4 +1,4 @@
-// Package contracttest checks the real HTTP handler against shared/audiocore/api/neptone.yaml.
+// Package contracttest checks the real HTTP handler against shared/audiocore/api/audio.yaml.
 //
 // It contains only tests. server_bootstrap_test.go is the single place that
 // knows how to build and seed the server and where its routes are registered;

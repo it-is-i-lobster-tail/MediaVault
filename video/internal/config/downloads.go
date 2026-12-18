@@ -12,22 +12,22 @@ import (
 // Download levels, in the API's DownloadLevel order.
 var DownloadLevels = []string{"highest", "high", "medium", "low"}
 
-// Downloads configures download grants (CUEMARKD_DOWNLOADS*).
+// Downloads configures download grants (MEDIAVAULT_VIDEO_DOWNLOADS*).
 type Downloads struct {
-	// Enabled offers downloads at all (CUEMARKD_DOWNLOADS). Turning it
+	// Enabled offers downloads at all (MEDIAVAULT_VIDEO_DOWNLOADS). Turning it
 	// off revokes every live grant at start-up.
 	Enabled bool
 	// Levels are the levels offered, in DownloadLevels order
-	// (CUEMARKD_DOWNLOADS_LEVELS).
+	// (MEDIAVAULT_VIDEO_DOWNLOADS_LEVELS).
 	Levels []string
 	// LossyHDR offers the encoded levels of HDR sources
-	// (CUEMARKD_DOWNLOADS_LOSSY_HDR).
+	// (MEDIAVAULT_VIDEO_DOWNLOADS_LOSSY_HDR).
 	LossyHDR bool
 	// MaxPerDevice caps the live grants of one device
-	// (CUEMARKD_DOWNLOADS_MAX_PER_DEVICE).
+	// (MEDIAVAULT_VIDEO_DOWNLOADS_MAX_PER_DEVICE).
 	MaxPerDevice int
 	// Lifetime is a grant's life from its creation or renewal
-	// (CUEMARKD_DOWNLOADS_LIFETIME).
+	// (MEDIAVAULT_VIDEO_DOWNLOADS_LIFETIME).
 	Lifetime time.Duration
 }
 
@@ -64,19 +64,19 @@ func loadDownloads(get func(string) string, add func(error)) Downloads {
 		}
 		*dst = b
 	}
-	boolean("CUEMARKD_DOWNLOADS", &d.Enabled)
-	boolean("CUEMARKD_DOWNLOADS_LOSSY_HDR", &d.LossyHDR)
-	if v := get("CUEMARKD_DOWNLOADS_LEVELS"); v != "" {
+	boolean("MEDIAVAULT_VIDEO_DOWNLOADS", &d.Enabled)
+	boolean("MEDIAVAULT_VIDEO_DOWNLOADS_LOSSY_HDR", &d.LossyHDR)
+	if v := get("MEDIAVAULT_VIDEO_DOWNLOADS_LEVELS"); v != "" {
 		seen := map[string]bool{}
 		ok := true
 		for _, l := range strings.Split(v, ",") {
 			l = strings.TrimSpace(l)
 			switch {
 			case !slices.Contains(DownloadLevels, l):
-				add(errf("CUEMARKD_DOWNLOADS_LEVELS", "want a comma-separated list of %s, got %q", strings.Join(DownloadLevels, ", "), l))
+				add(errf("MEDIAVAULT_VIDEO_DOWNLOADS_LEVELS", "want a comma-separated list of %s, got %q", strings.Join(DownloadLevels, ", "), l))
 				ok = false
 			case seen[l]:
-				add(errf("CUEMARKD_DOWNLOADS_LEVELS", "%q is listed twice", l))
+				add(errf("MEDIAVAULT_VIDEO_DOWNLOADS_LEVELS", "%q is listed twice", l))
 				ok = false
 			}
 			seen[l] = true
@@ -86,21 +86,21 @@ func loadDownloads(get func(string) string, add func(error)) Downloads {
 			d.Levels = slices.DeleteFunc(slices.Clone(DownloadLevels), func(l string) bool { return !seen[l] })
 		}
 	}
-	if v := get("CUEMARKD_DOWNLOADS_MAX_PER_DEVICE"); v != "" {
+	if v := get("MEDIAVAULT_VIDEO_DOWNLOADS_MAX_PER_DEVICE"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > MaxDownloadsMaxPerDevice {
-			add(errf("CUEMARKD_DOWNLOADS_MAX_PER_DEVICE", "want an integer from 1 to %d, got %q", MaxDownloadsMaxPerDevice, v))
+			add(errf("MEDIAVAULT_VIDEO_DOWNLOADS_MAX_PER_DEVICE", "want an integer from 1 to %d, got %q", MaxDownloadsMaxPerDevice, v))
 		} else {
 			d.MaxPerDevice = n
 		}
 	}
-	if v := get("CUEMARKD_DOWNLOADS_LIFETIME"); v != "" {
+	if v := get("MEDIAVAULT_VIDEO_DOWNLOADS_LIFETIME"); v != "" {
 		t, err := time.ParseDuration(v)
 		switch {
 		case err != nil:
-			add(errf("CUEMARKD_DOWNLOADS_LIFETIME", "want a duration such as 720h, got %q", v))
+			add(errf("MEDIAVAULT_VIDEO_DOWNLOADS_LIFETIME", "want a duration such as 720h, got %q", v))
 		case t < MinDownloadsLifetime || t > MaxDownloadsLifetime:
-			add(errf("CUEMARKD_DOWNLOADS_LIFETIME", "want a duration from %s to %s, got %q", MinDownloadsLifetime, MaxDownloadsLifetime, v))
+			add(errf("MEDIAVAULT_VIDEO_DOWNLOADS_LIFETIME", "want a duration from %s to %s, got %q", MinDownloadsLifetime, MaxDownloadsLifetime, v))
 		default:
 			d.Lifetime = t
 		}

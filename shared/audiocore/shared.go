@@ -272,7 +272,7 @@ const syncTagLen = 16
 // account. The server key never leaves the database.
 func (a *App) syncTag(account string, payload []byte) []byte {
 	m := hmac.New(sha256.New, a.syncKey)
-	m.Write([]byte("neptone-sync-cursor\x00"))
+	m.Write([]byte("mediavault-audio-sync-cursor\x00"))
 	m.Write([]byte(account))
 	m.Write([]byte{0})
 	m.Write(payload)
@@ -301,7 +301,7 @@ func (a *App) openSyncCursor(account, raw string) ([]byte, bool) {
 
 // syncAccount binds a sync cursor to its account without carrying the id.
 func syncAccount(account string) string {
-	h := sha256.Sum256([]byte("neptone-sync-cursor\x00" + account))
+	h := sha256.Sum256([]byte("mediavault-audio-sync-cursor\x00" + account))
 	return hex.EncodeToString(h[:8])
 }
 

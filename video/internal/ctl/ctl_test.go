@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-// fakeServer implements just enough of the cuemarkd API for the CLI tests.
+// fakeServer implements just enough of the MediaVault API for the CLI tests.
 type fakeServer struct {
 	t   *testing.T
 	srv *httptest.Server
@@ -241,7 +241,7 @@ func (f *fakeServer) run(args ...string) result {
 	env := Env{
 		Stdout: &out, Stderr: &errb, ConfigDir: f.cfg,
 		Getenv: func(k string) string {
-			if k == "CUEMARKDCTL_SERVER" {
+			if k == "MEDIAVAULT_CTL_SERVER" {
 				return f.base()
 			}
 			return ""
@@ -265,7 +265,9 @@ func (f *fakeServer) run(args ...string) result {
 	return result{code, out.String(), errb.String()}
 }
 
-func (f *fakeServer) profilePath() string { return filepath.Join(f.cfg, "cuemarkdctl", "default.json") }
+func (f *fakeServer) profilePath() string {
+	return filepath.Join(f.cfg, "mediavaultctl", "default.json")
+}
 
 func (f *fakeServer) readProfile() profile {
 	f.t.Helper()
@@ -522,7 +524,7 @@ func TestConfigDirHonoursXDG(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.path != filepath.Join(x, "cuemarkdctl", "p1.json") {
+	if st.path != filepath.Join(x, "mediavaultctl", "p1.json") {
 		t.Errorf("store path %q", st.path)
 	}
 }

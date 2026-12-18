@@ -83,7 +83,7 @@ round sqlite "$here/compose.yaml"
 export MEDIAVAULT_DATA_DIR=$work/fast
 round sqlite-data-folder "$here/compose.yaml"
 # The folder is private to the service user now, so look as root.
-docker run --rm --user 0 --network none -v "$work/fast:/d:ro" --entrypoint test "$MEDIAVAULT_FRONTDOOR_IMAGE" -s /d/cuemarkd.db && pass "sqlite-data-folder: the database is in the named folder" || bad "sqlite-data-folder: no database in the named folder"
+docker run --rm --user 0 --network none -v "$work/fast:/d:ro" --entrypoint test "$MEDIAVAULT_FRONTDOOR_IMAGE" -s /d/mediavault.db && pass "sqlite-data-folder: the database is in the named folder" || bad "sqlite-data-folder: no database in the named folder"
 unset MEDIAVAULT_DATA_DIR
 
 # An outside database: a throwaway PostgreSQL published on this machine's

@@ -2,7 +2,7 @@
 // http.Handler that runs ffprobe and ffmpeg on files under named,
 // read-only media roots.
 //
-// This is the only cuemarkd code that hands untrusted media to a parser. Its
+// This is the only MediaVault code that hands untrusted media to a parser. Its
 // defences: requests name files by (root, relative path) resolved through
 // os.Root; the resolved file is passed to the child as an inherited
 // descriptor, so the child never resolves a request path; argument vectors
@@ -152,7 +152,7 @@ type Config struct {
 	// of slots separate from the transcode pools; default 1, at most 16.
 	MaxDownloadEncodes int
 	// DownloadX265Preset is the libx265 preset an encoded download is
-	// created with (cuemarkd copies it into the grant); default fast.
+	// created with (MediaVault copies it into the grant); default fast.
 	DownloadX265Preset string
 	// DownloadCRFHigh, DownloadCRFMedium and DownloadCRFLow are the
 	// constant rate factors of the high, medium and low levels, 1 to 51;
@@ -443,7 +443,7 @@ func (s *Server) Close() error {
 // scratch dir. Only it is emptied at start-up, so a scratch dir shared with
 // anything else (or misconfigured as a directory holding data) loses
 // nothing but the worker's own leftovers.
-const scratchSubdir = "cuemarkd-media"
+const scratchSubdir = "mediavault-media"
 
 // prepareScratch creates the worker's subdirectory of dir (0700), removes
 // everything inside it and returns its absolute path. A subdirectory that is

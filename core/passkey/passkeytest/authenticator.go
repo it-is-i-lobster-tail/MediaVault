@@ -1,5 +1,5 @@
 // Package passkeytest is a software WebAuthn authenticator for tests and
-// for cuemarkdctl, the scripted test client. It is not a real
+// for mediavaultctl, the scripted test client. It is not a real
 // authenticator: its key sits in memory (or a file the caller keeps), it
 // verifies no user, and it answers whatever it is asked. It uses only the
 // standard library (ES256 with crypto/ecdsa and the few CBOR items an
@@ -68,7 +68,7 @@ func New(origin string) (*Authenticator, error) {
 }
 
 // Registration is an answer to creation options, in the shape the
-// cuemarkd API takes (binary values as bytes; base64url them for JSON).
+// MediaVault API takes (binary values as bytes; base64url them for JSON).
 type Registration struct {
 	CredentialID      []byte
 	ClientDataJSON    []byte

@@ -26,7 +26,7 @@ func (f *fakeServer) runIn(stdin string, args ...string) result {
 	env := Env{
 		Stdout: &out, Stderr: &errb, Stdin: strings.NewReader(stdin), ConfigDir: f.cfg,
 		Getenv: func(k string) string {
-			if k == "CUEMARKDCTL_SERVER" {
+			if k == "MEDIAVAULT_CTL_SERVER" {
 				return f.base()
 			}
 			return ""
@@ -279,7 +279,7 @@ func TestLoginEmailAsksForTheCode(t *testing.T) {
 	}
 
 	r = s.runIn("", "login", "--email", "ann@example.com", "--request-id", fakeRequestID, "--code", "00000000")
-	if r.code != ExitAuth || !strings.Contains(r.stderr, "invalid_email_code") || strings.Contains(r.stderr, "run `cuemarkdctl login`") {
+	if r.code != ExitAuth || !strings.Contains(r.stderr, "invalid_email_code") || strings.Contains(r.stderr, "run `mediavaultctl login`") {
 		t.Errorf("wrong code: %d %s", r.code, r.stderr)
 	}
 	r = s.runIn("\n", "login", "--email", "ann@example.com")
@@ -308,7 +308,7 @@ func TestPasskeyRegisterAndLogin(t *testing.T) {
 	if r.code != 0 || !strings.Contains(r.stdout, s.passkeyID) || !strings.Contains(r.stderr, "software test authenticator") {
 		t.Fatalf("register: %d\n%s\n%s", r.code, r.stdout, r.stderr)
 	}
-	keyPath := filepath.Join(s.cfg, "cuemarkdctl", "default.passkey.json")
+	keyPath := filepath.Join(s.cfg, "mediavaultctl", "default.passkey.json")
 	if fi, err := os.Stat(keyPath); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Fatalf("key file: %v %v", fi, err)
 	}
@@ -373,7 +373,7 @@ func TestPairStartPollsAndSaves(t *testing.T) {
 		t.Errorf("the device code was printed")
 	}
 	noSecrets(t, r)
-	if _, err := os.Stat(filepath.Join(s.cfg, "cuemarkdctl", "tv.json")); err != nil {
+	if _, err := os.Stat(filepath.Join(s.cfg, "mediavaultctl", "tv.json")); err != nil {
 		t.Errorf("tv profile: %v", err)
 	}
 	if s.polls < 2 {
@@ -442,12 +442,12 @@ func TestServerInfoShowsSignInMethods(t *testing.T) {
 	}
 }
 
-// TestCuemarkdctlDoesNotImportWebAuthn walks every package of this module
-// that cuemarkdctl imports, directly or not: none may be core/passkey
+// TestMediavaultctlDoesNotImportWebAuthn walks every package of this module
+// that mediavaultctl imports, directly or not: none may be core/passkey
 // (which wraps the WebAuthn library) or import the library or the modules
-// it brings. The software authenticator cuemarkdctl uses is passkeytest,
+// it brings. The software authenticator mediavaultctl uses is passkeytest,
 // standard library only.
-func TestCuemarkdctlDoesNotImportWebAuthn(t *testing.T) {
+func TestMediavaultctlDoesNotImportWebAuthn(t *testing.T) {
 	const module = "github.com/it-is-i-lobster-tail/mediavault/"
 	root, err := filepath.Abs("../../..")
 	if err != nil {
@@ -459,7 +459,7 @@ func TestCuemarkdctlDoesNotImportWebAuthn(t *testing.T) {
 		"github.com/go-viper/mapstructure/v2", "github.com/x448/float16", "golang.org/x/crypto"})
 	fset := token.NewFileSet()
 	seen := map[string]bool{}
-	queue := []string{"video/cmd/cuemarkdctl"}
+	queue := []string{"video/cmd/mediavaultctl"}
 	for len(queue) > 0 {
 		dir := queue[0]
 		queue = queue[1:]
@@ -468,7 +468,7 @@ func TestCuemarkdctlDoesNotImportWebAuthn(t *testing.T) {
 		}
 		seen[dir] = true
 		if dir == "core/passkey" {
-			t.Errorf("cuemarkdctl imports core/passkey")
+			t.Errorf("mediavaultctl imports core/passkey")
 			continue
 		}
 		ents, err := os.ReadDir(filepath.Join(root, dir))
@@ -507,7 +507,7 @@ func TestCuemarkdctlDoesNotImportWebAuthn(t *testing.T) {
 		t.Log("no go command: only the source walk ran")
 		return
 	}
-	cmd := exec.Command(goBin, "list", "-deps", "-f", "{{.ImportPath}}", "./video/cmd/cuemarkdctl")
+	cmd := exec.Command(goBin, "list", "-deps", "-f", "{{.ImportPath}}", "./video/cmd/mediavaultctl")
 	cmd.Dir = root
 	out, err := cmd.Output()
 	if err != nil {
@@ -515,11 +515,11 @@ func TestCuemarkdctlDoesNotImportWebAuthn(t *testing.T) {
 	}
 	for _, p := range strings.Fields(string(out)) {
 		if p == module+"core/passkey" {
-			t.Errorf("cuemarkdctl depends on %s", p)
+			t.Errorf("mediavaultctl depends on %s", p)
 		}
 		for _, b := range banned {
 			if inModule(p, b) {
-				t.Errorf("cuemarkdctl depends on %s", p)
+				t.Errorf("mediavaultctl depends on %s", p)
 			}
 		}
 	}

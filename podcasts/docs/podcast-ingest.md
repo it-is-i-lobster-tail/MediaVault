@@ -1,6 +1,6 @@
 # Podcast ingestion and source qualification
 
-Neptone expects a mounted directory per staging batch. Neither the indexer nor
+MediaVault expects a mounted directory per staging batch. Neither the indexer nor
 the player reads enclosures from a feed over the network. Only the distinct
 online collector makes publisher requests. Offline-only deployments omit it.
 
@@ -40,7 +40,7 @@ rejects MP4 video, playlists and raw AAC. Embedded cover art is not extracted or
 Invoke:
 
 ```sh
-neptone-podcast-indexer -staging /staging -reports /reports -ffprobe /usr/bin/ffprobe
+mediavault-podcasts-indexer -staging /staging -reports /reports -ffprobe /usr/bin/ffprobe
 ```
 
 Use the pinned file-only ffprobe built by the image recipe. Workloads need
@@ -70,7 +70,7 @@ Each collector registry source declares `mode`:
 Existing registries without `mode` behave exactly as before. The owner placed
 upstream podcast hosts outside the post-quantum requirement. That decision
 covers only the collector's outbound fetches from public hosts. Every
-connection to Neptone itself keeps the strict profile.
+connection to MediaVault itself keeps the strict profile.
 
 ## Public sources
 
@@ -109,7 +109,7 @@ What public mode does:
 - **No credentials.** No client certificate, no cookie jar, no
   `Authorization` header and no Referer. The query is never changed and the
   fragment is never sent. Each request carries only `User-Agent:
-  NeptoneD-collector/<version>` (no contact details), `Accept`,
+  MediaVault-Podcasts-Collector/<version>` (no contact details), `Accept`,
   `Accept-Encoding: identity` and, for feeds, `If-None-Match` and
   `If-Modified-Since`. Ambient proxy variables are ignored.
 - **Redirects.** At most 5 hops for a feed or cover and 8 for an enclosure,
@@ -201,7 +201,7 @@ hosts/paths, approved IPs, port, test date, TLS 1.3 negotiated group
 refusal without the intended collector certificate, and passage through the
 deployed network path. Save this evidence outside the runtime registry. A
 `qualified_at` timestamp is an operator assertion, not evidence collected
-by Neptone. A redirect requires review and an explicit approved source update;
+by MediaVault. A redirect requires review and an explicit approved source update;
 an unapproved audio origin is blocked without a request.
 
 The client independently verifies hostname, private trust, key/signature
@@ -214,9 +214,9 @@ classical last hop, or an origin for which this evidence is unknown. No
 actual publishers were qualified as strict origins for the pilot.
 
 The collector identity is intentionally a different certificate namespace,
-`urn:neptone:collector:<id>`. In the private PKI workflow use
-`neptone-pki ca -role collector`, then `csr -role collector -name
-urn:neptone:collector:<id>` and the corresponding offline `sign -role
+`urn:mediavault:podcasts:collector:<id>`. In the private PKI workflow create a
+collector CA (`ca -role collector`), then `csr -role collector -name
+urn:mediavault:podcasts:collector:<id>` and the corresponding offline `sign -role
 collector -name ...`. Use a distinct collector key for each publisher trust
 relationship. If the publisher issues the certificate, verify it matches
 the same profile. Do not mount signing keys. The publisher's approved server
@@ -346,5 +346,5 @@ refuses an ECDSA web-PKI server. `FuzzParse` fuzzes the feed parser. An
 opt-in live test fetches public-domain and CC BY-SA feeds:
 
 ```sh
-NEPTONE_LIVE_FEEDS=1 go test -run TestLivePublicFeeds -v ./podcasts/feed/
+MEDIAVAULT_TEST_LIVE_FEEDS=1 go test -run TestLivePublicFeeds -v ./podcasts/feed/
 ```

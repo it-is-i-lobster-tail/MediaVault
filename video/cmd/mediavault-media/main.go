@@ -1,6 +1,6 @@
-// Command cuemarkd-media is the media worker: the only cuemarkd process that
+// Command mediavault-media is the media worker: the only MediaVault process that
 // opens media files with ffprobe and ffmpeg. It serves the worker protocol
-// (see media/worker) to cuemarkd on the cluster-internal network and holds
+// (see media/worker) to MediaVault on the cluster-internal network and holds
 // no database, no secrets and no state.
 package main
 
@@ -42,17 +42,17 @@ func exitCode(err error, stderr io.Writer, log *slog.Logger) int {
 		return 0
 	case errors.As(err, &se):
 		for _, l := range config.Lines(se.err) {
-			fmt.Fprintf(stderr, "cuemarkd-media: %s\n", l)
+			fmt.Fprintf(stderr, "mediavault-media: %s\n", l)
 		}
 		return 2
 	}
-	log.Error("cuemarkd-media stopped", "error", err)
+	log.Error("mediavault-media stopped", "error", err)
 	return 1
 }
 
 func run(log *slog.Logger) error {
 	cfg, err := config.LoadWorker(os.LookupEnv)
-	if rerr := config.CheckRoots("CUEMARKD_MEDIA_ROOTS", cfg.Roots); rerr != nil {
+	if rerr := config.CheckRoots("MEDIAVAULT_MEDIA_ROOTS", cfg.Roots); rerr != nil {
 		err = errors.Join(err, rerr)
 	}
 	if err != nil {
@@ -106,9 +106,9 @@ func run(log *slog.Logger) error {
 		if errors.As(err, &oe) && oe.Err != nil {
 			err = oe.Err
 		}
-		return fmt.Errorf("CUEMARKD_MEDIA_LISTEN: cannot listen on %s: %w", cfg.Listen, err)
+		return fmt.Errorf("MEDIAVAULT_MEDIA_LISTEN: cannot listen on %s: %w", cfg.Listen, err)
 	}
-	log.Info("cuemarkd-media starting",
+	log.Info("mediavault-media starting",
 		"listen", ln.Addr().String(),
 		"roots", roots,
 		"ffmpeg_version", srv.FFmpegVersion(),
@@ -119,9 +119,9 @@ func run(log *slog.Logger) error {
 	// The scratch directory holds HLS segments, transcodes and the
 	// download encode-ahead cache: fast-tier, and best not on a media
 	// disk the same jobs read from.
-	layout := []storagelayout.Dir{{Setting: "CUEMARKD_MEDIA_SCRATCH", Path: cfg.ScratchDir, Tier: storagelayout.Fast}}
+	layout := []storagelayout.Dir{{Setting: "MEDIAVAULT_MEDIA_SCRATCH", Path: cfg.ScratchDir, Tier: storagelayout.Fast}}
 	for _, r := range cfg.Roots {
-		layout = append(layout, storagelayout.Dir{Setting: "CUEMARKD_MEDIA_ROOTS " + r.Name, Path: r.Path, Tier: storagelayout.Cold, Media: true})
+		layout = append(layout, storagelayout.Dir{Setting: "MEDIAVAULT_MEDIA_ROOTS " + r.Name, Path: r.Path, Tier: storagelayout.Cold, Media: true})
 	}
 	storagelayout.Log(log, layout)
 
@@ -146,7 +146,7 @@ func run(log *slog.Logger) error {
 		return fmt.Errorf("serve: %w", err)
 	case <-ctx.Done():
 	}
-	log.Info("cuemarkd-media shutting down")
+	log.Info("mediavault-media shutting down")
 	shutCtx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	if err := hs.Shutdown(shutCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -170,17 +170,17 @@ func startupErr(err error) error {
 		msg := e.Error()
 		switch {
 		case errors.As(e, &ge):
-			lines = append(lines, &config.Error{Var: "CUEMARKD_MEDIA_HWACCEL", Msg: "nvidia: " + ge.Err.Error()})
+			lines = append(lines, &config.Error{Var: "MEDIAVAULT_MEDIA_HWACCEL", Msg: "nvidia: " + ge.Err.Error()})
 		case errors.As(e, &te):
-			v := "CUEMARKD_FFPROBE"
+			v := "MEDIAVAULT_MEDIA_FFPROBE"
 			if te.Tool == "ffmpeg" {
-				v = "CUEMARKD_FFMPEG"
+				v = "MEDIAVAULT_MEDIA_FFMPEG"
 			}
 			lines = append(lines, &config.Error{Var: v, Msg: fmt.Sprintf("%s %q: %v", te.Tool, te.Path, te.Err)})
 		case strings.Contains(msg, "scratch dir"):
-			lines = append(lines, &config.Error{Var: "CUEMARKD_MEDIA_SCRATCH", Msg: msg})
+			lines = append(lines, &config.Error{Var: "MEDIAVAULT_MEDIA_SCRATCH", Msg: msg})
 		case strings.Contains(msg, "root"):
-			lines = append(lines, &config.Error{Var: "CUEMARKD_MEDIA_ROOTS", Msg: msg})
+			lines = append(lines, &config.Error{Var: "MEDIAVAULT_MEDIA_ROOTS", Msg: msg})
 		default:
 			return err
 		}

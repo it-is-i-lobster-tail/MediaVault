@@ -266,7 +266,7 @@ func TestZeroLengthSuffixRange(t *testing.T) {
 // D5: the failure codes are a closed set, and the contract and the docs list
 // exactly the codes the server can emit.
 func TestFailureCodesMatchSpec(t *testing.T) {
-	spec, e := os.ReadFile("../audiocore/api/neptone.yaml")
+	spec, e := os.ReadFile("../audiocore/api/audio.yaml")
 	if e != nil {
 		t.Fatal(e)
 	}

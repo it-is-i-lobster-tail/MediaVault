@@ -131,7 +131,7 @@ func TestProfileNames(t *testing.T) {
 		f.run("--profile", name, "login")
 	}
 	filepath.Walk(filepath.Dir(f.cfg), func(p string, info os.FileInfo, err error) error {
-		if err == nil && !info.IsDir() && !strings.HasPrefix(p, f.cfg) && strings.Contains(p, "cuemarkd") {
+		if err == nil && !info.IsDir() && !strings.HasPrefix(p, f.cfg) && strings.Contains(p, "mediavault") {
 			t.Errorf("file written outside the config dir: %s", p)
 		}
 		return nil
@@ -164,7 +164,7 @@ func TestExitCodes(t *testing.T) {
 	}
 }
 
-// runNoServer is run without CUEMARKDCTL_SERVER, but with the fake's server as
+// runNoServer is run without MEDIAVAULT_CTL_SERVER, but with the fake's server as
 // default for commands that need one.
 func (f *fakeServer) runNoServer(args ...string) result {
 	return f.run(args...)
@@ -283,7 +283,7 @@ func TestHostileServerOutput(t *testing.T) {
 	for _, args := range [][]string{{"whoami"}, {"libraries"}, {"items"}} {
 		r := f.run(args...)
 		if strings.Contains(r.stdout+r.stderr, "\x1b") {
-			t.Errorf("`cuemarkdctl %s` prints terminal control sequences sent by the server (title/name fields) unfiltered", args[0])
+			t.Errorf("`mediavaultctl %s` prints terminal control sequences sent by the server (title/name fields) unfiltered", args[0])
 		}
 	}
 }

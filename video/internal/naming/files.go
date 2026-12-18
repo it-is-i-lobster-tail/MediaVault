@@ -16,7 +16,7 @@ const (
 )
 
 // Marker file names. A folder holding either is skipped with everything below
-// it; .nomedia is the Android/Kodi convention, .ignore the cuemarkd one.
+// it; .nomedia is the Android/Kodi convention, .ignore the MediaVault one.
 const (
 	MarkerIgnore  = ".ignore"
 	MarkerNoMedia = ".nomedia"

@@ -83,7 +83,7 @@ func TestX4SessionEncoderJSON(t *testing.T) {
 	}
 }
 
-// TestX4CtlNewSessionWhenNVENCGone: cuemarkdctl play shows the encoder,
+// TestX4CtlNewSessionWhenNVENCGone: mediavaultctl play shows the encoder,
 // and when the video of the nvenc session it was given is refused as
 // unsupported (the GPU went after the worker's offer was cached) it
 // starts one new session, says so, and shows that one, which is software.

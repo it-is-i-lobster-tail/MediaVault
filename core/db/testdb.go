@@ -15,7 +15,7 @@ import (
 // SQLite, as a postgres:// URL. Unset (the default), every test uses
 // SQLite; set, OpenMemory, OpenTest and the end-to-end suite's server use
 // a fresh schema of it each.
-const TestPostgresEnv = "CUEMARKD_TEST_POSTGRES_URL"
+const TestPostgresEnv = "MEDIAVAULT_TEST_POSTGRES_URL"
 
 // TestPostgresURL is the value of TestPostgresEnv.
 func TestPostgresURL() string { return os.Getenv(TestPostgresEnv) }

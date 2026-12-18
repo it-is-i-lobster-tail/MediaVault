@@ -1,6 +1,6 @@
 // Package metadata reads local metadata sidecars: Kodi NFO files, yt-dlp
 // .info.json files and the tags a container carries. It is pure: it takes
-// bytes or readers, never opens files, and imports nothing from cuemarkd.
+// bytes or readers, never opens files, and imports nothing from MediaVault.
 //
 // Every input is treated as hostile (sidecars sit next to downloaded media):
 // inputs are size-capped, every list is bounded, every string is trimmed,

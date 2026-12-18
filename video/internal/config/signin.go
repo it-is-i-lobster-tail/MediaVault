@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-// SMTP TLS modes (CUEMARKD_SMTP_TLS).
+// SMTP TLS modes (MEDIAVAULT_SMTP_TLS).
 const (
 	// SMTPStartTLS upgrades a plain connection with STARTTLS before
 	// anything else; a relay that does not offer it is refused.
@@ -29,7 +29,7 @@ type SMTP struct {
 	Addr     string // host:port
 	From     string // an RFC 5322 address
 	Username string
-	// Password comes from CUEMARKD_SMTP_PASSWORD_FILE.
+	// Password comes from MEDIAVAULT_SMTP_PASSWORD_FILE.
 	Password Secret
 	// TLS is SMTPStartTLS (default) or SMTPImplicitTLS; plain text is
 	// never offered.
@@ -42,7 +42,7 @@ type SMTP struct {
 // SignIn configures the sign-in methods besides OIDC.
 type SignIn struct {
 	// AuthKey keys the HMACs of email codes and pairing codes; it comes
-	// from CUEMARKD_AUTH_KEY_FILE. Empty means the server generates one in
+	// from MEDIAVAULT_AUTH_KEY_FILE. Empty means the server generates one in
 	// the data directory (auth.key).
 	AuthKey Secret
 	SMTP    SMTP
@@ -58,34 +58,34 @@ var appleAppID = regexp.MustCompile(`^[A-Z0-9]{10}\.[A-Za-z0-9-]+(\.[A-Za-z0-9-]
 
 func loadSignIn(get, getenv func(string) string, add func(error)) SignIn {
 	var s SignIn
-	if getenv("CUEMARKD_AUTH_KEY") != "" {
-		add(errf("CUEMARKD_AUTH_KEY", "not supported: put the key in a file and set CUEMARKD_AUTH_KEY_FILE"))
+	if getenv("MEDIAVAULT_AUTH_KEY") != "" {
+		add(errf("MEDIAVAULT_AUTH_KEY", "not supported: put the key in a file and set MEDIAVAULT_AUTH_KEY_FILE"))
 	}
-	if f := get("CUEMARKD_AUTH_KEY_FILE"); f != "" {
+	if f := get("MEDIAVAULT_AUTH_KEY_FILE"); f != "" {
 		sec, err := readSecret(f)
 		switch {
 		case err != nil:
-			add(errf("CUEMARKD_AUTH_KEY_FILE", "%v", err))
+			add(errf("MEDIAVAULT_AUTH_KEY_FILE", "%v", err))
 		case len(sec) < MinAuthKey:
-			add(errf("CUEMARKD_AUTH_KEY_FILE", "the key must be at least %d bytes", MinAuthKey))
+			add(errf("MEDIAVAULT_AUTH_KEY_FILE", "the key must be at least %d bytes", MinAuthKey))
 		default:
 			s.AuthKey = Secret(sec)
 		}
 	}
 
 	m := &s.SMTP
-	m.Addr = get("CUEMARKD_SMTP_ADDR")
-	m.From = get("CUEMARKD_SMTP_FROM")
-	m.Username = get("CUEMARKD_SMTP_USERNAME")
-	m.TLS = strings.ToLower(get("CUEMARKD_SMTP_TLS"))
-	m.CAFile = get("CUEMARKD_SMTP_CA_FILE")
-	if getenv("CUEMARKD_SMTP_PASSWORD") != "" {
-		add(errf("CUEMARKD_SMTP_PASSWORD", "not supported: put the password in a file and set CUEMARKD_SMTP_PASSWORD_FILE"))
+	m.Addr = get("MEDIAVAULT_SMTP_ADDR")
+	m.From = get("MEDIAVAULT_SMTP_FROM")
+	m.Username = get("MEDIAVAULT_SMTP_USERNAME")
+	m.TLS = strings.ToLower(get("MEDIAVAULT_SMTP_TLS"))
+	m.CAFile = get("MEDIAVAULT_SMTP_CA_FILE")
+	if getenv("MEDIAVAULT_SMTP_PASSWORD") != "" {
+		add(errf("MEDIAVAULT_SMTP_PASSWORD", "not supported: put the password in a file and set MEDIAVAULT_SMTP_PASSWORD_FILE"))
 	}
-	if f := get("CUEMARKD_SMTP_PASSWORD_FILE"); f != "" {
+	if f := get("MEDIAVAULT_SMTP_PASSWORD_FILE"); f != "" {
 		sec, err := readSecret(f)
 		if err != nil {
-			add(errf("CUEMARKD_SMTP_PASSWORD_FILE", "%v", err))
+			add(errf("MEDIAVAULT_SMTP_PASSWORD_FILE", "%v", err))
 		}
 		m.Password = Secret(sec)
 	}
@@ -94,33 +94,33 @@ func loadSignIn(get, getenv func(string) string, add func(error)) SignIn {
 		m.TLS = SMTPStartTLS
 	case SMTPStartTLS, SMTPImplicitTLS:
 	default:
-		add(errf("CUEMARKD_SMTP_TLS", "want %s or %s, got %q (plain text is not offered)", SMTPStartTLS, SMTPImplicitTLS, m.TLS))
+		add(errf("MEDIAVAULT_SMTP_TLS", "want %s or %s, got %q (plain text is not offered)", SMTPStartTLS, SMTPImplicitTLS, m.TLS))
 	}
 	if m.Addr == "" {
-		for _, v := range []string{"CUEMARKD_SMTP_FROM", "CUEMARKD_SMTP_USERNAME", "CUEMARKD_SMTP_PASSWORD_FILE", "CUEMARKD_SMTP_CA_FILE"} {
+		for _, v := range []string{"MEDIAVAULT_SMTP_FROM", "MEDIAVAULT_SMTP_USERNAME", "MEDIAVAULT_SMTP_PASSWORD_FILE", "MEDIAVAULT_SMTP_CA_FILE"} {
 			if get(v) != "" {
-				add(errf(v, "set without CUEMARKD_SMTP_ADDR"))
+				add(errf(v, "set without MEDIAVAULT_SMTP_ADDR"))
 			}
 		}
 	} else {
 		if host, port, err := net.SplitHostPort(m.Addr); err != nil || host == "" || port == "" {
-			add(errf("CUEMARKD_SMTP_ADDR", "%q: want host:port", m.Addr))
+			add(errf("MEDIAVAULT_SMTP_ADDR", "%q: want host:port", m.Addr))
 		}
 		if err := checkFrom(m.From); err != nil {
 			add(err)
 		}
 		if (m.Username == "") != (m.Password == "") {
-			add(errf("CUEMARKD_SMTP_USERNAME", "CUEMARKD_SMTP_USERNAME and CUEMARKD_SMTP_PASSWORD_FILE go together"))
+			add(errf("MEDIAVAULT_SMTP_USERNAME", "MEDIAVAULT_SMTP_USERNAME and MEDIAVAULT_SMTP_PASSWORD_FILE go together"))
 		}
 		if m.CAFile != "" && !filepath.IsAbs(m.CAFile) {
-			add(errf("CUEMARKD_SMTP_CA_FILE", "%q is not an absolute path", m.CAFile))
+			add(errf("MEDIAVAULT_SMTP_CA_FILE", "%q is not an absolute path", m.CAFile))
 		}
 	}
 
-	if v := get("CUEMARKD_APPLE_APP_IDS"); v != "" {
+	if v := get("MEDIAVAULT_APPLE_APP_IDS"); v != "" {
 		for _, id := range splitList(v, ",") {
 			if !appleAppID.MatchString(id) {
-				add(errf("CUEMARKD_APPLE_APP_IDS", "%q: want TEAMID.bundle.id (a 10-character team id)", id))
+				add(errf("MEDIAVAULT_APPLE_APP_IDS", "%q: want TEAMID.bundle.id (a 10-character team id)", id))
 				continue
 			}
 			s.AppleAppIDs = append(s.AppleAppIDs, id)
@@ -131,15 +131,15 @@ func loadSignIn(get, getenv func(string) string, add func(error)) SignIn {
 
 func checkFrom(v string) error {
 	if v == "" {
-		return errf("CUEMARKD_SMTP_FROM", "required when CUEMARKD_SMTP_ADDR is set")
+		return errf("MEDIAVAULT_SMTP_FROM", "required when MEDIAVAULT_SMTP_ADDR is set")
 	}
 	for _, r := range v {
 		if r < 0x20 || r == 0x7f {
-			return errf("CUEMARKD_SMTP_FROM", "contains a control character")
+			return errf("MEDIAVAULT_SMTP_FROM", "contains a control character")
 		}
 	}
 	if _, err := mail.ParseAddress(v); err != nil {
-		return errf("CUEMARKD_SMTP_FROM", "%q is not an email address", v)
+		return errf("MEDIAVAULT_SMTP_FROM", "%q is not an email address", v)
 	}
 	return nil
 }
@@ -151,18 +151,18 @@ func checkFrom(v string) error {
 // with the reason, for the start-up log.
 func (c Server) PasskeyRP() (rpID, origin string, ok bool, reason string) {
 	if c.PublicURL == "" {
-		return "", "", false, "CUEMARKD_PUBLIC_URL is not set"
+		return "", "", false, "MEDIAVAULT_PUBLIC_URL is not set"
 	}
 	u, err := url.Parse(c.PublicURL)
 	if err != nil {
-		return "", "", false, "CUEMARKD_PUBLIC_URL does not parse"
+		return "", "", false, "MEDIAVAULT_PUBLIC_URL does not parse"
 	}
 	host := u.Hostname()
 	if _, err := netip.ParseAddr(host); err == nil {
-		return "", "", false, "CUEMARKD_PUBLIC_URL's host is an IP address; passkeys need a host name"
+		return "", "", false, "MEDIAVAULT_PUBLIC_URL's host is an IP address; passkeys need a host name"
 	}
 	if u.Scheme != "https" && host != "localhost" {
-		return "", "", false, "CUEMARKD_PUBLIC_URL is not https"
+		return "", "", false, "MEDIAVAULT_PUBLIC_URL is not https"
 	}
 	return strings.ToLower(host), u.Scheme + "://" + strings.ToLower(u.Host), true, ""
 }

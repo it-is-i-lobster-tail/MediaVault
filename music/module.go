@@ -128,7 +128,7 @@ func (m *Module) audio(w http.ResponseWriter, r *http.Request, p audiocore.Princ
 			return audiocore.Stream{}, audiocore.Problem{Status: 409, Code: "media_revision_changed"}
 		}
 		return audiocore.Stream{Root: root, Path: path, Digest: digest, Codec: codec, Size: size, MTimeNS: mtime,
-			Header:     map[string]string{"Content-Type": catalog.MusicContainers[container], "X-Neptone-Profile": "original", "X-Neptone-Representation-State": "cached"},
+			Header:     map[string]string{"Content-Type": catalog.MusicContainers[container], "X-MediaVault-Profile": "original", "X-MediaVault-Representation-State": "cached"},
 			RootFailed: audiocore.Problem{Status: 409, Code: "media_unavailable"}, OpenFailed: audiocore.Problem{Status: 409, Code: "media_revision_changed"}}, nil
 	})
 }

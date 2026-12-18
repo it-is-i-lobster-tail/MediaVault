@@ -29,7 +29,7 @@ const (
 	// address or an IPv6 /56, see requesterOf) may hold in each public
 	// table (pairings, passkey sign-in ceremonies), so that one network
 	// cannot fill a table and lock everyone else out. Behind a proxy that
-	// is not in CUEMARKD_TRUSTED_PROXIES every client looks like the proxy,
+	// is not in MEDIAVAULT_TRUSTED_PROXIES every client looks like the proxy,
 	// so these 20 are the whole server's.
 	maxLivePerRequester = 20
 	// userCodeAlphabet has no vowels (no words) and none of 0/O, 1/I/L,

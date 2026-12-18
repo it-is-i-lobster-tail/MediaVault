@@ -103,7 +103,7 @@ var gpuEnvNames = map[string]bool{"CUDA_VISIBLE_DEVICES": true, "LD_LIBRARY_PATH
 	"LIBVA_DRIVER_NAME": true, "LIBVA_DRIVERS_PATH": true}
 
 // GPUError reports that a hardware encoder was required
-// (CUEMARKD_MEDIA_HWACCEL other than auto and none) and the start-up check
+// (MEDIAVAULT_MEDIA_HWACCEL other than auto and none) and the start-up check
 // did not pass.
 type GPUError struct {
 	Mode string

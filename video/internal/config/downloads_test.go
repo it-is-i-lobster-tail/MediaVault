@@ -7,7 +7,7 @@ import (
 )
 
 func TestLoadDownloads(t *testing.T) {
-	base := map[string]string{"CUEMARKD_DATA_DIR": t.TempDir()}
+	base := map[string]string{"MEDIAVAULT_DATA_DIR": t.TempDir()}
 	with := func(kv ...string) map[string]string {
 		m := map[string]string{}
 		for k, v := range base {
@@ -26,8 +26,8 @@ func TestLoadDownloads(t *testing.T) {
 	if !d.Enabled || !d.LossyHDR || !slices.Equal(d.Levels, DownloadLevels) || d.MaxPerDevice != 200 || d.Lifetime != 720*time.Hour {
 		t.Fatalf("defaults: %+v", d)
 	}
-	c, err = LoadServer(envOf(with("CUEMARKD_DOWNLOADS", "false", "CUEMARKD_DOWNLOADS_LEVELS", "low, highest",
-		"CUEMARKD_DOWNLOADS_LOSSY_HDR", "0", "CUEMARKD_DOWNLOADS_MAX_PER_DEVICE", "5", "CUEMARKD_DOWNLOADS_LIFETIME", "48h")))
+	c, err = LoadServer(envOf(with("MEDIAVAULT_VIDEO_DOWNLOADS", "false", "MEDIAVAULT_VIDEO_DOWNLOADS_LEVELS", "low, highest",
+		"MEDIAVAULT_VIDEO_DOWNLOADS_LOSSY_HDR", "0", "MEDIAVAULT_VIDEO_DOWNLOADS_MAX_PER_DEVICE", "5", "MEDIAVAULT_VIDEO_DOWNLOADS_LIFETIME", "48h")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,17 +40,17 @@ func TestLoadDownloads(t *testing.T) {
 		t.Errorf("String: %s", s)
 	}
 	for _, kv := range [][2]string{
-		{"CUEMARKD_DOWNLOADS", "maybe"},
-		{"CUEMARKD_DOWNLOADS_LOSSY_HDR", "yes please"},
-		{"CUEMARKD_DOWNLOADS_LEVELS", "ultra"},
-		{"CUEMARKD_DOWNLOADS_LEVELS", "high,high"},
-		{"CUEMARKD_DOWNLOADS_LEVELS", "high,"},
-		{"CUEMARKD_DOWNLOADS_MAX_PER_DEVICE", "0"},
-		{"CUEMARKD_DOWNLOADS_MAX_PER_DEVICE", "10001"},
-		{"CUEMARKD_DOWNLOADS_MAX_PER_DEVICE", "lots"},
-		{"CUEMARKD_DOWNLOADS_LIFETIME", "30d"},
-		{"CUEMARKD_DOWNLOADS_LIFETIME", "59m"},
-		{"CUEMARKD_DOWNLOADS_LIFETIME", "8761h"},
+		{"MEDIAVAULT_VIDEO_DOWNLOADS", "maybe"},
+		{"MEDIAVAULT_VIDEO_DOWNLOADS_LOSSY_HDR", "yes please"},
+		{"MEDIAVAULT_VIDEO_DOWNLOADS_LEVELS", "ultra"},
+		{"MEDIAVAULT_VIDEO_DOWNLOADS_LEVELS", "high,high"},
+		{"MEDIAVAULT_VIDEO_DOWNLOADS_LEVELS", "high,"},
+		{"MEDIAVAULT_VIDEO_DOWNLOADS_MAX_PER_DEVICE", "0"},
+		{"MEDIAVAULT_VIDEO_DOWNLOADS_MAX_PER_DEVICE", "10001"},
+		{"MEDIAVAULT_VIDEO_DOWNLOADS_MAX_PER_DEVICE", "lots"},
+		{"MEDIAVAULT_VIDEO_DOWNLOADS_LIFETIME", "30d"},
+		{"MEDIAVAULT_VIDEO_DOWNLOADS_LIFETIME", "59m"},
+		{"MEDIAVAULT_VIDEO_DOWNLOADS_LIFETIME", "8761h"},
 	} {
 		_, err := LoadServer(envOf(with(kv[0], kv[1])))
 		if !hasVar(err, kv[0]) {
@@ -60,17 +60,17 @@ func TestLoadDownloads(t *testing.T) {
 }
 
 func TestLoadWorkerDownloadJobs(t *testing.T) {
-	w, err := LoadWorker(lookupOf(map[string]string{"CUEMARKD_MEDIA_ROOTS": "a=/x"}))
+	w, err := LoadWorker(lookupOf(map[string]string{"MEDIAVAULT_MEDIA_ROOTS": "a=/x"}))
 	if err != nil || w.MaxDownloadJobs != 0 {
 		t.Fatalf("default: %+v %v", w, err)
 	}
-	w, err = LoadWorker(lookupOf(map[string]string{"CUEMARKD_MEDIA_ROOTS": "a=/x", "CUEMARKD_MEDIA_DOWNLOAD_MAX_JOBS": "2"}))
+	w, err = LoadWorker(lookupOf(map[string]string{"MEDIAVAULT_MEDIA_ROOTS": "a=/x", "MEDIAVAULT_MEDIA_DOWNLOAD_MAX_JOBS": "2"}))
 	if err != nil || w.MaxDownloadJobs != 2 {
 		t.Fatalf("set: %+v %v", w, err)
 	}
 	for _, v := range []string{"0", "-1", "1025", "two"} {
-		_, err := LoadWorker(lookupOf(map[string]string{"CUEMARKD_MEDIA_ROOTS": "a=/x", "CUEMARKD_MEDIA_DOWNLOAD_MAX_JOBS": v}))
-		if !hasVar(err, "CUEMARKD_MEDIA_DOWNLOAD_MAX_JOBS") {
+		_, err := LoadWorker(lookupOf(map[string]string{"MEDIAVAULT_MEDIA_ROOTS": "a=/x", "MEDIAVAULT_MEDIA_DOWNLOAD_MAX_JOBS": v}))
+		if !hasVar(err, "MEDIAVAULT_MEDIA_DOWNLOAD_MAX_JOBS") {
 			t.Errorf("%q: %v", v, err)
 		}
 	}

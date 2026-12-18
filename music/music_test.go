@@ -685,7 +685,7 @@ func TestAudioRanges(t *testing.T) {
 		if ct := w.Header().Get("Content-Type"); ct != want[strings.TrimPrefix(filepath.Ext(path), ".")] {
 			t.Fatalf("%s: content type %s", path, ct)
 		}
-		if w.Header().Get("X-Neptone-Profile") != "original" || w.Header().Get("ETag") == "" {
+		if w.Header().Get("X-MediaVault-Profile") != "original" || w.Header().Get("ETag") == "" {
 			t.Fatalf("%s: headers %v", path, w.Header())
 		}
 		if w := l.do(l.alice, "GET", "/v1/music/tracks/"+id+"/audio?version="+tr.Digest, "", nil); w.Code != 200 || w.Body.String() != string(payload) {

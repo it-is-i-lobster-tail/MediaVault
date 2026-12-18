@@ -348,7 +348,7 @@ func TestMixedLibrary(t *testing.T) {
 	if e := os.Mkdir(extra, 0700); e != nil {
 		t.Fatal(e)
 	}
-	if e := os.WriteFile(filepath.Join(extra, ".neptone-library"), []byte("demo"), 0600); e != nil {
+	if e := os.WriteFile(filepath.Join(extra, ".mediavault-library"), []byte("demo"), 0600); e != nil {
 		t.Fatal(e)
 	}
 	l.f.App.C.LibraryRoots = map[string]map[string]string{"demo": {audiocore.KindMusic: extra}}

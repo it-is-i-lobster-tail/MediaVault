@@ -164,7 +164,7 @@ otherwise 90% of the limit like every other container.
 {{- end -}}
 {{- end -}}
 
-{{/* CUEMARKD_MEDIA_ROOTS, the same for the server and the worker. */}}
+{{/* MEDIAVAULT_MEDIA_ROOTS, the same for the server and the worker. */}}
 {{- define "mediavault.mediaRoots" -}}
 {{- $parts := list -}}
 {{- range .Values.media.roots -}}
@@ -319,7 +319,7 @@ roots never share a claim. Call with (dict "ctx" $ "root" .).
   mountPath: {{ include "mediavault.caDir" . }}
   readOnly: true
 {{- end }}
-{{- /* Not a secret, but CUEMARKD_SMTP_CA_FILE is a _FILE like the others. */}}
+{{- /* Not a secret, but MEDIAVAULT_SMTP_CA_FILE is a _FILE like the others. */}}
 {{- if $s.smtp.caBundle.configMap }}
 - name: smtp-ca-bundle
   mountPath: {{ include "mediavault.secretsDir" . }}/smtp-ca
@@ -329,7 +329,7 @@ roots never share a claim. Call with (dict "ctx" $ "root" .).
 
 {{/*
 The Postgres connection URL (database.type postgres), for the server and
-the backup job alike: CUEMARKD_POSTGRES_URL_FILE in the shared ConfigMap
+the backup job alike: MEDIAVAULT_POSTGRES_URL_FILE in the shared ConfigMap
 names this path.
 */}}
 {{- define "mediavault.postgresVolume" -}}

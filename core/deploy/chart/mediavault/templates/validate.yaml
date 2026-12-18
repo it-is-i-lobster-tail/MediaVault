@@ -23,7 +23,7 @@ line that names the value to fix. This file renders nothing.
 
 {{- /* Media roots. */ -}}
 {{- if not $v.media.roots -}}
-{{- fail "media.roots: at least one media root is required (the worker refuses to start without CUEMARKD_MEDIA_ROOTS); e.g. --set media.roots[0].name=films --set media.roots[0].existingClaim=films" -}}
+{{- fail "media.roots: at least one media root is required (the worker refuses to start without MEDIAVAULT_MEDIA_ROOTS); e.g. --set media.roots[0].name=films --set media.roots[0].existingClaim=films" -}}
 {{- end -}}
 {{- $base := toString $v.media.mountBase -}}
 {{- if regexMatch "(^|/)\\.\\.?(/|$)" $base -}}
@@ -145,7 +145,7 @@ line that names the value to fix. This file renders nothing.
 {{- $pgnp := $v.networkPolicy.postgres -}}
 {{- if eq (toString $db.type) "postgres" -}}
 {{- if not $db.postgres.url.existingSecret -}}
-{{- fail "database.postgres.url.existingSecret: required when database.type is postgres (an existing Secret holding the connection URL, mounted as CUEMARKD_POSTGRES_URL_FILE)" -}}
+{{- fail "database.postgres.url.existingSecret: required when database.type is postgres (an existing Secret holding the connection URL, mounted as MEDIAVAULT_POSTGRES_URL_FILE)" -}}
 {{- end -}}
 {{- if and (not $pgnp.cidrs) (not $pgnp.peers) -}}
 {{- if $v.backup.enabled -}}
@@ -157,10 +157,10 @@ line that names the value to fix. This file renders nothing.
 {{- end -}}
 {{- else -}}
 {{- if $db.postgres.url.existingSecret -}}
-{{- fail "database.postgres.url.existingSecret: set without database.type postgres (the server refuses CUEMARKD_POSTGRES_URL_FILE with sqlite)" -}}
+{{- fail "database.postgres.url.existingSecret: set without database.type postgres (the server refuses MEDIAVAULT_POSTGRES_URL_FILE with sqlite)" -}}
 {{- end -}}
 {{- if eq (toString $db.postgres.pqc) "require" -}}
-{{- fail "database.postgres.pqc: require without database.type postgres (the server refuses CUEMARKD_POSTGRES_PQC=require with sqlite)" -}}
+{{- fail "database.postgres.pqc: require without database.type postgres (the server refuses MEDIAVAULT_POSTGRES_PQC=require with sqlite)" -}}
 {{- end -}}
 {{- end -}}
 {{- /* Watching and scheduled scans: the server's ranges. */ -}}

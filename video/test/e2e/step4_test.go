@@ -80,7 +80,7 @@ func stepChecks(t *testing.T, st *stack) {
 	}
 	t.Run("check browse exits 0", func(t *testing.T) {
 		if known > 0 {
-			t.Errorf("cuemarkdctl check browse fails %d genre/studio filter checks", known)
+			t.Errorf("mediavaultctl check browse fails %d genre/studio filter checks", known)
 		}
 		if r.code != 0 {
 			t.Errorf("check browse: %s", r)
@@ -335,7 +335,7 @@ func stepAccess(t *testing.T, st *stack) {
 		// CLI view agrees.
 		out := st.mustCtl("b", "libraries").out
 		if !strings.Contains(out, "Movies") || strings.Contains(out, "Shows") || strings.Contains(out, "YouTube") {
-			t.Errorf("cuemarkdctl libraries as B: %s", out)
+			t.Errorf("mediavaultctl libraries as B: %s", out)
 		}
 	})
 

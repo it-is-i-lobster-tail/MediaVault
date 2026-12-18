@@ -13,7 +13,7 @@ func TestHelpExitsZero(t *testing.T) {
 		if code != 0 {
 			t.Errorf("%v: exit %d", args, code)
 		}
-		if !strings.Contains(stdout+stderr, "usage: cuemarkd "+args[0]) {
+		if !strings.Contains(stdout+stderr, "usage: mediavault-video "+args[0]) {
 			t.Errorf("%v: no usage: %q %q", args, stdout, stderr)
 		}
 	}
@@ -28,11 +28,11 @@ func TestHelpExitsZero(t *testing.T) {
 func TestBackupWarnsAboutLaterBackups(t *testing.T) {
 	data := x5Data(t, 1)
 	out := t.TempDir()
-	later := "cuemarkd-29991231T235959Z.db"
+	later := "mediavault-29991231T235959Z.db"
 	if err := os.WriteFile(filepath.Join(out, later), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	stdout, stderr, code := runCmd(map[string]string{"CUEMARKD_DATA_DIR": data}, "backup", "--out", out, "--keep", "1")
+	stdout, stderr, code := runCmd(map[string]string{"MEDIAVAULT_DATA_DIR": data}, "backup", "--out", out, "--keep", "1")
 	if code != 0 {
 		t.Fatalf("exit %d %q %q", code, stdout, stderr)
 	}

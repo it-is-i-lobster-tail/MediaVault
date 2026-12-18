@@ -227,14 +227,14 @@ func (a *App) audit(w http.ResponseWriter, r *http.Request, p Principal) error {
 		afterAt, afterID = n, id
 	}
 	// audit_by_time serves the ordering and the cursor; q is matched with
-	// Unicode simple lower-casing on both sides (Fold / neptone_fold).
+	// Unicode simple lower-casing on both sides (Fold / mediavault_fold).
 	hint := " INDEXED BY audit_by_time"
 	if db.DialectOf(a.db) == db.Postgres {
 		hint = "" // SQLite's spelling; PostgreSQL picks the index itself
 	}
 	rows, e := a.db.QueryContext(r.Context(), `SELECT id,actor,operation,target,created FROM audit`+hint+`
  WHERE (created<? OR (created=? AND id<?))
-   AND (?='' OR instr(neptone_fold(actor),?)>0 OR instr(neptone_fold(operation),?)>0 OR instr(neptone_fold(target),?)>0)
+   AND (?='' OR instr(mediavault_fold(actor),?)>0 OR instr(mediavault_fold(operation),?)>0 OR instr(mediavault_fold(target),?)>0)
  ORDER BY created DESC, id DESC LIMIT ?`, afterAt, afterAt, afterID, q, q, q, q, limit+1)
 	if e != nil {
 		return e

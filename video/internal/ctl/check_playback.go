@@ -431,7 +431,7 @@ func variantProblems(v hlsVariant, ps *apigen.PlaySession, audioGroups map[strin
 	}
 	for _, a := range []string{"BANDWIDTH", "CODECS", "RESOLUTION", "VIDEO-RANGE"} {
 		// AVFoundation refuses a CODECS that names MPEG-4 Part 2, so
-		// cuemarkd leaves it out for that video.
+		// MediaVault leaves it out for that video.
 		if a == "CODECS" && ps.Video.Codec == apigen.Mpeg4 {
 			if v.Attrs[a] != "" {
 				probs = append(probs, "CODECS on an MPEG-4 Part 2 variant")
@@ -463,7 +463,7 @@ func variantProblems(v hlsVariant, ps *apigen.PlaySession, audioGroups map[strin
 	return probs
 }
 
-// RFC 6381 codec strings of the families cuemarkd's HLS can carry, by
+// RFC 6381 codec strings of the families MediaVault's HLS can carry, by
 // family. Each pattern is the whole entry.
 type codecFamily struct {
 	re    *regexp.Regexp
@@ -1004,11 +1004,11 @@ func (k *checker) checkRendition(name string, m *mediaFetcher, rd rendition, ffp
 }
 
 // probe writes the init segment and the fetched segments to a temporary
-// file and asks ffprobe what it holds. cuemarkdctl is the test client, so it
+// file and asks ffprobe what it holds. mediavaultctl is the test client, so it
 // may run ffprobe on what the server produced; the arguments are fixed.
 // codec, when set, is the codec the stream must have.
 func (k *checker) probe(ffprobe string, data []byte, kind, codec string) error {
-	f, err := os.CreateTemp("", "cuemarkdctl-probe-*.mp4")
+	f, err := os.CreateTemp("", "mediavaultctl-probe-*.mp4")
 	if err != nil {
 		return err
 	}

@@ -11,8 +11,8 @@ podcasts) Apple apps, plus the web app. See `README.md` for the layout.
   (`core/db/migrations/0001_init.sql` and its Postgres twin), edited in
   place until a first release is tagged.
 - **The API specs are the contracts.** `core/api/core.yaml` (sign-in and
-  accounts, `/core/v1`), `video/api/cuemarkd.yaml` (`/api/v1`) and
-  `shared/audiocore/api/neptone.yaml` (`/v1`) are what the apps generate
+  accounts, `/core/v1`), `video/api/video.yaml` (`/api/v1`) and
+  `shared/audiocore/api/audio.yaml` (`/v1`) are what the apps generate
   their clients from; write the spec first and keep the contract tests
   green.
 - **One server, one sign-in.** Products check access tokens in-process
@@ -27,8 +27,8 @@ podcasts) Apple apps, plus the web app. See `README.md` for the layout.
   shared media`. No other top-level folder; `shared/` holds one
   descriptively named folder per shared thing; transcoding, probing and
   remuxing live in `media/`.
-- **Dependencies are a closed list**: the union of what CueMarkD and
-  NeptoneD used (`go.mod`, `webApp/client/package.json`). Adding one needs
+- **Dependencies are a closed list**: what `go.mod` and
+  `webApp/client/package.json` hold today. Adding one needs
   the owner's say-so.
 - **Package boundaries.** `music`, `audiobooks` and `podcasts` never import
   one another (`shared/audiocore/imports_test.go`); `video/internal` is

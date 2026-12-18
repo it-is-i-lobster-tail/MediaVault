@@ -452,7 +452,7 @@ func (w *inoWatch) watch(f *os.File, ref dirRef, parent fileID, dev, ino uint64,
 		return 0, false, false, false
 	}
 	if !w.budget.take() {
-		w.limitReached("CUEMARKD_WATCH_MAX_DIRS")
+		w.limitReached("MEDIAVAULT_VIDEO_WATCH_MAX_DIRS")
 		w.mu.Unlock()
 		return 0, false, false, false
 	}

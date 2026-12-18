@@ -24,7 +24,7 @@ func TestWritersDoNotStarve(t *testing.T) {
 		t.Skip("-short")
 	}
 	ctx := context.Background()
-	d, err := Open(ctx, filepath.Join(t.TempDir(), "cuemarkd.db"))
+	d, err := Open(ctx, filepath.Join(t.TempDir(), "mediavault.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

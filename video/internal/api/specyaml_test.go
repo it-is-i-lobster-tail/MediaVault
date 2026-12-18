@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// A deliberately small YAML reader, enough for api/cuemarkd.yaml: block
+// A deliberately small YAML reader, enough for api/video.yaml: block
 // mappings and sequences, flow sequences of scalars, quoted scalars and block
 // scalars. Scalars stay strings. It exists because the repository may not
 // depend on a YAML library.
@@ -146,7 +146,7 @@ func scalar(s string) any {
 	return s
 }
 
-// spec is the parsed api/cuemarkd.yaml, or the core API's core.yaml.
+// spec is the parsed api/video.yaml, or the core API's core.yaml.
 type spec struct {
 	root    map[string]any
 	schemas map[string]any
@@ -159,7 +159,7 @@ type spec struct {
 // loadSpec reads the video API's spec, with the core API's alongside.
 func loadSpec(t testing.TB) *spec {
 	t.Helper()
-	s := readSpec(t, filepath.Join("..", "..", "api", "cuemarkd.yaml"), "/api/v1")
+	s := readSpec(t, filepath.Join("..", "..", "api", "video.yaml"), "/api/v1")
 	s.core = readSpec(t, filepath.Join("..", "..", "..", "core", "api", "core.yaml"), "/core/v1")
 	return s
 }

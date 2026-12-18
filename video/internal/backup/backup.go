@@ -1,10 +1,10 @@
-// Package backup writes consistent copies of cuemarkd's database beside a
+// Package backup writes consistent copies of MediaVault's database beside a
 // running server: SQLite's VACUUM INTO reads one snapshot inside a read
 // transaction, which in WAL mode never blocks the server's writer and is
 // never blocked by it. A Postgres database is copied the same way, from one
 // repeatable-read snapshot (which blocks no writer either), into a SQLite
 // file of the same schema version: every backup is a SQLite file, which
-// `cuemarkd restore` loads into either database.
+// `mediavault-video restore` loads into either database.
 //
 // A backup is a plain copy of whatever schema the database has: it runs no
 // migration and changes nothing in the data directory. The output file
@@ -94,16 +94,16 @@ type Result struct {
 	Warnings []string
 }
 
-// File names: cuemarkd-<UTC time>.db and, beside it, the key copy. Only
+// File names: mediavault-<UTC time>.db and, beside it, the key copy. Only
 // names matching this pattern are ever pruned.
 const (
 	stampLayout = "20060102T150405Z"
-	prefix      = "cuemarkd-"
+	prefix      = "mediavault-"
 	dbSuffix    = ".db"
 	keySuffix   = ".url-signing.key"
 )
 
-var ownName = regexp.MustCompile(`^cuemarkd-([0-9]{8}T[0-9]{6}Z)(\.db|\.url-signing\.key)$`)
+var ownName = regexp.MustCompile(`^mediavault-([0-9]{8}T[0-9]{6}Z)(\.db|\.url-signing\.key)$`)
 
 // maxKeyFile bounds the key file read, as the server does.
 const maxKeyFile = 64 << 10
@@ -320,7 +320,7 @@ const staleAge = 24 * time.Hour
 
 // tmpName matches the temp files and work directories this command makes
 // (and earlier versions made): hidden, never a backup's name.
-var tmpName = regexp.MustCompile(`^\.cuemarkd-[0-9]{8}T[0-9]{6}Z(\.db|\.url-signing\.key)\.[0-9a-f]{16}\.tmp$`)
+var tmpName = regexp.MustCompile(`^\.mediavault-[0-9]{8}T[0-9]{6}Z(\.db|\.url-signing\.key)\.[0-9a-f]{16}\.tmp$`)
 
 func tmpSuffix() string {
 	var b [8]byte
@@ -387,7 +387,7 @@ func copyPostgres(ctx context.Context, dsn string, opts []db.PostgresOption, dst
 		case err != nil:
 			return fmt.Errorf("read schema version: %w", err)
 		case version == 0:
-			return errors.New("the postgres database has no schema_migrations table: not a cuemarkd database")
+			return errors.New("the postgres database has no schema_migrations table: not a MediaVault database")
 		case version > db.HeadVersion():
 			return fmt.Errorf("the postgres database is at schema version %d but this binary knows only %d: back it up with the release that migrated it", version, db.HeadVersion())
 		}
@@ -408,7 +408,7 @@ func copyPostgres(ctx context.Context, dsn string, opts []db.PostgresOption, dst
 }
 
 // Verify checks a finished backup file as Run does (integrity check, a
-// cuemarkd schema) and returns its schema version. `cuemarkd restore` runs
+// MediaVault schema) and returns its schema version. `mediavault-video restore` runs
 // it before it loads a file.
 func Verify(ctx context.Context, path string) (int, error) { return verify(ctx, path) }
 
@@ -449,7 +449,7 @@ func verify(ctx context.Context, path string) (int, error) {
 		return 0, fmt.Errorf("verify backup: %w", err)
 	}
 	if v == 0 {
-		return 0, errors.New("verify backup: no schema_migrations table: not a cuemarkd database")
+		return 0, errors.New("verify backup: no schema_migrations table: not a MediaVault database")
 	}
 	return v, nil
 }

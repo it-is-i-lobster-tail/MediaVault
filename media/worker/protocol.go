@@ -1,10 +1,10 @@
-// Package worker defines the protocol between cuemarkd and the media worker
-// (cuemarkd-media) and the HTTP client cuemarkd uses to call it.
+// Package worker defines the protocol between MediaVault and the media worker
+// (mediavault-media) and the HTTP client MediaVault uses to call it.
 //
 // The worker is the only process that opens untrusted media. Requests name a
 // file by a configured root name and a relative path, never by an absolute
 // path. This package is imported by both sides and depends on nothing in
-// cuemarkd.
+// MediaVault.
 package worker
 
 // API paths served by the worker.
@@ -241,7 +241,7 @@ type HealthInfo struct {
 }
 
 // HealthDownloads is the worker's download encoding: its settings, which
-// cuemarkd copies into a grant's plan when it creates the grant (so a
+// MediaVault copies into a grant's plan when it creates the grant (so a
 // grant's every run encodes alike, whatever the worker is later configured
 // with), and its state, which admin status shows.
 type HealthDownloads struct {
@@ -261,7 +261,7 @@ type HealthDownloads struct {
 	CacheMaxBytes  int64 `json:"cache_max_bytes"`
 }
 
-// HealthVideo is the worker's hardware transcoding state. cuemarkd reads
+// HealthVideo is the worker's hardware transcoding state. MediaVault reads
 // it when it plans a transcode, to choose the play session's encoder.
 type HealthVideo struct {
 	// HWEncoder is the hardware encoder the worker offers right now
@@ -269,14 +269,14 @@ type HealthVideo struct {
 	// empty while it offers none. A worker has at most one.
 	HWEncoder string `json:"hw_encoder,omitempty"`
 	// HWSlots is the size of the GPU transcode pool (0 while HWEncoder is
-	// empty): cuemarkd pins no more live play sessions to the hardware
+	// empty): MediaVault pins no more live play sessions to the hardware
 	// encoder than this.
 	HWSlots int `json:"hw_slots"`
 	// HWFreeSlots is the number of GPU transcode slots not in use.
 	HWFreeSlots int `json:"hw_free_slots"`
 	// NVENC, NVENCSlots and NVENCFreeSlots repeat the three fields above
 	// while the encoder is NVENC (and are false and 0 otherwise), for a
-	// cuemarkd from before other vendors existed, which reads only these
+	// MediaVault from before other vendors existed, which reads only these
 	// during a rolling upgrade.
 	NVENC          bool `json:"nvenc"`
 	NVENCSlots     int  `json:"nvenc_slots"`

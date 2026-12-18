@@ -18,13 +18,13 @@ import (
 )
 
 const (
-	rpID   = "cuemarkd.test"
-	origin = "https://cuemarkd.test"
+	rpID   = "mediavault.test"
+	origin = "https://mediavault.test"
 )
 
 func newSvc(t *testing.T) *passkey.Service {
 	t.Helper()
-	s, err := passkey.New(passkey.Config{RPID: rpID, RPName: "cueMarkD", Origin: origin})
+	s, err := passkey.New(passkey.Config{RPID: rpID, RPName: "MediaVault", Origin: origin})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +188,7 @@ func TestConfig(t *testing.T) {
 		{RPID: "127.0.0.1", RPName: "x", Origin: "https://127.0.0.1"},
 		{RPID: "", RPName: "x", Origin: origin},
 		{RPID: rpID, RPName: "", Origin: origin},
-		{RPID: rpID, RPName: "x", Origin: "http://cuemarkd.test"},
+		{RPID: rpID, RPName: "x", Origin: "http://mediavault.test"},
 	} {
 		if _, err := passkey.New(c); err == nil {
 			t.Errorf("%+v accepted", c)

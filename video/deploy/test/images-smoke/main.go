@@ -1,11 +1,11 @@
 // Command images-smoke is the test-only driver of deploy/test/images-smoke.sh
 // and deploy/test/kind.sh: it runs the fake OIDC issuer of the e2e suite,
-// plays the user's browser, and drives the cuemarkd and cuemarkd-media images
-// through the real cuemarkdctl (the one shipped in the cuemarkd image).
+// plays the user's browser, and drives the MediaVault and mediavault-media images
+// through the real mediavaultctl (the one shipped in the MediaVault image).
 // Never shipped.
 //
-// Without a subcommand it is the docker smoke: it shares the cuemarkd
-// container's network namespace, so the issuer, cuemarkd and cuemarkdctl's
+// Without a subcommand it is the docker smoke: it shares the MediaVault
+// container's network namespace, so the issuer, MediaVault and mediavaultctl's
 // loopback callback all live on 127.0.0.1. The subcommands serve the
 // cluster test (cluster.go, netcheck.go):
 //
@@ -41,7 +41,7 @@ import (
 )
 
 // adminSubject is the OIDC subject the script pre-links to an admin with
-// `cuemarkd user create`.
+// `mediavault user create`.
 const adminSubject = "smoke-admin"
 
 func main() {
@@ -55,9 +55,9 @@ func main() {
 		}
 	}
 	shared := flag.String("shared", "/shared", "directory shared with the script: issuer-url and oidc-secret are written here")
-	server := flag.String("server", "http://127.0.0.1:8080", "cuemarkd base URL")
-	ctl := flag.String("ctl", "cuemarkdctl", "cuemarkdctl binary")
-	wait := flag.Duration("wait", 2*time.Minute, "how long to wait for cuemarkd")
+	server := flag.String("server", "http://127.0.0.1:8080", "MediaVault base URL")
+	ctl := flag.String("ctl", "mediavaultctl", "mediavaultctl binary")
+	wait := flag.Duration("wait", 2*time.Minute, "how long to wait for MediaVault")
 	flag.Parse()
 	if err := run(*shared, *server, *ctl, *wait); err != nil {
 		fmt.Fprintln(os.Stderr, "images-smoke: FAIL:", err)
@@ -73,7 +73,7 @@ func run(shared, server, ctlBin string, wait time.Duration) error {
 	if err := os.WriteFile(filepath.Join(shared, "oidc-secret"), []byte(is.ClientSecret+"\n"), 0o600); err != nil {
 		return err
 	}
-	// Written last and renamed into place: the script starts cuemarkd once
+	// Written last and renamed into place: the script starts MediaVault once
 	// it sees this file.
 	tmp := filepath.Join(shared, ".issuer-url")
 	if err := os.WriteFile(tmp, []byte(is.URL+"\n"), 0o644); err != nil {
@@ -82,7 +82,7 @@ func run(shared, server, ctlBin string, wait time.Duration) error {
 	if err := os.Rename(tmp, filepath.Join(shared, "issuer-url")); err != nil {
 		return err
 	}
-	logf("issuer at %s; waiting for cuemarkd at %s", is.URL, server)
+	logf("issuer at %s; waiting for MediaVault at %s", is.URL, server)
 	if err := waitHealthy(server+"/api/v1/healthz", wait); err != nil {
 		return err
 	}
@@ -92,7 +92,7 @@ func run(shared, server, ctlBin string, wait time.Duration) error {
 		return err
 	}
 	defer os.RemoveAll(home)
-	c := &ctl{bin: ctlBin, env: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + filepath.Join(home, "cfg"), "CUEMARKDCTL_SERVER=" + server}}
+	c := &ctl{bin: ctlBin, env: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + filepath.Join(home, "cfg"), "MEDIAVAULT_CTL_SERVER=" + server}}
 
 	authorize := func(u string) (*url.URL, error) {
 		is.SetIdentity(map[string]any{"sub": adminSubject, "name": "Smoke Admin"})
@@ -298,7 +298,7 @@ func (c *ctl) runTimeout(d time.Duration, args ...string) (string, error) {
 	var o, e bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &o, &e
 	if err := cmd.Run(); err != nil {
-		return o.String(), fmt.Errorf("cuemarkdctl %s: %w\nstdout: %s\nstderr: %s", strings.Join(args, " "), err, tailLines(o.String(), 60), tailLines(e.String(), 20))
+		return o.String(), fmt.Errorf("mediavaultctl %s: %w\nstdout: %s\nstderr: %s", strings.Join(args, " "), err, tailLines(o.String(), 60), tailLines(e.String(), 20))
 	}
 	return o.String(), nil
 }
@@ -309,7 +309,7 @@ func (c *ctl) json(v any, args ...string) error {
 		return err
 	}
 	if err := json.Unmarshal([]byte(out), v); err != nil {
-		return fmt.Errorf("cuemarkdctl %s: %w: %s", strings.Join(args, " "), err, oneLine(out, 400))
+		return fmt.Errorf("mediavaultctl %s: %w: %s", strings.Join(args, " "), err, oneLine(out, 400))
 	}
 	return nil
 }
@@ -326,9 +326,9 @@ func noRedirect(c *http.Client) *http.Client {
 	}
 }
 
-// login runs `cuemarkdctl login --no-browser` and plays the browser for the
+// login runs `mediavaultctl login --no-browser` and plays the browser for the
 // URL it prints: issuer authorize (authorize returns where the issuer
-// redirects), cuemarkd's callback, the CLI's loopback (through browser).
+// redirects), MediaVault's callback, the CLI's loopback (through browser).
 func (c *ctl) login(authorize func(string) (*url.URL, error), browser *http.Client) error {
 	cmd := exec.Command(c.bin, "login", "--no-browser", "--device-name", "images smoke", "--timeout", "60s")
 	cmd.Env = c.env
@@ -376,7 +376,7 @@ func (c *ctl) login(authorize func(string) (*url.URL, error), browser *http.Clie
 	return nil
 }
 
-// browse follows cuemarkd's callback (a redirect to the CLI's loopback
+// browse follows MediaVault's callback (a redirect to the CLI's loopback
 // page) and then loads that page, as the user's browser would.
 func browse(browser *http.Client, callback string) error {
 	nr := noRedirect(browser)
@@ -387,7 +387,7 @@ func browse(browser *http.Client, callback string) error {
 	io.Copy(io.Discard, resp.Body)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusFound {
-		return fmt.Errorf("cuemarkd callback: %s", resp.Status)
+		return fmt.Errorf("MediaVault callback: %s", resp.Status)
 	}
 	loc, err := url.Parse(resp.Header.Get("Location"))
 	if err != nil {
@@ -412,7 +412,7 @@ func waitHealthy(u string, d time.Duration) error {
 			}
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("cuemarkd not healthy at %s after %s (last: %v)", u, d, err)
+			return fmt.Errorf("MediaVault not healthy at %s after %s (last: %v)", u, d, err)
 		}
 		time.Sleep(500 * time.Millisecond)
 	}

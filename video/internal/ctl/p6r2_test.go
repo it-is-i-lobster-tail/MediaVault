@@ -13,13 +13,13 @@ import (
 
 // Regression tests for the phase 6 second fix round (R5, R6).
 
-// runStdin runs cuemarkdctl against the fake with stdin as its input.
+// runStdin runs mediavaultctl against the fake with stdin as its input.
 func (f *fakeServer) runStdin(stdin io.Reader, args ...string) result {
 	var out, errb bytes.Buffer
 	env := Env{
 		Stdout: &out, Stderr: &errb, Stdin: stdin, ConfigDir: f.cfg,
 		Getenv: func(k string) string {
-			if k == "CUEMARKDCTL_SERVER" {
+			if k == "MEDIAVAULT_CTL_SERVER" {
 				return f.base()
 			}
 			return ""

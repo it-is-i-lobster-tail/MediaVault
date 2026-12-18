@@ -39,7 +39,7 @@ sorting folds ASCII only, on both.
 | `state_dir` | The audio side's lock (one server per state directory) and module state that is not in the database. |
 | `exchange_dir` | Library manifests the indexer publishes; the server imports them once a minute. |
 | `scratch_dir` | Temporary files. |
-| `libraries` / `library_roots` | Media, read-only. Each root carries a `.neptone-library` file with the library's id. |
+| `libraries` / `library_roots` | Media, read-only. Each root carries a `.mediavault-library` file with the library's id. |
 | `podcasts.store` | Imported podcast audio, by digest. |
 | `transcode.cache_dir` | Transcoded representations; rebuilt on demand, never backed up. |
 
@@ -53,7 +53,7 @@ directories belong on fast storage is in `core/docs/storage-layout.md`.
 
 ## Not built yet
 
-- A backup of the podcast store (`cuemarkd backup` copies the database,
+- A backup of the podcast store (`mediavault-video backup` copies the database,
   audio tables included, from either database; the search indexes are
   rebuilt at start-up).
 - A command to approve a manifest that removes most of a library

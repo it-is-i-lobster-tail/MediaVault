@@ -2,7 +2,7 @@
 #
 # Test-only image for deploy/test/kind.sh, never shipped: the smoke driver
 # (deploy/test/images-smoke: the in-cluster smoke, the TLS fake issuer and
-# the network probes), with the cuemarkdctl of the cuemarkd image under
+# the network probes), with the mediavaultctl of the MediaVault image under
 # test and the worker image's ffprobe (for `check playback`), both taken
 # from the named build context `bins`:
 #
@@ -42,7 +42,7 @@ RUN set -eu; out=/opt/libva; \
 
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
 COPY --from=build /out/images-smoke /usr/local/bin/
-COPY --from=bins cuemarkdctl ffprobe /usr/local/bin/
+COPY --from=bins mediavaultctl ffprobe /usr/local/bin/
 COPY --from=libva /opt/libva/ /
 USER 65532:65532
 ENTRYPOINT ["/usr/local/bin/images-smoke"]

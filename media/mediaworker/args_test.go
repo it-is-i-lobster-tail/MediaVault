@@ -302,11 +302,11 @@ func isIdent(e ast.Expr, name string) bool {
 	return ok && id.Name == name
 }
 
-// TestCmdPackageNoExec: the cuemarkd-media command must not start processes
+// TestCmdPackageNoExec: the mediavault-media command must not start processes
 // itself.
 func TestCmdPackageNoExec(t *testing.T) {
 	fset := token.NewFileSet()
-	files, err := parseGoFiles(fset, filepath.Join("..", "..", "video", "cmd", "cuemarkd-media"), nil, parser.ImportsOnly)
+	files, err := parseGoFiles(fset, filepath.Join("..", "..", "video", "cmd", "mediavault-media"), nil, parser.ImportsOnly)
 	if err != nil {
 		t.Fatal(err)
 	}

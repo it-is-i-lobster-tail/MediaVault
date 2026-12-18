@@ -470,7 +470,7 @@ func syncDir(dir string) {
 // binary version. Any change to one of them is a different entry.
 func KeyFor(sourceDigest string, rep Representation, version string) string {
 	h := sha256.New()
-	for _, s := range []string{"neptone-transcode-v1", sourceDigest, rep.Profile, fingerprint(rep), version} {
+	for _, s := range []string{"mediavault-audio-transcode-v1", sourceDigest, rep.Profile, fingerprint(rep), version} {
 		h.Write([]byte(s))
 		h.Write([]byte{0})
 	}

@@ -275,7 +275,7 @@ type Artwork struct {
 
 // artNames maps local artwork names to kinds. Banner, keyart, clearart,
 // discart and season-all images have no kind in the schema and are not
-// artwork to cuemarkd.
+// artwork to MediaVault.
 var artNames = map[string]ArtworkKind{
 	"poster": ArtPoster, "folder": ArtPoster, "cover": ArtPoster, "movie": ArtPoster, "show": ArtPoster, "cover-art": ArtPoster,
 	"fanart": ArtBackdrop, "backdrop": ArtBackdrop, "background": ArtBackdrop, "art": ArtBackdrop,

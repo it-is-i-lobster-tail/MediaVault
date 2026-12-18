@@ -94,7 +94,7 @@ func TestEndToEndFixtureLibrary(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "cuemarkd.db"))
+	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "mediavault.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

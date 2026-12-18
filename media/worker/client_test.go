@@ -109,7 +109,7 @@ func TestNonJSONErrorBodies(t *testing.T) {
 		}
 		want := CodeUnavailable
 		if name == "redirect" {
-			want = CodeProtocol // never followed: the worker must not send cuemarkd elsewhere
+			want = CodeProtocol // never followed: the worker must not send MediaVault elsewhere
 		}
 		if we.Code != want {
 			t.Errorf("%s: code %q, want %q", name, we.Code, want)

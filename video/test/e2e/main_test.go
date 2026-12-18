@@ -1,4 +1,4 @@
-// Package e2e runs the real cuemarkd, cuemarkd-media and cuemarkdctl binaries
+// Package e2e runs the real MediaVault, mediavault-media and mediavaultctl binaries
 // together against the generated fixture library, with a fake OIDC issuer in
 // the test process. Skipped with -short or without ffmpeg.
 package e2e
@@ -13,7 +13,7 @@ import (
 )
 
 var (
-	binDir  string // cuemarkd, cuemarkd-media, cuemarkdctl
+	binDir  string // mediavault-video, mediavault-media, mediavaultctl
 	fxDir   string // the fixture library
 	skipWhy string
 )
@@ -35,7 +35,7 @@ func TestMain(m *testing.M) {
 	if skipWhy != "" {
 		os.Exit(m.Run())
 	}
-	tmp, err := os.MkdirTemp("", "cuemarkd-e2e-")
+	tmp, err := os.MkdirTemp("", "mediavault-e2e-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "e2e:", err)
 		os.Exit(1)
@@ -44,15 +44,15 @@ func TestMain(m *testing.M) {
 		binDir = filepath.Join(tmp, "bin")
 		fxDir = filepath.Join(tmp, "fixtures")
 		if pre := os.Getenv("E2E_BINDIR"); pre != "" {
-			// Development shortcut: binaries built earlier (cuemarkd,
-			// cuemarkd-media, cuemarkdctl, fixtures).
+			// Development shortcut: binaries built earlier (MediaVault,
+			// mediavault-media, mediavaultctl, fixtures).
 			binDir = pre
 		} else {
 			if err := os.MkdirAll(binDir, 0o755); err != nil {
 				fmt.Fprintln(os.Stderr, "e2e:", err)
 				return 1
 			}
-			build := exec.Command("go", "build", "-o", binDir, "./cmd/cuemarkd", "./cmd/cuemarkd-media", "./cmd/cuemarkdctl", "./tools/fixtures")
+			build := exec.Command("go", "build", "-o", binDir, "./cmd/mediavault-video", "./cmd/mediavault-media", "./cmd/mediavaultctl", "./tools/fixtures")
 			build.Dir = repoRoot()
 			build.Env = append(os.Environ(), "CGO_ENABLED=0")
 			if out, err := build.CombinedOutput(); err != nil {

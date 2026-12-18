@@ -82,7 +82,7 @@ func (e *env) keyframes(rel string, stream int) worker.KeyframesResult {
 	return kf
 }
 
-// planSegments is the segment plan cuemarkd uses: cut at the first
+// planSegments is the segment plan MediaVault uses: cut at the first
 // keyframe at least target after the previous cut; the first start is 0.
 func planSegments(kf []int64, targetMS int64) []int64 {
 	starts := []int64{0}

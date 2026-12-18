@@ -4,7 +4,7 @@
 # smoke driver (deploy/test/images-smoke), the fixture generator with
 # Debian's full ffmpeg (the fixtures need encoders the worker's build
 # lacks) and ffprobe for `check playback`. The script copies in the
-# cuemarkdctl of the cuemarkd image under test.
+# mediavaultctl of the MediaVault image under test.
 FROM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ffmpeg \

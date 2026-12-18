@@ -18,7 +18,7 @@ func TestSecRedirectAllowList(t *testing.T) {
 	cfg := func(redirects ...string) func(*auth.Config) {
 		return func(c *auth.Config) { c.Redirects = redirects }
 	}
-	loopback4 := []string{"http://127.0.0.1/callback", "cuemarkd://auth", "https://app.example/cb"}
+	loopback4 := []string{"http://127.0.0.1/callback", "mediavaultctl://auth", "https://app.example/cb"}
 	both := []string{"http://127.0.0.1/callback", "http://[::1]/callback"}
 
 	type tc struct {
@@ -32,19 +32,19 @@ func TestSecRedirectAllowList(t *testing.T) {
 		{loopback4, "http://127.0.0.1:53111/callback", true},
 		{loopback4, "http://127.0.0.1:1/callback", true},
 		{loopback4, "http://127.0.0.1:65535/callback", true},
-		{loopback4, "cuemarkd://auth", true},
+		{loopback4, "mediavaultctl://auth", true},
 		{loopback4, "https://app.example/cb", true},
 		{both, "http://[::1]:8080/callback", true},
 		{both, "http://[::1]/callback", true},
 
 		// exactness of the non-loopback entries
-		{loopback4, "cuemarkd://auth/", false},
-		{loopback4, "cuemarkd://auth2", false},
-		{loopback4, "cuemarkd://AUTH", false},
-		{loopback4, "CUEMARKD://auth", false},
-		{loopback4, "cuemarkd://auth?x=1", false},
-		{loopback4, "cuemarkd://auth#f", false},
-		{loopback4, "cuemarkd://auth:5", false},
+		{loopback4, "mediavaultctl://auth/", false},
+		{loopback4, "mediavaultctl://auth2", false},
+		{loopback4, "mediavaultctl://AUTH", false},
+		{loopback4, "MEDIAVAULTCTL://auth", false},
+		{loopback4, "mediavaultctl://auth?x=1", false},
+		{loopback4, "mediavaultctl://auth#f", false},
+		{loopback4, "mediavaultctl://auth:5", false},
 		{loopback4, "https://app.example/cb/", false},
 		{loopback4, "https://APP.example/cb", false},
 		{loopback4, "https://app.example:443/cb", false},
@@ -113,8 +113,8 @@ func TestSecRedirectAllowList(t *testing.T) {
 		{loopback4, "http://127.0.0.1:5/callback" + strings.Repeat("a", 3000), false},
 
 		// the wildcard exists only for the loopback entries that are listed
-		{[]string{"cuemarkd://auth"}, "http://127.0.0.1:5/callback", false},
-		{[]string{"cuemarkd://auth"}, "http://127.0.0.1/callback", false},
+		{[]string{"mediavaultctl://auth"}, "http://127.0.0.1:5/callback", false},
+		{[]string{"mediavaultctl://auth"}, "http://127.0.0.1/callback", false},
 		{[]string{"http://127.0.0.1/callback"}, "http://localhost/callback", false},
 		{[]string{"http://127.0.0.1/callback"}, "http://[::1]:5/callback", false},
 		{[]string{"http://127.0.0.1/callback"}, "http://[::1]/callback", false},
@@ -124,9 +124,9 @@ func TestSecRedirectAllowList(t *testing.T) {
 		{[]string{"http://127.0.0.1:8000/callback"}, "http://127.0.0.1:8001/callback", false},
 		{[]string{"http://127.0.0.1/cb", "http://127.0.0.1/other"}, "http://127.0.0.1:9/other", false}, // wildcard is only for /callback
 		{[]string{"https://app.example/cb"}, "https://app.example:8080/cb", false},
-		{[]string{"cuemarkd://auth"}, "cuemarkd://auth:5", false},
+		{[]string{"mediavaultctl://auth"}, "mediavaultctl://auth:5", false},
 		{nil, "http://127.0.0.1:5/callback", false},
-		{nil, "cuemarkd://auth", false},
+		{nil, "mediavaultctl://auth", false},
 	}
 	svcs := map[string]*env{}
 	get := func(list []string) *env {
@@ -176,7 +176,7 @@ func TestSecRedirectAllowList(t *testing.T) {
 func TestSecNewValidatesConfig(t *testing.T) {
 	e := newEnv(t, envOpts{})
 	base := auth.DefaultConfig()
-	base.Issuer, base.ClientID, base.CallbackURL = e.is.URL, "cuemarkd", "https://cuemarkd.example/cb"
+	base.Issuer, base.ClientID, base.CallbackURL = e.is.URL, "mediavault", "https://mediavault.example/cb"
 	for name, mut := range map[string]func(*auth.Config){
 		"no client id":     func(c *auth.Config) { c.ClientID = "" },
 		"no callback":      func(c *auth.Config) { c.CallbackURL = "" },
@@ -184,9 +184,9 @@ func TestSecNewValidatesConfig(t *testing.T) {
 		"relative entry":   func(c *auth.Config) { c.Redirects = []string{"callback"} },
 		"empty entry":      func(c *auth.Config) { c.Redirects = []string{""} },
 		"unparseable":      func(c *auth.Config) { c.Redirects = []string{"http://[::1/cb"} },
-		"empty-with-good":  func(c *auth.Config) { c.Redirects = []string{"cuemarkd://auth", ""} },
+		"empty-with-good":  func(c *auth.Config) { c.Redirects = []string{"mediavaultctl://auth", ""} },
 		"fragment-only":    func(c *auth.Config) { c.Redirects = []string{"#x"} },
-		"scheme only form": func(c *auth.Config) { c.Redirects = []string{"cuemarkd:"} },
+		"scheme only form": func(c *auth.Config) { c.Redirects = []string{"mediavault:"} },
 	} {
 		c := base
 		mut(&c)
@@ -203,7 +203,7 @@ func TestSecNewValidatesConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, ch := oidctest.PKCE()
-	_, err = off.OIDCStart(context.Background(), auth.StartParams{RedirectURI: "cuemarkd://auth", CodeChallenge: ch, CodeChallengeMethod: "S256", DeviceName: "d", DevicePlatform: "cli"})
+	_, err = off.OIDCStart(context.Background(), auth.StartParams{RedirectURI: "mediavaultctl://auth", CodeChallenge: ch, CodeChallengeMethod: "S256", DeviceName: "d", DevicePlatform: "cli"})
 	if !errors.Is(err, auth.ErrOIDCDisabled) || !errors.Is(err, auth.ErrUnavailable) {
 		t.Fatalf("OIDC disabled: %v", err)
 	}
@@ -255,8 +255,8 @@ func TestSecStartURLShape(t *testing.T) {
 		t.Fatalf("url %s", authURL)
 	}
 	if q.Get("response_type") != "code" || q.Get("code_challenge_method") != "S256" || q.Get("code_challenge") == "" ||
-		q.Get("nonce") == "" || q.Get("state") == "" || q.Get("redirect_uri") != "https://cuemarkd.example/auth/oidc/callback" ||
-		q.Get("client_id") != "cuemarkd" {
+		q.Get("nonce") == "" || q.Get("state") == "" || q.Get("redirect_uri") != "https://mediavault.example/auth/oidc/callback" ||
+		q.Get("client_id") != "mediavault" {
 		t.Fatalf("query %v", q)
 	}
 	if !strings.Contains(q.Get("scope"), "openid") {
@@ -782,7 +782,7 @@ func TestSecIssuerDownAtBootComesUpLater(t *testing.T) {
 	})}
 	cfg := auth.DefaultConfig()
 	cfg.Issuer, cfg.ClientID, cfg.ClientSecret = e.is.URL, e.is.ClientID, e.is.ClientSecret
-	cfg.CallbackURL = "https://cuemarkd.example/auth/oidc/callback"
+	cfg.CallbackURL = "https://mediavault.example/auth/oidc/callback"
 	cfg.Redirects = []string{"http://127.0.0.1/callback"}
 	cfg.HTTPClient = hc
 	s, err := auth.New(e.db, cfg, e.clk.now, nil)

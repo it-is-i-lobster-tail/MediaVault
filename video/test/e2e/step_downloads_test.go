@@ -13,7 +13,7 @@ import (
 )
 
 // Downloads: grants on the fixture library, fetched whole through
-// `cuemarkdctl download fetch` (every playlist, init section, segment and
+// `mediavaultctl download fetch` (every playlist, init section, segment and
 // subtitle, with their headers and containers checked) while play sessions
 // start and stop on the same device, and the downloaded media decoded.
 
@@ -83,7 +83,7 @@ func (st *stack) fetchInBackground(profile, id, dir string) <-chan ctlRes {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, filepath.Join(binDir, "cuemarkdctl"), "--profile", profile, "download", "fetch", id, "--out", dir)
+		cmd := exec.CommandContext(ctx, filepath.Join(binDir, "mediavaultctl"), "--profile", profile, "download", "fetch", id, "--out", dir)
 		cmd.Env = env
 		var o, e bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &o, &e
@@ -354,7 +354,7 @@ func stepEncodedDownloads(t *testing.T, st *stack) {
 
 	// With a cache: the worker restarts with one.
 	st.stopWorker(false)
-	st.workerExtra = []string{"CUEMARKD_MEDIA_DOWNLOAD_CACHE_BYTES=268435456"}
+	st.workerExtra = []string{"MEDIAVAULT_MEDIA_DOWNLOAD_CACHE_BYTES=268435456"}
 	st.startWorker()
 	defer func() {
 		st.stopWorker(false)

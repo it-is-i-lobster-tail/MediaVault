@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// TestCtlDownload drives every `cuemarkdctl download` command against the
+// TestCtlDownload drives every `mediavaultctl download` command against the
 // test server, with a play session started and stopped on the same device
 // between two full fetches.
 func TestCtlDownload(t *testing.T) {

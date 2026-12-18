@@ -17,7 +17,7 @@
 # release is HEAD itself (no tag yet), the upgrade is vacuous and the script
 # says that too.
 #
-# helm, kubectl and kind run only inside the cuemarkd-k8s-tools image
+# helm, kubectl and kind run only inside the mediavault-k8s-tools image
 # (deploy/test/k8s-tools), which drives the host's Docker through its socket
 # with --network host; the script re-runs itself there. Nothing is installed
 # on the host.
@@ -29,7 +29,7 @@
 #     loaded;
 #  2. the fake OIDC issuer behind TLS, the fixture library on the node, the
 #     chart installed with the previous release's images;
-#  3. the smoke in a pod through the shipped cuemarkdctl: sign in, claim the
+#  3. the smoke in a pod through the shipped mediavaultctl: sign in, claim the
 #     setup code, create libraries, scan (probes, keyframes, artwork),
 #     browse, play direct, HLS copy and software transcode, user data;
 #  4. helm upgrade to the current images, the smoke again, checking the same
@@ -74,7 +74,7 @@ resolve_prev() {
 	fi
 	# A commit from before the video service came to MediaVault has nothing
 	# to install: the upgrade starts from HEAD instead (and says so).
-	if ! git_ cat-file -e "$PREV_COMMIT:video/cmd/cuemarkd" 2>/dev/null; then
+	if ! git_ cat-file -e "$PREV_COMMIT:video/cmd/mediavault-video" 2>/dev/null; then
 		PREV_WHAT="$PREV_WHAT (${PREV_COMMIT:0:12} has no video service; using HEAD)"
 		PREV_COMMIT=$(git_ rev-parse HEAD)
 	fi
@@ -124,7 +124,7 @@ fi
 
 # ---------------------------------------------------------------- re-run in the tooling image
 if [ -z "${KIND_SH_INSIDE:-}" ]; then
-	TOOLS_IMAGE=${KIND_TOOLS_IMAGE:-cuemarkd-k8s-tools}
+	TOOLS_IMAGE=${KIND_TOOLS_IMAGE:-mediavault-k8s-tools}
 	if ! docker image inspect "$TOOLS_IMAGE" >/dev/null 2>&1; then
 		docker build -q -t "$TOOLS_IMAGE" deploy/test/k8s-tools >/dev/null
 	fi
@@ -142,18 +142,18 @@ if [ -z "${KIND_SH_INSIDE:-}" ]; then
 fi
 
 # ---------------------------------------------------------------- inside
-CLUSTER=cuemarkd-test
+CLUSTER=mediavault-test
 NODE=$CLUSTER-control-plane
-NS=cuemarkd
+NS=mediavault
 REL=cm
 FULL=$REL-mediavault
 SERVER_IMAGE=${SERVER_IMAGE:-mediavault:kind}
-WORKER_IMAGE=${WORKER_IMAGE:-cuemarkd-media:kind}
+WORKER_IMAGE=${WORKER_IMAGE:-mediavault-media:kind}
 PREV_SERVER_IMAGE=${PREV_SERVER_IMAGE:-mediavault:kind-prev}
-PREV_WORKER_IMAGE=${PREV_WORKER_IMAGE:-cuemarkd-media:kind-prev}
-DRIVER=cuemarkd-kind-driver:cur
-PREV_DRIVER=cuemarkd-kind-driver:prev
-FXTOOLS=cuemarkd-smoke-tools:kind
+PREV_WORKER_IMAGE=${PREV_WORKER_IMAGE:-mediavault-media:kind-prev}
+DRIVER=mediavault-kind-driver:cur
+PREV_DRIVER=mediavault-kind-driver:prev
+FXTOOLS=mediavault-smoke-tools:kind
 TMP=$(mktemp -d)
 export KUBECONFIG=$TMP/kubeconfig
 SECONDS=0
@@ -330,25 +330,25 @@ if [ "$PREV_MODE" = release ]; then
 fi
 if [ "${KIND_PREBUILT:-}" != 1 ]; then
 	docker build -q --load -f ../core/deploy/docker/mediavault.Dockerfile --build-arg VERSION="kind-$SHA" -t "$SERVER_IMAGE" .. >/dev/null
-	docker build -q --load -f deploy/docker/cuemarkd-media.Dockerfile -t "$WORKER_IMAGE" .. >/dev/null
+	docker build -q --load -f deploy/docker/mediavault-media.Dockerfile -t "$WORKER_IMAGE" .. >/dev/null
 	prepare_prev "$TMP/prev" >/dev/null 2>&1
 	docker build -q --load -f "$TMP/prev/core/deploy/docker/mediavault.Dockerfile" --build-arg VERSION="kind-prev-${PREV_SHA:0:12}" -t "$PREV_SERVER_IMAGE" "$TMP/prev" >/dev/null
-	docker build -q --load -f "$TMP/prev/video/deploy/docker/cuemarkd-media.Dockerfile" -t "$PREV_WORKER_IMAGE" "$TMP/prev" >/dev/null
+	docker build -q --load -f "$TMP/prev/video/deploy/docker/mediavault-media.Dockerfile" -t "$PREV_WORKER_IMAGE" "$TMP/prev" >/dev/null
 	rm -rf "$TMP/prev"
 fi
 for img in "$SERVER_IMAGE" "$WORKER_IMAGE" "$PREV_SERVER_IMAGE" "$PREV_WORKER_IMAGE"; do
 	docker image inspect "$img" >/dev/null || fail "image $img missing"
 done
-# The driver, with each release's own cuemarkdctl.
+# The driver, with each release's own mediavaultctl.
 for which in cur prev; do
 	if [ $which = cur ]; then s=$SERVER_IMAGE w=$WORKER_IMAGE d=$DRIVER; else s=$PREV_SERVER_IMAGE w=$PREV_WORKER_IMAGE d=$PREV_DRIVER; fi
 	mkdir -p "$TMP/bins-$which"
-	copy_out "$s" /cuemarkdctl "$TMP/bins-$which/"
+	copy_out "$s" /mediavaultctl "$TMP/bins-$which/"
 	copy_out "$w" /usr/local/bin/ffprobe "$TMP/bins-$which/"
 	docker build -q --load -f deploy/test/kind-driver.Dockerfile --build-context "bins=$TMP/bins-$which" -t "$d" .. >/dev/null
 done
 docker build -q --load -f deploy/test/images-smoke.Dockerfile -t "$FXTOOLS" .. >/dev/null
-docker image ls --format '{{.Repository}}:{{.Tag}} {{.Size}}' | grep -E "^($(repo_of "$SERVER_IMAGE")|$(repo_of "$WORKER_IMAGE")|cuemarkd-kind-driver):" || true
+docker image ls --format '{{.Repository}}:{{.Tag}} {{.Size}}' | grep -E "^($(repo_of "$SERVER_IMAGE")|$(repo_of "$WORKER_IMAGE")|mediavault-kind-driver):" || true
 
 step "1. kind cluster (Calico)"
 # kindnet, kind's own CNI, enforces NetworkPolicy but always passes DNS and
@@ -429,7 +429,7 @@ kubectl create configmap -n "$NS" issuer-ca --from-file=ca.crt="$TMP/certs/ca.cr
 kubectl create secret tls -n "$NS" issuer-tls --cert="$TMP/certs/tls.crt" --key="$TMP/certs/tls.key" >/dev/null
 kubectl create secret generic -n "$NS" oidc --from-literal=client-secret="$(head -c 32 /dev/urandom | base64 | tr -d '\n/+=')" >/dev/null
 kubectl create secret generic -n "$NS" auth-key --from-literal=auth-key="$(head -c 48 /dev/urandom | base64 | tr -d '\n')" >/dev/null
-pod issuer '{"app.kubernetes.io/name":"cuemarkd-kind-issuer"}' "$DRIVER" \
+pod issuer '{"app.kubernetes.io/name":"mediavault-kind-issuer"}' "$DRIVER" \
 	'[{"name":"tls","secret":{"secretName":"issuer-tls"}},{"name":"oidc","secret":{"secretName":"oidc"}}]' \
 	'[{"name":"tls","mountPath":"/tls","readOnly":true},{"name":"oidc","mountPath":"/oidc","readOnly":true}]' \
 	-- issuer -listen :8443 -url "https://issuer.$NS.svc:8443" -cert /tls/tls.crt -key /tls/tls.key -client-secret-file /oidc/client-secret |
@@ -439,7 +439,7 @@ apiVersion: v1
 kind: Service
 metadata: {name: issuer}
 spec:
-  selector: {app.kubernetes.io/name: cuemarkd-kind-issuer}
+  selector: {app.kubernetes.io/name: mediavault-kind-issuer}
   ports: [{name: https, port: 8443, targetPort: 8443}]
 EOF
 
@@ -471,7 +471,7 @@ server:
   logFormat: json
   oidc:
     issuer: https://issuer.$NS.svc:8443
-    clientID: cuemarkd
+    clientID: mediavault
     clientSecret: {existingSecret: oidc, key: client-secret}
   caBundle: {configMap: issuer-ca, key: ca.crt}
 worker:
@@ -494,11 +494,11 @@ backup:
 networkPolicy:
   # The test driver stands in for the ingress controller.
   extraIngressFrom:
-    - podSelector: {matchLabels: {app.kubernetes.io/name: cuemarkd-kind-driver}}
+    - podSelector: {matchLabels: {app.kubernetes.io/name: mediavault-kind-driver}}
   # The in-cluster fake issuer (and the relay that is never contacted).
   extraEgress:
     - to:
-        - podSelector: {matchLabels: {app.kubernetes.io/name: cuemarkd-kind-issuer}}
+        - podSelector: {matchLabels: {app.kubernetes.io/name: mediavault-kind-issuer}}
       ports: [{port: 8443, protocol: TCP}, {port: 587, protocol: TCP}]
 EOF
 cat >"$TMP/values-current.yaml" <<EOF
@@ -509,7 +509,7 @@ server:
   authKey: {existingSecret: auth-key, key: auth-key}
   smtp:
     addr: relay.$NS.svc:587
-    from: cueMarkD <media@example.com>
+    from: MediaVault <media@example.com>
     caBundle: {configMap: issuer-ca, key: ca.crt}
   # inotify on the node's hostPath root; a 2 s quiet period so step 4's
   # change starts its scan at once (nothing changes during the smokes);
@@ -547,7 +547,7 @@ for _ in $(seq 30); do
 	sleep 1
 done
 [ -n "$code" ] || fail "the server logged no setup code"
-DRIVER_POD_LABELS='{"app.kubernetes.io/name":"cuemarkd-kind-driver"}'
+DRIVER_POD_LABELS='{"app.kubernetes.io/name":"mediavault-kind-driver"}'
 CA_VOL='[{"name":"ca","configMap":{"name":"issuer-ca"}}]'
 CA_MOUNT='[{"name":"ca","mountPath":"/ca","readOnly":true}]'
 pod smoke-1 "$DRIVER_POD_LABELS" "$PREV_DRIVER" "$CA_VOL" "$CA_MOUNT" -- \
@@ -666,13 +666,13 @@ while :; do
 	sleep 2
 done
 kubectl logs -n "$NS" job/backup-now | tee "$TMP/backup.log"
-grep -qE '^backup: /backup/cuemarkd-[0-9TZ-]+\.db \(.*integrity ok\)' "$TMP/backup.log" || fail "no verified backup line"
+grep -qE '^backup: /backup/mediavault-[0-9TZ-]+\.db \(.*integrity ok\)' "$TMP/backup.log" || fail "no verified backup line"
 uid=$(kubectl get pod -n "$NS" -l job-name=backup-now -o jsonpath='{.items[0].spec.securityContext.runAsUser}')
 [ "$uid" = 65532 ] || fail "backup pod runs as $uid"
 pod ls-backup '{"app":"ls-backup"}' "$DRIVER" \
 	"[{\"name\":\"b\",\"persistentVolumeClaim\":{\"claimName\":\"$FULL-backup\",\"readOnly\":true}}]" \
 	'[{"name":"b","mountPath":"/backup","readOnly":true}]' -- ls /backup | run_pod "$NS" ls-backup 120
-grep -qE '^-rw------- [1-9][0-9]* cuemarkd-[0-9TZ-]+\.db$' "$TMP/ls-backup.log" || fail "no backup file (0600, non-empty) on the backup claim"
+grep -qE '^-rw------- [1-9][0-9]* mediavault-[0-9TZ-]+\.db$' "$TMP/ls-backup.log" || fail "no backup file (0600, non-empty) on the backup claim"
 
 step "done"
 kubectl get pods -n "$NS" -o wide

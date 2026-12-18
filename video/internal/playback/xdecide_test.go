@@ -9,7 +9,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 )
 
-// The device profiles of the brief (the same ones cuemarkdctl claims).
+// The device profiles of the brief (the same ones mediavaultctl claims).
 func xProfiles() map[string]Capabilities {
 	std := []string{"aac", "ac3", "eac3", "alac", "flac", "mp3"}
 	return map[string]Capabilities{

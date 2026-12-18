@@ -1,7 +1,7 @@
 # Storage layout
 
-Which directories the MediaVault server (`mediavault`, or `cuemarkd` for
-video alone) and the media worker (`cuemarkd-media`) write, and which
+Which directories the MediaVault server (`mediavault`, or `mediavault-video` for
+video alone) and the media worker (`mediavault-media`) write, and which
 storage tier each belongs on. Volumes and claims are the deployment's
 business; this page says what they should be backed by.
 
@@ -15,17 +15,17 @@ business; this page says what they should be backed by.
 
 | Directory | Setting | Holds | Tier |
 | --- | --- | --- | --- |
-| Video data directory | `CUEMARKD_DATA_DIR` | The SQLite database (`cuemarkd.db` and its `-wal`/`-shm` files), the keys (`auth.key`, `url-signing.key`), artwork (`artwork/`, three sizes per image) and the subtitle cache (`subtitles/`). | fast |
-| PostgreSQL's data | `CUEMARKD_DATABASE=postgres` | The same tables, on the database server's own storage. | fast |
+| Video data directory | `MEDIAVAULT_DATA_DIR` | The SQLite database (`mediavault.db` and its `-wal`/`-shm` files), the keys (`auth.key`, `url-signing.key`), artwork (`artwork/`, three sizes per image) and the subtitle cache (`subtitles/`). | fast |
+| PostgreSQL's data | `MEDIAVAULT_DATABASE=postgres` | The same tables, on the database server's own storage. | fast |
 | Audio state | `state_dir` | The audio side's lock, module state and its artwork cache (`artwork/`, four sizes per image). | fast |
 | Audio exchange | `exchange_dir` | Library manifests the indexer publishes, imported once a minute. | fast |
 | Audio scratch | `scratch_dir` | Short-lived temporary files (artwork being resized). | fast |
 | Audio transcode cache | `transcode.cache_dir` | Transcoded representations, capped by `transcode.cache_max_bytes`, rebuilt on demand. | fast |
-| Worker scratch | `CUEMARKD_MEDIA_SCRATCH` (`<dir>/cuemarkd-media`) | HLS segments being repackaged or transcoded, and the download encode-ahead cache (`CUEMARKD_MEDIA_DOWNLOAD_CACHE_BYTES`). Emptied at start-up. | fast |
-| Video media roots | `CUEMARKD_MEDIA_ROOTS` | The films, series and videos; read-only to both processes. | cold |
+| Worker scratch | `MEDIAVAULT_MEDIA_SCRATCH` (`<dir>/mediavault-media`) | HLS segments being repackaged or transcoded, and the download encode-ahead cache (`MEDIAVAULT_MEDIA_DOWNLOAD_CACHE_BYTES`). Emptied at start-up. | fast |
+| Video media roots | `MEDIAVAULT_MEDIA_ROOTS` | The films, series and videos; read-only to both processes. | cold |
 | Audio libraries | `libraries`, `library_roots` | Music and audiobooks; read-only. | cold |
 | Podcast store | `podcasts.store` (with `podcasts.staging`, `podcasts.reports`, `podcasts.requests`) | Imported podcast audio by digest, and the collector's hand-over directories. | cold |
-| Backups | `cuemarkd backup --out DIR` | Verified SQLite copies of the database and its keys. | cold |
+| Backups | `mediavault-video backup --out DIR` | Verified SQLite copies of the database and its keys. | cold |
 
 Neither the artwork nor the caches are backed up: a scan or a request
 rebuilds them. A fast directory lost to a failed drive costs a rebuild,
@@ -47,7 +47,7 @@ otherwise leave cold: video's `small` and `medium` under
 It reads one file at a time across the whole process, through `os.Root`
 on the data directory, pauses between files so requests are not kept
 waiting, stops at shutdown, and logs one line with the files, bytes and
-duration. Its byte budget is `CUEMARKD_ARTWORK_WARM_BYTES` for video and
+duration. Its byte budget is `MEDIAVAULT_VIDEO_ARTWORK_WARM_BYTES` for video and
 `artwork_warm_bytes` in the audio configuration file for audio (2 GiB
 each by default; `0` turns it off). The code is `shared/warmcache`; the
 layout log is `shared/storagelayout`.
@@ -76,7 +76,7 @@ the artwork above.
 
 `TestSearchScale` (`core/cmd/mediavault`; `MEDIAVAULT_SCALE=1 go test -run
 TestSearchScale -timeout 2h ./core/cmd/mediavault/`, with
-`CUEMARKD_TEST_POSTGRES_URL` for PostgreSQL) fills a database with five
+`MEDIAVAULT_TEST_POSTGRES_URL` for PostgreSQL) fills a database with five
 times the library above by item count (375,000 tracks in 30,000 albums by
 12,000 artists, 400 genres; 10,000 books; 200,000 video items: 30,000
 films, 4,000 series, 16,000 seasons, 130,000 episodes, 1,000 channels,

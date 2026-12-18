@@ -32,7 +32,7 @@ func Fixture(name string, server bool) (Pair, error) {
 		return p, e
 	}
 	now := time.Now()
-	root := &x509.Certificate{SerialNumber: s, Subject: pkix.Name{CommonName: "Neptone disposable " + name}, NotBefore: now.Add(-time.Minute), NotAfter: now.Add(24 * time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageCRLSign, SignatureAlgorithm: x509.MLDSA65}
+	root := &x509.Certificate{SerialNumber: s, Subject: pkix.Name{CommonName: "MediaVault disposable " + name}, NotBefore: now.Add(-time.Minute), NotAfter: now.Add(24 * time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageCRLSign, SignatureAlgorithm: x509.MLDSA65}
 	der, e := x509.CreateCertificate(rand.Reader, root, root, k.Public(), k)
 	if e != nil {
 		return p, e
@@ -84,7 +84,7 @@ func DisposableCollector() (*tls.Config, *tls.Config, error) {
 	if e != nil {
 		return nil, nil, e
 	}
-	c, e := Fixture("urn:neptone:collector:fixture", false)
+	c, e := Fixture("urn:mediavault:podcasts:collector:fixture", false)
 	if e != nil {
 		return nil, nil, e
 	}

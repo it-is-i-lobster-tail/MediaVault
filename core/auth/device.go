@@ -60,7 +60,7 @@ func plainText(s string) bool {
 	return utf8.ValidString(s) && !strings.ContainsFunc(s, notPlain)
 }
 
-// stripText drops invalid UTF-8 and notPlain runes, for text cuemarkd
+// stripText drops invalid UTF-8 and notPlain runes, for text MediaVault
 // takes from elsewhere (an issuer's name claim) rather than refusing it.
 func stripText(s string) string {
 	return strings.Map(func(r rune) rune {

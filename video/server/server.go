@@ -1,5 +1,5 @@
 // Package server runs the video service: its database, sign-in, scans,
-// playback and API, ready to be mounted on a listener by cuemarkd or by
+// playback and API, ready to be mounted on a listener by MediaVault or by
 // the combined MediaVault server.
 package server
 
@@ -25,14 +25,14 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/scan"
 )
 
-// Config is the video service's configuration (CUEMARKD_* variables).
+// Config is the video service's configuration (MEDIAVAULT_* variables).
 type Config = config.Server
 
 // LoadConfig reads the configuration from getenv and checks that the
 // media roots exist, reporting every problem at once.
 func LoadConfig(getenv func(string) string) (Config, error) {
 	cfg, err := config.LoadServer(getenv)
-	if rerr := config.CheckRoots("CUEMARKD_MEDIA_ROOTS", cfg.Roots); rerr != nil {
+	if rerr := config.CheckRoots("MEDIAVAULT_MEDIA_ROOTS", cfg.Roots); rerr != nil {
 		err = errors.Join(err, rerr)
 	}
 	return cfg, err
@@ -107,7 +107,7 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger) (s
 	// first admin is made, it is single use, and it expires. ClaimAdmin
 	// replaces it after too many wrong guesses and reports the new one here.
 	logSetupCode := func(code string, expiresAt time.Time) {
-		log.Warn("NO ADMIN EXISTS. Sign in, then claim admin with this one-time setup code (restart for a new one): cuemarkdctl setup claim CODE",
+		log.Warn("NO ADMIN EXISTS. Sign in, then claim admin with this one-time setup code (restart for a new one): mediavaultctl setup claim CODE",
 			"setup_code", code, "expires_at", expiresAt.UTC().Format(time.RFC3339))
 	}
 	authSvc.OnSetupCode(logSetupCode)
@@ -125,7 +125,7 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger) (s
 			}
 		}()
 	} else if !cfg.SignIn.EmailEnabled() {
-		log.Warn("neither CUEMARKD_OIDC_ISSUER nor CUEMARKD_SMTP_ADDR is set: nobody can sign in except by passkeys already registered and devices they pair")
+		log.Warn("neither MEDIAVAULT_OIDC_ISSUER nor MEDIAVAULT_SMTP_ADDR is set: nobody can sign in except by passkeys already registered and devices they pair")
 	}
 
 	key, err := signingKey(cfg)
@@ -272,14 +272,14 @@ func AuthConfig(cfg config.Server) auth.Config {
 // volume mount pre-created it wider and this process owns it.
 func OpenDB(ctx context.Context, cfg config.Server, log *slog.Logger) (*sql.DB, error) {
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
-		return nil, fmt.Errorf("CUEMARKD_DATA_DIR: create %s: %w", cfg.DataDir, err)
+		return nil, fmt.Errorf("MEDIAVAULT_DATA_DIR: create %s: %w", cfg.DataDir, err)
 	}
 	st, err := os.Stat(cfg.DataDir)
 	if err != nil {
-		return nil, fmt.Errorf("CUEMARKD_DATA_DIR: %w", err)
+		return nil, fmt.Errorf("MEDIAVAULT_DATA_DIR: %w", err)
 	}
 	if !st.IsDir() {
-		return nil, fmt.Errorf("CUEMARKD_DATA_DIR: %s is not a directory", cfg.DataDir)
+		return nil, fmt.Errorf("MEDIAVAULT_DATA_DIR: %s is not a directory", cfg.DataDir)
 	}
 	if perm := st.Mode().Perm(); perm&0o077 != 0 {
 		if ownedBySelf(st) {
@@ -307,7 +307,7 @@ func OpenDB(ctx context.Context, cfg config.Server, log *slog.Logger) (*sql.DB, 
 
 // logPostgresTLS says at start-up whether the link to Postgres is
 // encrypted and agreed a post-quantum key exchange, warning when it did
-// not (with CUEMARKD_POSTGRES_PQC=require such a connection never opens).
+// not (with MEDIAVAULT_POSTGRES_PQC=require such a connection never opens).
 func logPostgresTLS(ctx context.Context, d *sql.DB, log *slog.Logger) {
 	info, err := db.PostgresTLS(ctx, d)
 	switch {
@@ -350,7 +350,7 @@ const (
 func signingKey(cfg config.Server) ([]byte, error) {
 	root, err := os.OpenRoot(cfg.DataDir)
 	if err != nil {
-		return nil, fmt.Errorf("CUEMARKD_DATA_DIR: %w", err)
+		return nil, fmt.Errorf("MEDIAVAULT_DATA_DIR: %w", err)
 	}
 	defer root.Close()
 	key, err := playback.LoadOrCreateKey(root, []byte(cfg.URLSigningKey.Reveal()))

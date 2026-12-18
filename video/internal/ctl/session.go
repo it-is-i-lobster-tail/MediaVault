@@ -22,7 +22,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api/apigen"
 )
 
-// profile is what cuemarkdctl remembers between runs. The file holds tokens, so
+// profile is what mediavaultctl remembers between runs. The file holds tokens, so
 // it is 0600 in a 0700 directory and never printed.
 type profile struct {
 	Server           string `json:"server"`
@@ -74,7 +74,7 @@ func (c *cmdCtx) store() (*store, error) {
 		}
 		dir = d
 	}
-	return &store{path: filepath.Join(dir, "cuemarkdctl", c.g.profile+".json")}, nil
+	return &store{path: filepath.Join(dir, "mediavaultctl", c.g.profile+".json")}, nil
 }
 
 // configDir is where profiles live. An absolute XDG_CONFIG_HOME wins on every
@@ -150,7 +150,7 @@ func writeFileAtomic(path string, b []byte) error {
 	return os.Rename(f.Name(), path)
 }
 
-// lock takes an advisory lock so that two cuemarkdctl processes do not both
+// lock takes an advisory lock so that two mediavaultctl processes do not both
 // present the same refresh token (the second would revoke the session).
 func (s *store) lock(ctx context.Context) (func(), error) {
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
@@ -203,7 +203,7 @@ func (c *cmdCtx) serverURL(p *profile) (string, error) {
 		s = p.Server
 	}
 	if s == "" {
-		return "", usagef("no server: use --server URL or CUEMARKDCTL_SERVER")
+		return "", usagef("no server: use --server URL or MEDIAVAULT_CTL_SERVER")
 	}
 	s = strings.TrimRight(s, "/")
 	if err := checkServerPath(s); err != nil {
@@ -399,7 +399,7 @@ func (s *session) refresh(ctx context.Context, used string) error {
 		return nil
 	}
 	if p.RefreshToken == "" {
-		return authError{"not signed in; run `cuemarkdctl login`"}
+		return authError{"not signed in; run `mediavaultctl login`"}
 	}
 	r, err := s.plainCore.RefreshTokensWithResponse(ctx, coregen.RefreshRequest{RefreshToken: p.RefreshToken})
 	if err := check(r, err); err != nil {
@@ -408,7 +408,7 @@ func (s *session) refresh(ctx context.Context, used string) error {
 			p.AccessToken, p.RefreshToken, p.AccessExpiresAt, p.RefreshExpiresAt = "", "", 0, 0
 			_ = s.st.save(p)
 			s.setProfile(p)
-			return authError{"session expired or revoked; run `cuemarkdctl login`"}
+			return authError{"session expired or revoked; run `mediavaultctl login`"}
 		}
 		return fmt.Errorf("refresh tokens: %w", err)
 	}
@@ -596,7 +596,7 @@ func redirectError(from *url.URL, status int, loc string) error {
 	} else if loc != "" {
 		where = "an unreadable Location"
 	}
-	return fmt.Errorf("the server answered HTTP %d, a redirect to %s; cuemarkdctl does not follow redirects: "+
+	return fmt.Errorf("the server answered HTTP %d, a redirect to %s; mediavaultctl does not follow redirects: "+
 		"fix the server URL in the profile (sign in again with --server set to the address the API answers on)", status, where)
 }
 
@@ -627,7 +627,7 @@ var playPathRE = regexp.MustCompile(`(/api/v1/(?:play|dl)/[^/\s"'?#]*/)[^/\s"'?#
 
 // redactedError carries an error whose text had credentials taken out. It
 // unwraps to the original so that errors.Is still sees context errors; its
-// own text is the only one cuemarkdctl prints.
+// own text is the only one mediavaultctl prints.
 type redactedError struct {
 	msg string
 	err error

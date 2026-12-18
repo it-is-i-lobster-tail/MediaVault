@@ -43,7 +43,7 @@ func TestOIDCRedirectURIAllowlist(t *testing.T) {
 		"http://user@127.0.0.1:1234/callback", "http://user:pw@127.0.0.1:1234/callback", "http://127.1:1234/callback", "http://0x7f.0.0.1:1234/callback", "http://2130706433:1234/callback",
 		"http://127.0.0.1:1234/callback\n", "http://127.0.0.1:1234/callback\r\nX: y", " http://127.0.0.1:1234/callback", "http://127.0.0.1:1234/callback ", "http://127.0.0.1\\@evil.com/callback",
 		"http://127.0.0.1:1234\\@evil.com/callback", "http://evil.com\\.127.0.0.1/callback", "http://127.0.0.1:1234//evil.com/callback", "http://127.0.0.1:1234/../callback", "HTTP://127.0.0.1:1234/callback/x",
-		"http://127.0.0.1:01234/callback", "http://127.0.0.1:+1234/callback", "http://127.0.0.1:1234:5/callback", "cuemarkd://callback", "http://127.0.0.1:1234/callback\x00evil", strings.Repeat("a", 10000),
+		"http://127.0.0.1:01234/callback", "http://127.0.0.1:+1234/callback", "http://127.0.0.1:1234:5/callback", "mediavaultctl://callback", "http://127.0.0.1:1234/callback\x00evil", strings.Repeat("a", 10000),
 		"http://127.0.0.1:1234/callback?redirect=http://evil.com", "http://127.0.0.1%2e.evil.com/callback", "http://127.0.0.1%00.evil.com/callback", "http://127.0.0.1.:1234/callback",
 	}
 	for _, u := range bad {

@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 #
-# The media worker image: cuemarkd-media plus a minimal ffmpeg/ffprobe.
+# The media worker image: mediavault-media plus a minimal ffmpeg/ffprobe.
 #
 # ffmpeg is built from pinned, checksum-verified upstream sources with
 # --disable-everything and then exactly the components the worker uses
@@ -29,7 +29,7 @@
 # saying where the corresponding source is: every release publishes the
 # exact source tarballs this file verifies, with this file, as release
 # assets (.github/workflows/release.yml). The `sources` target exports them:
-#   docker build -f video/deploy/docker/cuemarkd-media.Dockerfile --target sources \
+#   docker build -f video/deploy/docker/mediavault-media.Dockerfile --target sources \
 #     --output type=local,dest=dist/sources .
 #
 # Reproducibility: the sources are pinned and verified; the build stage's
@@ -38,7 +38,7 @@
 # its inputs, not bit-reproducible.
 #
 # Build from the MediaVault repository root:
-#   docker build -f video/deploy/docker/cuemarkd-media.Dockerfile -t cuemarkd-media:dev .
+#   docker build -f video/deploy/docker/mediavault-media.Dockerfile -t mediavault-media:dev .
 
 # Pinned sources. A change here is a new checksum: compute it from the
 # official tarball and, where upstream publishes one, check it against the
@@ -214,7 +214,7 @@ RUN set -eu; cd ffmpeg; \
       h264_vaapi hevc_vaapi av1_vaapi vp9_vaapi vp8_vaapi mpeg2_vaapi"; \
     ./configure --prefix=/opt/ffmpeg --pkg-config-flags=--static \
       --extra-cflags=-I/opt/deps/include --extra-ldflags="-L/opt/deps/lib -static-libgcc" \
-      --extra-version=cuemarkd \
+      --extra-version=mediavault \
       --enable-gpl --enable-static --disable-shared \
       --disable-autodetect --disable-everything --disable-network \
       --disable-doc --disable-debug --disable-ffplay --disable-avdevice \
@@ -290,7 +290,7 @@ RUN set -eu; out=/opt/vaapi; \
     sort -u -o "$L/PACKAGES" "$L/PACKAGES"; cat "$L/PACKAGES"; \
     find "$out" -type f | sort; du -sh "$out"
 
-# ---- cuemarkd-media, cross-compiled on the build platform ----
+# ---- mediavault-media, cross-compiled on the build platform ----
 FROM --platform=$BUILDPLATFORM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS worker
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -310,7 +310,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS notice
 ARG FFMPEG_VERSION X264_COMMIT X265_VERSION DAV1D_VERSION NVCODEC_VERSION
 ARG VERSION=dev
-ARG SOURCE_REPO=https://github.com/it-is-i-lobster-tail/CewMarkD
+ARG SOURCE_REPO=https://github.com/it-is-i-lobster-tail/MediaVault
 RUN set -eu; \
     case "$VERSION" in v[0-9]*) where="$SOURCE_REPO/releases/tag/$VERSION";; \
       *) where="$SOURCE_REPO/releases (the release whose tag is this image's version; this build says $VERSION)";; esac; \
@@ -324,7 +324,7 @@ RUN set -eu; \
       "Corresponding source: the exact upstream source tarballs they were built" \
       "from (FFmpeg, x264, x265, libdav1d, nv-codec-headers; checksums in" \
       "SOURCES.SHA256SUMS beside this file) and the Dockerfile that builds them" \
-      "(cuemarkd-media.Dockerfile: the complete build script, configure options" \
+      "(mediavault-media.Dockerfile: the complete build script, configure options" \
       "included) are published as assets of the release of this image:" \
       "  $where" \
       "zlib is Debian's zlib1g-dev and libstdc++ the libstdc++ of Debian's g++" \
@@ -334,7 +334,7 @@ RUN set -eu; \
       "(source: Debian's archive, snapshot.debian.org), with its copyright file." \
       "" \
       "Written offer: for at least three years after this image was last" \
-      "distributed, anyone may obtain that same source from the cueMarkD project" \
+      "distributed, anyone may obtain that same source from the MediaVault project" \
       "(open an issue at $SOURCE_REPO/issues) for no more than the cost of" \
       "providing it." \
       > /NOTICE
@@ -371,7 +371,7 @@ RUN cd media/mediaworker \
  && PATH=/opt/route:$PATH /home/tester/mediaworker.test $GOTEST_FLAGS -test.v > /tmp/product.log 2>&1; rc=$?; \
     grep -E '^(--- FAIL|FAIL|ok|PASS)' /tmp/product.log | tail -40; \
     echo "skipped:"; grep -E '^ *--- SKIP' /tmp/product.log | sed -E 's/^ *--- SKIP: //; s/ \(.*//' | sort -u | tr '\n' ' '; echo; \
-    echo "skip reasons:"; grep -ohE '[a-z0-9_]+_test\.go:[0-9]+: .*' /tmp/product.log | grep -E 'lacks|cannot|needs|CUEMARKD_TEST|not installed' | sort | uniq -c; \
+    echo "skip reasons:"; grep -ohE '[a-z0-9_]+_test\.go:[0-9]+: .*' /tmp/product.log | grep -E 'lacks|cannot|needs|MEDIAVAULT_TEST|not installed' | sort | uniq -c; \
     if [ $rc -ne 0 ]; then grep -E -B2 -A25 '^ *--- FAIL' /tmp/product.log | grep -vE ' INFO | WARN '; exit $rc; fi
 RUN cd media/mediaworker \
  && echo "== trimmed run: this ffmpeg for everything (informative)" \
@@ -381,7 +381,7 @@ RUN cd media/mediaworker \
     echo "why (fixture runs the trimmed build cannot do):"; \
     grep -oE "Unknown (input format|encoder)[^.]*|Unknown filter '[^']*'|No such filter: '[^']*'|Encoder not found|lacks the [a-z0-9_]+ [a-z]+" /tmp/trimmed.log | sort | uniq -c | sort -rn; \
     echo "skipped:"; grep -E '^ *--- SKIP' /tmp/trimmed.log | sed -E 's/^ *--- SKIP: //; s/ \(.*//' | sort -u | tr '\n' ' '; echo; \
-    echo "skip reasons:"; grep -ohE '[a-z0-9_]+_test\.go:[0-9]+: .*' /tmp/trimmed.log | grep -E 'lacks|cannot|needs|CUEMARKD_TEST|not installed' | sort | uniq -c
+    echo "skip reasons:"; grep -ohE '[a-z0-9_]+_test\.go:[0-9]+: .*' /tmp/trimmed.log | grep -E 'lacks|cannot|needs|MEDIAVAULT_TEST|not installed' | sort | uniq -c
 
 # ---- final: distroless cc (glibc, libgcc), nonroot 65532 ----
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
@@ -389,12 +389,12 @@ COPY --from=ffmpeg /opt/ffmpeg/bin/ffmpeg /opt/ffmpeg/bin/ffprobe /usr/local/bin
 COPY --from=ffmpeg /opt/licenses /usr/share/licenses/
 COPY --from=vaapi /opt/vaapi/ /
 COPY --from=notice /NOTICE /usr/share/licenses/NOTICE
-COPY --from=worker /src/video/bin/cuemarkd-media /cuemarkd-media
+COPY --from=worker /src/video/bin/mediavault-media /mediavault-media
 ARG VERSION=dev
 LABEL org.opencontainers.image.version="$VERSION" \
-      org.opencontainers.image.source="https://github.com/it-is-i-lobster-tail/CewMarkD"
-ENV CUEMARKD_FFMPEG=/usr/local/bin/ffmpeg \
-    CUEMARKD_FFPROBE=/usr/local/bin/ffprobe
+      org.opencontainers.image.source="https://github.com/it-is-i-lobster-tail/MediaVault"
+ENV MEDIAVAULT_MEDIA_FFMPEG=/usr/local/bin/ffmpeg \
+    MEDIAVAULT_MEDIA_FFPROBE=/usr/local/bin/ffprobe
 USER 65532:65532
 EXPOSE 8081
-ENTRYPOINT ["/cuemarkd-media"]
+ENTRYPOINT ["/mediavault-media"]

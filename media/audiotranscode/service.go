@@ -709,7 +709,7 @@ func (s *Service) worker() {
 }
 
 // JobFailureCodes is the closed set of transcode job failure codes
-// (TranscodeJob.failure_code in shared/audiocore/api/neptone.yaml).
+// (TranscodeJob.failure_code in shared/audiocore/api/audio.yaml).
 var JobFailureCodes = []string{"encode_failed", "output_verification_failed", "timeout", "cancelled", "cache_full", "disk_full", "media_revision_changed"}
 
 func errCode(e error) string {

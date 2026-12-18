@@ -1,4 +1,4 @@
-// Package db opens cuemarkd's database, SQLite (the default) or Postgres,
+// Package db opens MediaVault's database, SQLite (the default) or Postgres,
 // and applies the embedded, numbered migrations: migrations/ for SQLite,
 // migrations_postgres/ for Postgres, the same steps under the same names.
 // It holds no queries: each domain package owns its own sqlc-generated
@@ -205,7 +205,7 @@ func HeadVersion() int {
 }
 
 // SchemaVersion returns the newest migration recorded in the database (0
-// for one without the schema_migrations table: not a cuemarkd database,
+// for one without the schema_migrations table: not a MediaVault database,
 // or an empty file).
 func SchemaVersion(ctx context.Context, d *sql.DB) (int, error) {
 	return schemaVersion(ctx, d, DialectOf(d))
@@ -261,7 +261,7 @@ func ensurePrivate(path string) error {
 
 // OpenMemory opens a private in-memory database with the schema applied.
 // For tests. Each call returns an independent database: with
-// CUEMARKD_TEST_POSTGRES_URL set, a new schema of that Postgres database
+// MEDIAVAULT_TEST_POSTGRES_URL set, a new schema of that Postgres database
 // (see OpenTestPostgres), so the tests that use it run on Postgres.
 func OpenMemory(ctx context.Context) (*sql.DB, error) {
 	if TestPostgresURL() != "" {
@@ -492,7 +492,7 @@ func runGated(ctx context.Context, d *sql.DB, g *gate, fn func(tx *sql.Tx) error
 
 // writerLockClass is the first half of the Postgres advisory lock every
 // write transaction takes (an arbitrary constant, "cueM" in ASCII); the
-// second is a hash of the schema, so cuemarkd databases in different
+// second is a hash of the schema, so MediaVault databases in different
 // schemas of one Postgres database (the tests' do this) do not share it.
 const writerLockClass int32 = 0x6375654d
 

@@ -11,7 +11,7 @@ import (
 
 // TestPostgresTLSEnv names a Postgres 18 server with TLS on, reached with
 // sslmode=require, as a superuser: TestPostgresPQC changes its ssl_groups.
-const TestPostgresTLSEnv = "CUEMARKD_TEST_POSTGRES_TLS_URL"
+const TestPostgresTLSEnv = "MEDIAVAULT_TEST_POSTGRES_TLS_URL"
 
 // TestPostgresPQC: against a server whose ssl_groups lists the hybrid
 // X25519MLKEM768, every connection agrees it, with or without RequirePQC;

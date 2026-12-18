@@ -13,7 +13,7 @@ function message(e: unknown): string {
   if (e instanceof ApiError) {
     if (e.code === 'invalid_email_code') return 'That code was not accepted. Check it, or ask for a new one.';
     if (e.code === 'passkey_failed') return 'That passkey was not accepted.';
-    if (e.code === 'redirect_not_allowed') return 'This address is not on the server’s sign-in allowlist (CUEMARKD_OIDC_REDIRECTS).';
+    if (e.code === 'redirect_not_allowed') return 'This address is not on the server’s sign-in allowlist (MEDIAVAULT_OIDC_REDIRECTS).';
     if (e.status === 429) return 'Too many attempts. Wait a moment and try again.';
     return describe(e.code);
   }

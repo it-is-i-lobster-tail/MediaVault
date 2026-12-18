@@ -63,7 +63,7 @@ func newFx(t *testing.T, tune func(*audiocore.TranscodeConfig), run audiotransco
 	if e := os.Mkdir(f.musicRoot, 0700); e != nil {
 		t.Fatal(e)
 	}
-	if e := os.WriteFile(filepath.Join(f.musicRoot, ".neptone-library"), []byte("demo"), 0600); e != nil {
+	if e := os.WriteFile(filepath.Join(f.musicRoot, ".mediavault-library"), []byte("demo"), 0600); e != nil {
 		t.Fatal(e)
 	}
 	f.x.Config.LibraryRoots = map[string]map[string]string{"demo": {audiocore.KindMusic: f.musicRoot}}

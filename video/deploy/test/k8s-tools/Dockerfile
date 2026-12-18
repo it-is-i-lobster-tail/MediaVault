@@ -1,4 +1,4 @@
-# cuemarkd-k8s-tools: helm, kubectl, kind, kubeconform and yq for the chart's
+# mediavault-k8s-tools: helm, kubectl, kind, kubeconform and yq for the chart's
 # render tests (deploy/test/render) and the kind cluster test
 # (deploy/test/kind.sh, with Calico), locally and in CI, so none of them is installed on
 # the host and every run uses the same versions. Every binary comes from its
@@ -7,7 +7,7 @@
 # GitHub release asset digests). The kubeconform schemas are baked in, so a
 # render check runs with --network none.
 #
-#   docker build -t cuemarkd-k8s-tools deploy/test/k8s-tools
+#   docker build -t mediavault-k8s-tools deploy/test/k8s-tools
 FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 
 ARG TARGETARCH

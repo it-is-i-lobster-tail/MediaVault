@@ -25,7 +25,7 @@ import (
 )
 
 // issuerCmd serves the e2e fake issuer over TLS at -url, the issuer
-// identifier cuemarkd is configured with (cuemarkd wants https off
+// identifier MediaVault is configured with (MediaVault wants https off
 // loopback). The issuer itself listens on loopback; a reverse proxy
 // terminates TLS in front of it. It signs in its default identity
 // (subject user-1) on every authorize, so every run is the same user.
@@ -79,7 +79,7 @@ func gencertCmd(args []string) error {
 		return err
 	}
 	caTmpl := &x509.Certificate{
-		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "cuemarkd kind test CA"},
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "MediaVault kind test CA"},
 		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(48 * time.Hour),
 		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign,
 	}

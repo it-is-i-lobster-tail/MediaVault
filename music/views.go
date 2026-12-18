@@ -9,7 +9,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 )
 
-// Response shapes follow shared/audiocore/api/neptone.yaml (Artist, Album, MusicTrack, Genre).
+// Response shapes follow shared/audiocore/api/audio.yaml (Artist, Album, MusicTrack, Genre).
 
 type Ref struct {
 	ID   string `json:"id"`

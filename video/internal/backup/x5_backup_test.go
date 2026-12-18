@@ -127,7 +127,7 @@ func TestX5BackupIntoDataDirKeepsServerFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, n := range []string{"cuemarkd.db"} {
+	for _, n := range []string{"mediavault.db"} {
 		if _, err := os.Stat(filepath.Join(data, n)); err != nil {
 			t.Fatalf("server file %s: %v", n, err)
 		}
@@ -278,9 +278,9 @@ func TestX5PruneRules(t *testing.T) {
 	// Look-alikes that must survive.
 	alikes := []string{
 		prefix + x5Stamp(0) + ".db.bak", prefix + x5Stamp(0) + ".db-wal", "x" + prefix + x5Stamp(0) + dbSuffix,
-		"Cuemarkd-" + x5Stamp(0) + dbSuffix, "cuemarkd-2030050T070809Z.db",
-		"cuemarkd-" + x5Stamp(0) + ".db\n", "cuemarkd-" + x5Stamp(0) + ".url-signing.key.old", "cuemarkd.db", "url-signing.key",
-		"notes.txt", prefix + x5Stamp(0) + ".db.tmp", "cuemarkd-" + x5Stamp(0) + dbSuffix + "x",
+		"Mediavault-" + x5Stamp(0) + dbSuffix, "mediavault-2030050T070809Z.db",
+		"mediavault-" + x5Stamp(0) + ".db\n", "mediavault-" + x5Stamp(0) + ".url-signing.key.old", "mediavault.db", "url-signing.key",
+		"notes.txt", prefix + x5Stamp(0) + ".db.tmp", "mediavault-" + x5Stamp(0) + dbSuffix + "x",
 	}
 	for _, n := range alikes {
 		x5Touch(t, out, n)
@@ -288,7 +288,7 @@ func TestX5PruneRules(t *testing.T) {
 	dirLike := prefix + x5Stamp(-5) + dbSuffix
 	os.Mkdir(filepath.Join(out, dirLike), 0o700)
 	x5Touch(t, filepath.Join(out, dirLike), "inner")
-	os.Symlink(filepath.Join(data, "cuemarkd.db"), filepath.Join(out, prefix+x5Stamp(-4)+dbSuffix))
+	os.Symlink(filepath.Join(data, "mediavault.db"), filepath.Join(out, prefix+x5Stamp(-4)+dbSuffix))
 
 	o := opts(data, out, x5T0.Add(20*time.Second))
 	o.Keep = 3 // this one, 5 and 4
@@ -322,7 +322,7 @@ func TestX5PruneRules(t *testing.T) {
 		}
 	}
 	// The data directory's database is untouched through the symlink.
-	if _, err := os.Stat(filepath.Join(data, "cuemarkd.db")); err != nil {
+	if _, err := os.Stat(filepath.Join(data, "mediavault.db")); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -396,7 +396,7 @@ func TestX5SourceStates(t *testing.T) {
 	ctx := context.Background()
 	t.Run("corrupt header", func(t *testing.T) {
 		data, out := t.TempDir(), t.TempDir()
-		os.WriteFile(filepath.Join(data, "cuemarkd.db"), []byte(strings.Repeat("this is not sqlite ", 500)), 0o600)
+		os.WriteFile(filepath.Join(data, "mediavault.db"), []byte(strings.Repeat("this is not sqlite ", 500)), 0o600)
 		if _, err := Run(ctx, opts(data, out, x5T0)); err == nil {
 			t.Fatal("accepted")
 		}
@@ -411,7 +411,7 @@ func TestX5SourceStates(t *testing.T) {
 		}
 		d.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
 		d.Close()
-		p := filepath.Join(data, "cuemarkd.db")
+		p := filepath.Join(data, "mediavault.db")
 		b, _ := os.ReadFile(p)
 		for i := len(b) / 3; i < len(b)/3+8192 && i < len(b); i++ {
 			b[i] ^= 0xff
@@ -430,14 +430,14 @@ func TestX5SourceStates(t *testing.T) {
 	})
 	t.Run("empty file", func(t *testing.T) {
 		data, out := t.TempDir(), t.TempDir()
-		os.WriteFile(filepath.Join(data, "cuemarkd.db"), nil, 0o600)
+		os.WriteFile(filepath.Join(data, "mediavault.db"), nil, 0o600)
 		if _, err := Run(ctx, opts(data, out, x5T0)); err == nil {
 			t.Fatal("an empty database was reported as backed up")
 		}
 		if n := x5Names(t, out); len(n) != 0 {
 			t.Fatalf("left %v", n)
 		}
-		if st, _ := os.Stat(filepath.Join(data, "cuemarkd.db")); st.Size() != 0 {
+		if st, _ := os.Stat(filepath.Join(data, "mediavault.db")); st.Size() != 0 {
 			t.Error("source changed")
 		}
 	})
@@ -446,10 +446,10 @@ func TestX5SourceStates(t *testing.T) {
 		if _, err := Run(ctx, opts(data, out, x5T0)); err == nil {
 			t.Fatal("missing accepted")
 		}
-		if _, err := os.Stat(filepath.Join(data, "cuemarkd.db")); err == nil {
+		if _, err := os.Stat(filepath.Join(data, "mediavault.db")); err == nil {
 			t.Fatal("the backup created the database")
 		}
-		os.Mkdir(filepath.Join(data, "cuemarkd.db"), 0o700)
+		os.Mkdir(filepath.Join(data, "mediavault.db"), 0o700)
 		if _, err := Run(ctx, opts(data, out, x5T0)); err == nil {
 			t.Fatal("directory accepted")
 		}
@@ -458,14 +458,14 @@ func TestX5SourceStates(t *testing.T) {
 		data, out, other := t.TempDir(), t.TempDir(), t.TempDir()
 		d, _ := db.Open(ctx, filepath.Join(other, "real.db"))
 		d.Close()
-		os.Symlink(filepath.Join(other, "real.db"), filepath.Join(data, "cuemarkd.db"))
+		os.Symlink(filepath.Join(other, "real.db"), filepath.Join(data, "mediavault.db"))
 		if _, err := Run(ctx, opts(data, out, x5T0)); err == nil {
 			t.Log("a database symlinked out of the data directory was backed up")
 		}
 	})
 	t.Run("older schema", func(t *testing.T) {
 		data, out := t.TempDir(), t.TempDir()
-		p := filepath.Join(data, "cuemarkd.db")
+		p := filepath.Join(data, "mediavault.db")
 		d, err := db.OpenAt(ctx, p, 1)
 		if err != nil {
 			t.Fatal(err)
@@ -486,7 +486,7 @@ func TestX5SourceStates(t *testing.T) {
 	})
 	t.Run("newer schema", func(t *testing.T) {
 		data, out := t.TempDir(), t.TempDir()
-		p := filepath.Join(data, "cuemarkd.db")
+		p := filepath.Join(data, "mediavault.db")
 		d, _ := db.Open(ctx, p)
 		d.Exec(`INSERT INTO schema_migrations VALUES (?, 'future.sql', 1)`, db.HeadVersion()+1)
 		d.Close()
@@ -525,7 +525,7 @@ func TestX5WALUncheckpointed(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	st, err := os.Stat(filepath.Join(data, "cuemarkd.db-wal"))
+	st, err := os.Stat(filepath.Join(data, "mediavault.db-wal"))
 	if err != nil || st.Size() == 0 {
 		t.Skip("no WAL content to test with")
 	}
@@ -683,10 +683,10 @@ func TestX5KeyEdgeCases(t *testing.T) {
 	t.Run("escaping names", func(t *testing.T) {
 		data, _ := newDataDir(t)
 		for _, o := range []Options{
-			{Database: "../cuemarkd.db", KeyFile: keyName},
+			{Database: "../mediavault.db", KeyFile: keyName},
 			{Database: "/abs.db"},
-			{Database: "cuemarkd.db", KeyFile: "../k"},
-			{Database: "cuemarkd.db", KeyFile: "/etc/passwd"},
+			{Database: "mediavault.db", KeyFile: "../k"},
+			{Database: "mediavault.db", KeyFile: "/etc/passwd"},
 			{Database: ""},
 		} {
 			o.DataDir, o.OutDir = data, t.TempDir()
@@ -697,14 +697,14 @@ func TestX5KeyEdgeCases(t *testing.T) {
 	})
 }
 
-// Restore as documented: copy the file in as cuemarkd.db, no -wal/-shm,
+// Restore as documented: copy the file in as mediavault.db, no -wal/-shm,
 // the key as url-signing.key; the server database opens and works.
 func TestX5RestoreYieldsWorkingDatabase(t *testing.T) {
 	ctx := context.Background()
 	for _, version := range []int{0, 1} { // 0 = head
 		t.Run(fmt.Sprint("version ", version), func(t *testing.T) {
 			data := t.TempDir()
-			p := filepath.Join(data, "cuemarkd.db")
+			p := filepath.Join(data, "mediavault.db")
 			var d *sql.DB
 			var err error
 			if version == 0 {
@@ -732,12 +732,12 @@ func TestX5RestoreYieldsWorkingDatabase(t *testing.T) {
 
 			fresh := t.TempDir()
 			b, _ := os.ReadFile(res.Path)
-			if err := os.WriteFile(filepath.Join(fresh, "cuemarkd.db"), b, 0o600); err != nil {
+			if err := os.WriteFile(filepath.Join(fresh, "mediavault.db"), b, 0o600); err != nil {
 				t.Fatal(err)
 			}
 			kb, _ := os.ReadFile(res.KeyPath)
 			os.WriteFile(filepath.Join(fresh, keyName), kb, 0o600)
-			r, err := db.Open(ctx, filepath.Join(fresh, "cuemarkd.db"))
+			r, err := db.Open(ctx, filepath.Join(fresh, "mediavault.db"))
 			if err != nil {
 				t.Fatalf("restored database does not open: %v", err)
 			}

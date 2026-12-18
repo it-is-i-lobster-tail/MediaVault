@@ -54,7 +54,7 @@ func TestOpenRefusesNewerSchema(t *testing.T) {
 // number with another name (another build's schema) is refused.
 func TestOpenRefusesForeignSchema(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "cuemarkd.db")
+	path := filepath.Join(t.TempDir(), "mediavault.db")
 	d, err := Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
@@ -100,7 +100,7 @@ func TestOpenExistingLeavesDatabaseAlone(t *testing.T) {
 // a newer binary would leave it (closed, WAL checkpointed).
 func newerDatabase(t *testing.T) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "cuemarkd.db")
+	path := filepath.Join(t.TempDir(), "mediavault.db")
 	d, err := Open(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)

@@ -115,7 +115,7 @@ func baseEnv(home string) []string {
 var (
 	pgMu      sync.Mutex
 	pgDSNs    = map[string]string{} // home -> dsn
-	pgFiles   = map[string]string{} // home -> CUEMARKD_POSTGRES_URL_FILE
+	pgFiles   = map[string]string{} // home -> MEDIAVAULT_POSTGRES_URL_FILE
 	pgDrops   []func()
 	pgFileDir string
 )
@@ -138,7 +138,7 @@ func dbEnv(home string) []string {
 		}
 		pgDrops = append(pgDrops, drop)
 		if pgFileDir == "" {
-			if pgFileDir, err = os.MkdirTemp("", "cuemarkd-e2e-pg-"); err != nil {
+			if pgFileDir, err = os.MkdirTemp("", "mediavault-e2e-pg-"); err != nil {
 				panic(err)
 			}
 		}
@@ -148,7 +148,7 @@ func dbEnv(home string) []string {
 		}
 		pgFiles[home], pgDSNs[home] = f, dsn
 	}
-	return []string{"CUEMARKD_DATABASE=postgres", "CUEMARKD_POSTGRES_URL_FILE=" + f}
+	return []string{"MEDIAVAULT_DATABASE=postgres", "MEDIAVAULT_POSTGRES_URL_FILE=" + f}
 }
 
 // dropSchemas drops the Postgres schemas dbEnv made.
@@ -173,7 +173,7 @@ func openDB(ctx context.Context, home, dataDir string) (*sql.DB, error) {
 		pgMu.Unlock()
 		return db.OpenPostgresExisting(ctx, dsn)
 	}
-	return db.OpenExisting(ctx, filepath.Join(dataDir, "cuemarkd.db"))
+	return db.OpenExisting(ctx, filepath.Join(dataDir, "mediavault.db"))
 }
 
 func freePort() int {
@@ -199,7 +199,7 @@ type stack struct {
 
 	dir        string // temp root
 	dataDir    string
-	cfgDir     string // XDG_CONFIG_HOME of every cuemarkdctl
+	cfgDir     string // XDG_CONFIG_HOME of every mediavaultctl
 	secretFile string
 	bulkDir    string
 	serverPort int
@@ -213,7 +213,7 @@ type stack struct {
 	pub string
 
 	// mail is the fake SMTP relay; smtpPassFile and smtpCAFile configure
-	// cuemarkd for it.
+	// MediaVault for it.
 	mail                     *mailtest.Server
 	smtpPassFile, smtpCAFile string
 	// extraEnv is added to the server's environment (the watcher step).
@@ -225,7 +225,7 @@ type stack struct {
 
 	mu       sync.Mutex
 	secrets  map[string]string // value -> label
-	ctlTrace []string          // every cuemarkdctl stdout+stderr
+	ctlTrace []string          // every mediavaultctl stdout+stderr
 	profiles map[string]bool
 	servers  map[string]string // profile -> server URL, when not base
 
@@ -262,7 +262,7 @@ func newStack(t *testing.T) *stack {
 
 	smtpPass := "smtp-password-" + randHex(12)
 	st.addSecret("smtp password", smtpPass)
-	m, err := mailtest.New(mailtest.Options{Username: "cuemarkd", Password: smtpPass})
+	m, err := mailtest.New(mailtest.Options{Username: "mediavault", Password: smtpPass})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -323,20 +323,20 @@ func (st *stack) stopAll() {
 
 func (st *stack) serverEnv() []string {
 	env := append(baseEnv(st.dir),
-		"CUEMARKD_DATA_DIR="+st.dataDir,
-		fmt.Sprintf("CUEMARKD_LISTEN=127.0.0.1:%d", st.serverPort),
-		"CUEMARKD_PUBLIC_URL="+st.pub,
-		"CUEMARKD_MEDIA_ROOTS=fx="+fxDir+",bulk="+st.bulkDir,
-		fmt.Sprintf("CUEMARKD_WORKER_URL=http://127.0.0.1:%d", st.workerPort),
-		"CUEMARKD_OIDC_ISSUER="+st.issuer.URL,
-		"CUEMARKD_OIDC_CLIENT_ID="+st.issuer.ClientID,
-		"CUEMARKD_OIDC_CLIENT_SECRET_FILE="+st.secretFile,
-		"CUEMARKD_APPLE_APP_IDS="+aasaApp,
+		"MEDIAVAULT_DATA_DIR="+st.dataDir,
+		fmt.Sprintf("MEDIAVAULT_LISTEN=127.0.0.1:%d", st.serverPort),
+		"MEDIAVAULT_PUBLIC_URL="+st.pub,
+		"MEDIAVAULT_MEDIA_ROOTS=fx="+fxDir+",bulk="+st.bulkDir,
+		fmt.Sprintf("MEDIAVAULT_MEDIA_URL=http://127.0.0.1:%d", st.workerPort),
+		"MEDIAVAULT_OIDC_ISSUER="+st.issuer.URL,
+		"MEDIAVAULT_OIDC_CLIENT_ID="+st.issuer.ClientID,
+		"MEDIAVAULT_OIDC_CLIENT_SECRET_FILE="+st.secretFile,
+		"MEDIAVAULT_APPLE_APP_IDS="+aasaApp,
 		// The story's scans are started by hand and their results checked;
 		// no other scan may start in between. The watcher step turns the
 		// watcher on.
-		"CUEMARKD_WATCH=off",
-		"CUEMARKD_SCAN_INTERVAL=0",
+		"MEDIAVAULT_VIDEO_WATCH=off",
+		"MEDIAVAULT_VIDEO_SCAN_INTERVAL=0",
 	)
 	env = append(env, st.smtpEnv()...)
 	return append(env, st.extraEnv...)
@@ -344,38 +344,38 @@ func (st *stack) serverEnv() []string {
 
 // aasaApp is the app the main server lists in its
 // apple-app-site-association file.
-const aasaApp = "ABCDE12345.app.cuemarkd.test"
+const aasaApp = "ABCDE12345.app.mediavault.test"
 
 // smtpEnv points a server at the fake relay.
 func (st *stack) smtpEnv() []string {
 	return []string{
-		"CUEMARKD_SMTP_ADDR=" + st.mail.Addr,
-		"CUEMARKD_SMTP_FROM=cueMarkD <cuemarkd@example.com>",
-		"CUEMARKD_SMTP_USERNAME=cuemarkd",
-		"CUEMARKD_SMTP_PASSWORD_FILE=" + st.smtpPassFile,
-		"CUEMARKD_SMTP_CA_FILE=" + st.smtpCAFile,
+		"MEDIAVAULT_SMTP_ADDR=" + st.mail.Addr,
+		"MEDIAVAULT_SMTP_FROM=MediaVault <mediavault@example.com>",
+		"MEDIAVAULT_SMTP_USERNAME=mediavault",
+		"MEDIAVAULT_SMTP_PASSWORD_FILE=" + st.smtpPassFile,
+		"MEDIAVAULT_SMTP_CA_FILE=" + st.smtpCAFile,
 	}
 }
 
 func (st *stack) workerEnv() []string {
 	// The suite proves the software path wherever it runs; a GPU only when
-	// CUEMARKD_TEST_GPU names one, and then that one or no start.
+	// MEDIAVAULT_TEST_GPU names one, and then that one or no start.
 	hw, _ := testGPU()
 	if hw == "" {
 		hw = "none"
 	}
 	return append(append(baseEnv(st.dir),
-		fmt.Sprintf("CUEMARKD_MEDIA_LISTEN=127.0.0.1:%d", st.workerPort),
-		"CUEMARKD_MEDIA_ROOTS=fx="+fxDir+",bulk="+st.bulkDir,
-		"CUEMARKD_MEDIA_SCRATCH="+filepath.Join(st.dir, "scratch"),
-		"CUEMARKD_MEDIA_HWACCEL="+hw,
+		fmt.Sprintf("MEDIAVAULT_MEDIA_LISTEN=127.0.0.1:%d", st.workerPort),
+		"MEDIAVAULT_MEDIA_ROOTS=fx="+fxDir+",bulk="+st.bulkDir,
+		"MEDIAVAULT_MEDIA_SCRATCH="+filepath.Join(st.dir, "scratch"),
+		"MEDIAVAULT_MEDIA_HWACCEL="+hw,
 	), st.workerExtra...)
 }
 
 func (st *stack) startWorker() {
 	st.t.Helper()
 	_ = os.MkdirAll(filepath.Join(st.dir, "scratch"), 0o755)
-	p, err := startProc("worker", filepath.Join(binDir, "cuemarkd-media"), st.workerEnv())
+	p, err := startProc("worker", filepath.Join(binDir, "mediavault-media"), st.workerEnv())
 	if err != nil {
 		st.t.Fatal(err)
 	}
@@ -401,7 +401,7 @@ func (st *stack) stopWorker(kill bool) {
 
 func (st *stack) startServer() {
 	st.t.Helper()
-	p, err := startProc("server", filepath.Join(binDir, "cuemarkd"), st.serverEnv(), "serve")
+	p, err := startProc("server", filepath.Join(binDir, "mediavault-video"), st.serverEnv(), "serve")
 	if err != nil {
 		st.t.Fatal(err)
 	}
@@ -464,7 +464,7 @@ func (st *stack) allWorkerLogs() string {
 	return s
 }
 
-// ---- cuemarkdctl as a child process ----
+// ---- mediavaultctl as a child process ----
 
 type ctlRes struct {
 	code     int
@@ -479,7 +479,7 @@ func (st *stack) ctlEnv() []string {
 	return st.ctlEnvFor("")
 }
 
-// ctlEnvFor is the environment of a cuemarkdctl run for profile: the
+// ctlEnvFor is the environment of a mediavaultctl run for profile: the
 // server is base unless the profile was given another (servers).
 func (st *stack) ctlEnvFor(profile string) []string {
 	server := st.base
@@ -488,10 +488,10 @@ func (st *stack) ctlEnvFor(profile string) []string {
 		server = s
 	}
 	st.mu.Unlock()
-	return []string{"PATH=" + os.Getenv("PATH"), "HOME=" + st.dir, "XDG_CONFIG_HOME=" + st.cfgDir, "CUEMARKDCTL_SERVER=" + server}
+	return []string{"PATH=" + os.Getenv("PATH"), "HOME=" + st.dir, "XDG_CONFIG_HOME=" + st.cfgDir, "MEDIAVAULT_CTL_SERVER=" + server}
 }
 
-// ctl runs `cuemarkdctl --profile P args...`.
+// ctl runs `mediavaultctl --profile P args...`.
 func (st *stack) ctl(profile string, args ...string) ctlRes {
 	st.t.Helper()
 	return st.ctlTimeout(60*time.Second, profile, args...)
@@ -501,7 +501,7 @@ func (st *stack) ctlTimeout(d time.Duration, profile string, args ...string) ctl
 	st.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), d)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, filepath.Join(binDir, "cuemarkdctl"), append([]string{"--profile", profile}, args...)...)
+	cmd := exec.CommandContext(ctx, filepath.Join(binDir, "mediavaultctl"), append([]string{"--profile", profile}, args...)...)
 	cmd.Env = st.ctlEnvFor(profile)
 	var o, e bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &o, &e
@@ -512,7 +512,7 @@ func (st *stack) ctlTimeout(d time.Duration, profile string, args ...string) ctl
 	case errors.As(err, &ee):
 		code = ee.ExitCode()
 	case err != nil:
-		st.t.Fatalf("run cuemarkdctl %v: %v", args, err)
+		st.t.Fatalf("run mediavaultctl %v: %v", args, err)
 	}
 	r := ctlRes{code, o.String(), e.String()}
 	st.mu.Lock()
@@ -528,7 +528,7 @@ func (st *stack) mustCtl(profile string, args ...string) ctlRes {
 	st.t.Helper()
 	r := st.ctl(profile, args...)
 	if r.code != 0 {
-		st.t.Fatalf("cuemarkdctl %s: %s", strings.Join(args, " "), r)
+		st.t.Fatalf("mediavaultctl %s: %s", strings.Join(args, " "), r)
 	}
 	return r
 }
@@ -538,14 +538,14 @@ func (st *stack) ctlJSON(profile string, v any, args ...string) {
 	st.t.Helper()
 	r := st.mustCtl(profile, append([]string{"--json"}, args...)...)
 	if err := json.Unmarshal([]byte(r.out), v); err != nil {
-		st.t.Fatalf("cuemarkdctl %v: decode %v\n%s", args, err, tail(r.out, 400))
+		st.t.Fatalf("mediavaultctl %v: decode %v\n%s", args, err, tail(r.out, 400))
 	}
 }
 
 type profileFile struct {
 	Server      string `json:"server"`
 	AccessToken string `json:"access_token"`
-	// AccessExpiresAt is unix ms, as cuemarkdctl stores it.
+	// AccessExpiresAt is unix ms, as mediavaultctl stores it.
 	AccessExpiresAt int64  `json:"access_expires_at"`
 	RefreshToken    string `json:"refresh_token"`
 	UserID          string `json:"user_id"`
@@ -553,7 +553,7 @@ type profileFile struct {
 }
 
 func (st *stack) profilePath(profile string) string {
-	return filepath.Join(st.cfgDir, "cuemarkdctl", profile+".json")
+	return filepath.Join(st.cfgDir, "mediavaultctl", profile+".json")
 }
 
 func (st *stack) readProfile(profile string) (profileFile, error) {
@@ -576,11 +576,11 @@ func (st *stack) harvest(profile string) {
 
 var urlRE = regexp.MustCompile(`https?://\S+`)
 
-// login signs in through the real cuemarkdctl and the fake issuer: the test
+// login signs in through the real mediavaultctl and the fake issuer: the test
 // plays the browser.
 func (st *stack) login(profile, subject, name, deviceName string) ctlRes {
 	st.t.Helper()
-	cmd := exec.Command(filepath.Join(binDir, "cuemarkdctl"), "--profile", profile, "login", "--no-browser", "--device-name", deviceName, "--timeout", "40s")
+	cmd := exec.Command(filepath.Join(binDir, "mediavaultctl"), "--profile", profile, "login", "--no-browser", "--device-name", deviceName, "--timeout", "40s")
 	cmd.Env = st.ctlEnv()
 	var o bytes.Buffer
 	cmd.Stdout = &o
@@ -631,7 +631,7 @@ func (st *stack) login(profile, subject, name, deviceName string) ctlRes {
 
 var plain = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }, Timeout: 30 * time.Second}
 
-// browser plays the user's browser: issuer authorize, then cuemarkd's callback,
+// browser plays the user's browser: issuer authorize, then MediaVault's callback,
 // then the CLI's loopback page. Every code and state it sees is recorded.
 func (st *stack) browser(authURL, subject, name string) error {
 	st.isMu.Lock()
@@ -650,14 +650,14 @@ func (st *stack) browser(authURL, subject, name string) error {
 	io.Copy(io.Discard, resp.Body)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusFound {
-		return fmt.Errorf("cuemarkd callback: %s", resp.Status)
+		return fmt.Errorf("MediaVault callback: %s", resp.Status)
 	}
 	loc := resp.Header.Get("Location")
 	u, err := url.Parse(loc)
 	if err != nil {
 		return err
 	}
-	st.addSecret("cuemarkd login code", u.Query().Get("code"))
+	st.addSecret("mediavault login code", u.Query().Get("code"))
 	st.addSecret("client state", u.Query().Get("state"))
 	r2, err := plain.Get(loc)
 	if err != nil {

@@ -25,7 +25,7 @@ const (
 
 // Dir is one configured directory.
 type Dir struct {
-	// Setting names where it is configured (CUEMARKD_DATA_DIR,
+	// Setting names where it is configured (MEDIAVAULT_DATA_DIR,
 	// state_dir, ...).
 	Setting string
 	Path    string

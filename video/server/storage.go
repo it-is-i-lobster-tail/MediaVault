@@ -16,9 +16,9 @@ import (
 // data directory holds the SQLite database, the keys, artwork and the
 // subtitle cache, all fast-tier.
 func LayoutDirs(cfg Config) []storagelayout.Dir {
-	dirs := []storagelayout.Dir{{Setting: "CUEMARKD_DATA_DIR", Path: cfg.DataDir, Tier: storagelayout.Fast}}
+	dirs := []storagelayout.Dir{{Setting: "MEDIAVAULT_DATA_DIR", Path: cfg.DataDir, Tier: storagelayout.Fast}}
 	for _, r := range cfg.Roots {
-		dirs = append(dirs, storagelayout.Dir{Setting: "CUEMARKD_MEDIA_ROOTS " + r.Name, Path: r.Path, Tier: storagelayout.Cold, Media: true})
+		dirs = append(dirs, storagelayout.Dir{Setting: "MEDIAVAULT_MEDIA_ROOTS " + r.Name, Path: r.Path, Tier: storagelayout.Cold, Media: true})
 	}
 	return dirs
 }
@@ -29,7 +29,7 @@ func LayoutDirs(cfg Config) []storagelayout.Dir {
 var grid = []string{"small", "medium"}
 
 // startArtworkWarm reads the grid sizes of artwork once in the
-// background (CUEMARKD_ARTWORK_WARM_BYTES) and returns a wait for it.
+// background (MEDIAVAULT_VIDEO_ARTWORK_WARM_BYTES) and returns a wait for it.
 func startArtworkWarm(ctx context.Context, cfg config.Server, log *slog.Logger) (wait func()) {
 	if cfg.ArtworkWarm.Bytes <= 0 {
 		return func() {}

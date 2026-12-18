@@ -36,7 +36,7 @@ type pgOptions struct {
 }
 
 // RequirePQC makes every connection fail unless its TLS handshake agreed
-// a hybrid post-quantum key exchange (CUEMARKD_POSTGRES_PQC=require).
+// a hybrid post-quantum key exchange (MEDIAVAULT_POSTGRES_PQC=require).
 func RequirePQC() PostgresOption {
 	return func(o *pgOptions) { o.requirePQC = true }
 }
@@ -65,7 +65,7 @@ func applyTLS(cfg *pgconn.Config, o pgOptions) {
 	prev := cfg.AfterConnect
 	cfg.AfterConnect = func(ctx context.Context, pc *pgconn.PgConn) error {
 		if info := tlsInfoOf(pc); !info.PostQuantum {
-			return fmt.Errorf("%w: %s; list X25519MLKEM768 in the server's ssl_groups (Postgres 18) and use sslmode=verify-full, or set CUEMARKD_POSTGRES_PQC=prefer", ErrNotPostQuantum, info)
+			return fmt.Errorf("%w: %s; list X25519MLKEM768 in the server's ssl_groups (Postgres 18) and use sslmode=verify-full, or set MEDIAVAULT_POSTGRES_PQC=prefer", ErrNotPostQuantum, info)
 		}
 		if prev != nil {
 			return prev(ctx, pc)

@@ -22,7 +22,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore/audiocoretest"
 )
 
-const specPath = "../../audiocore/api/neptone.yaml"
+const specPath = "../../audiocore/api/audio.yaml"
 
 func init() {
 	for _, ct := range []string{"audio/mpeg", "audio/mp4", "audio/ogg", "audio/flac", "image/jpeg", "image/png", "image/webp"} {
@@ -158,7 +158,7 @@ func (s *suite) do(cl call, want int) *httptest.ResponseRecorder {
 	t := s.t
 	t.Helper()
 	newReq := func() *http.Request {
-		r := httptest.NewRequest(cl.method, "https://neptone.internal:8443"+cl.target, strings.NewReader(cl.body))
+		r := httptest.NewRequest(cl.method, "https://mediavault.internal:8443"+cl.target, strings.NewReader(cl.body))
 		for k, v := range cl.headers {
 			r.Header.Set(k, v)
 		}
@@ -203,7 +203,7 @@ func (s *suite) checkResponse(label string, o *operation, in *openapi3filter.Req
 	if o.id() == "getArtwork" && w.Code < 400 {
 		cache = "private, max-age=31536000, immutable"
 	}
-	if h.Get("X-Neptone-Representation-State") == "streaming" {
+	if h.Get("X-MediaVault-Representation-State") == "streaming" {
 		cache = "no-store" // a live transcode is never a complete representation
 	}
 	if rid == "" || h.Get("X-Content-Type-Options") != "nosniff" || h.Get("Cache-Control") != cache {
@@ -259,9 +259,9 @@ func (s *suite) checkResponse(label string, o *operation, in *openapi3filter.Req
 			t.Errorf("%s: problem body: %v", label, e)
 			return
 		}
-		allowed, _ := resp.Extensions["x-neptone-error-codes"].([]any)
+		allowed, _ := resp.Extensions["x-mediavault-error-codes"].([]any)
 		if !slices.Contains(allowed, any(p.Code)) {
-			t.Errorf("%s: error code %q not in x-neptone-error-codes %v", label, p.Code, allowed)
+			t.Errorf("%s: error code %q not in x-mediavault-error-codes %v", label, p.Code, allowed)
 		}
 		if p.RequestID != rid {
 			t.Errorf("%s: request_id %q != X-Request-ID %q", label, p.RequestID, rid)
@@ -312,9 +312,9 @@ func TestContractDocument(t *testing.T) {
 			if _, json := ref.Value.Content["application/json"]; !json {
 				continue
 			}
-			list, _ := ref.Value.Extensions["x-neptone-error-codes"].([]any)
+			list, _ := ref.Value.Extensions["x-mediavault-error-codes"].([]any)
 			if len(list) == 0 {
-				t.Errorf("%s %s: JSON error response without x-neptone-error-codes", label, code)
+				t.Errorf("%s %s: JSON error response without x-mediavault-error-codes", label, code)
 			}
 			for _, v := range list {
 				if !c.codes[v.(string)] {

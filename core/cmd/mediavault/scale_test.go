@@ -35,7 +35,7 @@ import (
 // runs only when MEDIAVAULT_SCALE is set (the fraction of the full size:
 // 1 is about 375k tracks, 30k albums, 10k books, 200k video items, 2k
 // podcast shows and 100k episodes), never under -short, on SQLite, or on
-// Postgres when CUEMARKD_TEST_POSTGRES_URL is set.
+// Postgres when MEDIAVAULT_TEST_POSTGRES_URL is set.
 //
 //	MEDIAVAULT_SCALE=1 go test -run TestSearchScale -timeout 2h -v ./core/cmd/mediavault/
 func TestSearchScale(t *testing.T) {
@@ -51,12 +51,12 @@ func TestSearchScale(t *testing.T) {
 	ctx := context.Background()
 
 	env := map[string]string{
-		"CUEMARKD_DATA_DIR":      t.TempDir(),
-		"CUEMARKD_MEDIA_ROOTS":   "films=" + t.TempDir(),
-		"CUEMARKD_WORKER_URL":    "http://127.0.0.1:1",
-		"CUEMARKD_LISTEN":        "127.0.0.1:0",
-		"CUEMARKD_WATCH":         "off",
-		"CUEMARKD_SCAN_INTERVAL": "0",
+		"MEDIAVAULT_DATA_DIR":            t.TempDir(),
+		"MEDIAVAULT_MEDIA_ROOTS":         "films=" + t.TempDir(),
+		"MEDIAVAULT_MEDIA_URL":           "http://127.0.0.1:1",
+		"MEDIAVAULT_LISTEN":              "127.0.0.1:0",
+		"MEDIAVAULT_VIDEO_WATCH":         "off",
+		"MEDIAVAULT_VIDEO_SCAN_INTERVAL": "0",
 	}
 	dbName := "sqlite"
 	if db.TestPostgresURL() != "" {
@@ -69,7 +69,7 @@ func TestSearchScale(t *testing.T) {
 		if err := os.WriteFile(file, []byte(dsn), 0600); err != nil {
 			t.Fatal(err)
 		}
-		env["CUEMARKD_DATABASE"], env["CUEMARKD_POSTGRES_URL_FILE"] = "postgres", file
+		env["MEDIAVAULT_DATABASE"], env["MEDIAVAULT_POSTGRES_URL_FILE"] = "postgres", file
 		dbName = "postgres"
 	}
 	vcfg, err := video.LoadConfig(func(k string) string { return env[k] })

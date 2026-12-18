@@ -80,7 +80,7 @@ VALUES (?, 0, 10, 20, ?, 1000, 1, ?)`, mf, []byte{1, 2, 3}, gop); err != nil {
 	}
 }
 
-// dumpTables renders every cuemarkd table's rows as sorted text, for
+// dumpTables renders every MediaVault table's rows as sorted text, for
 // comparing a database with its copies across the two dialects.
 func dumpTables(t *testing.T, d *sql.DB) map[string]string {
 	t.Helper()
@@ -141,7 +141,7 @@ func TestPostgresBackupAndRestore(t *testing.T) {
 	}
 	ctx := context.Background()
 	data, out := t.TempDir(), t.TempDir()
-	lite, err := db.Open(ctx, filepath.Join(data, "cuemarkd.db"))
+	lite, err := db.Open(ctx, filepath.Join(data, "mediavault.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func TestPostgresBackupAndRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	so, se, code := runCmd(map[string]string{"CUEMARKD_DATA_DIR": data}, "backup", "--out", out)
+	so, se, code := runCmd(map[string]string{"MEDIAVAULT_DATA_DIR": data}, "backup", "--out", out)
 	m := backupOut.FindStringSubmatch(so)
 	if code != 0 || m == nil {
 		t.Fatalf("sqlite backup: code %d\n%s%s", code, so, se)
@@ -170,7 +170,7 @@ func TestPostgresBackupAndRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	pgData := t.TempDir()
-	pgEnv := map[string]string{"CUEMARKD_DATA_DIR": pgData, "CUEMARKD_DATABASE": "postgres", "CUEMARKD_POSTGRES_URL_FILE": urlFile}
+	pgEnv := map[string]string{"MEDIAVAULT_DATA_DIR": pgData, "MEDIAVAULT_DATABASE": "postgres", "MEDIAVAULT_POSTGRES_URL_FILE": urlFile}
 	so, se, code = runCmd(pgEnv, "restore", "--from", fromSQLite)
 	m = restoreOut.FindStringSubmatch(so)
 	if code != 0 || m == nil {
@@ -179,7 +179,7 @@ func TestPostgresBackupAndRestore(t *testing.T) {
 	if !strings.Contains(m[4], "url-signing key restored") {
 		t.Errorf("restore key: %s", m[4])
 	}
-	if strings.Contains(so+se, dsn) || strings.Contains(so+se, "cuemarkd:cuemarkd") {
+	if strings.Contains(so+se, dsn) || strings.Contains(so+se, "mediavault:mediavault") {
 		t.Error("restore printed the connection string")
 	}
 	pg, err := db.OpenPostgres(ctx, dsn)
@@ -268,11 +268,11 @@ func TestPostgresBackupAndRestore(t *testing.T) {
 	// Restore the Postgres backup into a new SQLite file: the rows of the
 	// first database are all there.
 	liteData := t.TempDir()
-	so, se, code = runCmd(map[string]string{"CUEMARKD_DATA_DIR": liteData}, "restore", "--from", fromPG)
+	so, se, code = runCmd(map[string]string{"MEDIAVAULT_DATA_DIR": liteData}, "restore", "--from", fromPG)
 	if code != 0 || !restoreOut.MatchString(so) {
 		t.Fatalf("restore into sqlite: code %d\n%s%s", code, so, se)
 	}
-	back, err := db.Open(ctx, filepath.Join(liteData, "cuemarkd.db"))
+	back, err := db.Open(ctx, filepath.Join(liteData, "mediavault.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,7 +289,7 @@ func TestPostgresBackupAndRestore(t *testing.T) {
 	}
 	equalDumps(t, "sqlite restore of the postgres backup", want, got)
 	// And a restore over an existing SQLite file is refused.
-	if so, se, code := runCmd(map[string]string{"CUEMARKD_DATA_DIR": liteData}, "restore", "--from", fromPG); code == 0 {
+	if so, se, code := runCmd(map[string]string{"MEDIAVAULT_DATA_DIR": liteData}, "restore", "--from", fromPG); code == 0 {
 		t.Errorf("restore over an existing file: code %d\n%s%s", code, so, se)
 	}
 }

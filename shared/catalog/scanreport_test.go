@@ -144,10 +144,10 @@ func genTrack(i int) MusicTrack {
 }
 
 // A 200,000-track music manifest decodes and validates; past
-// MaxMusicEntries it is refused (D3). NEPTONE_SCALE_MANIFEST=1 runs it.
+// MaxMusicEntries it is refused (D3). MEDIAVAULT_TEST_SCALE_MANIFEST=1 runs it.
 func TestMusicManifestAtScale(t *testing.T) {
-	if os.Getenv("NEPTONE_SCALE_MANIFEST") == "" {
-		t.Skip("set NEPTONE_SCALE_MANIFEST=1")
+	if os.Getenv("MEDIAVAULT_TEST_SCALE_MANIFEST") == "" {
+		t.Skip("set MEDIAVAULT_TEST_SCALE_MANIFEST=1")
 	}
 	const n = 200_000
 	m := Manifest{Version: 1, LibraryID: "demo", Generation: 1, Complete: true, MediaKind: "music", Books: []Book{}, Errors: []FileError{}}
@@ -181,10 +181,10 @@ func TestMusicManifestAtScale(t *testing.T) {
 }
 
 // A walk over 200,000 generated files keeps every report entry within the
-// bound. NEPTONE_SCALE_SCAN=1 runs it (creates 200k empty files).
+// bound. MEDIAVAULT_TEST_SCALE_SCAN=1 runs it (creates 200k empty files).
 func TestMusicScanWalkAtScale(t *testing.T) {
-	if os.Getenv("NEPTONE_SCALE_SCAN") == "" {
-		t.Skip("set NEPTONE_SCALE_SCAN=1")
+	if os.Getenv("MEDIAVAULT_TEST_SCALE_SCAN") == "" {
+		t.Skip("set MEDIAVAULT_TEST_SCALE_SCAN=1")
 	}
 	const n = 200_000
 	root, exchange := t.TempDir(), t.TempDir()

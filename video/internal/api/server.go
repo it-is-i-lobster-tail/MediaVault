@@ -1,4 +1,4 @@
-// Package api serves the cuemarkd HTTP API: handlers implementing the
+// Package api serves the MediaVault HTTP API: handlers implementing the
 // generated strict server interface, the mapping between API models and
 // domain types, and the middleware around them (authentication, rate
 // limits, problem responses, logging).
@@ -166,7 +166,7 @@ func New(d Deps) (*Server, error) {
 		d.Logger = slog.New(slog.DiscardHandler)
 	}
 	if d.ServerName == "" {
-		d.ServerName = "cuemarkd"
+		d.ServerName = "MediaVault"
 	}
 	limits := DefaultLimits(d.Now)
 	if d.Limits != nil {
@@ -175,7 +175,7 @@ func New(d Deps) (*Server, error) {
 	host, err := httpapi.New(httpapi.Options{
 		Auth: d.Auth, TrustedProxies: d.TrustedProxies,
 		Limits:   httpapi.Limits{Global: limits.Global, AllCallers: limits.AllCallers, AuthAll: limits.AuthAll},
-		MapError: mapError, Realm: "cuemarkd", ProxyVariable: "CUEMARKD_TRUSTED_PROXIES",
+		MapError: mapError, Realm: "MediaVault", ProxyVariable: "MEDIAVAULT_TRUSTED_PROXIES",
 		Now: d.Now, Logger: d.Logger,
 	})
 	if err != nil {

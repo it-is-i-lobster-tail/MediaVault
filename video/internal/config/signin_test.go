@@ -12,7 +12,7 @@ import (
 
 func signinEnv(t *testing.T, extra map[string]string) map[string]string {
 	t.Helper()
-	m := map[string]string{"CUEMARKD_DATA_DIR": t.TempDir()}
+	m := map[string]string{"MEDIAVAULT_DATA_DIR": t.TempDir()}
 	for k, v := range extra {
 		m[k] = v
 	}
@@ -26,10 +26,10 @@ func TestSignInConfig(t *testing.T) {
 	os.WriteFile(pw, []byte("relay-password\n"), 0o600)
 	os.WriteFile(key, []byte(strings.Repeat("k", 40)), 0o600)
 	c, err := LoadServer(envOf(signinEnv(t, map[string]string{
-		"CUEMARKD_SMTP_ADDR": "smtp.example.com:587", "CUEMARKD_SMTP_FROM": "cueMarkD <noreply@example.com>",
-		"CUEMARKD_SMTP_USERNAME": "relay", "CUEMARKD_SMTP_PASSWORD_FILE": pw, "CUEMARKD_AUTH_KEY_FILE": key,
-		"CUEMARKD_SMTP_CA_FILE":  "/etc/ssl/relay.pem",
-		"CUEMARKD_APPLE_APP_IDS": "ABCDE12345.net.example.app, ABCDE12345.net.example.tv",
+		"MEDIAVAULT_SMTP_ADDR": "smtp.example.com:587", "MEDIAVAULT_SMTP_FROM": "MediaVault <noreply@example.com>",
+		"MEDIAVAULT_SMTP_USERNAME": "relay", "MEDIAVAULT_SMTP_PASSWORD_FILE": pw, "MEDIAVAULT_AUTH_KEY_FILE": key,
+		"MEDIAVAULT_SMTP_CA_FILE":  "/etc/ssl/relay.pem",
+		"MEDIAVAULT_APPLE_APP_IDS": "ABCDE12345.net.example.app, ABCDE12345.net.example.tv",
 	})))
 	if err != nil {
 		t.Fatal(err)
@@ -64,18 +64,18 @@ func TestSignInConfigErrors(t *testing.T) {
 		env  map[string]string
 		vars []string
 	}{
-		"plain password":    {map[string]string{"CUEMARKD_SMTP_PASSWORD": "x"}, []string{"CUEMARKD_SMTP_PASSWORD"}},
-		"plain auth key":    {map[string]string{"CUEMARKD_AUTH_KEY": "x"}, []string{"CUEMARKD_AUTH_KEY"}},
-		"short auth key":    {map[string]string{"CUEMARKD_AUTH_KEY_FILE": short}, []string{"CUEMARKD_AUTH_KEY_FILE"}},
-		"no from":           {map[string]string{"CUEMARKD_SMTP_ADDR": "smtp.example.com:587"}, []string{"CUEMARKD_SMTP_FROM"}},
-		"from with CRLF":    {map[string]string{"CUEMARKD_SMTP_ADDR": "s:25", "CUEMARKD_SMTP_FROM": "a@example.com\r\nBcc: e@example.com"}, []string{"CUEMARKD_SMTP_FROM"}},
-		"bad from":          {map[string]string{"CUEMARKD_SMTP_ADDR": "s:25", "CUEMARKD_SMTP_FROM": "nope"}, []string{"CUEMARKD_SMTP_FROM"}},
-		"bad addr":          {map[string]string{"CUEMARKD_SMTP_ADDR": "smtp.example.com", "CUEMARKD_SMTP_FROM": "a@example.com"}, []string{"CUEMARKD_SMTP_ADDR"}},
-		"plaintext tls":     {map[string]string{"CUEMARKD_SMTP_ADDR": "s:25", "CUEMARKD_SMTP_FROM": "a@example.com", "CUEMARKD_SMTP_TLS": "none"}, []string{"CUEMARKD_SMTP_TLS"}},
-		"user no password":  {map[string]string{"CUEMARKD_SMTP_ADDR": "s:25", "CUEMARKD_SMTP_FROM": "a@example.com", "CUEMARKD_SMTP_USERNAME": "u"}, []string{"CUEMARKD_SMTP_USERNAME"}},
-		"from without addr": {map[string]string{"CUEMARKD_SMTP_FROM": "a@example.com"}, []string{"CUEMARKD_SMTP_FROM"}},
-		"relative ca":       {map[string]string{"CUEMARKD_SMTP_ADDR": "s:25", "CUEMARKD_SMTP_FROM": "a@example.com", "CUEMARKD_SMTP_CA_FILE": "ca.pem"}, []string{"CUEMARKD_SMTP_CA_FILE"}},
-		"bad app id":        {map[string]string{"CUEMARKD_APPLE_APP_IDS": "net.example.app"}, []string{"CUEMARKD_APPLE_APP_IDS"}},
+		"plain password":    {map[string]string{"MEDIAVAULT_SMTP_PASSWORD": "x"}, []string{"MEDIAVAULT_SMTP_PASSWORD"}},
+		"plain auth key":    {map[string]string{"MEDIAVAULT_AUTH_KEY": "x"}, []string{"MEDIAVAULT_AUTH_KEY"}},
+		"short auth key":    {map[string]string{"MEDIAVAULT_AUTH_KEY_FILE": short}, []string{"MEDIAVAULT_AUTH_KEY_FILE"}},
+		"no from":           {map[string]string{"MEDIAVAULT_SMTP_ADDR": "smtp.example.com:587"}, []string{"MEDIAVAULT_SMTP_FROM"}},
+		"from with CRLF":    {map[string]string{"MEDIAVAULT_SMTP_ADDR": "s:25", "MEDIAVAULT_SMTP_FROM": "a@example.com\r\nBcc: e@example.com"}, []string{"MEDIAVAULT_SMTP_FROM"}},
+		"bad from":          {map[string]string{"MEDIAVAULT_SMTP_ADDR": "s:25", "MEDIAVAULT_SMTP_FROM": "nope"}, []string{"MEDIAVAULT_SMTP_FROM"}},
+		"bad addr":          {map[string]string{"MEDIAVAULT_SMTP_ADDR": "smtp.example.com", "MEDIAVAULT_SMTP_FROM": "a@example.com"}, []string{"MEDIAVAULT_SMTP_ADDR"}},
+		"plaintext tls":     {map[string]string{"MEDIAVAULT_SMTP_ADDR": "s:25", "MEDIAVAULT_SMTP_FROM": "a@example.com", "MEDIAVAULT_SMTP_TLS": "none"}, []string{"MEDIAVAULT_SMTP_TLS"}},
+		"user no password":  {map[string]string{"MEDIAVAULT_SMTP_ADDR": "s:25", "MEDIAVAULT_SMTP_FROM": "a@example.com", "MEDIAVAULT_SMTP_USERNAME": "u"}, []string{"MEDIAVAULT_SMTP_USERNAME"}},
+		"from without addr": {map[string]string{"MEDIAVAULT_SMTP_FROM": "a@example.com"}, []string{"MEDIAVAULT_SMTP_FROM"}},
+		"relative ca":       {map[string]string{"MEDIAVAULT_SMTP_ADDR": "s:25", "MEDIAVAULT_SMTP_FROM": "a@example.com", "MEDIAVAULT_SMTP_CA_FILE": "ca.pem"}, []string{"MEDIAVAULT_SMTP_CA_FILE"}},
+		"bad app id":        {map[string]string{"MEDIAVAULT_APPLE_APP_IDS": "net.example.app"}, []string{"MEDIAVAULT_APPLE_APP_IDS"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := LoadServer(envOf(signinEnv(t, tc.env)))
@@ -93,17 +93,17 @@ func TestSignInConfigErrors(t *testing.T) {
 
 func TestPasskeyRP(t *testing.T) {
 	for url, want := range map[string]string{
-		"https://media.example.com/cuemarkd": "media.example.com https://media.example.com",
-		"https://Media.Example.com:8443":     "media.example.com https://media.example.com:8443",
-		"http://localhost:8080":              "localhost http://localhost:8080",
-		"http://127.0.0.1:8080":              "",
-		"https://192.0.2.1":                  "",
-		"":                                   "",
+		"https://media.example.com/mediavault": "media.example.com https://media.example.com",
+		"https://Media.Example.com:8443":       "media.example.com https://media.example.com:8443",
+		"http://localhost:8080":                "localhost http://localhost:8080",
+		"http://127.0.0.1:8080":                "",
+		"https://192.0.2.1":                    "",
+		"":                                     "",
 	} {
 		c := Server{PublicURL: url}
 		if url != "" {
 			var err error
-			c, err = LoadServer(envOf(map[string]string{"CUEMARKD_DATA_DIR": t.TempDir(), "CUEMARKD_PUBLIC_URL": url}))
+			c, err = LoadServer(envOf(map[string]string{"MEDIAVAULT_DATA_DIR": t.TempDir(), "MEDIAVAULT_PUBLIC_URL": url}))
 			if err != nil {
 				t.Fatal(err)
 			}

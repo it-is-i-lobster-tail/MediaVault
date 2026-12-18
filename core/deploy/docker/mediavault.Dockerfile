@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 #
 # The server image: mediavault (the one server and its admin commands),
-# cuemarkdctl (the API's command-line client) and the web app's build, on
+# mediavaultctl (the API's command-line client) and the web app's build, on
 # distroless static, nonroot 65532, no shell. Probe with
 # `mediavault healthcheck` where an exec probe is needed.
 #
@@ -37,7 +37,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     GOOS=$TARGETOS GOARCH=$TARGETARCH make build-mediavault VERSION="$VERSION"
 
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
-COPY --from=build /src/video/bin/mediavault /src/video/bin/cuemarkdctl /
+COPY --from=build /src/video/bin/mediavault /src/video/bin/mediavaultctl /
 COPY --from=web /src/webApp/client/dist /web
 ENV MEDIAVAULT_WEB_DIR=/web
 USER 65532:65532

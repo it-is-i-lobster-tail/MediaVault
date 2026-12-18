@@ -3,8 +3,8 @@
 // values, compares each render with its golden file, validates it with
 // kubeconform, and asserts the security properties on the rendered objects.
 //
-// helm, yq and kubeconform run in the cuemarkd-k8s-tools image (built from
-// deploy/test/k8s-tools: `docker build -t cuemarkd-k8s-tools
+// helm, yq and kubeconform run in the mediavault-k8s-tools image (built from
+// deploy/test/k8s-tools: `docker build -t mediavault-k8s-tools
 // deploy/test/k8s-tools`) with the repository mounted read-only and no
 // network; when that image is missing, Helm 4 and yq on PATH are used
 // instead (kubeconform too, if present). Without either the tests skip; CI
@@ -32,7 +32,7 @@ import (
 var update = flag.Bool("update", false, "rewrite the golden renders")
 
 const (
-	toolsImage = "cuemarkd-k8s-tools"
+	toolsImage = "mediavault-k8s-tools"
 	chartDir   = "core/deploy/chart/mediavault"
 	valuesDir  = "video/deploy/test/render/testdata"
 	release    = "cm"
@@ -322,7 +322,7 @@ func checkPods(t *testing.T, r render) {
 			bad("uses the default service account")
 		}
 		if get(spec, "enableServiceLinks") != false {
-			bad("enableServiceLinks is not false (service env vars would collide with CUEMARKD_*)")
+			bad("enableServiceLinks is not false (service env vars would collide with MEDIAVAULT_*)")
 		}
 		for _, k := range []string{"hostNetwork", "hostPID", "hostIPC", "hostUsers"} {
 			if get(spec, k) == true {
@@ -540,8 +540,8 @@ func TestWiring(t *testing.T) {
 			sc := list(sd, "spec", "template", "spec", "containers")[0]
 			wc := list(wd, "spec", "template", "spec", "containers")[0]
 			senv, wenv := containerEnv(r, sc), containerEnv(r, wc)
-			if senv["CUEMARKD_MEDIA_ROOTS"] == "" || senv["CUEMARKD_MEDIA_ROOTS"] != wenv["CUEMARKD_MEDIA_ROOTS"] {
-				t.Errorf("media roots differ: server %q, worker %q", senv["CUEMARKD_MEDIA_ROOTS"], wenv["CUEMARKD_MEDIA_ROOTS"])
+			if senv["MEDIAVAULT_MEDIA_ROOTS"] == "" || senv["MEDIAVAULT_MEDIA_ROOTS"] != wenv["MEDIAVAULT_MEDIA_ROOTS"] {
+				t.Errorf("media roots differ: server %q, worker %q", senv["MEDIAVAULT_MEDIA_ROOTS"], wenv["MEDIAVAULT_MEDIA_ROOTS"])
 			}
 			mounts := func(c any) map[string]string {
 				m := map[string]string{}
@@ -559,14 +559,14 @@ func TestWiring(t *testing.T) {
 			if fmt.Sprint(sm) != fmt.Sprint(wm) || len(sm) == 0 {
 				t.Errorf("media mounts differ: server %v, worker %v", sm, wm)
 			}
-			for _, root := range strings.Split(senv["CUEMARKD_MEDIA_ROOTS"], ",") {
+			for _, root := range strings.Split(senv["MEDIAVAULT_MEDIA_ROOTS"], ",") {
 				_, path, _ := strings.Cut(root, "=")
 				if !slices.Contains(mapValues(sm), path) {
 					t.Errorf("root %s is not mounted", root)
 				}
 			}
-			if !strings.HasPrefix(senv["CUEMARKD_WORKER_URL"], "http://"+worker+"."+namespace+".svc:") {
-				t.Errorf("CUEMARKD_WORKER_URL = %q", senv["CUEMARKD_WORKER_URL"])
+			if !strings.HasPrefix(senv["MEDIAVAULT_MEDIA_URL"], "http://"+worker+"."+namespace+".svc:") {
+				t.Errorf("MEDIAVAULT_MEDIA_URL = %q", senv["MEDIAVAULT_MEDIA_URL"])
 			}
 			for _, probe := range []string{"startupProbe", "livenessProbe", "readinessProbe"} {
 				if p := str(sc, probe, "httpGet", "path"); p != "/api/v1/healthz" {
@@ -585,8 +585,8 @@ func TestWiring(t *testing.T) {
 			gpu := get(wc, "resources", "limits", "nvidia.com/gpu")
 			switch name {
 			case "default":
-				if wenv["CUEMARKD_MEDIA_HWACCEL"] != "none" || get(ws, "runtimeClassName") != nil || gpu != nil {
-					t.Errorf("no-GPU worker: hwaccel %q, runtimeClass %v, gpu %v", wenv["CUEMARKD_MEDIA_HWACCEL"], get(ws, "runtimeClassName"), gpu)
+				if wenv["MEDIAVAULT_MEDIA_HWACCEL"] != "none" || get(ws, "runtimeClassName") != nil || gpu != nil {
+					t.Errorf("no-GPU worker: hwaccel %q, runtimeClass %v, gpu %v", wenv["MEDIAVAULT_MEDIA_HWACCEL"], get(ws, "runtimeClassName"), gpu)
 				}
 				if _, ok := wenv["NVIDIA_DRIVER_CAPABILITIES"]; ok {
 					t.Error("no-GPU worker sets NVIDIA_DRIVER_CAPABILITIES")
@@ -595,9 +595,9 @@ func TestWiring(t *testing.T) {
 					t.Error("backup is on by default")
 				}
 			case "gpu":
-				if wenv["CUEMARKD_MEDIA_HWACCEL"] != "nvidia" || str(ws, "runtimeClassName") != "nvidia" || gpu != float64(1) ||
-					wenv["NVIDIA_DRIVER_CAPABILITIES"] != "compute,video,utility" || wenv["CUEMARKD_MEDIA_MAX_GPU_TRANSCODES"] != "3" ||
-					wenv["CUEMARKD_MEDIA_NVENC_PRESET"] != "p5" || str(ws, "nodeSelector", "nvidia.com/gpu.present") != "true" ||
+				if wenv["MEDIAVAULT_MEDIA_HWACCEL"] != "nvidia" || str(ws, "runtimeClassName") != "nvidia" || gpu != float64(1) ||
+					wenv["NVIDIA_DRIVER_CAPABILITIES"] != "compute,video,utility" || wenv["MEDIAVAULT_MEDIA_MAX_GPU_TRANSCODES"] != "3" ||
+					wenv["MEDIAVAULT_MEDIA_NVENC_PRESET"] != "p5" || str(ws, "nodeSelector", "nvidia.com/gpu.present") != "true" ||
 					len(list(ws, "tolerations")) != 1 || get(wd, "spec", "strategy", "rollingUpdate", "maxSurge") != float64(0) {
 					t.Errorf("GPU worker wiring: env %v, spec %v", wenv, ws)
 				}
@@ -620,30 +620,30 @@ func checkFull(t *testing.T, r render, senv, wenv map[string]string, sd, wd obj)
 	t.Helper()
 	server := release + "-mediavault"
 	want := map[string]string{
-		"CUEMARKD_OIDC_CLIENT_SECRET_FILE":  "/run/secrets/mediavault/oidc/oidc-client-secret",
-		"CUEMARKD_URL_SIGNING_KEY_FILE":     "/run/secrets/mediavault/url-signing/url-signing-key",
-		"CUEMARKD_TRUSTED_PROXIES":          "10.244.0.0/16,192.168.10.5,127.0.0.1",
-		"CUEMARKD_PUBLIC_URL":               "https://media.example.com",
-		"SSL_CERT_DIR":                      "/etc/mediavault/ca",
-		"CUEMARKD_AUTH_KEY_FILE":            "/run/secrets/mediavault/auth/auth-key",
-		"CUEMARKD_SMTP_ADDR":                "smtp.example.com:465",
-		"CUEMARKD_SMTP_FROM":                "MediaVault <media@example.com>",
-		"CUEMARKD_SMTP_USERNAME":            "media@example.com",
-		"CUEMARKD_SMTP_PASSWORD_FILE":       "/run/secrets/mediavault/smtp/smtp-password",
-		"CUEMARKD_SMTP_TLS":                 "tls",
-		"CUEMARKD_SMTP_CA_FILE":             "/run/secrets/mediavault/smtp-ca/ca.crt",
-		"CUEMARKD_APPLE_APP_IDS":            "ABCDE12345.com.example.cuemark,ABCDE12345.com.example.cuemark.tv",
-		"CUEMARKD_WATCH":                    "poll",
-		"CUEMARKD_WATCH_POLL_INTERVAL":      "2m30s",
-		"CUEMARKD_WATCH_QUIET":              "45s",
-		"CUEMARKD_WATCH_MAX_DIRS":           "10000000",
-		"CUEMARKD_SCAN_INTERVAL":            "12h",
-		"CUEMARKD_SCAN_MISSING_GRACE":       "72h",
-		"CUEMARKD_DOWNLOADS":                "true",
-		"CUEMARKD_DOWNLOADS_LEVELS":         "low,highest",
-		"CUEMARKD_DOWNLOADS_LOSSY_HDR":      "false",
-		"CUEMARKD_DOWNLOADS_MAX_PER_DEVICE": "50",
-		"CUEMARKD_DOWNLOADS_LIFETIME":       "336h",
+		"MEDIAVAULT_OIDC_CLIENT_SECRET_FILE":        "/run/secrets/mediavault/oidc/oidc-client-secret",
+		"MEDIAVAULT_URL_SIGNING_KEY_FILE":           "/run/secrets/mediavault/url-signing/url-signing-key",
+		"MEDIAVAULT_TRUSTED_PROXIES":                "10.244.0.0/16,192.168.10.5,127.0.0.1",
+		"MEDIAVAULT_PUBLIC_URL":                     "https://media.example.com",
+		"SSL_CERT_DIR":                              "/etc/mediavault/ca",
+		"MEDIAVAULT_AUTH_KEY_FILE":                  "/run/secrets/mediavault/auth/auth-key",
+		"MEDIAVAULT_SMTP_ADDR":                      "smtp.example.com:465",
+		"MEDIAVAULT_SMTP_FROM":                      "MediaVault <media@example.com>",
+		"MEDIAVAULT_SMTP_USERNAME":                  "media@example.com",
+		"MEDIAVAULT_SMTP_PASSWORD_FILE":             "/run/secrets/mediavault/smtp/smtp-password",
+		"MEDIAVAULT_SMTP_TLS":                       "tls",
+		"MEDIAVAULT_SMTP_CA_FILE":                   "/run/secrets/mediavault/smtp-ca/ca.crt",
+		"MEDIAVAULT_APPLE_APP_IDS":                  "ABCDE12345.com.example.cuemark,ABCDE12345.com.example.cuemark.tv",
+		"MEDIAVAULT_VIDEO_WATCH":                    "poll",
+		"MEDIAVAULT_VIDEO_WATCH_POLL_INTERVAL":      "2m30s",
+		"MEDIAVAULT_VIDEO_WATCH_QUIET":              "45s",
+		"MEDIAVAULT_VIDEO_WATCH_MAX_DIRS":           "10000000",
+		"MEDIAVAULT_VIDEO_SCAN_INTERVAL":            "12h",
+		"MEDIAVAULT_VIDEO_SCAN_MISSING_GRACE":       "72h",
+		"MEDIAVAULT_VIDEO_DOWNLOADS":                "true",
+		"MEDIAVAULT_VIDEO_DOWNLOADS_LEVELS":         "low,highest",
+		"MEDIAVAULT_VIDEO_DOWNLOADS_LOSSY_HDR":      "false",
+		"MEDIAVAULT_VIDEO_DOWNLOADS_MAX_PER_DEVICE": "50",
+		"MEDIAVAULT_VIDEO_DOWNLOADS_LIFETIME":       "336h",
 	}
 	for k, v := range want {
 		if senv[k] != v {
@@ -651,12 +651,12 @@ func checkFull(t *testing.T, r render, senv, wenv map[string]string, sd, wd obj)
 		}
 	}
 	wantW := map[string]string{
-		"CUEMARKD_MEDIA_MAX_CONCURRENT":          "3",
-		"CUEMARKD_MEDIA_HLS_SCRATCH_BYTES":       "2147483648",
-		"CUEMARKD_MEDIA_HLS_TOTAL_SCRATCH_BYTES": "8589934592",
-		"CUEMARKD_MEDIA_HWACCEL":                 "auto",
-		"CUEMARKD_MEDIA_DOWNLOAD_MAX_JOBS":       "4",
-		"GOMEMLIMIT":                             "11596411699",
+		"MEDIAVAULT_MEDIA_MAX_CONCURRENT":          "3",
+		"MEDIAVAULT_MEDIA_HLS_SCRATCH_BYTES":       "2147483648",
+		"MEDIAVAULT_MEDIA_HLS_TOTAL_SCRATCH_BYTES": "8589934592",
+		"MEDIAVAULT_MEDIA_HWACCEL":                 "auto",
+		"MEDIAVAULT_MEDIA_DOWNLOAD_MAX_JOBS":       "4",
+		"GOMEMLIMIT":                               "11596411699",
 	}
 	for k, v := range wantW {
 		if wenv[k] != v {
@@ -668,8 +668,8 @@ func checkFull(t *testing.T, r render, senv, wenv map[string]string, sd, wd obj)
 	for _, vm := range list(sc, "volumeMounts") {
 		mounted[str(vm, "mountPath")] = true
 	}
-	for _, f := range []string{senv["CUEMARKD_OIDC_CLIENT_SECRET_FILE"], senv["CUEMARKD_URL_SIGNING_KEY_FILE"],
-		senv["CUEMARKD_AUTH_KEY_FILE"], senv["CUEMARKD_SMTP_PASSWORD_FILE"], senv["CUEMARKD_SMTP_CA_FILE"]} {
+	for _, f := range []string{senv["MEDIAVAULT_OIDC_CLIENT_SECRET_FILE"], senv["MEDIAVAULT_URL_SIGNING_KEY_FILE"],
+		senv["MEDIAVAULT_AUTH_KEY_FILE"], senv["MEDIAVAULT_SMTP_PASSWORD_FILE"], senv["MEDIAVAULT_SMTP_CA_FILE"]} {
 		if !mounted[filepath.Dir(f)] {
 			t.Errorf("%s is not on a mounted volume", f)
 		}
@@ -877,8 +877,8 @@ func TestPostgresValues(t *testing.T) {
 	r := tb.render(t, "postgres")
 	server := release + "-mediavault"
 	env := serverEnv(t, r)
-	if env["CUEMARKD_DATABASE"] != "postgres" || env["CUEMARKD_POSTGRES_URL_FILE"] != "/run/secrets/mediavault/postgres/postgres-url" || env["CUEMARKD_POSTGRES_PQC"] != "require" {
-		t.Errorf("server database env %q, %q, %q", env["CUEMARKD_DATABASE"], env["CUEMARKD_POSTGRES_URL_FILE"], env["CUEMARKD_POSTGRES_PQC"])
+	if env["MEDIAVAULT_DATABASE"] != "postgres" || env["MEDIAVAULT_POSTGRES_URL_FILE"] != "/run/secrets/mediavault/postgres/postgres-url" || env["MEDIAVAULT_POSTGRES_PQC"] != "require" {
+		t.Errorf("server database env %q, %q, %q", env["MEDIAVAULT_DATABASE"], env["MEDIAVAULT_POSTGRES_URL_FILE"], env["MEDIAVAULT_POSTGRES_PQC"])
 	}
 	secretAt := func(spec map[string]any, c any) string {
 		for _, v := range list(spec, "volumes") {
@@ -907,8 +907,8 @@ func TestPostgresValues(t *testing.T) {
 	if at := secretAt(js, bc); at != "/run/secrets/mediavault/postgres" {
 		t.Errorf("backup job mounts the URL at %q", at)
 	}
-	if e := containerEnv(r, bc); e["CUEMARKD_DATABASE"] != "postgres" {
-		t.Errorf("backup job database %q", e["CUEMARKD_DATABASE"])
+	if e := containerEnv(r, bc); e["MEDIAVAULT_DATABASE"] != "postgres" {
+		t.Errorf("backup job database %q", e["MEDIAVAULT_DATABASE"])
 	}
 	if !hasEgress(r, "10.20.0.15/32", 5432) {
 		t.Error("no server egress rule to the database")
@@ -934,8 +934,8 @@ func TestPostgresValues(t *testing.T) {
 	}
 	// SQLite (the default) renders no database URL and no backup policy.
 	d := tb.render(t, "default", "backup.enabled=true")
-	if e := serverEnv(t, d); e["CUEMARKD_DATABASE"] != "sqlite" || e["CUEMARKD_POSTGRES_URL_FILE"] != "" || e["CUEMARKD_POSTGRES_PQC"] != "" {
-		t.Errorf("default database env %q, %q", e["CUEMARKD_DATABASE"], e["CUEMARKD_POSTGRES_URL_FILE"])
+	if e := serverEnv(t, d); e["MEDIAVAULT_DATABASE"] != "sqlite" || e["MEDIAVAULT_POSTGRES_URL_FILE"] != "" || e["MEDIAVAULT_POSTGRES_PQC"] != "" {
+		t.Errorf("default database env %q, %q", e["MEDIAVAULT_DATABASE"], e["MEDIAVAULT_POSTGRES_URL_FILE"])
 	}
 	if d.find("NetworkPolicy", server+"-backup") != nil {
 		t.Error("a SQLite install renders a backup NetworkPolicy")
@@ -965,8 +965,8 @@ func TestSignInAndWatchValues(t *testing.T) {
 			t.Error("no egress rule to the relay")
 		}
 		env := serverEnv(t, r)
-		if env["CUEMARKD_SMTP_ADDR"] != "relay.example.com:587" || env["CUEMARKD_SMTP_FROM"] != "m@example.com" ||
-			env["CUEMARKD_SMTP_PASSWORD_FILE"] != "" || env["CUEMARKD_SMTP_CA_FILE"] != "" || env["CUEMARKD_SMTP_TLS"] != "" {
+		if env["MEDIAVAULT_SMTP_ADDR"] != "relay.example.com:587" || env["MEDIAVAULT_SMTP_FROM"] != "m@example.com" ||
+			env["MEDIAVAULT_SMTP_PASSWORD_FILE"] != "" || env["MEDIAVAULT_SMTP_CA_FILE"] != "" || env["MEDIAVAULT_SMTP_TLS"] != "" {
 			t.Errorf("smtp env %v", env)
 		}
 	})
@@ -983,8 +983,8 @@ func TestSignInAndWatchValues(t *testing.T) {
 	t.Run("defaults and zeros", func(t *testing.T) {
 		env := serverEnv(t, tb.render(t, "default", "server.watch.quiet=0", "server.scanInterval=0", "server.watch.maxDirs=0", "server.scanMissingGrace=0",
 			"server.watch.mode=off", "server.watch.pollInterval=1s"))
-		for k, v := range map[string]string{"CUEMARKD_WATCH_QUIET": "0", "CUEMARKD_SCAN_INTERVAL": "0", "CUEMARKD_SCAN_MISSING_GRACE": "0", "CUEMARKD_WATCH_MAX_DIRS": "0",
-			"CUEMARKD_WATCH": "off", "CUEMARKD_WATCH_POLL_INTERVAL": "1s", "CUEMARKD_AUTH_KEY_FILE": "", "CUEMARKD_APPLE_APP_IDS": ""} {
+		for k, v := range map[string]string{"MEDIAVAULT_VIDEO_WATCH_QUIET": "0", "MEDIAVAULT_VIDEO_SCAN_INTERVAL": "0", "MEDIAVAULT_VIDEO_SCAN_MISSING_GRACE": "0", "MEDIAVAULT_VIDEO_WATCH_MAX_DIRS": "0",
+			"MEDIAVAULT_VIDEO_WATCH": "off", "MEDIAVAULT_VIDEO_WATCH_POLL_INTERVAL": "1s", "MEDIAVAULT_AUTH_KEY_FILE": "", "MEDIAVAULT_APPLE_APP_IDS": ""} {
 			if env[k] != v {
 				t.Errorf("%s = %q, want %q", k, env[k], v)
 			}
@@ -1041,7 +1041,7 @@ func TestServerAcceptsRenderedConfig(t *testing.T) {
 				}
 				env[k] = f
 			}
-			env["CUEMARKD_DATA_DIR"] = filepath.Join(dir, "data")
+			env["MEDIAVAULT_DATA_DIR"] = filepath.Join(dir, "data")
 			if _, err := config.LoadServer(func(k string) string { return env[k] }); err != nil {
 				t.Errorf("the server refuses the %s render's configuration: %v", name, err)
 			}

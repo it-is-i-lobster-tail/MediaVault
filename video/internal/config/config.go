@@ -1,5 +1,5 @@
-// Package config reads the configuration of the cuemarkd binaries from
-// CUEMARKD_* environment variables. Every loader takes a getenv function so
+// Package config reads the configuration of the MediaVault binaries from
+// MEDIAVAULT_* environment variables. Every loader takes a getenv function so
 // tests never touch the process environment. Secrets are read from the file
 // named by <VAR>_FILE, never from the variable itself, and are never printed:
 // log a config through its LogValue.
@@ -61,12 +61,12 @@ type Root struct {
 	Path string // absolute and clean
 }
 
-// OIDC configures cuemarkd as an OIDC client of one issuer.
+// OIDC configures MediaVault as an OIDC client of one issuer.
 type OIDC struct {
 	// Issuer is the issuer URL; empty disables OIDC sign-in.
 	Issuer   string
 	ClientID string
-	// ClientSecret comes from CUEMARKD_OIDC_CLIENT_SECRET_FILE. Never log it.
+	// ClientSecret comes from MEDIAVAULT_OIDC_CLIENT_SECRET_FILE. Never log it.
 	ClientSecret  Secret
 	Scopes        []string
 	Redirects     []string
@@ -75,14 +75,14 @@ type OIDC struct {
 	AutoProvision bool
 }
 
-// Server is the configuration of `cuemarkd serve`.
+// Server is the configuration of `mediavault-video serve`.
 type Server struct {
 	Listen  string
 	DataDir string
 	// Roots are the media roots in the order given.
 	Roots []Root
 	// PublicURL is the externally visible base URL, without a trailing
-	// slash, e.g. https://media.example.com or https://example.com/cuemarkd.
+	// slash, e.g. https://media.example.com or https://example.com/mediavault.
 	PublicURL      string
 	ServerName     string
 	OIDC           OIDC
@@ -91,7 +91,7 @@ type Server struct {
 	LogLevel       slog.Level
 	LogFormat      string // json | text
 	// URLSigningKey signs play-session media URLs; it comes from
-	// CUEMARKD_URL_SIGNING_KEY_FILE. Like every secret file, that file is
+	// MEDIAVAULT_URL_SIGNING_KEY_FILE. Like every secret file, that file is
 	// read as text with surrounding whitespace trimmed, so it must hold a
 	// text key (for example base64 or hex of at least 32 random bytes,
 	// `openssl rand -base64 48`), not raw binary bytes, which trimming could
@@ -100,37 +100,37 @@ type Server struct {
 	URLSigningKey Secret
 
 	// Watch configures the file watcher and scheduled scans
-	// (CUEMARKD_WATCH*, CUEMARKD_SCAN_INTERVAL).
+	// (MEDIAVAULT_VIDEO_WATCH*, MEDIAVAULT_VIDEO_SCAN_INTERVAL).
 	Watch Watch
 
 	// SignIn configures email codes, passkeys' app association and the
-	// auth key (CUEMARKD_AUTH_KEY_FILE, CUEMARKD_SMTP_*,
-	// CUEMARKD_APPLE_APP_IDS).
+	// auth key (MEDIAVAULT_AUTH_KEY_FILE, MEDIAVAULT_SMTP_*,
+	// MEDIAVAULT_APPLE_APP_IDS).
 	SignIn SignIn
 
 	// Database is SQLite in the data directory or an external Postgres
-	// (CUEMARKD_DATABASE, CUEMARKD_POSTGRES_URL_FILE).
+	// (MEDIAVAULT_DATABASE, MEDIAVAULT_POSTGRES_URL_FILE).
 	Database Database
 
-	// Downloads configures download grants (CUEMARKD_DOWNLOADS*).
+	// Downloads configures download grants (MEDIAVAULT_VIDEO_DOWNLOADS*).
 	Downloads Downloads
 
 	// ArtworkWarm configures the artwork warm-up after start-up
-	// (CUEMARKD_ARTWORK_WARM_BYTES).
+	// (MEDIAVAULT_VIDEO_ARTWORK_WARM_BYTES).
 	ArtworkWarm ArtworkWarm
 }
 
 // ArtworkWarm configures the warm-up that reads the small and medium
 // artwork sizes once after start-up, so the page cache holds them.
 type ArtworkWarm struct {
-	// Bytes is its budget (CUEMARKD_ARTWORK_WARM_BYTES); 0 turns it off.
+	// Bytes is its budget (MEDIAVAULT_VIDEO_ARTWORK_WARM_BYTES); 0 turns it off.
 	Bytes int64
 }
 
 // String prints the warm-up settings on one line.
 func (w ArtworkWarm) String() string { return "bytes=" + strconv.FormatInt(w.Bytes, 10) }
 
-// MaxArtworkWarmBytes bounds CUEMARKD_ARTWORK_WARM_BYTES: more than any
+// MaxArtworkWarmBytes bounds MEDIAVAULT_VIDEO_ARTWORK_WARM_BYTES: more than any
 // server's RAM, so a typo with too many digits is caught.
 const MaxArtworkWarmBytes = 1 << 40
 
@@ -139,9 +139,9 @@ const MinURLSigningKey = 32
 
 // DBPath is the SQLite database file below the data directory (unused
 // with Postgres).
-func (c Server) DBPath() string { return filepath.Join(c.DataDir, "cuemarkd.db") }
+func (c Server) DBPath() string { return filepath.Join(c.DataDir, "mediavault.db") }
 
-// CallbackURL is cuemarkd's OIDC redirect URI as registered with the issuer.
+// CallbackURL is MediaVault's OIDC redirect URI as registered with the issuer.
 func (c Server) CallbackURL() string { return c.PublicURL + "/core/v1/auth/oidc/callback" }
 
 // RootMap returns the roots by name.
@@ -171,95 +171,95 @@ func LoadServer(getenv func(string) string) (Server, error) {
 	}
 	get := func(k string) string { return strings.TrimSpace(getenv(k)) }
 	c := Server{
-		Listen:     get("CUEMARKD_LISTEN"),
-		ServerName: get("CUEMARKD_SERVER_NAME"),
-		WorkerURL:  get("CUEMARKD_WORKER_URL"),
-		LogFormat:  strings.ToLower(get("CUEMARKD_LOG_FORMAT")),
+		Listen:     get("MEDIAVAULT_LISTEN"),
+		ServerName: get("MEDIAVAULT_SERVER_NAME"),
+		WorkerURL:  get("MEDIAVAULT_MEDIA_URL"),
+		LogFormat:  strings.ToLower(get("MEDIAVAULT_LOG_FORMAT")),
 	}
 	if c.Listen == "" {
 		c.Listen = ":8080"
 	} else if err := checkListen(c.Listen); err != nil {
-		add(errf("CUEMARKD_LISTEN", "%v", err))
+		add(errf("MEDIAVAULT_LISTEN", "%v", err))
 	}
 	if c.ServerName == "" {
-		c.ServerName = "cuemarkd"
+		c.ServerName = "MediaVault"
 	} else if len(c.ServerName) > 100 {
-		add(errf("CUEMARKD_SERVER_NAME", "longer than 100 bytes"))
+		add(errf("MEDIAVAULT_SERVER_NAME", "longer than 100 bytes"))
 	}
 
-	switch d := get("CUEMARKD_DATA_DIR"); {
+	switch d := get("MEDIAVAULT_DATA_DIR"); {
 	case d == "":
-		add(errf("CUEMARKD_DATA_DIR", "required"))
+		add(errf("MEDIAVAULT_DATA_DIR", "required"))
 	case !filepath.IsAbs(d):
-		add(errf("CUEMARKD_DATA_DIR", "%q is not an absolute path", d))
+		add(errf("MEDIAVAULT_DATA_DIR", "%q is not an absolute path", d))
 	default:
 		c.DataDir = filepath.Clean(d)
 	}
 
-	if v := get("CUEMARKD_MEDIA_ROOTS"); v != "" {
+	if v := get("MEDIAVAULT_MEDIA_ROOTS"); v != "" {
 		roots, err := ParseRoots(v)
 		if err != nil {
-			add(errf("CUEMARKD_MEDIA_ROOTS", "%v", err))
+			add(errf("MEDIAVAULT_MEDIA_ROOTS", "%v", err))
 		}
 		c.Roots = roots
 	}
 
 	publicURLSet := false
-	if v := get("CUEMARKD_PUBLIC_URL"); v != "" {
+	if v := get("MEDIAVAULT_PUBLIC_URL"); v != "" {
 		publicURLSet = true
 		u, err := parsePublicURL(v)
 		if err != nil {
-			add(errf("CUEMARKD_PUBLIC_URL", "%v", err))
+			add(errf("MEDIAVAULT_PUBLIC_URL", "%v", err))
 		}
 		c.PublicURL = u
 	}
 
 	// OIDC.
 	o := &c.OIDC
-	o.Issuer = strings.TrimRight(get("CUEMARKD_OIDC_ISSUER"), "/")
-	o.ClientID = get("CUEMARKD_OIDC_CLIENT_ID")
-	o.AdminGroup = get("CUEMARKD_OIDC_ADMIN_GROUP")
-	o.GroupsClaim = get("CUEMARKD_OIDC_GROUPS_CLAIM")
+	o.Issuer = strings.TrimRight(get("MEDIAVAULT_OIDC_ISSUER"), "/")
+	o.ClientID = get("MEDIAVAULT_OIDC_CLIENT_ID")
+	o.AdminGroup = get("MEDIAVAULT_OIDC_ADMIN_GROUP")
+	o.GroupsClaim = get("MEDIAVAULT_OIDC_GROUPS_CLAIM")
 	if o.GroupsClaim == "" {
 		o.GroupsClaim = "groups"
 	}
-	o.Scopes = splitList(get("CUEMARKD_OIDC_SCOPES"), ", ")
-	if getenv("CUEMARKD_OIDC_CLIENT_SECRET") != "" {
-		add(errf("CUEMARKD_OIDC_CLIENT_SECRET", "not supported: put the secret in a file and set CUEMARKD_OIDC_CLIENT_SECRET_FILE"))
+	o.Scopes = splitList(get("MEDIAVAULT_OIDC_SCOPES"), ", ")
+	if getenv("MEDIAVAULT_OIDC_CLIENT_SECRET") != "" {
+		add(errf("MEDIAVAULT_OIDC_CLIENT_SECRET", "not supported: put the secret in a file and set MEDIAVAULT_OIDC_CLIENT_SECRET_FILE"))
 	}
-	if f := get("CUEMARKD_OIDC_CLIENT_SECRET_FILE"); f != "" {
+	if f := get("MEDIAVAULT_OIDC_CLIENT_SECRET_FILE"); f != "" {
 		sec, err := readSecret(f)
 		if err != nil {
-			add(errf("CUEMARKD_OIDC_CLIENT_SECRET_FILE", "%v", err))
+			add(errf("MEDIAVAULT_OIDC_CLIENT_SECRET_FILE", "%v", err))
 		}
 		o.ClientSecret = Secret(sec)
 	}
 	o.AutoProvision = true
-	if v := get("CUEMARKD_OIDC_AUTO_PROVISION"); v != "" {
+	if v := get("MEDIAVAULT_OIDC_AUTO_PROVISION"); v != "" {
 		b, err := strconv.ParseBool(v)
 		if err != nil {
-			add(errf("CUEMARKD_OIDC_AUTO_PROVISION", "want true or false, got %q", v))
+			add(errf("MEDIAVAULT_OIDC_AUTO_PROVISION", "want true or false, got %q", v))
 		}
 		o.AutoProvision = b
 	}
 	o.Redirects = []string{DefaultRedirect}
-	if v := get("CUEMARKD_OIDC_REDIRECTS"); v != "" {
+	if v := get("MEDIAVAULT_OIDC_REDIRECTS"); v != "" {
 		o.Redirects = splitList(v, ",")
 		for _, r := range o.Redirects {
 			if err := checkRedirect(r); err != nil {
-				add(errf("CUEMARKD_OIDC_REDIRECTS", "%q: %v", r, err))
+				add(errf("MEDIAVAULT_OIDC_REDIRECTS", "%q: %v", r, err))
 			}
 		}
 	}
 	if o.Issuer != "" {
 		if err := checkHTTPURL(o.Issuer, true); err != nil {
-			add(errf("CUEMARKD_OIDC_ISSUER", "%v", err))
+			add(errf("MEDIAVAULT_OIDC_ISSUER", "%v", err))
 		}
 		if o.ClientID == "" {
-			add(errf("CUEMARKD_OIDC_CLIENT_ID", "required when CUEMARKD_OIDC_ISSUER is set"))
+			add(errf("MEDIAVAULT_OIDC_CLIENT_ID", "required when MEDIAVAULT_OIDC_ISSUER is set"))
 		}
 		if !publicURLSet {
-			add(errf("CUEMARKD_PUBLIC_URL", "required when CUEMARKD_OIDC_ISSUER is set (the OIDC callback is <public url>/core/v1/auth/oidc/callback)"))
+			add(errf("MEDIAVAULT_PUBLIC_URL", "required when MEDIAVAULT_OIDC_ISSUER is set (the OIDC callback is <public url>/core/v1/auth/oidc/callback)"))
 		}
 	}
 
@@ -268,34 +268,34 @@ func LoadServer(getenv func(string) string) (Server, error) {
 	if c.WorkerURL == "" {
 		c.WorkerURL = "http://127.0.0.1:8081"
 	} else if err := checkHTTPURL(c.WorkerURL, false); err != nil {
-		add(errf("CUEMARKD_WORKER_URL", "%v", err))
+		add(errf("MEDIAVAULT_MEDIA_URL", "%v", err))
 	}
 	c.WorkerURL = strings.TrimRight(c.WorkerURL, "/")
 
-	if v := get("CUEMARKD_TRUSTED_PROXIES"); v != "" {
+	if v := get("MEDIAVAULT_TRUSTED_PROXIES"); v != "" {
 		ps, err := parsePrefixes(v)
 		if err != nil {
-			add(errf("CUEMARKD_TRUSTED_PROXIES", "%v", err))
+			add(errf("MEDIAVAULT_TRUSTED_PROXIES", "%v", err))
 		}
 		c.TrustedProxies = ps
 	}
 
-	if getenv("CUEMARKD_URL_SIGNING_KEY") != "" {
-		add(errf("CUEMARKD_URL_SIGNING_KEY", "not supported: put the key in a file and set CUEMARKD_URL_SIGNING_KEY_FILE"))
+	if getenv("MEDIAVAULT_URL_SIGNING_KEY") != "" {
+		add(errf("MEDIAVAULT_URL_SIGNING_KEY", "not supported: put the key in a file and set MEDIAVAULT_URL_SIGNING_KEY_FILE"))
 	}
-	if f := get("CUEMARKD_URL_SIGNING_KEY_FILE"); f != "" {
+	if f := get("MEDIAVAULT_URL_SIGNING_KEY_FILE"); f != "" {
 		sec, err := readSecret(f)
 		switch {
 		case err != nil:
-			add(errf("CUEMARKD_URL_SIGNING_KEY_FILE", "%v", err))
+			add(errf("MEDIAVAULT_URL_SIGNING_KEY_FILE", "%v", err))
 		case len(sec) < MinURLSigningKey:
-			add(errf("CUEMARKD_URL_SIGNING_KEY_FILE", "the key must be at least %d bytes", MinURLSigningKey))
+			add(errf("MEDIAVAULT_URL_SIGNING_KEY_FILE", "the key must be at least %d bytes", MinURLSigningKey))
 		default:
 			c.URLSigningKey = Secret(sec)
 		}
 	}
 
-	lvl, err := parseLevel(get("CUEMARKD_LOG_LEVEL"))
+	lvl, err := parseLevel(get("MEDIAVAULT_LOG_LEVEL"))
 	add(err)
 	c.LogLevel = lvl
 	switch c.LogFormat {
@@ -303,7 +303,7 @@ func LoadServer(getenv func(string) string) (Server, error) {
 		c.LogFormat = "json"
 	case "json", "text":
 	default:
-		add(errf("CUEMARKD_LOG_FORMAT", "want json or text, got %q", c.LogFormat))
+		add(errf("MEDIAVAULT_LOG_FORMAT", "want json or text, got %q", c.LogFormat))
 	}
 
 	c.Watch = loadWatch(get, add)
@@ -311,10 +311,10 @@ func LoadServer(getenv func(string) string) (Server, error) {
 	c.Downloads = loadDownloads(get, add)
 
 	c.ArtworkWarm.Bytes = warmcache.DefaultBudget
-	if v := get("CUEMARKD_ARTWORK_WARM_BYTES"); v != "" {
+	if v := get("MEDIAVAULT_VIDEO_ARTWORK_WARM_BYTES"); v != "" {
 		n, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || n < 0 || n > MaxArtworkWarmBytes {
-			add(errf("CUEMARKD_ARTWORK_WARM_BYTES", "want a byte count from 0 (off) to %d, got %q", int64(MaxArtworkWarmBytes), v))
+			add(errf("MEDIAVAULT_VIDEO_ARTWORK_WARM_BYTES", "want a byte count from 0 (off) to %d, got %q", int64(MaxArtworkWarmBytes), v))
 		} else {
 			c.ArtworkWarm.Bytes = n
 		}
@@ -394,7 +394,7 @@ func (o OIDC) String() string {
 	return fmt.Sprintf("%+v", plain(o))
 }
 
-// Worker is the configuration of cuemarkd-media.
+// Worker is the configuration of mediavault-media.
 type Worker struct {
 	Listen        string
 	Roots         []Root
@@ -405,43 +405,43 @@ type Worker struct {
 	// MaxInteractive caps the worker's separate pool of job slots for calls
 	// a player waits on: HLS job start-up probes, subtitle conversion and
 	// keyframe indexing asked for with interactive priority
-	// (CUEMARKD_MEDIA_MAX_INTERACTIVE); 0 = the worker's default.
+	// (MEDIAVAULT_MEDIA_MAX_INTERACTIVE); 0 = the worker's default.
 	MaxInteractive int
 	// MaxHLSJobs caps concurrent HLS repackaging jobs of play sessions
-	// (CUEMARKD_MEDIA_MAX_HLS_JOBS); 0 = the worker's default.
+	// (MEDIAVAULT_MEDIA_MAX_HLS_JOBS); 0 = the worker's default.
 	MaxHLSJobs int
 	// MaxDownloadJobs caps concurrent HLS jobs of download grants, a cap
 	// of their own so that downloads never take play sessions' jobs
-	// (CUEMARKD_MEDIA_DOWNLOAD_MAX_JOBS); 0 = the worker's default (6).
+	// (MEDIAVAULT_MEDIA_DOWNLOAD_MAX_JOBS); 0 = the worker's default (6).
 	MaxDownloadJobs int
 	// HLSScratchBytes caps the segments one HLS job keeps in the scratch
-	// directory (CUEMARKD_MEDIA_HLS_SCRATCH_BYTES); 0 = the worker's default.
+	// directory (MEDIAVAULT_MEDIA_HLS_SCRATCH_BYTES); 0 = the worker's default.
 	HLSScratchBytes int64
 	// HLSTotalScratchBytes caps the segments all HLS jobs together keep in
-	// the scratch directory (CUEMARKD_MEDIA_HLS_TOTAL_SCRATCH_BYTES); 0 =
+	// the scratch directory (MEDIAVAULT_MEDIA_HLS_TOTAL_SCRATCH_BYTES); 0 =
 	// the worker's default.
 	HLSTotalScratchBytes int64
 	// MaxTranscodes caps the transcoding ffmpeg processes running at once
-	// (CUEMARKD_MEDIA_MAX_TRANSCODES); 0 = the worker's default (2).
+	// (MEDIAVAULT_MEDIA_MAX_TRANSCODES); 0 = the worker's default (2).
 	MaxTranscodes int
 	// X264Preset is the libx264 preset of transcoding jobs
-	// (CUEMARKD_MEDIA_X264_PRESET), one of X264Presets; "" = the worker's
+	// (MEDIAVAULT_MEDIA_X264_PRESET), one of X264Presets; "" = the worker's
 	// default (veryfast).
 	X264Preset string
-	// HWAccel is CUEMARKD_MEDIA_HWACCEL, one of HWAccelModes: auto (the
+	// HWAccel is MEDIAVAULT_MEDIA_HWACCEL, one of HWAccelModes: auto (the
 	// default) uses the first GPU encoder (NVIDIA, then VA-API on Linux,
 	// then VideoToolbox on macOS) whose start-up check passes; nvidia,
 	// vaapi (Intel and AMD GPUs) and videotoolbox (Apple silicon) require
 	// that one, a failed check being a start-up error; none never looks.
 	HWAccel string
-	// VAAPIDevice is CUEMARKD_MEDIA_VAAPI_DEVICE, the DRM render node
+	// VAAPIDevice is MEDIAVAULT_MEDIA_VAAPI_DEVICE, the DRM render node
 	// VA-API uses (/dev/dri/renderDN); "" = the lowest-numbered one.
 	VAAPIDevice string
 	// MaxGPUTranscodes caps the GPU transcoding runs, a pool beside
-	// MaxTranscodes (CUEMARKD_MEDIA_MAX_GPU_TRANSCODES, 1 to
+	// MaxTranscodes (MEDIAVAULT_MEDIA_MAX_GPU_TRANSCODES, 1 to
 	// MaxGPUTranscodesLimit); 0 = the worker's default (3).
 	MaxGPUTranscodes int
-	// NVENCPreset is the h264_nvenc preset (CUEMARKD_MEDIA_NVENC_PRESET),
+	// NVENCPreset is the h264_nvenc preset (MEDIAVAULT_MEDIA_NVENC_PRESET),
 	// one of NVENCPresets; "" = the worker's default (p4).
 	NVENCPreset string
 	// GPUEnv holds the worker's own CUDA_VISIBLE_DEVICES,
@@ -454,43 +454,43 @@ type Worker struct {
 	GPUEnv []string
 	// MaxDownloadEncodes caps the libx265 runs that encode download grants'
 	// levels, a pool of its own beside MaxTranscodes
-	// (CUEMARKD_MEDIA_DOWNLOAD_MAX_ENCODES, 1 to MaxDownloadEncodesLimit);
+	// (MEDIAVAULT_MEDIA_DOWNLOAD_MAX_ENCODES, 1 to MaxDownloadEncodesLimit);
 	// 0 = the worker's default (1).
 	MaxDownloadEncodes int
 	// DownloadX265Preset is the libx265 preset of download encodes
-	// (CUEMARKD_MEDIA_DOWNLOAD_X265_PRESET), one of X264Presets (x265 has
+	// (MEDIAVAULT_MEDIA_DOWNLOAD_X265_PRESET), one of X264Presets (x265 has
 	// the same names); "" = the worker's default (fast).
 	DownloadX265Preset string
 	// DownloadCRFHigh, DownloadCRFMedium and DownloadCRFLow are the CRF of
-	// the high, medium and low levels (CUEMARKD_MEDIA_DOWNLOAD_CRF_HIGH and
+	// the high, medium and low levels (MEDIAVAULT_MEDIA_DOWNLOAD_CRF_HIGH and
 	// so on, 1 to 51); 0 = the worker's defaults (20, 19, 19).
 	DownloadCRFHigh, DownloadCRFMedium, DownloadCRFLow int
 	// DownloadMaxRateHigh, DownloadMaxRateMedium and DownloadMaxRateLow are
 	// the VBV ceilings of the levels in bits per second
-	// (CUEMARKD_MEDIA_DOWNLOAD_MAXRATE_HIGH and so on, 1 Mb/s to
+	// (MEDIAVAULT_MEDIA_DOWNLOAD_MAXRATE_HIGH and so on, 1 Mb/s to
 	// MaxDownloadMaxRate); 0 = the worker's defaults (25, 10, 5 Mb/s).
 	DownloadMaxRateHigh, DownloadMaxRateMedium, DownloadMaxRateLow int
 	// DownloadCacheBytes is the scratch space encoded download segments may
-	// fill ahead of the downloader (CUEMARKD_MEDIA_DOWNLOAD_CACHE_BYTES);
+	// fill ahead of the downloader (MEDIAVAULT_MEDIA_DOWNLOAD_CACHE_BYTES);
 	// 0 = no cache: an encode runs only a few segments ahead of requests.
 	DownloadCacheBytes int64
 }
 
-// HWAccelModes are the values CUEMARKD_MEDIA_HWACCEL accepts.
+// HWAccelModes are the values MEDIAVAULT_MEDIA_HWACCEL accepts.
 var HWAccelModes = []string{"auto", "none", "nvidia", "vaapi", "videotoolbox"}
 
-// NVENCPresets are the values CUEMARKD_MEDIA_NVENC_PRESET accepts, fastest
+// NVENCPresets are the values MEDIAVAULT_MEDIA_NVENC_PRESET accepts, fastest
 // first.
 var NVENCPresets = []string{"p1", "p2", "p3", "p4", "p5", "p6", "p7"}
 
 // gpuEnvNames are the variables copied into Worker.GPUEnv.
 var gpuEnvNames = []string{"CUDA_VISIBLE_DEVICES", "LD_LIBRARY_PATH", "LIBVA_DRIVER_NAME", "LIBVA_DRIVERS_PATH"}
 
-// vaapiDevicePattern is what CUEMARKD_MEDIA_VAAPI_DEVICE may be: a DRM
+// vaapiDevicePattern is what MEDIAVAULT_MEDIA_VAAPI_DEVICE may be: a DRM
 // render node.
 var vaapiDevicePattern = regexp.MustCompile(`^/dev/dri/renderD[0-9]{1,4}$`)
 
-// X264Presets are the values CUEMARKD_MEDIA_X264_PRESET accepts, fastest
+// X264Presets are the values MEDIAVAULT_MEDIA_X264_PRESET accepts, fastest
 // first.
 var X264Presets = []string{"ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"}
 
@@ -500,11 +500,11 @@ const (
 	MinHLSScratchBytes  = 64 << 20
 	MaxInteractiveLimit = 64
 	MaxTranscodesLimit  = 64
-	// MaxGPUTranscodesLimit bounds CUEMARKD_MEDIA_MAX_GPU_TRANSCODES.
+	// MaxGPUTranscodesLimit bounds MEDIAVAULT_MEDIA_MAX_GPU_TRANSCODES.
 	MaxGPUTranscodesLimit = 16
-	// MaxDownloadEncodesLimit bounds CUEMARKD_MEDIA_DOWNLOAD_MAX_ENCODES.
+	// MaxDownloadEncodesLimit bounds MEDIAVAULT_MEDIA_DOWNLOAD_MAX_ENCODES.
 	MaxDownloadEncodesLimit = 16
-	// MaxDownloadMaxRate bounds CUEMARKD_MEDIA_DOWNLOAD_MAXRATE_*: the
+	// MaxDownloadMaxRate bounds MEDIAVAULT_MEDIA_DOWNLOAD_MAXRATE_*: the
 	// worker's own ceiling for any encode's peak rate.
 	MaxDownloadMaxRate = 240_000_000
 )
@@ -512,7 +512,7 @@ const (
 // RootMap returns the roots by name.
 func (w Worker) RootMap() map[string]string { return rootMap(w.Roots) }
 
-// LoadWorker reads CUEMARKD_MEDIA_* and CUEMARKD_FFMPEG / CUEMARKD_FFPROBE,
+// LoadWorker reads MEDIAVAULT_MEDIA_* and MEDIAVAULT_MEDIA_FFMPEG / MEDIAVAULT_MEDIA_FFPROBE,
 // and the GPU variables (gpuEnvNames). lookup is os.LookupEnv's shape: a
 // GPU variable set to the empty string is passed on as set (an empty
 // CUDA_VISIBLE_DEVICES hides every GPU, which is not what leaving it unset
@@ -525,131 +525,131 @@ func LoadWorker(lookup func(string) (string, bool)) (Worker, error) {
 	var errs []error
 	get := func(k string) string { return strings.TrimSpace(getenv(k)) }
 	w := Worker{
-		Listen:     get("CUEMARKD_MEDIA_LISTEN"),
-		ScratchDir: get("CUEMARKD_MEDIA_SCRATCH"),
-		FFmpeg:     get("CUEMARKD_FFMPEG"),
-		FFprobe:    get("CUEMARKD_FFPROBE"),
+		Listen:     get("MEDIAVAULT_MEDIA_LISTEN"),
+		ScratchDir: get("MEDIAVAULT_MEDIA_SCRATCH"),
+		FFmpeg:     get("MEDIAVAULT_MEDIA_FFMPEG"),
+		FFprobe:    get("MEDIAVAULT_MEDIA_FFPROBE"),
 	}
 	if w.Listen == "" {
 		w.Listen = ":8081"
 	} else if err := checkListen(w.Listen); err != nil {
-		errs = append(errs, errf("CUEMARKD_MEDIA_LISTEN", "%v", err))
+		errs = append(errs, errf("MEDIAVAULT_MEDIA_LISTEN", "%v", err))
 	}
 	if w.ScratchDir == "" {
 		w.ScratchDir = os.TempDir()
 	}
-	if v := get("CUEMARKD_MEDIA_MAX_CONCURRENT"); v != "" {
+	if v := get("MEDIAVAULT_MEDIA_MAX_CONCURRENT"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 {
-			errs = append(errs, errf("CUEMARKD_MEDIA_MAX_CONCURRENT", "want a positive integer, got %q", v))
+			errs = append(errs, errf("MEDIAVAULT_MEDIA_MAX_CONCURRENT", "want a positive integer, got %q", v))
 		}
 		w.MaxConcurrent = n
 	}
-	if v := get("CUEMARKD_MEDIA_MAX_HLS_JOBS"); v != "" {
+	if v := get("MEDIAVAULT_MEDIA_MAX_HLS_JOBS"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > MaxHLSJobsLimit {
-			errs = append(errs, errf("CUEMARKD_MEDIA_MAX_HLS_JOBS", "want an integer from 1 to %d, got %q", MaxHLSJobsLimit, v))
+			errs = append(errs, errf("MEDIAVAULT_MEDIA_MAX_HLS_JOBS", "want an integer from 1 to %d, got %q", MaxHLSJobsLimit, v))
 		} else {
 			w.MaxHLSJobs = n
 		}
 	}
-	if v := get("CUEMARKD_MEDIA_DOWNLOAD_MAX_JOBS"); v != "" {
+	if v := get("MEDIAVAULT_MEDIA_DOWNLOAD_MAX_JOBS"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > MaxHLSJobsLimit {
-			errs = append(errs, errf("CUEMARKD_MEDIA_DOWNLOAD_MAX_JOBS", "want an integer from 1 to %d, got %q", MaxHLSJobsLimit, v))
+			errs = append(errs, errf("MEDIAVAULT_MEDIA_DOWNLOAD_MAX_JOBS", "want an integer from 1 to %d, got %q", MaxHLSJobsLimit, v))
 		} else {
 			w.MaxDownloadJobs = n
 		}
 	}
-	if v := get("CUEMARKD_MEDIA_HLS_SCRATCH_BYTES"); v != "" {
+	if v := get("MEDIAVAULT_MEDIA_HLS_SCRATCH_BYTES"); v != "" {
 		n, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || n < MinHLSScratchBytes {
-			errs = append(errs, errf("CUEMARKD_MEDIA_HLS_SCRATCH_BYTES", "want a byte count of at least %d, got %q", MinHLSScratchBytes, v))
+			errs = append(errs, errf("MEDIAVAULT_MEDIA_HLS_SCRATCH_BYTES", "want a byte count of at least %d, got %q", MinHLSScratchBytes, v))
 		} else {
 			w.HLSScratchBytes = n
 		}
 	}
-	if v := get("CUEMARKD_MEDIA_HLS_TOTAL_SCRATCH_BYTES"); v != "" {
+	if v := get("MEDIAVAULT_MEDIA_HLS_TOTAL_SCRATCH_BYTES"); v != "" {
 		n, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || n < MinHLSScratchBytes {
-			errs = append(errs, errf("CUEMARKD_MEDIA_HLS_TOTAL_SCRATCH_BYTES", "want a byte count of at least %d, got %q", MinHLSScratchBytes, v))
+			errs = append(errs, errf("MEDIAVAULT_MEDIA_HLS_TOTAL_SCRATCH_BYTES", "want a byte count of at least %d, got %q", MinHLSScratchBytes, v))
 		} else {
 			w.HLSTotalScratchBytes = n
 		}
 	}
-	if v := get("CUEMARKD_MEDIA_MAX_INTERACTIVE"); v != "" {
+	if v := get("MEDIAVAULT_MEDIA_MAX_INTERACTIVE"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > MaxInteractiveLimit {
-			errs = append(errs, errf("CUEMARKD_MEDIA_MAX_INTERACTIVE", "want an integer from 1 to %d, got %q", MaxInteractiveLimit, v))
+			errs = append(errs, errf("MEDIAVAULT_MEDIA_MAX_INTERACTIVE", "want an integer from 1 to %d, got %q", MaxInteractiveLimit, v))
 		} else {
 			w.MaxInteractive = n
 		}
 	}
-	if v := get("CUEMARKD_MEDIA_MAX_TRANSCODES"); v != "" {
+	if v := get("MEDIAVAULT_MEDIA_MAX_TRANSCODES"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > MaxTranscodesLimit {
-			errs = append(errs, errf("CUEMARKD_MEDIA_MAX_TRANSCODES", "want an integer from 1 to %d, got %q", MaxTranscodesLimit, v))
+			errs = append(errs, errf("MEDIAVAULT_MEDIA_MAX_TRANSCODES", "want an integer from 1 to %d, got %q", MaxTranscodesLimit, v))
 		} else {
 			w.MaxTranscodes = n
 		}
 	}
-	if v := get("CUEMARKD_MEDIA_X264_PRESET"); v != "" {
+	if v := get("MEDIAVAULT_MEDIA_X264_PRESET"); v != "" {
 		if slices.Contains(X264Presets, v) {
 			w.X264Preset = v
 		} else {
-			errs = append(errs, errf("CUEMARKD_MEDIA_X264_PRESET", "want one of %s, got %q", strings.Join(X264Presets, ", "), v))
+			errs = append(errs, errf("MEDIAVAULT_MEDIA_X264_PRESET", "want one of %s, got %q", strings.Join(X264Presets, ", "), v))
 		}
 	}
 	w.HWAccel = "auto"
-	if v := get("CUEMARKD_MEDIA_HWACCEL"); v != "" {
+	if v := get("MEDIAVAULT_MEDIA_HWACCEL"); v != "" {
 		if slices.Contains(HWAccelModes, v) {
 			w.HWAccel = v
 		} else {
-			errs = append(errs, errf("CUEMARKD_MEDIA_HWACCEL", "want one of %s, got %q", strings.Join(HWAccelModes, ", "), v))
+			errs = append(errs, errf("MEDIAVAULT_MEDIA_HWACCEL", "want one of %s, got %q", strings.Join(HWAccelModes, ", "), v))
 		}
 	}
-	if v := get("CUEMARKD_MEDIA_MAX_GPU_TRANSCODES"); v != "" {
+	if v := get("MEDIAVAULT_MEDIA_MAX_GPU_TRANSCODES"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > MaxGPUTranscodesLimit {
-			errs = append(errs, errf("CUEMARKD_MEDIA_MAX_GPU_TRANSCODES", "want an integer from 1 to %d, got %q", MaxGPUTranscodesLimit, v))
+			errs = append(errs, errf("MEDIAVAULT_MEDIA_MAX_GPU_TRANSCODES", "want an integer from 1 to %d, got %q", MaxGPUTranscodesLimit, v))
 		} else {
 			w.MaxGPUTranscodes = n
 		}
 	}
-	if v := get("CUEMARKD_MEDIA_NVENC_PRESET"); v != "" {
+	if v := get("MEDIAVAULT_MEDIA_NVENC_PRESET"); v != "" {
 		if slices.Contains(NVENCPresets, v) {
 			w.NVENCPreset = v
 		} else {
-			errs = append(errs, errf("CUEMARKD_MEDIA_NVENC_PRESET", "want one of %s, got %q", strings.Join(NVENCPresets, ", "), v))
+			errs = append(errs, errf("MEDIAVAULT_MEDIA_NVENC_PRESET", "want one of %s, got %q", strings.Join(NVENCPresets, ", "), v))
 		}
 	}
-	if v := get("CUEMARKD_MEDIA_VAAPI_DEVICE"); v != "" {
+	if v := get("MEDIAVAULT_MEDIA_VAAPI_DEVICE"); v != "" {
 		if vaapiDevicePattern.MatchString(v) {
 			w.VAAPIDevice = v
 		} else {
-			errs = append(errs, errf("CUEMARKD_MEDIA_VAAPI_DEVICE", "want a render node such as /dev/dri/renderD128, got %q", v))
+			errs = append(errs, errf("MEDIAVAULT_MEDIA_VAAPI_DEVICE", "want a render node such as /dev/dri/renderD128, got %q", v))
 		}
 	}
-	if v := get("CUEMARKD_MEDIA_DOWNLOAD_MAX_ENCODES"); v != "" {
+	if v := get("MEDIAVAULT_MEDIA_DOWNLOAD_MAX_ENCODES"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > MaxDownloadEncodesLimit {
-			errs = append(errs, errf("CUEMARKD_MEDIA_DOWNLOAD_MAX_ENCODES", "want an integer from 1 to %d, got %q", MaxDownloadEncodesLimit, v))
+			errs = append(errs, errf("MEDIAVAULT_MEDIA_DOWNLOAD_MAX_ENCODES", "want an integer from 1 to %d, got %q", MaxDownloadEncodesLimit, v))
 		} else {
 			w.MaxDownloadEncodes = n
 		}
 	}
-	if v := get("CUEMARKD_MEDIA_DOWNLOAD_X265_PRESET"); v != "" {
+	if v := get("MEDIAVAULT_MEDIA_DOWNLOAD_X265_PRESET"); v != "" {
 		if slices.Contains(X264Presets, v) {
 			w.DownloadX265Preset = v
 		} else {
-			errs = append(errs, errf("CUEMARKD_MEDIA_DOWNLOAD_X265_PRESET", "want one of %s, got %q", strings.Join(X264Presets, ", "), v))
+			errs = append(errs, errf("MEDIAVAULT_MEDIA_DOWNLOAD_X265_PRESET", "want one of %s, got %q", strings.Join(X264Presets, ", "), v))
 		}
 	}
 	for _, c := range []struct {
 		name string
 		dst  *int
 	}{{"HIGH", &w.DownloadCRFHigh}, {"MEDIUM", &w.DownloadCRFMedium}, {"LOW", &w.DownloadCRFLow}} {
-		k := "CUEMARKD_MEDIA_DOWNLOAD_CRF_" + c.name
+		k := "MEDIAVAULT_MEDIA_DOWNLOAD_CRF_" + c.name
 		if v := get(k); v != "" {
 			n, err := strconv.Atoi(v)
 			if err != nil || n < 1 || n > 51 {
@@ -663,7 +663,7 @@ func LoadWorker(lookup func(string) (string, bool)) (Worker, error) {
 		name string
 		dst  *int
 	}{{"HIGH", &w.DownloadMaxRateHigh}, {"MEDIUM", &w.DownloadMaxRateMedium}, {"LOW", &w.DownloadMaxRateLow}} {
-		k := "CUEMARKD_MEDIA_DOWNLOAD_MAXRATE_" + c.name
+		k := "MEDIAVAULT_MEDIA_DOWNLOAD_MAXRATE_" + c.name
 		if v := get(k); v != "" {
 			n, err := strconv.Atoi(v)
 			if err != nil || n < 1_000_000 || n > MaxDownloadMaxRate {
@@ -673,10 +673,10 @@ func LoadWorker(lookup func(string) (string, bool)) (Worker, error) {
 			}
 		}
 	}
-	if v := get("CUEMARKD_MEDIA_DOWNLOAD_CACHE_BYTES"); v != "" {
+	if v := get("MEDIAVAULT_MEDIA_DOWNLOAD_CACHE_BYTES"); v != "" {
 		n, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || n < 0 || (n > 0 && n < MinHLSScratchBytes) {
-			errs = append(errs, errf("CUEMARKD_MEDIA_DOWNLOAD_CACHE_BYTES", "want 0 or a byte count of at least %d, got %q", MinHLSScratchBytes, v))
+			errs = append(errs, errf("MEDIAVAULT_MEDIA_DOWNLOAD_CACHE_BYTES", "want 0 or a byte count of at least %d, got %q", MinHLSScratchBytes, v))
 		} else {
 			w.DownloadCacheBytes = n
 		}
@@ -688,13 +688,13 @@ func LoadWorker(lookup func(string) (string, bool)) (Worker, error) {
 			w.GPUEnv = append(w.GPUEnv, k+"="+v)
 		}
 	}
-	switch v := get("CUEMARKD_MEDIA_ROOTS"); v {
+	switch v := get("MEDIAVAULT_MEDIA_ROOTS"); v {
 	case "":
-		errs = append(errs, errf("CUEMARKD_MEDIA_ROOTS", "required"))
+		errs = append(errs, errf("MEDIAVAULT_MEDIA_ROOTS", "required"))
 	default:
 		roots, err := ParseRoots(v)
 		if err != nil {
-			errs = append(errs, errf("CUEMARKD_MEDIA_ROOTS", "%v", err))
+			errs = append(errs, errf("MEDIAVAULT_MEDIA_ROOTS", "%v", err))
 		}
 		w.Roots = roots
 	}
@@ -922,7 +922,7 @@ func parseLevel(v string) (slog.Level, error) {
 	case "error":
 		return slog.LevelError, nil
 	}
-	return slog.LevelInfo, errf("CUEMARKD_LOG_LEVEL", "want debug, info, warn or error, got %q", v)
+	return slog.LevelInfo, errf("MEDIAVAULT_LOG_LEVEL", "want debug, info, warn or error, got %q", v)
 }
 
 // maxSecretFile bounds a secret file: a misconfigured path to a large file

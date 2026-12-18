@@ -15,7 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 )
 
-// Postgres support. cuemarkd has one set of queries, written for SQLite and
+// Postgres support. MediaVault has one set of queries, written for SQLite and
 // compiled by sqlc; on Postgres they run through the connector below, which
 // changes only what the two dialects spell differently and cannot be
 // written once:
@@ -35,7 +35,7 @@ import (
 //
 // The other SQLite functions the queries use (instr, printf, group_concat,
 // json_extract) exist in the Postgres schema under the same names, defined
-// by its 0001 migration for exactly the uses cuemarkd has. Search has no
+// by its 0001 migration for exactly the uses MediaVault has. Search has no
 // SQL: the in-memory indexes (shared/search) answer it on both databases.
 
 // Dialect names the SQL database behind a *sql.DB.
@@ -223,7 +223,7 @@ func (r pgRows) Next(dest []driver.Value) error {
 
 // pgText makes s storable as Postgres text, which holds only valid UTF-8
 // and never a NUL (SQLite's holds any bytes): each invalid sequence and NUL
-// becomes U+FFFD. What cuemarkd stores is valid UTF-8 without NUL already
+// becomes U+FFFD. What MediaVault stores is valid UTF-8 without NUL already
 // (file names that are not UTF-8 are skipped by the scan, names refuse
 // control characters), so this changes only request values compared with
 // stored ones, which then match nothing, as on SQLite.

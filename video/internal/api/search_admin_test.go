@@ -101,7 +101,7 @@ func TestSearchIndexStatusAndRebuild(t *testing.T) {
 	}
 }
 
-// TestCtlAdminSearch: `cuemarkdctl admin search status` and `rebuild`.
+// TestCtlAdminSearch: `mediavaultctl admin search status` and `rebuild`.
 func TestCtlAdminSearch(t *testing.T) {
 	e := newEnv(t, envOpts{limits: noLimits()})
 	e.personas()

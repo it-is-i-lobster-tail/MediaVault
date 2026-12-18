@@ -12,7 +12,7 @@ Build the three images from the repository root (the worker builds its
 own ffmpeg, about ten minutes the first time):
 
 ```sh
-make -C video image-mediavault image-cuemarkd-media
+make -C video image-mediavault image-mediavault-media
 docker build -t mediavault-frontdoor:dev core/frontdoor
 ```
 
@@ -20,7 +20,7 @@ Without `make` on the machine, the same builds are
 
 ```sh
 docker build -f core/deploy/docker/mediavault.Dockerfile -t mediavault:dev .
-docker build -f video/deploy/docker/cuemarkd-media.Dockerfile -t cuemarkd-media:dev .
+docker build -f video/deploy/docker/mediavault-media.Dockerfile -t mediavault-media:dev .
 ```
 
 Then, in this folder:
@@ -56,7 +56,7 @@ name to the service user (65532) and makes them private to it.
 The server's Go heap is capped by `MEDIAVAULT_SERVER_GOMEMLIMIT` (2GiB)
 and it has no container memory limit on purpose: artwork it serves stays
 in the page cache, which such a limit would cap too. The worker has a
-hard limit, `MEDIAVAULT_WORKER_MEMORY` (4g).
+hard limit, `MEDIAVAULT_MEDIA_MEMORY` (4g).
 
 ## Sign-in
 
@@ -69,23 +69,23 @@ Keycloak or another OIDC issuer (register
 there):
 
 ```sh
-CUEMARKD_OIDC_ISSUER=https://id.example.com/realms/home
-CUEMARKD_OIDC_CLIENT_ID=mediavault
-CUEMARKD_OIDC_CLIENT_SECRET_FILE=/run/mediavault/secrets/oidc-client-secret
+MEDIAVAULT_OIDC_ISSUER=https://id.example.com/realms/home
+MEDIAVAULT_OIDC_CLIENT_ID=mediavault
+MEDIAVAULT_OIDC_CLIENT_SECRET_FILE=/run/mediavault/secrets/oidc-client-secret
 # The web app's two pages, then the apps.
-CUEMARKD_OIDC_REDIRECTS=https://media.home.arpa:8443/auth/callback,https://media.home.arpa:8443/admin/auth/callback,cuemark://auth/callback,neptone://auth/callback
+MEDIAVAULT_OIDC_REDIRECTS=https://media.home.arpa:8443/auth/callback,https://media.home.arpa:8443/admin/auth/callback,cuemark://auth/callback,neptone://auth/callback
 ```
 
 Emailed codes through an SMTP relay:
 
 ```sh
-CUEMARKD_SMTP_ADDR=smtp.example.com:587
-CUEMARKD_SMTP_FROM=MediaVault <media@example.com>
-CUEMARKD_SMTP_USERNAME=media@example.com
-CUEMARKD_SMTP_PASSWORD_FILE=/run/mediavault/secrets/smtp-password
+MEDIAVAULT_SMTP_ADDR=smtp.example.com:587
+MEDIAVAULT_SMTP_FROM=MediaVault <media@example.com>
+MEDIAVAULT_SMTP_USERNAME=media@example.com
+MEDIAVAULT_SMTP_PASSWORD_FILE=/run/mediavault/secrets/smtp-password
 ```
 
-Every `CUEMARKD_*` setting in `video/README.md` can go in that file.
+Every `MEDIAVAULT_*` setting in `video/README.md` can go in that file.
 Passkeys work once you are signed in, when the public URL is https with a
 host name.
 
@@ -156,7 +156,7 @@ To upgrade: back up, build or pull the new images, `docker compose up -d`.
 
 ## What is not here yet
 
-- Music, audiobooks and podcasts. The server has them (`NEPTONE_CONFIG`),
+- Music, audiobooks and podcasts. The server has them (`MEDIAVAULT_AUDIO_CONFIG`),
   but their scanner needs an ffprobe that reads audio files, which the
   worker image's trimmed ffmpeg does not; `/v1` answers 404 until that
   image exists.

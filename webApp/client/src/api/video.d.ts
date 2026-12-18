@@ -1081,7 +1081,7 @@ export interface components {
         ServerInfo: {
             /** @description The server's display name. */
             name: string;
-            /** @description The cuemarkd build version. */
+            /** @description The MediaVault build version. */
             version: string;
             /** @description The API version (the spec's `info.version`). */
             api_version: string;
@@ -1879,7 +1879,7 @@ export interface components {
              *     vanished at once, the files are reported `mass_missing`, marked
              *     missing, and kept until they return or a forced scan. (Scans the
              *     file watcher or the schedule start also delete a missing file only
-             *     once it has been missing for `CUEMARKD_SCAN_MISSING_GRACE`; until
+             *     once it has been missing for `MEDIAVAULT_VIDEO_SCAN_MISSING_GRACE`; until
              *     then it is reported `missing_grace`, info.) With force:
              *     such a folder is scanned as empty, and files that vanish are handled
              *     on the normal schedule: marked missing when first not found, and
@@ -1973,7 +1973,7 @@ export interface components {
              * @description Stable machine code, e.g. `unparsed_episode`, `probe_failed`,
              *     `folder_unavailable`, `mass_missing`, `missing_grace` (info: a
              *     missing file kept because watch and schedule scans delete only
-             *     after `CUEMARKD_SCAN_MISSING_GRACE`).
+             *     after `MEDIAVAULT_VIDEO_SCAN_MISSING_GRACE`).
              */
             code: string;
             /**

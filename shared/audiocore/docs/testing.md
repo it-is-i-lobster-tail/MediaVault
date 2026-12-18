@@ -7,13 +7,13 @@ make fuzz-smoke    # every Fuzz* target briefly
 make -C video test # video and core
 ```
 
-Every suite runs on both databases. With `CUEMARKD_TEST_POSTGRES_URL` set
+Every suite runs on both databases. With `MEDIAVAULT_TEST_POSTGRES_URL` set
 (a `postgres://` URL to a PostgreSQL 18 the tests may create schemas in)
 each fixture gets a fresh schema there; unset, it is a SQLite file. Both
 runs must pass before a merge; CI runs the audio packages on each.
 
 Tests that need ffmpeg or ffprobe skip without them;
-`NEPTONE_REQUIRE_FFMPEG=1` turns those skips into failures.
+`MEDIAVAULT_TEST_REQUIRE_FFMPEG=1` turns those skips into failures.
 
 - **Module tests** (`music/`, `audiobooks/`, `podcasts/`,
   `shared/downloads/`, `shared/audiocore/`) run against a fresh database from
@@ -21,7 +21,7 @@ Tests that need ffmpeg or ffprobe skip without them;
   user, a device and a session row, and an access token the fixture's
   token check accepts.
 - **Contract tests** (`shared/audioserver/contracttest`) drive every operation of
-  `shared/audiocore/api/neptone.yaml` through success and error paths against the real
+  `shared/audiocore/api/audio.yaml` through success and error paths against the real
   handler and validate each request and response against the spec; a route
   without an operation, or an operation without a route, fails.
 - **The one-server test** (`core/cmd/mediavault`) signs in through the

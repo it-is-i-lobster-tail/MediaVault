@@ -21,6 +21,6 @@ describe('format', () => {
     expect(dateTime(1765580400)).toBe('2025-12-12 23:00:00 UTC');
   });
   it('extracts URI labels', () => {
-    expect(uriLabel('urn:neptone:device:alice-phone')).toBe('alice-phone');
+    expect(uriLabel('urn:mediavault:device:alice-phone')).toBe('alice-phone');
   });
 });

@@ -8,7 +8,7 @@ import (
 
 func TestOpenAppliesSchema(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "cuemarkd.db")
+	path := filepath.Join(t.TempDir(), "mediavault.db")
 	for range 2 { // second open must be a no-op
 		d, err := Open(ctx, path)
 		if err != nil {

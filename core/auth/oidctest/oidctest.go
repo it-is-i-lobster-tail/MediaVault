@@ -70,7 +70,7 @@ type grant struct {
 	redirectURI string
 }
 
-// New starts a fake issuer with client id "cuemarkd" and secret "secret", and
+// New starts a fake issuer with client id "mediavault" and secret "secret", and
 // a default identity with subject "user-1".
 func New() *Issuer {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -78,7 +78,7 @@ func New() *Issuer {
 		panic(err)
 	}
 	is := &Issuer{
-		ClientID: "cuemarkd", ClientSecret: "secret",
+		ClientID: "mediavault", ClientSecret: "secret",
 		key: key, kid: "k1", codes: map[string]grant{}, Now: time.Now,
 		claims: map[string]any{"sub": "user-1", "name": "Test User", "email": "test@example.com", "email_verified": true},
 	}
@@ -113,8 +113,8 @@ func (is *Issuer) Deny(code string) {
 	is.denyErr = code
 }
 
-// Authorize plays the browser: it GETs authURL (the URL cuemarkd's OIDCStart
-// returned) and returns the redirect target the issuer sent, i.e. cuemarkd's
+// Authorize plays the browser: it GETs authURL (the URL MediaVault's OIDCStart
+// returned) and returns the redirect target the issuer sent, i.e. MediaVault's
 // callback URL with code and state (or error).
 func (is *Issuer) Authorize(authURL string) (*url.URL, error) {
 	c := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}

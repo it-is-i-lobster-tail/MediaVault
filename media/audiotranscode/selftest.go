@@ -15,7 +15,7 @@ import (
 // refuses Opus in CAF) fails here at startup, leaving the service
 // original-only with the reason in EncErr, instead of failing every encode.
 func selfTest(ctx context.Context, run Runner, enc, lossless *Encoder) error {
-	dir, e := os.MkdirTemp("", "neptone-transcode-selftest-")
+	dir, e := os.MkdirTemp("", "mediavault-transcode-selftest-")
 	if e != nil {
 		return e
 	}

@@ -14,7 +14,7 @@ import (
 )
 
 // Phase 2: play sessions, signed media, HLS, progress and events, driven
-// through cuemarkdctl as the stand-in for the app. Profiles pa, pa2, pa3 and
+// through mediavaultctl as the stand-in for the app. Profiles pa, pa2, pa3 and
 // pa4 are user A (admin, all libraries) on four further devices.
 
 type playSessionJSON struct {
@@ -62,13 +62,13 @@ type playSessionJSON struct {
 }
 
 // testGPU is the GPU under test, as gpu_real_test.go reads it:
-// CUEMARKD_TEST_GPU names nvidia, vaapi or videotoolbox
-// (CUEMARKD_TEST_NVIDIA=1 means nvidia). It returns the worker's
-// CUEMARKD_MEDIA_HWACCEL mode and the encoder a session reports, or ""
+// MEDIAVAULT_TEST_GPU names nvidia, vaapi or videotoolbox
+// (MEDIAVAULT_TEST_NVIDIA=1 means nvidia). It returns the worker's
+// MEDIAVAULT_MEDIA_HWACCEL mode and the encoder a session reports, or ""
 // when no GPU is under test.
 func testGPU() (mode, encoder string) {
-	v := os.Getenv("CUEMARKD_TEST_GPU")
-	if v == "" && os.Getenv("CUEMARKD_TEST_NVIDIA") == "1" {
+	v := os.Getenv("MEDIAVAULT_TEST_GPU")
+	if v == "" && os.Getenv("MEDIAVAULT_TEST_NVIDIA") == "1" {
 		v = "nvidia"
 	}
 	switch v {
@@ -82,7 +82,7 @@ func testGPU() (mode, encoder string) {
 
 // encoderProblem checks a session's video encoder: none for a copy;
 // software for a transcode, or the encoder of the GPU under test (testGPU).
-// The worker runs with CUEMARKD_MEDIA_HWACCEL=none otherwise, so the
+// The worker runs with MEDIAVAULT_MEDIA_HWACCEL=none otherwise, so the
 // host's own GPU (VideoToolbox on a Mac) never stands in for software.
 func encoderProblem(ps playSessionJSON) string {
 	v := ps.Video
@@ -456,7 +456,7 @@ func stepPlayback(t *testing.T, st *stack) {
 		st.t = t
 		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, filepath.Join(binDir, "cuemarkdctl"), "--profile", "pa4", "events", "--timeout", "60s")
+		cmd := exec.CommandContext(ctx, filepath.Join(binDir, "mediavaultctl"), "--profile", "pa4", "events", "--timeout", "60s")
 		cmd.Env = st.ctlEnv()
 		var out lockedBuf
 		var errb bytes.Buffer

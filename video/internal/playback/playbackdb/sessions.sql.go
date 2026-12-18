@@ -25,7 +25,7 @@ type CountLiveGPUPlaySessionsParams struct {
 }
 
 // Live play sessions pinned to a hardware encoder, other than the device's
-// own (which the create about to be made ends): the GPU slots cuemarkd has
+// own (which the create about to be made ends): the GPU slots MediaVault has
 // promised. A plan stores its encoder at $.video.encoder, absent for a
 // copy (NULL, which no comparison counts).
 func (q *Queries) CountLiveGPUPlaySessions(ctx context.Context, arg CountLiveGPUPlaySessionsParams) (int64, error) {

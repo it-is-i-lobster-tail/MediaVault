@@ -29,7 +29,7 @@ func stepHygiene(t *testing.T, st *stack) {
 		if len(secrets) < 20 {
 			t.Fatalf("only %d secret values were collected during the run; the sweep would prove nothing", len(secrets))
 		}
-		t.Logf("sweeping %d bytes of server log, %d of worker log, %d of cuemarkdctl output for %d secret values", len(serverLogs), len(workerLogs), len(trace), len(secrets))
+		t.Logf("sweeping %d bytes of server log, %d of worker log, %d of mediavaultctl output for %d secret values", len(serverLogs), len(workerLogs), len(trace), len(secrets))
 		// The setup code is allowed on its own line, and only there.
 		var kept []string
 		setupLines := 0
@@ -54,13 +54,13 @@ func stepHygiene(t *testing.T, st *stack) {
 			t.Errorf("the setup code appears outside its own log line")
 		}
 		type hay struct{ name, text string }
-		for _, h := range []hay{{"server log", serverRest}, {"worker log", workerLogs}, {"cuemarkdctl output", trace}} {
+		for _, h := range []hay{{"server log", serverRest}, {"worker log", workerLogs}, {"mediavaultctl output", trace}} {
 			var labels []string
 			for v, label := range secrets {
-				// cuemarkdctl prints the sign-in URL (with the issuer's state)
+				// mediavaultctl prints the sign-in URL (with the issuer's state)
 				// for the user to open, and `pair start` the pairing code for
 				// the user to type elsewhere; that is by design.
-				if h.name == "cuemarkdctl output" && (label == "issuer state" || label == "pairing user code") {
+				if h.name == "mediavaultctl output" && (label == "issuer state" || label == "pairing user code") {
 					continue
 				}
 				if len(v) >= 8 && strings.Contains(h.text, v) {
@@ -71,7 +71,7 @@ func stepHygiene(t *testing.T, st *stack) {
 			if len(labels) > 0 {
 				t.Errorf("%s contains secret values: %v", h.name, labels)
 			}
-			if m := queryValueRE.FindString(h.text); m != "" && h.name != "cuemarkdctl output" {
+			if m := queryValueRE.FindString(h.text); m != "" && h.name != "mediavaultctl output" {
 				t.Errorf("%s contains a URL query with %s", h.name, m)
 			}
 		}
@@ -254,10 +254,10 @@ func stepHygiene(t *testing.T, st *stack) {
 		}
 		var db os.FileInfo = info // on Postgres there is no database file
 		if !onPostgres() {
-			if db, err = os.Stat(filepath.Join(st.dataDir, "cuemarkd.db")); err != nil {
+			if db, err = os.Stat(filepath.Join(st.dataDir, "mediavault.db")); err != nil {
 				t.Fatal(err)
 			}
-			t.Logf("cuemarkd.db is %04o inside a %04o directory", db.Mode().Perm(), info.Mode().Perm())
+			t.Logf("mediavault.db is %04o inside a %04o directory", db.Mode().Perm(), info.Mode().Perm())
 		}
 		if len(bad) > 0 {
 			var names []string
@@ -268,9 +268,9 @@ func stepHygiene(t *testing.T, st *stack) {
 			t.Errorf("files and directories under the data dir are world-readable: %s ...; the database holds token hashes and the OIDC links", strings.Join(names[:min(len(names), 4)], ", "))
 		}
 		if db.Mode().Perm()&0o007 != 0 {
-			t.Errorf("cuemarkd.db is %04o, want 0600 or 0640", db.Mode().Perm())
+			t.Errorf("mediavault.db is %04o, want 0600 or 0640", db.Mode().Perm())
 		}
-		// cuemarkdctl's own profile files hold tokens.
+		// mediavaultctl's own profile files hold tokens.
 		pi, err := os.Stat(st.profilePath("a"))
 		if err != nil {
 			t.Fatal(err)
@@ -289,20 +289,20 @@ func stepHygiene(t *testing.T, st *stack) {
 		if err := os.Mkdir(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		r := runBin("cuemarkd", st.opEnv(filepath.Dir(dir), map[string]string{"CUEMARKD_DATA_DIR": dir}), 15*time.Second, "user", "list")
+		r := runBin("mediavault-video", st.opEnv(filepath.Dir(dir), map[string]string{"MEDIAVAULT_DATA_DIR": dir}), 15*time.Second, "user", "list")
 		if r.code != 0 {
 			t.Fatalf("user list: %+v", r)
 		}
 		if onPostgres() {
 			return // the database is not a file in the data directory
 		}
-		db, err := os.Stat(filepath.Join(dir, "cuemarkd.db"))
+		db, err := os.Stat(filepath.Join(dir, "mediavault.db"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Logf("with a 0755 data dir, cuemarkd.db is %04o", db.Mode().Perm())
+		t.Logf("with a 0755 data dir, mediavault.db is %04o", db.Mode().Perm())
 		if db.Mode().Perm()&0o007 != 0 {
-			t.Errorf("cuemarkd.db %04o", db.Mode().Perm())
+			t.Errorf("mediavault.db %04o", db.Mode().Perm())
 		}
 	})
 }

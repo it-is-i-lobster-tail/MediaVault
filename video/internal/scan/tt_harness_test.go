@@ -157,7 +157,7 @@ func ttNew(t *testing.T, mods ...func(*ttOpts)) *ttEnv {
 	ctx := context.Background()
 	e := &ttEnv{t: t, media: t.TempDir(), data: t.TempDir(), dbDir: t.TempDir(), w: &ttWorker{},
 		clock: librarytest.NewClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))}
-	d, err := db.Open(ctx, filepath.Join(e.dbDir, "cuemarkd.db"))
+	d, err := db.Open(ctx, filepath.Join(e.dbDir, "mediavault.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

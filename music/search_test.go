@@ -69,7 +69,7 @@ func (l *lib) addLibrary(id string) *lib {
 	if e := os.Mkdir(root, 0700); e != nil {
 		l.t.Fatal(e)
 	}
-	if e := os.WriteFile(root+"/.neptone-library", []byte(id), 0600); e != nil {
+	if e := os.WriteFile(root+"/.mediavault-library", []byte(id), 0600); e != nil {
 		l.t.Fatal(e)
 	}
 	l.f.Config.Libraries[id] = root

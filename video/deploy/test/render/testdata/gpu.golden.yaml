@@ -174,50 +174,50 @@ metadata:
     app.kubernetes.io/version: "0.1.0"
     app.kubernetes.io/managed-by: "Helm"
     helm.sh/chart: "mediavault-0.1.0"
-# Every CUEMARKD_* variable of `mediavault serve`. No secret values: the
+# Every MEDIAVAULT_* variable of `mediavault serve`. No secret values: the
 # secrets are files (the *_FILE paths below) mounted from existing Secrets.
 # An empty value is the server's default.
 data:
-  CUEMARKD_LISTEN: ":8080"
-  CUEMARKD_DATA_DIR: "/data/mediavault"
-  CUEMARKD_DATABASE: "sqlite"
-  CUEMARKD_POSTGRES_URL_FILE: ""
-  CUEMARKD_POSTGRES_PQC: ""
-  CUEMARKD_MEDIA_ROOTS: "films=/media/films"
-  CUEMARKD_PUBLIC_URL: ""
-  CUEMARKD_SERVER_NAME: ""
-  CUEMARKD_WORKER_URL: "http://cm-mediavault-media.media.svc:8081"
-  CUEMARKD_OIDC_ISSUER: ""
-  CUEMARKD_OIDC_CLIENT_ID: ""
-  CUEMARKD_OIDC_CLIENT_SECRET_FILE: ""
-  CUEMARKD_OIDC_SCOPES: ""
-  CUEMARKD_OIDC_REDIRECTS: ""
-  CUEMARKD_OIDC_ADMIN_GROUP: ""
-  CUEMARKD_OIDC_GROUPS_CLAIM: ""
-  CUEMARKD_OIDC_AUTO_PROVISION: ""
-  CUEMARKD_URL_SIGNING_KEY_FILE: ""
-  CUEMARKD_AUTH_KEY_FILE: ""
-  CUEMARKD_SMTP_ADDR: ""
-  CUEMARKD_SMTP_FROM: ""
-  CUEMARKD_SMTP_USERNAME: ""
-  CUEMARKD_SMTP_PASSWORD_FILE: ""
-  CUEMARKD_SMTP_TLS: ""
-  CUEMARKD_SMTP_CA_FILE: ""
-  CUEMARKD_APPLE_APP_IDS: ""
-  CUEMARKD_WATCH: ""
-  CUEMARKD_WATCH_POLL_INTERVAL: ""
-  CUEMARKD_WATCH_QUIET: ""
-  CUEMARKD_WATCH_MAX_DIRS: ""
-  CUEMARKD_SCAN_INTERVAL: ""
-  CUEMARKD_SCAN_MISSING_GRACE: ""
-  CUEMARKD_DOWNLOADS: ""
-  CUEMARKD_DOWNLOADS_LEVELS: ""
-  CUEMARKD_DOWNLOADS_LOSSY_HDR: ""
-  CUEMARKD_DOWNLOADS_MAX_PER_DEVICE: ""
-  CUEMARKD_DOWNLOADS_LIFETIME: ""
-  CUEMARKD_TRUSTED_PROXIES: ""
-  CUEMARKD_LOG_LEVEL: ""
-  CUEMARKD_LOG_FORMAT: ""
+  MEDIAVAULT_LISTEN: ":8080"
+  MEDIAVAULT_DATA_DIR: "/data/mediavault"
+  MEDIAVAULT_DATABASE: "sqlite"
+  MEDIAVAULT_POSTGRES_URL_FILE: ""
+  MEDIAVAULT_POSTGRES_PQC: ""
+  MEDIAVAULT_MEDIA_ROOTS: "films=/media/films"
+  MEDIAVAULT_PUBLIC_URL: ""
+  MEDIAVAULT_SERVER_NAME: ""
+  MEDIAVAULT_MEDIA_URL: "http://cm-mediavault-media.media.svc:8081"
+  MEDIAVAULT_OIDC_ISSUER: ""
+  MEDIAVAULT_OIDC_CLIENT_ID: ""
+  MEDIAVAULT_OIDC_CLIENT_SECRET_FILE: ""
+  MEDIAVAULT_OIDC_SCOPES: ""
+  MEDIAVAULT_OIDC_REDIRECTS: ""
+  MEDIAVAULT_OIDC_ADMIN_GROUP: ""
+  MEDIAVAULT_OIDC_GROUPS_CLAIM: ""
+  MEDIAVAULT_OIDC_AUTO_PROVISION: ""
+  MEDIAVAULT_URL_SIGNING_KEY_FILE: ""
+  MEDIAVAULT_AUTH_KEY_FILE: ""
+  MEDIAVAULT_SMTP_ADDR: ""
+  MEDIAVAULT_SMTP_FROM: ""
+  MEDIAVAULT_SMTP_USERNAME: ""
+  MEDIAVAULT_SMTP_PASSWORD_FILE: ""
+  MEDIAVAULT_SMTP_TLS: ""
+  MEDIAVAULT_SMTP_CA_FILE: ""
+  MEDIAVAULT_APPLE_APP_IDS: ""
+  MEDIAVAULT_VIDEO_WATCH: ""
+  MEDIAVAULT_VIDEO_WATCH_POLL_INTERVAL: ""
+  MEDIAVAULT_VIDEO_WATCH_QUIET: ""
+  MEDIAVAULT_VIDEO_WATCH_MAX_DIRS: ""
+  MEDIAVAULT_VIDEO_SCAN_INTERVAL: ""
+  MEDIAVAULT_VIDEO_SCAN_MISSING_GRACE: ""
+  MEDIAVAULT_VIDEO_DOWNLOADS: ""
+  MEDIAVAULT_VIDEO_DOWNLOADS_LEVELS: ""
+  MEDIAVAULT_VIDEO_DOWNLOADS_LOSSY_HDR: ""
+  MEDIAVAULT_VIDEO_DOWNLOADS_MAX_PER_DEVICE: ""
+  MEDIAVAULT_VIDEO_DOWNLOADS_LIFETIME: ""
+  MEDIAVAULT_TRUSTED_PROXIES: ""
+  MEDIAVAULT_LOG_LEVEL: ""
+  MEDIAVAULT_LOG_FORMAT: ""
 
 ---
 # Source: mediavault/templates/worker-configmap.yaml
@@ -234,35 +234,35 @@ metadata:
     app.kubernetes.io/version: "0.1.0"
     app.kubernetes.io/managed-by: "Helm"
     helm.sh/chart: "mediavault-0.1.0"
-# Every CUEMARKD_* variable of cuemarkd-media. The worker has no secrets.
+# Every MEDIAVAULT_* variable of mediavault-media. The worker has no secrets.
 # An empty value is the worker's default.
 data:
-  CUEMARKD_MEDIA_LISTEN: ":8081"
-  CUEMARKD_MEDIA_ROOTS: "films=/media/films"
-  CUEMARKD_MEDIA_SCRATCH: "/scratch"
-  CUEMARKD_MEDIA_MAX_CONCURRENT: "2"
-  CUEMARKD_MEDIA_MAX_INTERACTIVE: ""
-  CUEMARKD_MEDIA_MAX_HLS_JOBS: ""
-  CUEMARKD_MEDIA_DOWNLOAD_MAX_JOBS: ""
-  CUEMARKD_MEDIA_HLS_SCRATCH_BYTES: "4294967296"
-  CUEMARKD_MEDIA_HLS_TOTAL_SCRATCH_BYTES: "17179869184"
-  CUEMARKD_MEDIA_MAX_TRANSCODES: ""
-  CUEMARKD_MEDIA_X264_PRESET: ""
-  CUEMARKD_MEDIA_DOWNLOAD_MAX_ENCODES: ""
-  CUEMARKD_MEDIA_DOWNLOAD_X265_PRESET: ""
-  CUEMARKD_MEDIA_DOWNLOAD_CRF_HIGH: ""
-  CUEMARKD_MEDIA_DOWNLOAD_CRF_MEDIUM: ""
-  CUEMARKD_MEDIA_DOWNLOAD_CRF_LOW: ""
-  CUEMARKD_MEDIA_DOWNLOAD_MAXRATE_HIGH: ""
-  CUEMARKD_MEDIA_DOWNLOAD_MAXRATE_MEDIUM: ""
-  CUEMARKD_MEDIA_DOWNLOAD_MAXRATE_LOW: ""
-  CUEMARKD_MEDIA_DOWNLOAD_CACHE_BYTES: ""
-  CUEMARKD_MEDIA_HWACCEL: "nvidia"
-  CUEMARKD_MEDIA_MAX_GPU_TRANSCODES: "3"
-  CUEMARKD_MEDIA_NVENC_PRESET: "p5"
-  CUEMARKD_MEDIA_VAAPI_DEVICE: ""
-  CUEMARKD_FFMPEG: "/usr/local/bin/ffmpeg"
-  CUEMARKD_FFPROBE: "/usr/local/bin/ffprobe"
+  MEDIAVAULT_MEDIA_LISTEN: ":8081"
+  MEDIAVAULT_MEDIA_ROOTS: "films=/media/films"
+  MEDIAVAULT_MEDIA_SCRATCH: "/scratch"
+  MEDIAVAULT_MEDIA_MAX_CONCURRENT: "2"
+  MEDIAVAULT_MEDIA_MAX_INTERACTIVE: ""
+  MEDIAVAULT_MEDIA_MAX_HLS_JOBS: ""
+  MEDIAVAULT_MEDIA_DOWNLOAD_MAX_JOBS: ""
+  MEDIAVAULT_MEDIA_HLS_SCRATCH_BYTES: "4294967296"
+  MEDIAVAULT_MEDIA_HLS_TOTAL_SCRATCH_BYTES: "17179869184"
+  MEDIAVAULT_MEDIA_MAX_TRANSCODES: ""
+  MEDIAVAULT_MEDIA_X264_PRESET: ""
+  MEDIAVAULT_MEDIA_DOWNLOAD_MAX_ENCODES: ""
+  MEDIAVAULT_MEDIA_DOWNLOAD_X265_PRESET: ""
+  MEDIAVAULT_MEDIA_DOWNLOAD_CRF_HIGH: ""
+  MEDIAVAULT_MEDIA_DOWNLOAD_CRF_MEDIUM: ""
+  MEDIAVAULT_MEDIA_DOWNLOAD_CRF_LOW: ""
+  MEDIAVAULT_MEDIA_DOWNLOAD_MAXRATE_HIGH: ""
+  MEDIAVAULT_MEDIA_DOWNLOAD_MAXRATE_MEDIUM: ""
+  MEDIAVAULT_MEDIA_DOWNLOAD_MAXRATE_LOW: ""
+  MEDIAVAULT_MEDIA_DOWNLOAD_CACHE_BYTES: ""
+  MEDIAVAULT_MEDIA_HWACCEL: "nvidia"
+  MEDIAVAULT_MEDIA_MAX_GPU_TRANSCODES: "3"
+  MEDIAVAULT_MEDIA_NVENC_PRESET: "p5"
+  MEDIAVAULT_MEDIA_VAAPI_DEVICE: ""
+  MEDIAVAULT_MEDIA_FFMPEG: "/usr/local/bin/ffmpeg"
+  MEDIAVAULT_MEDIA_FFPROBE: "/usr/local/bin/ffprobe"
 
 ---
 # Source: mediavault/templates/data-pvc.yaml
@@ -388,7 +388,7 @@ spec:
         app.kubernetes.io/managed-by: "Helm"
         helm.sh/chart: "mediavault-0.1.0"
       annotations:
-        checksum/config: d890fef0b866494d08398da35e59ac460f88abb58f0fa56bd4382e03acd4d5e1
+        checksum/config: 67ed9953d9c0b58e4506855b864f1a03a8bf10f116ad35dc95f35d6c0a4e7ec9
     spec:
       serviceAccountName: "cm-mediavault"
       automountServiceAccountToken: false
@@ -515,7 +515,7 @@ spec:
         app.kubernetes.io/managed-by: "Helm"
         helm.sh/chart: "mediavault-0.1.0"
       annotations:
-        checksum/config: 8b1cd0c3221cd750384ab1e78e5e306001f1a97ece4f5e3006cce190f041e2a0
+        checksum/config: 725e23bab6665fa21626b543d838a3927382d6741370a169e08d44360c0e71de
     spec:
       serviceAccountName: "cm-mediavault-media"
       automountServiceAccountToken: false
@@ -537,8 +537,8 @@ spec:
           key: nvidia.com/gpu
           operator: Exists
       containers:
-        - name: cuemarkd-media
-          image: "ghcr.io/it-is-i-lobster-tail/cuemarkd-media:0.1.0"
+        - name: mediavault-media
+          image: "ghcr.io/it-is-i-lobster-tail/mediavault-media:0.1.0"
           imagePullPolicy: "IfNotPresent"
           envFrom:
             - configMapRef:

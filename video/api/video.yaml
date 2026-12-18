@@ -1,9 +1,9 @@
 openapi: 3.0.3
 info:
-  title: cuemarkd
+  title: MediaVault Video API
   version: 1.0.0
   description: |
-    The cuemarkd video server API.
+    The MediaVault video server API.
 
     Conventions:
     - JSON field names are snake_case; enumerations are lower-case strings.
@@ -24,7 +24,7 @@ info:
       query string or cookie.
     - Every operation needs a bearer access token unless it declares
       `security: []`. Operations tagged `admin` (and marked
-      `x-cuemarkd-admin: true`) use the `adminAuth` scheme: the same access token,
+      `x-mediavault-admin: true`) use the `adminAuth` scheme: the same access token,
       but the user must be an admin.
     - An item, library or artwork the caller cannot see is a 404, never a 403.
     - Outside `/api/v1`, `GET /.well-known/apple-app-site-association`
@@ -1376,7 +1376,7 @@ paths:
     get:
       operationId: adminGetStatus
       tags: [admin]
-      x-cuemarkd-admin: true
+      x-mediavault-admin: true
       security:
         - adminAuth: []
       summary: Server health and counts.
@@ -1396,7 +1396,7 @@ paths:
     get:
       operationId: adminListSearchIndexes
       tags: [admin]
-      x-cuemarkd-admin: true
+      x-mediavault-admin: true
       security:
         - adminAuth: []
       summary: The in-memory search index and how current it is.
@@ -1422,7 +1422,7 @@ paths:
     post:
       operationId: adminRebuildSearchIndex
       tags: [admin]
-      x-cuemarkd-admin: true
+      x-mediavault-admin: true
       security:
         - adminAuth: []
       summary: Rebuild a search index in the background.
@@ -1452,7 +1452,7 @@ paths:
     get:
       operationId: adminListUsers
       tags: [admin]
-      x-cuemarkd-admin: true
+      x-mediavault-admin: true
       security:
         - adminAuth: []
       summary: All users, by display name.
@@ -1475,7 +1475,7 @@ paths:
     post:
       operationId: adminCreateUser
       tags: [admin]
-      x-cuemarkd-admin: true
+      x-mediavault-admin: true
       security:
         - adminAuth: []
       summary: Create a user, optionally pre-linked to an OIDC subject.
@@ -1507,7 +1507,7 @@ paths:
     get:
       operationId: adminGetUser
       tags: [admin]
-      x-cuemarkd-admin: true
+      x-mediavault-admin: true
       security:
         - adminAuth: []
       summary: One user.
@@ -1527,7 +1527,7 @@ paths:
     patch:
       operationId: adminUpdateUser
       tags: [admin]
-      x-cuemarkd-admin: true
+      x-mediavault-admin: true
       security:
         - adminAuth: []
       summary: Change a user. Absent fields are left as they are.
@@ -1557,7 +1557,7 @@ paths:
     delete:
       operationId: adminDeleteUser
       tags: [admin]
-      x-cuemarkd-admin: true
+      x-mediavault-admin: true
       security:
         - adminAuth: []
       summary: Delete a user, their devices, sessions and user data.
@@ -1579,7 +1579,7 @@ paths:
     put:
       operationId: adminSetUserLibraries
       tags: [admin]
-      x-cuemarkd-admin: true
+      x-mediavault-admin: true
       security:
         - adminAuth: []
       summary: Replace a user's library access.
@@ -1611,7 +1611,7 @@ paths:
     get:
       operationId: adminListUserDevices
       tags: [admin]
-      x-cuemarkd-admin: true
+      x-mediavault-admin: true
       security:
         - adminAuth: []
       summary: A user's devices.
@@ -1640,7 +1640,7 @@ paths:
     delete:
       operationId: adminDeleteDevice
       tags: [admin]
-      x-cuemarkd-admin: true
+      x-mediavault-admin: true
       security:
         - adminAuth: []
       summary: Remove any user's device and end its session.
@@ -1659,7 +1659,7 @@ paths:
     get:
       operationId: adminListLibraries
       tags: [admin]
-      x-cuemarkd-admin: true
+      x-mediavault-admin: true
       security:
         - adminAuth: []
       summary: Every library with its folders, regardless of the admin's own access.
@@ -1682,7 +1682,7 @@ paths:
     post:
       operationId: adminCreateLibrary
       tags: [admin]
-      x-cuemarkd-admin: true
+      x-mediavault-admin: true
       security:
         - adminAuth: []
       summary: Create a library.
@@ -1714,7 +1714,7 @@ paths:
     get:
       operationId: adminGetLibrary
       tags: [admin]
-      x-cuemarkd-admin: true
+      x-mediavault-admin: true
       security:
         - adminAuth: []
       summary: One library with its folders.
@@ -1734,7 +1734,7 @@ paths:
     patch:
       operationId: adminUpdateLibrary
       tags: [admin]
-      x-cuemarkd-admin: true
+      x-mediavault-admin: true
       security:
         - adminAuth: []
       summary: Rename a library or replace its folders. The kind cannot change.
@@ -1764,7 +1764,7 @@ paths:
     delete:
       operationId: adminDeleteLibrary
       tags: [admin]
-      x-cuemarkd-admin: true
+      x-mediavault-admin: true
       security:
         - adminAuth: []
       summary: Delete a library and everything in it. Media files are not touched.
@@ -1784,7 +1784,7 @@ paths:
     get:
       operationId: adminListMediaRoots
       tags: [admin]
-      x-cuemarkd-admin: true
+      x-mediavault-admin: true
       security:
         - adminAuth: []
       summary: The configured media roots, by name.
@@ -1809,7 +1809,7 @@ paths:
     get:
       operationId: adminListMediaRootDirectories
       tags: [admin]
-      x-cuemarkd-admin: true
+      x-mediavault-admin: true
       security:
         - adminAuth: []
       summary: Subdirectories of a folder inside a media root, for choosing library folders.
@@ -1850,7 +1850,7 @@ paths:
     post:
       operationId: adminStartScan
       tags: [admin]
-      x-cuemarkd-admin: true
+      x-mediavault-admin: true
       security:
         - adminAuth: []
       summary: Queue a scan of the library.
@@ -1883,7 +1883,7 @@ paths:
     get:
       operationId: adminListScans
       tags: [admin]
-      x-cuemarkd-admin: true
+      x-mediavault-admin: true
       security:
         - adminAuth: []
       summary: Scans, newest first.
@@ -1911,7 +1911,7 @@ paths:
     get:
       operationId: adminGetScan
       tags: [admin]
-      x-cuemarkd-admin: true
+      x-mediavault-admin: true
       security:
         - adminAuth: []
       summary: One scan.
@@ -1935,7 +1935,7 @@ paths:
     get:
       operationId: adminListScanEntries
       tags: [admin]
-      x-cuemarkd-admin: true
+      x-mediavault-admin: true
       security:
         - adminAuth: []
       summary: The scan report, in the order it was written.
@@ -1968,7 +1968,7 @@ paths:
     post:
       operationId: adminCancelScan
       tags: [admin]
-      x-cuemarkd-admin: true
+      x-mediavault-admin: true
       security:
         - adminAuth: []
       summary: Cancel a queued or running scan.
@@ -2253,7 +2253,7 @@ components:
           description: The server's display name.
         version:
           type: string
-          description: The cuemarkd build version.
+          description: The MediaVault build version.
         api_version:
           type: string
           description: The API version (the spec's `info.version`).
@@ -3526,7 +3526,7 @@ components:
             vanished at once, the files are reported `mass_missing`, marked
             missing, and kept until they return or a forced scan. (Scans the
             file watcher or the schedule start also delete a missing file only
-            once it has been missing for `CUEMARKD_SCAN_MISSING_GRACE`; until
+            once it has been missing for `MEDIAVAULT_VIDEO_SCAN_MISSING_GRACE`; until
             then it is reported `missing_grace`, info.) With force:
             such a folder is scanned as empty, and files that vanish are handled
             on the normal schedule: marked missing when first not found, and
@@ -3697,7 +3697,7 @@ components:
             Stable machine code, e.g. `unparsed_episode`, `probe_failed`,
             `folder_unavailable`, `mass_missing`, `missing_grace` (info: a
             missing file kept because watch and schedule scans delete only
-            after `CUEMARKD_SCAN_MISSING_GRACE`).
+            after `MEDIAVAULT_VIDEO_SCAN_MISSING_GRACE`).
         rel_path:
           type: string
           description: |

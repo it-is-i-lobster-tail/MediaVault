@@ -9,7 +9,7 @@ import (
 )
 
 // Image subtitles. PGS and VobSub tracks cannot become WebVTT without OCR,
-// so the worker hands them to cuemarkd as they are, for the client to draw:
+// so the worker hands them to MediaVault as they are, for the client to draw:
 // nothing is decoded or re-encoded, only re-wrapped and rebased.
 //
 //   - PGS (hdmv_pgs_subtitle, external .sup): a .sup file, the segments as
@@ -30,8 +30,8 @@ const PathSubtitleImage = "/v1/subtitle-image"
 
 // Response headers of PathSubtitleImage.
 const (
-	HeaderSubtitleImageFormat = "X-Cuemarkd-Subtitle-Format"
-	HeaderIndexLength         = "X-Cuemarkd-Index-Length"
+	HeaderSubtitleImageFormat = "X-MediaVault-Subtitle-Format"
+	HeaderIndexLength         = "X-MediaVault-Index-Length"
 )
 
 // Image subtitle formats.

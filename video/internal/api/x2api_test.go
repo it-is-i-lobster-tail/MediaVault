@@ -264,7 +264,7 @@ func TestX2RefreshRouteGone(t *testing.T) {
 			}
 		}
 	}
-	for _, f := range []string{"../../api/cuemarkd.yaml", "apigen/apigen.gen.go"} {
+	for _, f := range []string{"../../api/video.yaml", "apigen/apigen.gen.go"} {
 		b, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)

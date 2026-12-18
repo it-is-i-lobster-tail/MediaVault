@@ -7,7 +7,7 @@ import (
 
 // R3: an Ingress without trusted proxies fails the render, saying why,
 // unless server.allowUntrustedProxy accepts it; with a trusted proxy the
-// server gets it as CUEMARKD_TRUSTED_PROXIES.
+// server gets it as MEDIAVAULT_TRUSTED_PROXIES.
 func TestP6IngressNeedsTrustedProxies(t *testing.T) {
 	tb := newToolbox(t)
 	ing := []string{"json:ingress.enabled=true", "ingress.host=m.example.com"}
@@ -23,7 +23,7 @@ func TestP6IngressNeedsTrustedProxies(t *testing.T) {
 		t.Error("a non-boolean allowUntrustedProxy rendered")
 	}
 	r = x5Run(t, tb, "cm", append(ing, `json:server.trustedProxies=["10.244.0.0/16"]`)...)
-	if r.err != "" || !strings.Contains(r.text, "CUEMARKD_TRUSTED_PROXIES") || !strings.Contains(r.text, "10.244.0.0/16") {
+	if r.err != "" || !strings.Contains(r.text, "MEDIAVAULT_TRUSTED_PROXIES") || !strings.Contains(r.text, "10.244.0.0/16") {
 		t.Fatalf("with a trusted proxy: %q", r.err)
 	}
 	// Without an Ingress nothing is required.

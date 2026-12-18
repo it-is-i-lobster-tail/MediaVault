@@ -1,4 +1,4 @@
-# MediaVault chart values. Every CUEMARKD_* variable of both binaries is set
+# MediaVault chart values. Every MEDIAVAULT_* variable of both binaries is set
 # by the chart, either from a value here or derived (listen addresses, data
 # directory, media roots, worker URL, secret file paths). An empty value
 # means "the binary's own default" (see the README's configuration tables).
@@ -36,20 +36,20 @@ server:
     digest: ""
     pullPolicy: IfNotPresent
 
-  # CUEMARKD_PUBLIC_URL: external base URL, https://host[/prefix]. Required
+  # MEDIAVAULT_PUBLIC_URL: external base URL, https://host[/prefix]. Required
   # when oidc.issuer is set (the OIDC callback is
   # <publicURL>/core/v1/auth/oidc/callback). Passkeys need it too, with
   # https and a host name: their relying party is that host. An IP address
   # (or no publicURL) is accepted, but the server then turns passkeys off
   # (passkeys_disabled) and says so in its start-up log.
   publicURL: ""
-  # CUEMARKD_SERVER_NAME
+  # MEDIAVAULT_SERVER_NAME
   serverName: ""
-  # CUEMARKD_LOG_LEVEL: debug, info, warn, error
+  # MEDIAVAULT_LOG_LEVEL: debug, info, warn, error
   logLevel: ""
-  # CUEMARKD_LOG_FORMAT: json or text
+  # MEDIAVAULT_LOG_FORMAT: json or text
   logFormat: ""
-  # CUEMARKD_TRUSTED_PROXIES: IP addresses or CIDRs (at least /8 IPv4,
+  # MEDIAVAULT_TRUSTED_PROXIES: IP addresses or CIDRs (at least /8 IPv4,
   # /16 IPv6, as the server requires) whose X-Forwarded-For is honoured,
   # e.g. the ingress controller's pod CIDR. No host names. Required with
   # ingress.enabled: otherwise every client looks like the controller, the
@@ -62,37 +62,37 @@ server:
   allowUntrustedProxy: false
 
   oidc:
-    # CUEMARKD_OIDC_ISSUER (https). Empty disables sign-in.
+    # MEDIAVAULT_OIDC_ISSUER (https). Empty disables sign-in.
     issuer: ""
-    # CUEMARKD_OIDC_CLIENT_ID; required with an issuer.
+    # MEDIAVAULT_OIDC_CLIENT_ID; required with an issuer.
     clientID: ""
     # The client secret, mounted from an existing Secret and passed as
-    # CUEMARKD_OIDC_CLIENT_SECRET_FILE. Leave existingSecret empty for a
+    # MEDIAVAULT_OIDC_CLIENT_SECRET_FILE. Leave existingSecret empty for a
     # public client.
     clientSecret:
       existingSecret: ""
       key: client-secret
-    # CUEMARKD_OIDC_SCOPES, in addition to openid profile email.
+    # MEDIAVAULT_OIDC_SCOPES, in addition to openid profile email.
     scopes: []
-    # CUEMARKD_OIDC_REDIRECTS; empty = the CLI's loopback redirect only.
+    # MEDIAVAULT_OIDC_REDIRECTS; empty = the CLI's loopback redirect only.
     redirects: []
-    # CUEMARKD_OIDC_ADMIN_GROUP
+    # MEDIAVAULT_OIDC_ADMIN_GROUP
     adminGroup: ""
-    # CUEMARKD_OIDC_GROUPS_CLAIM
+    # MEDIAVAULT_OIDC_GROUPS_CLAIM
     groupsClaim: ""
-    # CUEMARKD_OIDC_AUTO_PROVISION: "", "true" or "false".
+    # MEDIAVAULT_OIDC_AUTO_PROVISION: "", "true" or "false".
     autoProvision: ""
 
   # URL-signing key from an existing Secret (a text key of at least 32
   # bytes, e.g. `openssl rand -base64 48`), passed as
-  # CUEMARKD_URL_SIGNING_KEY_FILE. Empty: the server generates one and keeps
+  # MEDIAVAULT_URL_SIGNING_KEY_FILE. Empty: the server generates one and keeps
   # it in the data directory (the backup copies it).
   urlSigningKey:
     existingSecret: ""
     key: url-signing-key
 
   # Auth key from an existing Secret (at least 32 bytes, e.g.
-  # `openssl rand -base64 48`), passed as CUEMARKD_AUTH_KEY_FILE: the HMAC
+  # `openssl rand -base64 48`), passed as MEDIAVAULT_AUTH_KEY_FILE: the HMAC
   # key under which email and pairing codes are stored. Empty: the server
   # generates one into the data directory (auth.key). The backup does not
   # copy it: losing it only voids codes at most 10 minutes old.
@@ -113,36 +113,36 @@ server:
   #     hostnames: [sso.home.arpa]
   hostAliases: []
 
-  # Email sign-in codes through an SMTP relay (CUEMARKD_SMTP_*). Empty addr
+  # Email sign-in codes through an SMTP relay (MEDIAVAULT_SMTP_*). Empty addr
   # disables email sign-in; every other smtp value then must stay empty.
   # With networkPolicy.enabled the relay must be allowed by
   # networkPolicy.smtp.cidrs (its port in networkPolicy.smtp.ports) or by
   # networkPolicy.extraEgress.
   smtp:
-    # CUEMARKD_SMTP_ADDR: host:port of the relay (smtp.example.com:587).
+    # MEDIAVAULT_SMTP_ADDR: host:port of the relay (smtp.example.com:587).
     addr: ""
-    # CUEMARKD_SMTP_FROM: the sender, an RFC 5322 address
+    # MEDIAVAULT_SMTP_FROM: the sender, an RFC 5322 address
     # ('MediaVault <media@example.com>'); required with addr.
     from: ""
-    # CUEMARKD_SMTP_USERNAME for SMTP AUTH; goes with password.
+    # MEDIAVAULT_SMTP_USERNAME for SMTP AUTH; goes with password.
     username: ""
     # The password, mounted from an existing Secret and passed as
-    # CUEMARKD_SMTP_PASSWORD_FILE. Leave existingSecret empty for a relay
+    # MEDIAVAULT_SMTP_PASSWORD_FILE. Leave existingSecret empty for a relay
     # without AUTH.
     password:
       existingSecret: ""
       key: password
-    # CUEMARKD_SMTP_TLS: starttls (the default; refused if the relay does
+    # MEDIAVAULT_SMTP_TLS: starttls (the default; refused if the relay does
     # not offer it) or tls (implicit TLS, port 465). Never plain text.
     tls: ""
     # CA certificates (PEM) that verify the relay INSTEAD of the system
     # roots (a private relay), from a ConfigMap, passed as
-    # CUEMARKD_SMTP_CA_FILE.
+    # MEDIAVAULT_SMTP_CA_FILE.
     caBundle:
       configMap: ""
       key: ca.crt
 
-  # CUEMARKD_APPLE_APP_IDS: TEAMID.bundle.id of the apps that may use this
+  # MEDIAVAULT_APPLE_APP_IDS: TEAMID.bundle.id of the apps that may use this
   # server's passkeys, served at /.well-known/apple-app-site-association
   # (a 404 when empty). Apple fetches that path at the host's root, so
   # with a non-empty list the Ingress routes it to the server as well when
@@ -151,7 +151,7 @@ server:
   appleAppIds: []
   #  - ABCDE12345.com.example.cuemark
 
-  # The file watcher (CUEMARKD_WATCH*). mode: auto (the default) is inotify
+  # The file watcher (MEDIAVAULT_VIDEO_WATCH*). mode: auto (the default) is inotify
   # on Linux plus a slow poll of every library at 10 x pollInterval; poll
   # lists each library's directories every pollInterval; off watches
   # nothing (scheduled and manual scans still run). On NFS, inotify does
@@ -162,38 +162,38 @@ server:
   watch:
     # auto, poll or off.
     mode: ""
-    # CUEMARKD_WATCH_POLL_INTERVAL: a Go duration of at least 1s (60s).
+    # MEDIAVAULT_VIDEO_WATCH_POLL_INTERVAL: a Go duration of at least 1s (60s).
     pollInterval: ""
-    # CUEMARKD_WATCH_QUIET: no change for this long starts the scan; 0 to
+    # MEDIAVAULT_VIDEO_WATCH_QUIET: no change for this long starts the scan; 0 to
     # 1h (30s).
     quiet: ""
-    # CUEMARKD_WATCH_MAX_DIRS: directories watched with inotify over all
+    # MEDIAVAULT_VIDEO_WATCH_MAX_DIRS: directories watched with inotify over all
     # libraries, 0 to 10000000 (100000).
     maxDirs: ""
-  # CUEMARKD_SCAN_INTERVAL: the period of scheduled scans of every
+  # MEDIAVAULT_VIDEO_SCAN_INTERVAL: the period of scheduled scans of every
   # library, 0 (off) or at least 1m (24h).
   scanInterval: ""
-  # CUEMARKD_SCAN_MISSING_GRACE: how long a file must have been missing
+  # MEDIAVAULT_VIDEO_SCAN_MISSING_GRACE: how long a file must have been missing
   # before a watch or scheduled scan deletes it, 0 to 720h (24h); 0 deletes
   # on the second scan that cannot find it, as a manual scan does.
   scanMissingGrace: ""
 
-  # Offline downloads (CUEMARKD_DOWNLOADS*). Empty = the server's default.
+  # Offline downloads (MEDIAVAULT_VIDEO_DOWNLOADS*). Empty = the server's default.
   # A user also needs may_download (true for new users).
   downloads:
-    # CUEMARKD_DOWNLOADS: "", "true" or "false" (true). Turning downloads
+    # MEDIAVAULT_VIDEO_DOWNLOADS: "", "true" or "false" (true). Turning downloads
     # off ends every live grant when the server starts.
     enabled: ""
-    # CUEMARKD_DOWNLOADS_LEVELS: the levels offered, any of highest, high,
+    # MEDIAVAULT_VIDEO_DOWNLOADS_LEVELS: the levels offered, any of highest, high,
     # medium and low (all).
     levels: []
-    # CUEMARKD_DOWNLOADS_LOSSY_HDR: offer the encoded levels of HDR sources
+    # MEDIAVAULT_VIDEO_DOWNLOADS_LOSSY_HDR: offer the encoded levels of HDR sources
     # (true).
     lossyHDR: ""
-    # CUEMARKD_DOWNLOADS_MAX_PER_DEVICE: live grants per device, 1 to 10000
+    # MEDIAVAULT_VIDEO_DOWNLOADS_MAX_PER_DEVICE: live grants per device, 1 to 10000
     # (200).
     maxPerDevice: ""
-    # CUEMARKD_DOWNLOADS_LIFETIME: a grant's life from creation or renewal,
+    # MEDIAVAULT_VIDEO_DOWNLOADS_LIFETIME: a grant's life from creation or renewal,
     # 1h to 8760h (720h).
     lifetime: ""
 
@@ -231,7 +231,7 @@ server:
 # ---------------------------------------------------------------- worker
 worker:
   image:
-    repository: ghcr.io/it-is-i-lobster-tail/cuemarkd-media
+    repository: ghcr.io/it-is-i-lobster-tail/mediavault-media
     tag: ""
     digest: ""
     pullPolicy: IfNotPresent
@@ -243,73 +243,73 @@ worker:
   replicas: 1
   port: 8081
 
-  # The worker's CUEMARKD_MEDIA_* settings. Empty = the worker's default,
+  # The worker's MEDIAVAULT_MEDIA_* settings. Empty = the worker's default,
   # except where noted.
   config:
-    # CUEMARKD_MEDIA_MAX_CONCURRENT (1 or more). Empty: half of limits.cpu
+    # MEDIAVAULT_MEDIA_MAX_CONCURRENT (1 or more). Empty: half of limits.cpu
     # (at least 1) when a CPU limit is set, since the worker would otherwise
     # count the node's CPUs.
     maxConcurrent: ""
-    # CUEMARKD_MEDIA_MAX_INTERACTIVE (1-64)
+    # MEDIAVAULT_MEDIA_MAX_INTERACTIVE (1-64)
     maxInteractive: ""
-    # CUEMARKD_MEDIA_MAX_HLS_JOBS (1-1024)
+    # MEDIAVAULT_MEDIA_MAX_HLS_JOBS (1-1024)
     maxHLSJobs: ""
-    # CUEMARKD_MEDIA_DOWNLOAD_MAX_JOBS (1-1024): HLS jobs that serve
+    # MEDIAVAULT_MEDIA_DOWNLOAD_MAX_JOBS (1-1024): HLS jobs that serve
     # download grants, counted apart from play sessions' (6).
     maxDownloadJobs: ""
-    # CUEMARKD_MEDIA_HLS_SCRATCH_BYTES: bytes or a quantity (4Gi). Empty:
+    # MEDIAVAULT_MEDIA_HLS_SCRATCH_BYTES: bytes or a quantity (4Gi). Empty:
     # 4Gi, or hlsTotalScratchBytes if smaller.
     hlsScratchBytes: ""
-    # CUEMARKD_MEDIA_HLS_TOTAL_SCRATCH_BYTES: bytes or a quantity. Empty: 80%
+    # MEDIAVAULT_MEDIA_HLS_TOTAL_SCRATCH_BYTES: bytes or a quantity. Empty: 80%
     # of scratch.sizeLimit, so the worker trims segments before the kubelet
     # evicts the pod for filling its emptyDir.
     hlsTotalScratchBytes: ""
-    # CUEMARKD_MEDIA_MAX_TRANSCODES (1-64)
+    # MEDIAVAULT_MEDIA_MAX_TRANSCODES (1-64)
     maxTranscodes: ""
-    # CUEMARKD_MEDIA_X264_PRESET
+    # MEDIAVAULT_MEDIA_X264_PRESET
     x264Preset: ""
     # Encoded download levels (high, medium, low: HEVC from libx265).
-    # CUEMARKD_MEDIA_DOWNLOAD_MAX_ENCODES (1-16): download encodes at once,
+    # MEDIAVAULT_MEDIA_DOWNLOAD_MAX_ENCODES (1-16): download encodes at once,
     # a pool apart from play sessions' transcodes (1).
     maxDownloadEncodes: ""
-    # CUEMARKD_MEDIA_DOWNLOAD_X265_PRESET: an x265 preset name (fast).
+    # MEDIAVAULT_MEDIA_DOWNLOAD_X265_PRESET: an x265 preset name (fast).
     downloadX265Preset: ""
-    # CUEMARKD_MEDIA_DOWNLOAD_CRF_HIGH / _MEDIUM / _LOW (1-51; 20, 19, 19).
+    # MEDIAVAULT_MEDIA_DOWNLOAD_CRF_HIGH / _MEDIUM / _LOW (1-51; 20, 19, 19).
     downloadCRFHigh: ""
     downloadCRFMedium: ""
     downloadCRFLow: ""
-    # CUEMARKD_MEDIA_DOWNLOAD_MAXRATE_HIGH / _MEDIUM / _LOW: the levels'
+    # MEDIAVAULT_MEDIA_DOWNLOAD_MAXRATE_HIGH / _MEDIUM / _LOW: the levels'
     # bit-rate ceilings in bits per second, 1000000 to 240000000 (25, 10
     # and 5 Mb/s).
     downloadMaxRateHigh: ""
     downloadMaxRateMedium: ""
     downloadMaxRateLow: ""
-    # CUEMARKD_MEDIA_DOWNLOAD_CACHE_BYTES: bytes or a quantity of encoded
+    # MEDIAVAULT_MEDIA_DOWNLOAD_CACHE_BYTES: bytes or a quantity of encoded
     # segments kept ahead of downloaders, 0 or at least 64Mi. Empty or 0:
     # no cache, the worker encodes only while a device fetches. It lives
     # in the scratch directory beside hlsTotalScratchBytes: the two
     # together must fit in scratch.sizeLimit.
     downloadCacheBytes: ""
-    # CUEMARKD_MEDIA_HWACCEL: auto, none, nvidia, vaapi. Empty: with
+    # MEDIAVAULT_MEDIA_HWACCEL: auto, none, nvidia, vaapi. Empty: with
     # gpu.enabled, nvidia for gpu.vendor nvidia and vaapi for intel and
     # amd; else none. (videotoolbox, Apple silicon, exists only for a
     # worker running natively on macOS, never in this chart.)
     hwaccel: ""
-    # CUEMARKD_MEDIA_MAX_GPU_TRANSCODES (1-16); used when gpu.enabled. Keep
+    # MEDIAVAULT_MEDIA_MAX_GPU_TRANSCODES (1-16); used when gpu.enabled. Keep
     # it within the GPU's encoder session limit.
     maxGPUTranscodes: ""
-    # CUEMARKD_MEDIA_NVENC_PRESET (p1-p7); used when gpu.enabled with
+    # MEDIAVAULT_MEDIA_NVENC_PRESET (p1-p7); used when gpu.enabled with
     # gpu.vendor nvidia.
     nvencPreset: ""
-    # CUEMARKD_MEDIA_VAAPI_DEVICE (/dev/dri/renderDN); used when gpu.enabled
+    # MEDIAVAULT_MEDIA_VAAPI_DEVICE (/dev/dri/renderDN); used when gpu.enabled
     # with gpu.vendor intel or amd. Empty: the lowest-numbered render node
     # the device plugin gave the pod.
     vaapiDevice: ""
-    # CUEMARKD_FFMPEG / CUEMARKD_FFPROBE: the binaries in the worker image.
+    # MEDIAVAULT_MEDIA_FFMPEG / MEDIAVAULT_MEDIA_FFPROBE: the binaries in the worker image.
     ffmpeg: /usr/local/bin/ffmpeg
     ffprobe: /usr/local/bin/ffprobe
 
-  # The worker's scratch directory (CUEMARKD_MEDIA_SCRATCH), an emptyDir.
+  # The worker's scratch directory (MEDIAVAULT_MEDIA_SCRATCH), an emptyDir.
   # medium: "" (node disk) or Memory (counts against the memory limit, so
   # sizeLimit may not exceed limits.memory).
   # existingClaim puts it on a claim of yours instead (fast storage: the
@@ -378,7 +378,7 @@ worker:
 
 # ---------------------------------------------------------------- media
 # Named media roots, mounted read-only into the server and the worker at
-# <mountBase>/<name>; CUEMARKD_MEDIA_ROOTS is generated from them. Each root
+# <mountBase>/<name>; MEDIAVAULT_MEDIA_ROOTS is generated from them. Each root
 # has exactly one source:
 #   existingClaim: a PVC in the release namespace (ReadOnlyMany or
 #                  ReadWriteMany, or ReadWriteOnce if both pods share a node)
@@ -436,12 +436,12 @@ persistence:
     annotations: {}
 
 # ---------------------------------------------------------------- database
-# Where the server keeps its database (CUEMARKD_DATABASE).
+# Where the server keeps its database (MEDIAVAULT_DATABASE).
 #   sqlite:   a file in the data PVC (the default).
 #   postgres: an external PostgreSQL 18 database. The connection URL
 #             (postgres://user:password@host:5432/mediavault?sslmode=verify-full)
 #             comes from an existing Secret, mounted as
-#             CUEMARKD_POSTGRES_URL_FILE into the server and the backup job.
+#             MEDIAVAULT_POSTGRES_URL_FILE into the server and the backup job.
 #             The database must exist; the server creates its tables in the
 #             URL's schema (search_path, default public) and migrates them.
 # The data PVC is needed either way: artwork, subtitle caches and the
@@ -453,7 +453,7 @@ database:
     url:
       existingSecret: ""
       key: postgres-url
-    # CUEMARKD_POSTGRES_PQC: post-quantum TLS to the database. The server
+    # MEDIAVAULT_POSTGRES_PQC: post-quantum TLS to the database. The server
     # always offers the hybrid ML-KEM key exchanges (X25519MLKEM768 first);
     # the database agrees one when its ssl_groups lists it, e.g.
     #   ssl_groups = 'X25519MLKEM768:X25519:prime256v1'

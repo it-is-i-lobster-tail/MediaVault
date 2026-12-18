@@ -37,10 +37,10 @@ var liveEnclosure = regexp.MustCompile(`<enclosure url="([^"]+)" length="([0-9]+
 // TestLivePublicFeeds talks to the real internet with production options
 // (system roots, real DNS, no test overrides). It is opt-in and never runs in CI:
 //
-//	NEPTONE_LIVE_FEEDS=1 go test -run TestLivePublicFeeds -v ./internal/podfeed/
+//	MEDIAVAULT_TEST_LIVE_FEEDS=1 go test -run TestLivePublicFeeds -v ./internal/podfeed/
 func TestLivePublicFeeds(t *testing.T) {
-	if os.Getenv("NEPTONE_LIVE_FEEDS") != "1" {
-		t.Skip("set NEPTONE_LIVE_FEEDS=1 to fetch real public feeds")
+	if os.Getenv("MEDIAVAULT_TEST_LIVE_FEEDS") != "1" {
+		t.Skip("set MEDIAVAULT_TEST_LIVE_FEEDS=1 to fetch real public feeds")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	defer cancel()

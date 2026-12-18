@@ -9,7 +9,7 @@ import (
 
 // The HEVC level of an encoded download is chosen here, for the same
 // reason as the H.264 level of a transcode (h264.go): the worker writes it
-// into the stream (x265's level-idc) and cuemarkd names it in the
+// into the stream (x265's level-idc) and MediaVault names it in the
 // multivariant playlist's CODECS before any segment exists.
 
 // HEVCLevel is one row of ITU-T H.265 Table A.8 (general tier and level

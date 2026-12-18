@@ -327,7 +327,7 @@ func TestChildEnvironment(t *testing.T) {
 			t.Skip("no /proc and no /usr/sbin/lsof to inspect the child's descriptors")
 		}
 	}
-	t.Setenv("CUEMARKD_SECRET_CANARY", "super-secret")
+	t.Setenv("MEDIAVAULT_SECRET_CANARY", "super-secret")
 	t.Setenv("HTTP_PROXY", "http://127.0.0.1:9")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "xyz")
 	t.Setenv("LD_PRELOAD", "/nonexistent.so")

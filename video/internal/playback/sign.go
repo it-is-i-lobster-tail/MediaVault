@@ -17,13 +17,13 @@ import (
 
 // Signed media URLs carry a token in the path:
 //
-//	token = base64url(expiry_be8 || HMAC-SHA256(key, "cuemarkd-play-v1\x00" || play_session_id || "\x00" || expiry_be8))
+//	token = base64url(expiry_be8 || HMAC-SHA256(key, "mediavault-video-play-v1\x00" || play_session_id || "\x00" || expiry_be8))
 //
 // expiry is unix seconds. The token binds the play session id and the
 // expiry; nothing else about the session is trusted from the URL.
 
 const (
-	tokenDomain = "cuemarkd-play-v1\x00"
+	tokenDomain = "mediavault-video-play-v1\x00"
 	// MinKeyLen is the shortest accepted signing key.
 	MinKeyLen = 32
 	// KeyFile is the name of the generated key in the data directory.
@@ -91,13 +91,13 @@ func (s *Signer) Verify(token, playSessionID string, now time.Time) (time.Time, 
 // Download URLs carry a token without an expiry, since the URL of a grant
 // may never change while the grant lives and renewing moves the expiry:
 //
-//	token = base64url(HMAC-SHA256(key, "cuemarkd-download-v1\x00" || download_id))
+//	token = base64url(HMAC-SHA256(key, "mediavault-video-download-v1\x00" || download_id))
 //
 // The grant's state and expiry are checked in the database on every
 // request. The domain prefix keeps a download token from verifying as a
 // play token or the reverse (their lengths differ as well).
 const (
-	downloadTokenDomain = "cuemarkd-download-v1\x00"
+	downloadTokenDomain = "mediavault-video-download-v1\x00"
 	// downloadTokenLen is the encoded length: 32 bytes, unpadded base64url.
 	downloadTokenLen = 43
 )

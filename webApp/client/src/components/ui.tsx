@@ -64,7 +64,7 @@ export function Loading({ label = 'Loading' }: { label?: string }) {
 export function NotAvailable({ what }: { what: string }) {
   return (
     <div className="notice notice-info" role="status">
-      <strong>Not available on this server.</strong> {what} needs music, audiobooks and podcasts, which are off here (no NEPTONE_CONFIG).
+      <strong>Not available on this server.</strong> {what} needs music, audiobooks and podcasts, which are off here (no MEDIAVAULT_AUDIO_CONFIG).
     </div>
   );
 }

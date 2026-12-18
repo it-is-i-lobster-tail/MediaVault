@@ -254,7 +254,7 @@ func (m *Module) ensureFile(ctx context.Context, p audiocore.Principal, file str
 	return nil
 }
 
-// Download failure codes: a closed set, listed in shared/audiocore/api/neptone.yaml
+// Download failure codes: a closed set, listed in shared/audiocore/api/audio.yaml
 // (DownloadFailureCode) and media/audiotranscode/docs/transcoding.md; TestFailureCodesMatchSpec
 // keeps them equal.
 var (

@@ -69,7 +69,7 @@ func xReal(t *testing.T, mod func(*mediaworker.Config)) *xRealEnv {
 	hs := httptest.NewServer(s)
 	t.Cleanup(func() { hs.Close(); s.Close() })
 	// The worker keeps its files in its own subdirectory of the scratch dir.
-	own := filepath.Join(scratch, "cuemarkd-media")
+	own := filepath.Join(scratch, "mediavault-media")
 	return &xRealEnv{cl: worker.NewClient(hs.URL, hs.Client()), root: root, scratch: own, srv: s}
 }
 
@@ -103,7 +103,7 @@ func xMediaChildren(t *testing.T) []string {
 }
 
 // TestXClientErrorsAreFixedMessages: whatever the worker is asked to do
-// with hostile files, the errors the client hands to cuemarkd carry fixed
+// with hostile files, the errors the client hands to MediaVault carry fixed
 // messages: no path, no ffmpeg text, no file content.
 func TestXClientErrorsAreFixedMessages(t *testing.T) {
 	r := xReal(t, nil)
@@ -233,7 +233,7 @@ func TestXClientWorkerGone(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.srv.Close()
-	// The jobs are gone with the server: job_not_found, so cuemarkd re-creates.
+	// The jobs are gone with the server: job_not_found, so MediaVault re-creates.
 	if _, err := r.cl.HLSInit(ctx, id); !worker.IsJobNotFound(err) {
 		t.Errorf("init after worker Close: %v", err)
 	}

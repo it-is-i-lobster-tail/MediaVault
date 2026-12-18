@@ -5,23 +5,23 @@
 #
 # Both containers run as 65532 with a read-only root, every capability
 # dropped and no-new-privileges. The worker sits alone on an internal
-# network (no route out); cuemarkd shares the network namespace of the
+# network (no route out); MediaVault shares the network namespace of the
 # test driver, which is on that network too, so the fake OIDC issuer,
-# cuemarkd and cuemarkdctl's loopback callback meet on 127.0.0.1 and
+# MediaVault and mediavaultctl's loopback callback meet on 127.0.0.1 and
 # nothing has a way out. Checks: the image's ffmpeg has the NVIDIA parts,
-# the worker passes its own start-up check, `cuemarkd user create` and
+# the worker passes its own start-up check, `mediavault user create` and
 # `mediavault healthcheck` work in the image, and the driver
-# (deploy/test/images-smoke) signs in through cuemarkdctl, scans (probes,
+# (deploy/test/images-smoke) signs in through mediavaultctl, scans (probes,
 # keyframes, artwork), browses, and plays direct, HLS copy and software
 # transcodes of the fixture files (check playback).
 set -euo pipefail
 
 SERVER_IMAGE=${1:-mediavault:dev}
-WORKER_IMAGE=${2:-cuemarkd-media:dev}
+WORKER_IMAGE=${2:-mediavault-media:dev}
 cd "$(dirname "$0")/../.."
 
 P=cmsmoke-$$
-TOOLS=cuemarkd-smoke-tools:$P
+TOOLS=mediavault-smoke-tools:$P
 NET=$P-int
 SECONDS=0
 
@@ -79,7 +79,7 @@ step "fixtures"
 docker run --rm --user 65532:65532 --network none -v "$P-media:/m" "$TOOLS" \
 	fixtures -out /m -only 'codecs/*,movies/Big Buck Bunny (2008)/*,movies/Surround Sound (2016)/*,movies/Corrupt Text (2001)/*' >/dev/null
 
-# The internal network has no way out (what the worker and cuemarkd get).
+# The internal network has no way out (what the worker and MediaVault get).
 if docker run --rm --network "$NET" "$TOOLS" curl -m 5 -sS -o /dev/null https://proxy.golang.org/ 2>/dev/null; then
 	echo "the internal network reaches the internet"; exit 1
 fi
@@ -90,16 +90,16 @@ step "worker: start-up check"
 docker run -d --name "$P-worker" --network "$NET" "${harden[@]}" \
 	--tmpfs /tmp:size=1g,mode=1777 \
 	-v "$P-media:/media/fx:ro" \
-	-e CUEMARKD_MEDIA_ROOTS=fx=/media/fx -e CUEMARKD_MEDIA_SCRATCH=/tmp \
+	-e MEDIAVAULT_MEDIA_ROOTS=fx=/media/fx -e MEDIAVAULT_MEDIA_SCRATCH=/tmp \
 	"$WORKER_IMAGE" >/dev/null
 for _ in $(seq 60); do
-	if docker logs "$P-worker" 2>&1 | grep -q '"cuemarkd-media starting"'; then break; fi
+	if docker logs "$P-worker" 2>&1 | grep -q '"mediavault-media starting"'; then break; fi
 	if [ "$(docker inspect -f '{{.State.Running}}' "$P-worker")" != true ]; then
 		echo "worker exited: start-up check failed"; exit 1
 	fi
 	sleep 0.5
 done
-docker logs "$P-worker" 2>&1 | grep '"cuemarkd-media starting"' || { echo "worker did not start"; exit 1; }
+docker logs "$P-worker" 2>&1 | grep '"mediavault-media starting"' || { echo "worker did not start"; exit 1; }
 if docker logs "$P-worker" 2>&1 | grep '"level":"WARN"'; then
 	echo "worker start-up warnings (missing demuxers or decoders)"; exit 1
 fi
@@ -108,9 +108,9 @@ WORKER_IP=$(docker inspect -f "{{(index .NetworkSettings.Networks \"$NET\").IPAd
 step "driver: fake issuer"
 docker create --name "$P-driver" --network "$NET" --user 65532:65532 -e HOME=/tmp \
 	-v "$P-shared:/shared" "$TOOLS" images-smoke -shared /shared >/dev/null
-# The cuemarkdctl shipped in the server image drives the smoke.
+# The mediavaultctl shipped in the server image drives the smoke.
 docker create --name "$P-ctl" "$SERVER_IMAGE" >/dev/null
-docker cp "$P-ctl:/cuemarkdctl" - | docker cp - "$P-driver:/usr/local/bin/"
+docker cp "$P-ctl:/mediavaultctl" - | docker cp - "$P-driver:/usr/local/bin/"
 docker rm "$P-ctl" >/dev/null
 docker start "$P-driver" >/dev/null
 for _ in $(seq 60); do
@@ -121,18 +121,18 @@ done
 [ -n "$ISSUER" ] || { echo "driver wrote no issuer URL"; exit 1; }
 
 server_env=(
-	-e CUEMARKD_DATA_DIR=/data
-	-e CUEMARKD_LISTEN=127.0.0.1:8080
-	-e CUEMARKD_PUBLIC_URL=http://127.0.0.1:8080
-	-e CUEMARKD_WORKER_URL="http://$WORKER_IP:8081"
-	-e CUEMARKD_MEDIA_ROOTS=fx=/media/fx
-	-e CUEMARKD_OIDC_ISSUER="$ISSUER"
-	-e CUEMARKD_OIDC_CLIENT_ID=cuemarkd
-	-e CUEMARKD_OIDC_CLIENT_SECRET_FILE=/shared/oidc-secret
+	-e MEDIAVAULT_DATA_DIR=/data
+	-e MEDIAVAULT_LISTEN=127.0.0.1:8080
+	-e MEDIAVAULT_PUBLIC_URL=http://127.0.0.1:8080
+	-e MEDIAVAULT_MEDIA_URL="http://$WORKER_IP:8081"
+	-e MEDIAVAULT_MEDIA_ROOTS=fx=/media/fx
+	-e MEDIAVAULT_OIDC_ISSUER="$ISSUER"
+	-e MEDIAVAULT_OIDC_CLIENT_ID=mediavault
+	-e MEDIAVAULT_OIDC_CLIENT_SECRET_FILE=/shared/oidc-secret
 )
 server_mounts=(--tmpfs /tmp:size=64m,mode=1777 -v "$P-data:/data" -v "$P-media:/media/fx:ro" -v "$P-shared:/shared:ro")
 
-step "server: cuemarkd user create (admin)"
+step "server: mediavault user create (admin)"
 docker run --rm --network "container:$P-driver" "${harden[@]}" "${server_mounts[@]}" "${server_env[@]}" \
 	"$SERVER_IMAGE" user create --display-name "Smoke Admin" --admin --all-libraries --oidc-subject smoke-admin
 

@@ -12,7 +12,7 @@ import (
 func TestWatchConfig(t *testing.T) {
 	dir := t.TempDir()
 	load := func(extra map[string]string) (Server, error) {
-		m := map[string]string{"CUEMARKD_DATA_DIR": dir}
+		m := map[string]string{"MEDIAVAULT_DATA_DIR": dir}
 		for k, v := range extra {
 			m[k] = v
 		}
@@ -28,8 +28,8 @@ func TestWatchConfig(t *testing.T) {
 	}
 
 	c, err = load(map[string]string{
-		"CUEMARKD_WATCH": "poll", "CUEMARKD_WATCH_POLL_INTERVAL": "5m", "CUEMARKD_WATCH_QUIET": "0",
-		"CUEMARKD_WATCH_MAX_DIRS": "0", "CUEMARKD_SCAN_INTERVAL": "0", "CUEMARKD_SCAN_MISSING_GRACE": "0",
+		"MEDIAVAULT_VIDEO_WATCH": "poll", "MEDIAVAULT_VIDEO_WATCH_POLL_INTERVAL": "5m", "MEDIAVAULT_VIDEO_WATCH_QUIET": "0",
+		"MEDIAVAULT_VIDEO_WATCH_MAX_DIRS": "0", "MEDIAVAULT_VIDEO_SCAN_INTERVAL": "0", "MEDIAVAULT_VIDEO_SCAN_MISSING_GRACE": "0",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -38,23 +38,23 @@ func TestWatchConfig(t *testing.T) {
 	if c.Watch != want {
 		t.Fatalf("set = %+v, want %+v", c.Watch, want)
 	}
-	if c, err := load(map[string]string{"CUEMARKD_WATCH": "off", "CUEMARKD_SCAN_INTERVAL": "6h"}); err != nil || c.Watch.Mode != WatchOff || c.Watch.ScanInterval != 6*time.Hour {
+	if c, err := load(map[string]string{"MEDIAVAULT_VIDEO_WATCH": "off", "MEDIAVAULT_VIDEO_SCAN_INTERVAL": "6h"}); err != nil || c.Watch.Mode != WatchOff || c.Watch.ScanInterval != 6*time.Hour {
 		t.Fatalf("off: %+v, %v", c.Watch, err)
 	}
 
 	// Every problem at once, one line per variable.
 	_, err = load(map[string]string{
-		"CUEMARKD_WATCH":               "inotify",
-		"CUEMARKD_WATCH_POLL_INTERVAL": "100ms",
-		"CUEMARKD_WATCH_QUIET":         "2h",
-		"CUEMARKD_WATCH_MAX_DIRS":      "-1",
-		"CUEMARKD_SCAN_INTERVAL":       "daily",
+		"MEDIAVAULT_VIDEO_WATCH":               "inotify",
+		"MEDIAVAULT_VIDEO_WATCH_POLL_INTERVAL": "100ms",
+		"MEDIAVAULT_VIDEO_WATCH_QUIET":         "2h",
+		"MEDIAVAULT_VIDEO_WATCH_MAX_DIRS":      "-1",
+		"MEDIAVAULT_VIDEO_SCAN_INTERVAL":       "daily",
 	})
 	if err == nil {
 		t.Fatal("bad values accepted")
 	}
 	lines := Lines(err)
-	vars := []string{"CUEMARKD_WATCH:", "CUEMARKD_WATCH_POLL_INTERVAL:", "CUEMARKD_WATCH_QUIET:", "CUEMARKD_WATCH_MAX_DIRS:", "CUEMARKD_SCAN_INTERVAL:"}
+	vars := []string{"MEDIAVAULT_VIDEO_WATCH:", "MEDIAVAULT_VIDEO_WATCH_POLL_INTERVAL:", "MEDIAVAULT_VIDEO_WATCH_QUIET:", "MEDIAVAULT_VIDEO_WATCH_MAX_DIRS:", "MEDIAVAULT_VIDEO_SCAN_INTERVAL:"}
 	if len(lines) != len(vars) {
 		t.Fatalf("lines = %q", lines)
 	}
@@ -68,12 +68,12 @@ func TestWatchConfig(t *testing.T) {
 		}
 	}
 	for _, bad := range []map[string]string{
-		{"CUEMARKD_SCAN_INTERVAL": "30s"},
-		{"CUEMARKD_SCAN_INTERVAL": "-1h"},
-		{"CUEMARKD_WATCH_QUIET": "-1s"},
-		{"CUEMARKD_WATCH_POLL_INTERVAL": "0"},
-		{"CUEMARKD_WATCH_MAX_DIRS": "lots"},
-		{"CUEMARKD_WATCH": "AUTO"},
+		{"MEDIAVAULT_VIDEO_SCAN_INTERVAL": "30s"},
+		{"MEDIAVAULT_VIDEO_SCAN_INTERVAL": "-1h"},
+		{"MEDIAVAULT_VIDEO_WATCH_QUIET": "-1s"},
+		{"MEDIAVAULT_VIDEO_WATCH_POLL_INTERVAL": "0"},
+		{"MEDIAVAULT_VIDEO_WATCH_MAX_DIRS": "lots"},
+		{"MEDIAVAULT_VIDEO_WATCH": "AUTO"},
 	} {
 		_, err := load(bad)
 		var ce *Error
@@ -92,7 +92,7 @@ func TestWatchConfig(t *testing.T) {
 
 func TestScanMissingGraceConfig(t *testing.T) {
 	load := func(v string) (Server, error) {
-		return LoadServer(envOf(map[string]string{"CUEMARKD_DATA_DIR": t.TempDir(), "CUEMARKD_SCAN_MISSING_GRACE": v}))
+		return LoadServer(envOf(map[string]string{"MEDIAVAULT_DATA_DIR": t.TempDir(), "MEDIAVAULT_VIDEO_SCAN_MISSING_GRACE": v}))
 	}
 	for v, want := range map[string]time.Duration{"0": 0, "0s": 0, "1ms": time.Millisecond, "72h": 72 * time.Hour, "720h": MaxScanMissingGrace} {
 		c, err := load(v)
@@ -102,7 +102,7 @@ func TestScanMissingGraceConfig(t *testing.T) {
 	}
 	for _, v := range []string{"-1s", "720h1ms", "1d", "x", "24"} {
 		_, err := load(v)
-		if err == nil || !strings.Contains(err.Error(), "CUEMARKD_SCAN_MISSING_GRACE") {
+		if err == nil || !strings.Contains(err.Error(), "MEDIAVAULT_VIDEO_SCAN_MISSING_GRACE") {
 			t.Errorf("%q: %v", v, err)
 		}
 	}

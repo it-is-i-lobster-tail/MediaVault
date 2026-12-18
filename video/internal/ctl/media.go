@@ -15,7 +15,7 @@ import (
 
 // Signed media URLs (/api/v1/play/{play_session_id}/{token}/... and
 // /api/v1/dl/{download_id}/{token}/...) authorise themselves. mediaFetcher
-// is the only way cuemarkdctl requests them: with the plain HTTP client,
+// is the only way mediavaultctl requests them: with the plain HTTP client,
 // never through the session that adds the bearer token, never following a
 // redirect, and only below the play session's or grant's own signed prefix
 // on the server it is signed in to.
@@ -33,7 +33,7 @@ const (
 	maxMediaBody    = 64 << 20 // a segment, init segment or WebVTT file
 	maxPlaylistBody = maxPlaylist
 	// maxRenditions bounds the playlists one multivariant playlist makes
-	// cuemarkdctl fetch.
+	// mediavaultctl fetch.
 	maxRenditions = 64
 	// maxSessionRequests bounds the signed requests made for one play
 	// session (one fetcher): whatever its playlists say, a session costs a
@@ -96,7 +96,7 @@ func newFetcherAt(c *cmdCtx, base, sessionURL string) (*mediaFetcher, string, er
 
 // resolve resolves a URI read from a playlist against the playlist's URL.
 // Only a relative path is followed: no scheme, no host, no absolute path, no
-// query, fragment, percent-escape or backslash (cuemarkd's own playlists need
+// query, fragment, percent-escape or backslash (MediaVault's own playlists need
 // none of them, and each is a way to point a player somewhere else). Dot
 // segments are allowed, but the result must stay below the play session's
 // signed prefix.
@@ -184,7 +184,7 @@ func (m *mediaFetcher) get(method, u string, hdr map[string]string, limit int64)
 		resp, b, err := m.request(method, u, hdr, limit)
 		if err != nil && m.route == dlPrefix && try < dlTimeoutRetries && isTimeout(err) && m.c.ctx.Err() == nil {
 			if m.c.g.verbose {
-				fmt.Fprintf(m.c.env.Stderr, "cuemarkdctl: %s timed out while the server held it; asking again\n", m.short(u))
+				fmt.Fprintf(m.c.env.Stderr, "mediavaultctl: %s timed out while the server held it; asking again\n", m.short(u))
 			}
 			continue
 		}
@@ -222,7 +222,7 @@ func (m *mediaFetcher) request(method, u string, hdr map[string]string, limit in
 		most = maxSessionRequests
 	}
 	if m.requests >= most {
-		return nil, nil, fmt.Errorf("more than %d signed requests: the playlists order more work than any cuemarkd session or download needs", most)
+		return nil, nil, fmt.Errorf("more than %d signed requests: the playlists order more work than any MediaVault session or download needs", most)
 	}
 	m.requests++
 	if !strings.HasPrefix(u, m.prefix) {

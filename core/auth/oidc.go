@@ -147,7 +147,7 @@ func (s *Service) OIDCStart(ctx context.Context, sp StartParams) (string, error)
 	return s.oauthConfig(p).AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)), nil
 }
 
-// OIDCCallback handles the issuer's redirect to cuemarkd. It returns the URL to
+// OIDCCallback handles the issuer's redirect to MediaVault. It returns the URL to
 // redirect the browser to: the client's redirect URI carrying either code=
 // and state=, or error= and state=. A non-nil error with an empty URL means
 // the state was unknown, used or expired (ErrBadFlowState) and there is no

@@ -184,7 +184,7 @@ func (j *job) apply(ctx context.Context) error {
 				gone = append(gone, k.ID)
 			case *k.MissingSince <= j.startedAt:
 				j.rep.Info(CodeMissingGrace, f.reportPath(k.RelPath),
-					"missing since %s; a %s scan deletes it only once it has been missing for %s (CUEMARKD_SCAN_MISSING_GRACE), a manual scan does now",
+					"missing since %s; a %s scan deletes it only once it has been missing for %s (MEDIAVAULT_VIDEO_SCAN_MISSING_GRACE), a manual scan does now",
 					time.UnixMilli(*k.MissingSince).UTC().Format(time.RFC3339), j.opts.Trigger, j.s.deps.MissingGrace)
 			}
 		}

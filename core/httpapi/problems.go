@@ -113,7 +113,7 @@ func problemFor(err error) (*Error, bool) {
 	case errors.Is(err, auth.ErrEmailDisabled):
 		return &Error{Status: http.StatusNotFound, Code: CodeEmailDisabled, Detail: "email sign-in is not configured on this server"}, false
 	case errors.Is(err, auth.ErrPasskeysDisabled):
-		return &Error{Status: http.StatusNotFound, Code: CodePasskeysDisabled, Detail: "passkeys need the server's public https URL (CUEMARKD_PUBLIC_URL)"}, false
+		return &Error{Status: http.StatusNotFound, Code: CodePasskeysDisabled, Detail: "passkeys need the server's public https URL (MEDIAVAULT_PUBLIC_URL)"}, false
 	case errors.Is(err, auth.ErrEmailOIDCLinked):
 		return &Error{Status: http.StatusConflict, Code: CodeEmailOIDCLinked, Detail: "the user has an OIDC identity and signs in through the issuer; a sign-in email is only for accounts without one"}, false
 	case errors.Is(err, auth.ErrPairedRegistrar):

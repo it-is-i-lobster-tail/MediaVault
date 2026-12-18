@@ -10,11 +10,11 @@ import (
 	"time"
 )
 
-// Version is the server release; it matches info.version of api/neptone.yaml.
+// Version is the server release; it matches info.version of api/audio.yaml.
 const Version = "0.3.0"
 
 // Revision is the source revision, set at build time with
-// -ldflags "-X neptone/internal/core.Revision=<rev>"; when empty the Go
+// -ldflags "-X github.com/it-is-i-lobster-tail/mediavault/shared/audiocore.Revision=<rev>"; when empty the Go
 // build information is consulted.
 var Revision string
 

@@ -11,7 +11,7 @@ import (
 )
 
 func xKeyEnv(dir, keyFile string) func(string) string {
-	return envOf(map[string]string{"CUEMARKD_DATA_DIR": dir, "CUEMARKD_URL_SIGNING_KEY_FILE": keyFile})
+	return envOf(map[string]string{"MEDIAVAULT_DATA_DIR": dir, "MEDIAVAULT_URL_SIGNING_KEY_FILE": keyFile})
 }
 
 func xWrite(t *testing.T, dir, name string, b []byte) string {
@@ -59,7 +59,7 @@ func TestXSigningKeyFile(t *testing.T) {
 			t.Errorf("%s: accepted", c.name)
 			continue
 		}
-		if !strings.Contains(err.Error(), "CUEMARKD_URL_SIGNING_KEY_FILE") {
+		if !strings.Contains(err.Error(), "MEDIAVAULT_URL_SIGNING_KEY_FILE") {
 			t.Errorf("%s: error does not name the variable: %v", c.name, err)
 		}
 		if strings.Contains(c.body, "kkkk") && strings.Contains(err.Error(), "kkkk") {
@@ -74,12 +74,12 @@ func TestXSigningKeyFile(t *testing.T) {
 		t.Error("a directory accepted as the key file")
 	}
 	// A plain-variable key is refused, with the value kept out of the error.
-	env := envOf(map[string]string{"CUEMARKD_DATA_DIR": dir, "CUEMARKD_URL_SIGNING_KEY": "super-secret-inline-key-value-0123456789"})
+	env := envOf(map[string]string{"MEDIAVAULT_DATA_DIR": dir, "MEDIAVAULT_URL_SIGNING_KEY": "super-secret-inline-key-value-0123456789"})
 	if _, err := LoadServer(env); err == nil || strings.Contains(err.Error(), "super-secret") {
 		t.Errorf("inline key: %v", err)
 	}
 	// No key configured: allowed (the server then keeps one in the data dir).
-	if s, err := LoadServer(envOf(map[string]string{"CUEMARKD_DATA_DIR": dir})); err != nil || s.URLSigningKey != "" {
+	if s, err := LoadServer(envOf(map[string]string{"MEDIAVAULT_DATA_DIR": dir})); err != nil || s.URLSigningKey != "" {
 		t.Errorf("no key: %v %q", err, s.URLSigningKey)
 	}
 }
@@ -92,9 +92,9 @@ func TestXSigningKeyNeverPrinted(t *testing.T) {
 	p := xWrite(t, dir, "key", []byte(key))
 	secret := xWrite(t, dir, "oidc", []byte("OIDC-SECRET-VALUE-1234"))
 	s, err := LoadServer(envOf(map[string]string{
-		"CUEMARKD_DATA_DIR": dir, "CUEMARKD_URL_SIGNING_KEY_FILE": p,
-		"CUEMARKD_OIDC_ISSUER": "https://id.example", "CUEMARKD_OIDC_CLIENT_ID": "c", "CUEMARKD_OIDC_CLIENT_SECRET_FILE": secret,
-		"CUEMARKD_PUBLIC_URL": "https://media.example",
+		"MEDIAVAULT_DATA_DIR": dir, "MEDIAVAULT_URL_SIGNING_KEY_FILE": p,
+		"MEDIAVAULT_OIDC_ISSUER": "https://id.example", "MEDIAVAULT_OIDC_CLIENT_ID": "c", "MEDIAVAULT_OIDC_CLIENT_SECRET_FILE": secret,
+		"MEDIAVAULT_PUBLIC_URL": "https://media.example",
 	}))
 	if err != nil {
 		t.Fatal(err)

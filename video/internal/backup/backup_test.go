@@ -21,7 +21,7 @@ const keyName = "url-signing.key"
 func newDataDir(t *testing.T) (string, *sql.DB) {
 	t.Helper()
 	dir := t.TempDir()
-	d, err := db.Open(context.Background(), filepath.Join(dir, "cuemarkd.db"))
+	d, err := db.Open(context.Background(), filepath.Join(dir, "mediavault.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +30,7 @@ func newDataDir(t *testing.T) (string, *sql.DB) {
 }
 
 func opts(data, out string, at time.Time) Options {
-	return Options{DataDir: data, Database: "cuemarkd.db", KeyFile: keyName, OutDir: out, Now: func() time.Time { return at }}
+	return Options{DataDir: data, Database: "mediavault.db", KeyFile: keyName, OutDir: out, Now: func() time.Time { return at }}
 }
 
 // addPair writes one library and its folder in one transaction: in any
@@ -213,10 +213,10 @@ func TestBackupFileModesAndKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := filepath.Join(out, "cuemarkd-20261213T000203Z.db"); res.Path != want {
+	if want := filepath.Join(out, "mediavault-20261213T000203Z.db"); res.Path != want {
 		t.Errorf("path %s, want %s (UTC)", res.Path, want)
 	}
-	if res.KeyPath != filepath.Join(out, "cuemarkd-20261213T000203Z.url-signing.key") {
+	if res.KeyPath != filepath.Join(out, "mediavault-20261213T000203Z.url-signing.key") {
 		t.Errorf("key path %q", res.KeyPath)
 	}
 	for _, p := range []string{res.Path, res.KeyPath} {
@@ -253,7 +253,7 @@ func TestBackupNeverOverwrites(t *testing.T) {
 	data, _ := newDataDir(t)
 	out := t.TempDir()
 	at := time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)
-	name := filepath.Join(out, "cuemarkd-20261213T000000Z.db")
+	name := filepath.Join(out, "mediavault-20261213T000000Z.db")
 	if err := os.WriteFile(name, []byte("precious"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -274,10 +274,10 @@ func TestPruneOnlyOwnFiles(t *testing.T) {
 	out := t.TempDir()
 	foreign := []string{
 		"notes.txt",
-		"cuemarkd-old.db",
-		"cuemarkd-20200101T000000Z.db.bak",
+		"mediavault-old.db",
+		"mediavault-20200101T000000Z.db.bak",
 		"other-20200101T000000Z.db",
-		".cuemarkd-20200101T000000Z.db.0011223344556677.tmp",
+		".mediavault-20200101T000000Z.db.0011223344556677.tmp",
 	}
 	for _, n := range foreign {
 		if err := os.WriteFile(filepath.Join(out, n), []byte("x"), 0o600); err != nil {
@@ -285,11 +285,11 @@ func TestPruneOnlyOwnFiles(t *testing.T) {
 		}
 	}
 	// A key copy whose database is gone, older than everything kept.
-	if err := os.WriteFile(filepath.Join(out, "cuemarkd-20200101T000000Z.url-signing.key"), []byte("x"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(out, "mediavault-20200101T000000Z.url-signing.key"), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	// A directory with a matching name is not a backup either.
-	if err := os.Mkdir(filepath.Join(out, "cuemarkd-20200101T000001Z.db"), 0o700); err != nil {
+	if err := os.Mkdir(filepath.Join(out, "mediavault-20200101T000001Z.db"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -303,7 +303,7 @@ func TestPruneOnlyOwnFiles(t *testing.T) {
 		}
 		last = res
 	}
-	if want := []string{"cuemarkd-20260101T010000Z.db"}; !slices.Equal(last.Pruned, want) {
+	if want := []string{"mediavault-20260101T010000Z.db"}; !slices.Equal(last.Pruned, want) {
 		t.Errorf("last prune removed %v, want %v", last.Pruned, want)
 	}
 	var got []string
@@ -312,8 +312,8 @@ func TestPruneOnlyOwnFiles(t *testing.T) {
 		got = append(got, e.Name())
 	}
 	want := append(slices.Clone(foreign),
-		"cuemarkd-20200101T000001Z.db",
-		"cuemarkd-20260101T020000Z.db", "cuemarkd-20260101T030000Z.db", "cuemarkd-20260101T040000Z.db")
+		"mediavault-20200101T000001Z.db",
+		"mediavault-20260101T020000Z.db", "mediavault-20260101T030000Z.db", "mediavault-20260101T040000Z.db")
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
 		t.Errorf("output after pruning:\n got %v\nwant %v", got, want)
@@ -350,9 +350,9 @@ func TestBackupIsAPlainCopy(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			data, out := t.TempDir(), t.TempDir()
-			src := filepath.Join(data, "cuemarkd.db")
+			src := filepath.Join(data, "mediavault.db")
 			tc.make(t, src)
-			res, err := Run(ctx, Options{DataDir: data, Database: "cuemarkd.db", OutDir: out, Now: time.Now})
+			res, err := Run(ctx, Options{DataDir: data, Database: "mediavault.db", OutDir: out, Now: time.Now})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -375,24 +375,24 @@ func TestBackupErrors(t *testing.T) {
 	ctx := context.Background()
 	empty := t.TempDir()
 	out := t.TempDir()
-	_, err := Run(ctx, Options{DataDir: empty, Database: "cuemarkd.db", OutDir: out})
-	if err == nil || err.Error() != fmt.Sprintf("no database at %s", filepath.Join(empty, "cuemarkd.db")) {
+	_, err := Run(ctx, Options{DataDir: empty, Database: "mediavault.db", OutDir: out})
+	if err == nil || err.Error() != fmt.Sprintf("no database at %s", filepath.Join(empty, "mediavault.db")) {
 		t.Errorf("missing database: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(empty, "cuemarkd.db")); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(empty, "mediavault.db")); !errors.Is(err, os.ErrNotExist) {
 		t.Error("a missing database was created")
 	}
 	data, _ := newDataDir(t)
-	if _, err := Run(ctx, Options{DataDir: data, Database: "cuemarkd.db", OutDir: filepath.Join(out, "nope")}); err == nil {
+	if _, err := Run(ctx, Options{DataDir: data, Database: "mediavault.db", OutDir: filepath.Join(out, "nope")}); err == nil {
 		t.Error("missing output directory accepted")
 	}
-	if _, err := Run(ctx, Options{DataDir: data, Database: "cuemarkd.db", OutDir: "relative"}); err == nil {
+	if _, err := Run(ctx, Options{DataDir: data, Database: "mediavault.db", OutDir: "relative"}); err == nil {
 		t.Error("relative output directory accepted")
 	}
-	if _, err := Run(ctx, Options{DataDir: data, Database: "../cuemarkd.db", OutDir: out}); err == nil {
+	if _, err := Run(ctx, Options{DataDir: data, Database: "../mediavault.db", OutDir: out}); err == nil {
 		t.Error("database outside the data directory accepted")
 	}
-	if _, err := Run(ctx, Options{DataDir: data, Database: "cuemarkd.db", OutDir: out, Keep: -1}); err == nil {
+	if _, err := Run(ctx, Options{DataDir: data, Database: "mediavault.db", OutDir: out, Keep: -1}); err == nil {
 		t.Error("negative keep accepted")
 	}
 	if entries, _ := os.ReadDir(out); len(entries) != 0 {

@@ -17,10 +17,10 @@ func fakeDevices(m map[string]uint64) Device {
 
 func TestSameDeviceWarning(t *testing.T) {
 	dirs := []Dir{
-		{Setting: "CUEMARKD_DATA_DIR", Path: "/data", Tier: Fast},
+		{Setting: "MEDIAVAULT_DATA_DIR", Path: "/data", Tier: Fast},
 		{Setting: "state_dir", Path: "/state", Tier: Fast},
 		{Setting: "transcode.cache_dir", Path: "/cache", Tier: Fast},
-		{Setting: "CUEMARKD_MEDIA_ROOTS films", Path: "/media/films", Tier: Cold, Media: true},
+		{Setting: "MEDIAVAULT_MEDIA_ROOTS films", Path: "/media/films", Tier: Cold, Media: true},
 		{Setting: "podcasts.store", Path: "/pods", Tier: Cold},
 		{Setting: "libraries main", Path: "/media/music", Tier: Cold, Media: true},
 	}
@@ -33,10 +33,10 @@ func TestSameDeviceWarning(t *testing.T) {
 	}{
 		{"all apart", map[string]uint64{"/data": 1, "/state": 1, "/cache": 1, "/media/films": 2, "/pods": 2, "/media/music": 3}, false, nil, nil},
 		{"data dir with films", map[string]uint64{"/data": 2, "/state": 1, "/cache": 1, "/media/films": 2, "/pods": 1, "/media/music": 3}, true,
-			[]string{"CUEMARKD_DATA_DIR=/data"}, []string{"state_dir", "transcode.cache_dir"}},
+			[]string{"MEDIAVAULT_DATA_DIR=/data"}, []string{"state_dir", "transcode.cache_dir"}},
 		{"cold beside fast is fine", map[string]uint64{"/data": 1, "/state": 1, "/cache": 1, "/media/films": 2, "/pods": 1, "/media/music": 3}, false, nil, nil},
 		{"one disk", map[string]uint64{"/data": 7, "/state": 7, "/cache": 7, "/media/films": 7, "/pods": 7, "/media/music": 7}, true,
-			[]string{"CUEMARKD_DATA_DIR", "state_dir", "transcode.cache_dir"}, nil},
+			[]string{"MEDIAVAULT_DATA_DIR", "state_dir", "transcode.cache_dir"}, nil},
 		{"unknown devices", map[string]uint64{}, false, nil, nil},
 	}
 	for _, c := range cases {
@@ -78,7 +78,7 @@ func TestSameDeviceWarning(t *testing.T) {
 
 func TestDirectoryLineCarriesTierAndDevice(t *testing.T) {
 	var buf bytes.Buffer
-	Check(slog.New(slog.NewTextHandler(&buf, nil)), []Dir{{Setting: "CUEMARKD_DATA_DIR", Path: "/data", Tier: Fast}},
+	Check(slog.New(slog.NewTextHandler(&buf, nil)), []Dir{{Setting: "MEDIAVAULT_DATA_DIR", Path: "/data", Tier: Fast}},
 		fakeDevices(map[string]uint64{"/data": 259<<8 | 3}))
 	if out := buf.String(); !strings.Contains(out, "tier=fast") || !strings.Contains(out, "device=259:3") || !strings.Contains(out, "path=/data") {
 		t.Errorf("line %q", out)

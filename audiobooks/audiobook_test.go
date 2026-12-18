@@ -186,7 +186,7 @@ func TestImporterRetainsCatalog(t *testing.T) {
 	expect(1)
 	m.Complete = true
 	f.publish(t, m)
-	sentinel := filepath.Join(f.c.Libraries["demo"], ".neptone-library")
+	sentinel := filepath.Join(f.c.Libraries["demo"], ".mediavault-library")
 	if e := os.Remove(sentinel); e != nil {
 		t.Fatal(e)
 	}

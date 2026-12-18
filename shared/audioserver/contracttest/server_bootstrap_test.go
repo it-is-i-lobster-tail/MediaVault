@@ -58,11 +58,11 @@ func startServerWith(t *testing.T, tune func(c *audioserver.Config, d string)) *
 	for _, p := range []string{c.StateDir, c.ExchangeDir, c.ScratchDir, c.Libraries["demo"], c.Podcasts.Staging, c.Podcasts.Reports, c.Podcasts.Store} {
 		must(t, os.Mkdir(p, 0700))
 	}
-	must(t, os.WriteFile(c.Libraries["demo"]+"/.neptone-library", []byte("demo"), 0600))
+	must(t, os.WriteFile(c.Libraries["demo"]+"/.mediavault-library", []byte("demo"), 0600))
 	// A mixed library: the music root of "demo" (seeded by seedMusic).
 	c.LibraryRoots = map[string]map[string]string{"demo": {"music": d + "/music"}}
 	must(t, os.Mkdir(d+"/music", 0700))
-	must(t, os.WriteFile(d+"/music/.neptone-library", []byte("demo"), 0600))
+	must(t, os.WriteFile(d+"/music/.mediavault-library", []byte("demo"), 0600))
 	if ff, e := exec.LookPath("ffmpeg"); e == nil {
 		c.FFmpeg = ff
 	}

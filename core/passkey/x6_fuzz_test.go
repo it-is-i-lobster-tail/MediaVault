@@ -15,7 +15,7 @@ import (
 // the registration check against one fixed ceremony: never a panic, and
 // anything that verifies must be the honest answer.
 func FuzzX6Registration(f *testing.F) {
-	s, err := passkey.New(passkey.Config{RPID: rpID, RPName: "cueMarkD", Origin: origin})
+	s, err := passkey.New(passkey.Config{RPID: rpID, RPName: "MediaVault", Origin: origin})
 	if err != nil {
 		f.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func FuzzX6Registration(f *testing.F) {
 
 // FuzzX6Assertion does the same for sign-in.
 func FuzzX6Assertion(f *testing.F) {
-	s, _ := passkey.New(passkey.Config{RPID: rpID, RPName: "cueMarkD", Origin: origin})
+	s, _ := passkey.New(passkey.Config{RPID: rpID, RPName: "MediaVault", Origin: origin})
 	u := passkey.User{Handle: []byte("user-1"), Name: "u", DisplayName: "u"}
 	a, _ := passkeytest.New(origin)
 	opts, state, _ := s.BeginRegistration(u)

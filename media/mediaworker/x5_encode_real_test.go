@@ -343,7 +343,7 @@ func TestEncodeSharedTimeline(t *testing.T) {
 }
 
 // TestEncodeSlowSegmentIsBusy: an encoded segment not finished within the
-// segment wait is answered busy (the encode goes on; cuemarkd holds the
+// segment wait is answered busy (the encode goes on; MediaVault holds the
 // downloader and asks again), never a timeout verdict, and the encode is
 // not counted as stuck by the player's no-progress limit.
 func TestEncodeSlowSegmentIsBusy(t *testing.T) {

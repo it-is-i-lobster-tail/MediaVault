@@ -1,3 +1,3 @@
 package api
 
-//go:generate go tool oapi-codegen -config ../../api/oapi-codegen.yaml ../../api/cuemarkd.yaml
+//go:generate go tool oapi-codegen -config ../../api/oapi-codegen.yaml ../../api/video.yaml

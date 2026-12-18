@@ -1,6 +1,6 @@
-// Package ctl implements cuemarkdctl, the cuemarkd command-line client: admin
+// Package ctl implements mediavaultctl, the MediaVault command-line client: admin
 // commands and the scripted end-to-end checks that stand in for the app. It
-// talks to cuemarkd only through the public HTTP API, using the generated client.
+// talks to MediaVault only through the public HTTP API, using the generated client.
 package ctl
 
 import (
@@ -32,20 +32,20 @@ const (
 	ExitAuth    = 3
 )
 
-// Env is everything a cuemarkdctl invocation takes from its surroundings, so that
+// Env is everything a mediavaultctl invocation takes from its surroundings, so that
 // tests can run commands in-process.
 type Env struct {
 	Stdout, Stderr io.Writer
 	// Stdin is where `login --email` reads the code it asks for (default
 	// os.Stdin).
 	Stdin io.Reader
-	// ConfigDir replaces os.UserConfigDir; profiles live in ConfigDir/cuemarkdctl.
+	// ConfigDir replaces os.UserConfigDir; profiles live in ConfigDir/mediavaultctl.
 	ConfigDir string
 	// HTTPClient is used for every request (default: a client with a timeout).
 	HTTPClient *http.Client
 	// OpenBrowser opens the sign-in URL (default: xdg-open/open, best effort).
 	OpenBrowser func(url string) error
-	// Getenv replaces os.Getenv (CUEMARKDCTL_SERVER, CUEMARKDCTL_PROFILE).
+	// Getenv replaces os.Getenv (MEDIAVAULT_CTL_SERVER, MEDIAVAULT_CTL_PROFILE).
 	Getenv func(string) string
 }
 
@@ -143,7 +143,7 @@ func init() {
 	}
 }
 
-// Run executes one cuemarkdctl invocation and returns its exit code.
+// Run executes one mediavaultctl invocation and returns its exit code.
 func Run(ctx context.Context, args []string, env Env) int {
 	if env.Stdout == nil {
 		env.Stdout = os.Stdout
@@ -164,12 +164,12 @@ func Run(ctx context.Context, args []string, env Env) int {
 		env.HTTPClient = &http.Client{Timeout: 2 * time.Minute}
 	}
 	c := &cmdCtx{ctx: ctx, env: env}
-	c.g.server = env.Getenv("CUEMARKDCTL_SERVER")
-	c.g.profile = env.Getenv("CUEMARKDCTL_PROFILE")
+	c.g.server = env.Getenv("MEDIAVAULT_CTL_SERVER")
+	c.g.profile = env.Getenv("MEDIAVAULT_CTL_PROFILE")
 	if c.g.profile == "" {
 		c.g.profile = "default"
 	}
-	fs := c.flags("cuemarkdctl")
+	fs := c.flags("mediavaultctl")
 	fs.Usage = func() { c.usage() }
 	if err := fs.Parse(args); err != nil {
 		return ExitUsage
@@ -184,7 +184,7 @@ func Run(ctx context.Context, args []string, env Env) int {
 	}
 	cmd, ok := commands[rest[0]]
 	if !ok {
-		fmt.Fprintf(env.Stderr, "cuemarkdctl: unknown command %q\n", rest[0])
+		fmt.Fprintf(env.Stderr, "mediavaultctl: unknown command %q\n", rest[0])
 		return ExitUsage
 	}
 	return c.exit(cmd.run(c, rest[1:]))
@@ -202,19 +202,19 @@ func (c *cmdCtx) exit(err error) int {
 		return ExitUsage
 	case errors.As(err, &ue):
 		if !ue.quiet {
-			fmt.Fprintf(c.env.Stderr, "cuemarkdctl: %s\n", err)
+			fmt.Fprintf(c.env.Stderr, "mediavaultctl: %s\n", err)
 		}
 		return ExitUsage
 	case errors.As(err, &ae):
-		fmt.Fprintf(c.env.Stderr, "cuemarkdctl: %s\n", err)
+		fmt.Fprintf(c.env.Stderr, "mediavaultctl: %s\n", err)
 		return ExitAuth
 	case errors.As(err, &pe) && pe.Status == http.StatusUnauthorized:
-		fmt.Fprintf(c.env.Stderr, "cuemarkdctl: %s\ncuemarkdctl: not signed in; run `cuemarkdctl login`\n", err)
+		fmt.Fprintf(c.env.Stderr, "mediavaultctl: %s\nmediavaultctl: not signed in; run `mediavaultctl login`\n", err)
 		return ExitAuth
 	case errors.Is(err, errSilent):
 		return ExitFailure
 	}
-	fmt.Fprintf(c.env.Stderr, "cuemarkdctl: %s\n", err)
+	fmt.Fprintf(c.env.Stderr, "mediavaultctl: %s\n", err)
 	return ExitFailure
 }
 
@@ -223,7 +223,7 @@ var errSilent = errors.New("failed")
 
 func (c *cmdCtx) usage() {
 	w := c.env.Stderr
-	fmt.Fprintln(w, "usage: cuemarkdctl [--server URL] [--profile NAME] [--json] [--verbose] COMMAND [ARGS]")
+	fmt.Fprintln(w, "usage: mediavaultctl [--server URL] [--profile NAME] [--json] [--verbose] COMMAND [ARGS]")
 	names := make([]string, 0, len(commands))
 	for n := range commands {
 		names = append(names, n)
@@ -242,8 +242,8 @@ func (c *cmdCtx) flags(name string) *flag.FlagSet {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(c.env.Stderr)
 	fs.Usage = func() { printUsage(fs) }
-	fs.StringVar(&c.g.server, "server", c.g.server, "server base URL (env CUEMARKDCTL_SERVER)")
-	fs.StringVar(&c.g.profile, "profile", c.g.profile, "profile name (env CUEMARKDCTL_PROFILE)")
+	fs.StringVar(&c.g.server, "server", c.g.server, "server base URL (env MEDIAVAULT_CTL_SERVER)")
+	fs.StringVar(&c.g.profile, "profile", c.g.profile, "profile name (env MEDIAVAULT_CTL_PROFILE)")
 	fs.BoolVar(&c.g.json, "json", c.g.json, "print the API's JSON")
 	fs.BoolVar(&c.g.verbose, "verbose", c.g.verbose, "log requests to stderr")
 	return fs
@@ -268,7 +268,7 @@ func parse(fs *flag.FlagSet, args []string, min, max int) ([]string, error) {
 		args = fs.Args()[1:]
 	}
 	if len(pos) < min || (max >= 0 && len(pos) > max) {
-		fmt.Fprintf(fs.Output(), "cuemarkdctl: %s: wrong number of arguments\n", fs.Name())
+		fmt.Fprintf(fs.Output(), "mediavaultctl: %s: wrong number of arguments\n", fs.Name())
 		printUsage(fs)
 		return nil, usageError{msg: fs.Name() + ": wrong number of arguments", quiet: true}
 	}
@@ -276,10 +276,10 @@ func parse(fs *flag.FlagSet, args []string, min, max int) ([]string, error) {
 }
 
 // printUsage prints a subcommand's usage line and its own flags (the global
-// flags are listed by `cuemarkdctl help`).
+// flags are listed by `mediavaultctl help`).
 func printUsage(fs *flag.FlagSet) {
 	w := fs.Output()
-	fmt.Fprintf(w, "usage: cuemarkdctl %s [flags] [ARGS]\n", fs.Name())
+	fmt.Fprintf(w, "usage: mediavaultctl %s [flags] [ARGS]\n", fs.Name())
 	fs.VisitAll(func(f *flag.Flag) {
 		if globalFlags[f.Name] {
 			return

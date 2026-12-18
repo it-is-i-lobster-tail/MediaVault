@@ -7,7 +7,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api/apigen"
 )
 
-// deviceProfiles are the capabilities cuemarkdctl claims when it stands in
+// deviceProfiles are the capabilities mediavaultctl claims when it stands in
 // for a device (`--device-profile`). They approximate what AVPlayer on each
 // device class plays, so that `check playback` exercises the same decisions
 // the app will get. `limited` is a deliberately poor client: H.264 SDR up to

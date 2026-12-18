@@ -427,7 +427,7 @@ func TestX3ParallelSegmentsOneJob(t *testing.T) {
 }
 
 // TestX3DecoderTableCoversTheBrief: the worker decodes every codec
-// cuemarkd's decision may plan a transcode for (when this ffmpeg has the
+// MediaVault's decision may plan a transcode for (when this ffmpeg has the
 // decoder at all), and no other.
 func TestX3DecoderTableCoversTheBrief(t *testing.T) {
 	needTools(t)
@@ -439,7 +439,7 @@ func TestX3DecoderTableCoversTheBrief(t *testing.T) {
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
-		t.Errorf("the worker's codecs %v, cuemarkd plans transcodes for %v", got, want)
+		t.Errorf("the worker's codecs %v, MediaVault plans transcodes for %v", got, want)
 	}
 }
 
