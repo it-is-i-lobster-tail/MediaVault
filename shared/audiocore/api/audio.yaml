@@ -633,8 +633,8 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
-          description: The media is unavailable (a native source too, or native reads are off) or changed, the profile is not offered, the encode is not finished (`representation_not_ready`, with `Retry-After`), or a native original without a publication was asked for through the edge (`delivery_unavailable_here`)
-          x-mediavault-error-codes: [media_unavailable, media_revision_changed, profile_unavailable, representation_not_ready, delivery_unavailable_here]
+          description: The media changed, the profile is not offered, the encode is not finished (`representation_not_ready`, with `Retry-After`), or a native original without a publication was asked for through the edge (`delivery_unavailable_here`)
+          x-mediavault-error-codes: [media_revision_changed, profile_unavailable, representation_not_ready, delivery_unavailable_here]
           headers:
             Retry-After: {$ref: '#/components/headers/RetryAfter'}
           content:
@@ -646,6 +646,7 @@ paths:
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
         '501': {$ref: '#/components/responses/NotImplemented'}
+        '503': {$ref: '#/components/responses/DeliveryMediaUnavailable'}
   /tracks/{id}/audio:
     parameters:
       - {$ref: '#/components/parameters/IdPath'}
@@ -903,15 +904,8 @@ paths:
         `Retry-After`, and nothing is transcoded live. The answer carries a
         content key: it is sent with `Cache-Control: no-store`.
 
-        The delivery of an original follows `MediaVault-Deliveries` and is
-        never a fallback: a native original with a committed publication
-        is an `object`; without one it is a `core_stream` for a client
-        that lists it, `422 delivery_not_accepted` for one that does not,
-        and `409 delivery_unavailable_here` through the edge, where nothing
-        is streamed from the core, unless the item is placed on the edge,
-        whose publication may still be in the making (`202
-        publication_preparing`). An encode is always an object. Playing
-        never starts a publication.
+        Podcasts are always vault: `MediaVault-Deliveries` is accepted
+        here like on every request and changes nothing.
       parameters:
         - {$ref: '#/components/parameters/Profile'}
         - {$ref: '#/components/parameters/Deliveries'}
@@ -926,23 +920,20 @@ paths:
               schema: {$ref: '#/components/schemas/MediaDelivery'}
               examples:
                 podcast: {$ref: '#/components/examples/DeliveryPodcastEpisode'}
-        '202': {$ref: '#/components/responses/PublicationPreparing'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
-          description: The media is unavailable (a native source too, or native reads are off) or changed, the profile is not offered, the encode is not finished (`representation_not_ready`, with `Retry-After`), or a native original without a publication was asked for through the edge (`delivery_unavailable_here`)
-          x-mediavault-error-codes: [media_unavailable, media_revision_changed, profile_unavailable, representation_not_ready, delivery_unavailable_here]
+          description: The media changed, the profile is not offered, or the encode is not finished (`representation_not_ready`, with `Retry-After`)
+          x-mediavault-error-codes: [media_revision_changed, profile_unavailable, representation_not_ready]
           headers:
             Retry-After: {$ref: '#/components/headers/RetryAfter'}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Problem'}
-              examples:
-                edge: {$ref: '#/components/examples/DeliveryUnavailableHere'}
-        '422': {$ref: '#/components/responses/DeliveryNotAccepted'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/DeliveryMediaUnavailable'}
         '501': {$ref: '#/components/responses/NotImplemented'}
   /episodes/{id}/audio:
     parameters:
@@ -1477,8 +1468,8 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
-          description: The media is unavailable (a native source too, or native reads are off) or changed, the profile is not offered, the encode is not finished (`representation_not_ready`, with `Retry-After`), or a native original without a publication was asked for through the edge (`delivery_unavailable_here`)
-          x-mediavault-error-codes: [media_unavailable, media_revision_changed, profile_unavailable, representation_not_ready, delivery_unavailable_here]
+          description: The media changed, the profile is not offered, the encode is not finished (`representation_not_ready`, with `Retry-After`), or a native original without a publication was asked for through the edge (`delivery_unavailable_here`)
+          x-mediavault-error-codes: [media_revision_changed, profile_unavailable, representation_not_ready, delivery_unavailable_here]
           headers:
             Retry-After: {$ref: '#/components/headers/RetryAfter'}
           content:
@@ -1490,6 +1481,7 @@ paths:
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
         '501': {$ref: '#/components/responses/NotImplemented'}
+        '503': {$ref: '#/components/responses/DeliveryMediaUnavailable'}
   /music/tracks/{id}/audio:
     parameters:
       - {$ref: '#/components/parameters/IdPath'}
@@ -2687,8 +2679,9 @@ components:
       explode: false
       description: |
         The deliveries this client can play, comma-separated
-        (`object, core_stream`). Absent means `object` only. An unknown
-        value is 400 `invalid_request`. Browsers never send it.
+        (`object,core_stream`; optional spaces around the commas are
+        accepted). Absent means `object` only. An unknown value is 400
+        `invalid_request`. Browsers never send it.
       schema:
         type: array
         items:
@@ -2852,6 +2845,14 @@ components:
       content:
         application/json:
           schema: {$ref: '#/components/schemas/PublicationStatus'}
+    DeliveryMediaUnavailable:
+      description: The media is not available now (`media_unavailable`), for a native original also while its source is missing or native reads are off; retry after `Retry-After`
+      x-mediavault-error-codes: [media_unavailable]
+      headers:
+        Retry-After: {$ref: '#/components/headers/RetryAfter'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Problem'}
     DeliveryNotAccepted:
       description: The original can be delivered only in a way the client did not list in `MediaVault-Deliveries`; `required` names it
       x-mediavault-error-codes: [delivery_not_accepted]

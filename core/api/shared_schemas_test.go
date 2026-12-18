@@ -203,14 +203,25 @@ func TestDeliveryDecisionFixtures(t *testing.T) {
 		{specFiles[1], "/playback/sessions"},
 		{specFiles[2], "/music/tracks/{id}/delivery"},
 		{specFiles[2], "/tracks/{id}/delivery"},
-		{specFiles[2], "/episodes/{id}/delivery"},
 	}
 	for _, o := range ops {
 		item := pathItem(specs[o.file], o.path)
 		for _, want := range []string{"parameters/Deliveries", "examples/DeliveryNotAccepted", "examples/DeliveryUnavailableHere", "media_unavailable"} {
-			if !strings.Contains(item, want) && !(want == "examples/DeliveryNotAccepted" && strings.Contains(item, "responses/DeliveryNotAccepted")) {
+			alias := map[string]string{"examples/DeliveryNotAccepted": "responses/DeliveryNotAccepted", "media_unavailable": "responses/DeliveryMediaUnavailable"}[want]
+			if !strings.Contains(item, want) && (alias == "" || !strings.Contains(item, alias)) {
 				t.Errorf("%s %s: no %s", o.file, o.path, want)
 			}
+		}
+	}
+	// Podcasts are always vault: their resolve route takes the header but
+	// has no native answer.
+	ep := pathItem(specs[specFiles[2]], "/episodes/{id}/delivery")
+	if !strings.Contains(ep, "parameters/Deliveries") || !strings.Contains(ep, "responses/DeliveryMediaUnavailable") {
+		t.Error("getEpisodeDelivery: lacks the Deliveries parameter or media_unavailable")
+	}
+	for _, native := range []string{"PublicationPreparing", "DeliveryNotAccepted", "delivery_unavailable_here", "'202'", "'422'"} {
+		if strings.Contains(ep, native) {
+			t.Errorf("getEpisodeDelivery: %s, but podcasts are never native", native)
 		}
 	}
 }

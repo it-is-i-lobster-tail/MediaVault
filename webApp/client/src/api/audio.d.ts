@@ -636,15 +636,8 @@ export interface paths {
          *     `Retry-After`, and nothing is transcoded live. The answer carries a
          *     content key: it is sent with `Cache-Control: no-store`.
          *
-         *     The delivery of an original follows `MediaVault-Deliveries` and is
-         *     never a fallback: a native original with a committed publication
-         *     is an `object`; without one it is a `core_stream` for a client
-         *     that lists it, `422 delivery_not_accepted` for one that does not,
-         *     and `409 delivery_unavailable_here` through the edge, where nothing
-         *     is streamed from the core, unless the item is placed on the edge,
-         *     whose publication may still be in the making (`202
-         *     publication_preparing`). An encode is always an object. Playing
-         *     never starts a publication.
+         *     Podcasts are always vault: `MediaVault-Deliveries` is accepted
+         *     here like on every request and changes nothing.
          */
         get: operations["getEpisodeDelivery"];
         put?: never;
@@ -3526,6 +3519,16 @@ export interface components {
                 "application/json": components["schemas"]["PublicationStatus"];
             };
         };
+        /** @description The media is not available now (`media_unavailable`), for a native original also while its source is missing or native reads are off; retry after `Retry-After` */
+        DeliveryMediaUnavailable: {
+            headers: {
+                "Retry-After": components["headers"]["RetryAfter"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Problem"];
+            };
+        };
         /** @description The original can be delivered only in a way the client did not list in `MediaVault-Deliveries`; `required` names it */
         DeliveryNotAccepted: {
             headers: {
@@ -3912,8 +3915,9 @@ export interface components {
         IdempotencyKey: components["schemas"]["Uuid"];
         /**
          * @description The deliveries this client can play, comma-separated
-         *     (`object, core_stream`). Absent means `object` only. An unknown
-         *     value is 400 `invalid_request`. Browsers never send it.
+         *     (`object,core_stream`; optional spaces around the commas are
+         *     accepted). Absent means `object` only. An unknown value is 400
+         *     `invalid_request`. Browsers never send it.
          */
         Deliveries: components["schemas"]["MediaDeliveryKind"][];
     };
@@ -4716,8 +4720,9 @@ export interface operations {
             header?: {
                 /**
                  * @description The deliveries this client can play, comma-separated
-                 *     (`object, core_stream`). Absent means `object` only. An unknown
-                 *     value is 400 `invalid_request`. Browsers never send it.
+                 *     (`object,core_stream`; optional spaces around the commas are
+                 *     accepted). Absent means `object` only. An unknown value is 400
+                 *     `invalid_request`. Browsers never send it.
                  */
                 "MediaVault-Deliveries"?: components["parameters"]["Deliveries"];
             };
@@ -4743,7 +4748,7 @@ export interface operations {
             400: components["responses"]["InvalidRequest"];
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
-            /** @description The media is unavailable (a native source too, or native reads are off) or changed, the profile is not offered, the encode is not finished (`representation_not_ready`, with `Retry-After`), or a native original without a publication was asked for through the edge (`delivery_unavailable_here`) */
+            /** @description The media changed, the profile is not offered, the encode is not finished (`representation_not_ready`, with `Retry-After`), or a native original without a publication was asked for through the edge (`delivery_unavailable_here`) */
             409: {
                 headers: {
                     "Retry-After": components["headers"]["RetryAfter"];
@@ -4757,6 +4762,7 @@ export interface operations {
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
             501: components["responses"]["NotImplemented"];
+            503: components["responses"]["DeliveryMediaUnavailable"];
         };
     };
     getTrackAudio: {
@@ -5119,8 +5125,9 @@ export interface operations {
             header?: {
                 /**
                  * @description The deliveries this client can play, comma-separated
-                 *     (`object, core_stream`). Absent means `object` only. An unknown
-                 *     value is 400 `invalid_request`. Browsers never send it.
+                 *     (`object,core_stream`; optional spaces around the commas are
+                 *     accepted). Absent means `object` only. An unknown value is 400
+                 *     `invalid_request`. Browsers never send it.
                  */
                 "MediaVault-Deliveries"?: components["parameters"]["Deliveries"];
             };
@@ -5142,11 +5149,10 @@ export interface operations {
                     "application/json": components["schemas"]["MediaDelivery"];
                 };
             };
-            202: components["responses"]["PublicationPreparing"];
             400: components["responses"]["InvalidRequest"];
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
-            /** @description The media is unavailable (a native source too, or native reads are off) or changed, the profile is not offered, the encode is not finished (`representation_not_ready`, with `Retry-After`), or a native original without a publication was asked for through the edge (`delivery_unavailable_here`) */
+            /** @description The media changed, the profile is not offered, or the encode is not finished (`representation_not_ready`, with `Retry-After`) */
             409: {
                 headers: {
                     "Retry-After": components["headers"]["RetryAfter"];
@@ -5156,10 +5162,10 @@ export interface operations {
                     "application/json": components["schemas"]["Problem"];
                 };
             };
-            422: components["responses"]["DeliveryNotAccepted"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
             501: components["responses"]["NotImplemented"];
+            503: components["responses"]["DeliveryMediaUnavailable"];
         };
     };
     getEpisodeAudio: {
@@ -5937,8 +5943,9 @@ export interface operations {
             header?: {
                 /**
                  * @description The deliveries this client can play, comma-separated
-                 *     (`object, core_stream`). Absent means `object` only. An unknown
-                 *     value is 400 `invalid_request`. Browsers never send it.
+                 *     (`object,core_stream`; optional spaces around the commas are
+                 *     accepted). Absent means `object` only. An unknown value is 400
+                 *     `invalid_request`. Browsers never send it.
                  */
                 "MediaVault-Deliveries"?: components["parameters"]["Deliveries"];
             };
@@ -5964,7 +5971,7 @@ export interface operations {
             400: components["responses"]["InvalidRequest"];
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
-            /** @description The media is unavailable (a native source too, or native reads are off) or changed, the profile is not offered, the encode is not finished (`representation_not_ready`, with `Retry-After`), or a native original without a publication was asked for through the edge (`delivery_unavailable_here`) */
+            /** @description The media changed, the profile is not offered, the encode is not finished (`representation_not_ready`, with `Retry-After`), or a native original without a publication was asked for through the edge (`delivery_unavailable_here`) */
             409: {
                 headers: {
                     "Retry-After": components["headers"]["RetryAfter"];
@@ -5978,6 +5985,7 @@ export interface operations {
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
             501: components["responses"]["NotImplemented"];
+            503: components["responses"]["DeliveryMediaUnavailable"];
         };
     };
     getMusicTrackAudio: {

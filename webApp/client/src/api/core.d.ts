@@ -1826,8 +1826,9 @@ export interface components {
         EdgeServicePath: components["schemas"]["EdgeService"];
         /**
          * @description The deliveries this client can play, comma-separated
-         *     (`object, core_stream`). Absent means `object` only. An unknown
-         *     value is 400 `invalid_request`. Browsers never send it.
+         *     (`object,core_stream`; optional spaces around the commas are
+         *     accepted). Absent means `object` only. An unknown value is 400
+         *     `invalid_request`. Browsers never send it.
          */
         Deliveries: components["schemas"]["MediaDeliveryKind"][];
     };

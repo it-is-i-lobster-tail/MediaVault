@@ -3310,8 +3310,9 @@ type ListPlaySessionsParams struct {
 // CreatePlaySessionParams defines parameters for CreatePlaySession.
 type CreatePlaySessionParams struct {
 	// MediaVaultDeliveries The deliveries this client can play, comma-separated
-	// (`object, core_stream`). Absent means `object` only. An unknown
-	// value is 400 `invalid_request`. Browsers never send it.
+	// (`object,core_stream`; optional spaces around the commas are
+	// accepted). Absent means `object` only. An unknown value is 400
+	// `invalid_request`. Browsers never send it.
 	MediaVaultDeliveries *Deliveries `json:"MediaVault-Deliveries,omitempty"`
 }
 
