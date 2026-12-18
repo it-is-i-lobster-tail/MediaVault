@@ -29,14 +29,25 @@ const (
 // protocol this package needs: header signatures for its own requests and
 // query signatures for presigned URLs.
 type signer struct {
-	// creds is behind a pointer so that printing a Client or a signer
-	// (fmt walks unexported fields without calling their methods) shows an
-	// address, never a key.
-	creds  *credentials
+	creds  *credSlot
 	region string
 }
 
+// credSlot keeps the keys two pointers deep (signer -> credSlot ->
+// credentials). fmt walks unexported fields without calling their methods
+// and, on its bad-verb path (%s, %x, %d on a pointer), prints what one
+// pointer points to; it never follows a second. So a Client, an S3 or a
+// signer printed with any verb, by slog or by encoding/json (no exported
+// fields) shows at most an address.
+type credSlot struct{ c *credentials }
+
 type credentials struct{ accessKey, secretKey string }
+
+func newCreds(accessKey, secretKey string) *credSlot {
+	return &credSlot{c: &credentials{accessKey, secretKey}}
+}
+
+func (s signer) accessKey() string { return s.creds.c.accessKey }
 
 // signHeaders adds X-Amz-Date, X-Amz-Content-Sha256 and Authorization to
 // req. Host, Range, Content-Type, Content-MD5 and every X-Amz-* header are
@@ -58,7 +69,7 @@ func (s signer) signHeaders(req *http.Request, payloadHash string, now time.Time
 	}, "\n")
 	scope := s.scope(now)
 	sig := s.signature(now, scope, creq)
-	req.Header.Set("Authorization", algorithm+" Credential="+s.creds.accessKey+"/"+scope+
+	req.Header.Set("Authorization", algorithm+" Credential="+s.accessKey()+"/"+scope+
 		", SignedHeaders="+signed+", Signature="+sig)
 }
 
@@ -70,7 +81,7 @@ func (s signer) presign(method string, u *url.URL, expires time.Duration, now ti
 	scope := s.scope(now)
 	q := u.Query()
 	q.Set("X-Amz-Algorithm", algorithm)
-	q.Set("X-Amz-Credential", s.creds.accessKey+"/"+scope)
+	q.Set("X-Amz-Credential", s.accessKey()+"/"+scope)
 	q.Set("X-Amz-Date", now.Format(amzDate))
 	q.Set("X-Amz-Expires", strconv.FormatInt(int64(expires/time.Second), 10))
 	q.Set("X-Amz-SignedHeaders", "host")
@@ -95,11 +106,16 @@ func (s signer) scope(now time.Time) string {
 func (s signer) signature(now time.Time, scope, canonicalRequest string) string {
 	sum := sha256.Sum256([]byte(canonicalRequest))
 	toSign := algorithm + "\n" + now.Format(amzDate) + "\n" + scope + "\n" + hex.EncodeToString(sum[:])
-	k := hmacSHA256([]byte("AWS4"+s.creds.secretKey), now.Format(amzDay))
+	return hex.EncodeToString(hmacSHA256(s.signingKey(now), toSign))
+}
+
+// signingKey is derived per call and never kept: it signs a whole day's
+// requests.
+func (s signer) signingKey(now time.Time) []byte {
+	k := hmacSHA256([]byte("AWS4"+s.creds.c.secretKey), now.Format(amzDay))
 	k = hmacSHA256(k, s.region)
 	k = hmacSHA256(k, service)
-	k = hmacSHA256(k, "aws4_request")
-	return hex.EncodeToString(hmacSHA256(k, toSign))
+	return hmacSHA256(k, "aws4_request")
 }
 
 func hashOf(b []byte) string {

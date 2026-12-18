@@ -389,14 +389,19 @@ func TestUploadStalled(t *testing.T) {
 	}
 }
 
-func TestDeleteMissingIsNotAnError(t *testing.T) {
+// S3 answers 204 to the DELETE of a missing key; a 404 there means the
+// bucket is missing, which is an error, not a successful delete.
+func TestDeleteMissing(t *testing.T) {
 	f, c, _ := newFakeStore(t)
+	if err := c.DeleteObject(t.Context(), fakeBucket, "never"); err != nil {
+		t.Fatalf("DELETE of a missing key: %v", err)
+	}
 	f.setHook(func(w http.ResponseWriter, r *http.Request, body []byte) bool {
 		s3Error(w, http.StatusNotFound, "NoSuchKey", "gone")
 		return true
 	})
-	if err := c.DeleteObject(t.Context(), fakeBucket, "k"); err != nil {
-		t.Fatal(err)
+	if err := c.DeleteObject(t.Context(), fakeBucket, "k"); err == nil || IsNotFound(err) || Retryable(err) {
+		t.Fatalf("DELETE answered 404: %v", err)
 	}
 }
 

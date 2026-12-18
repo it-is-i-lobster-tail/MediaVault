@@ -153,7 +153,10 @@ func TestIndependentFSStagingAreaUnreachable(t *testing.T) {
 	pr, pw := io.Pipe()
 	done := make(chan error, 1)
 	go func() { done <- s.Put(ctx, "victim", pr, -1, nil) }()
-	go func() { pw.Write([]byte("partial")); <-release }()
+	written := make(chan struct{})
+	// Write returns once the Put has read the bytes; the close below waits
+	// for that, or it could end the source before "partial" was read.
+	go func() { pw.Write([]byte("partial")); close(written); <-release }()
 	var staged string
 	for range 200 {
 		ents, _ := os.ReadDir(filepath.Join(dir, tmpDir))
@@ -188,6 +191,7 @@ func TestIndependentFSStagingAreaUnreachable(t *testing.T) {
 	if _, err := s.Head(ctx, "victim"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("object visible before complete: %v", err)
 	}
+	<-written
 	pw.Close()
 	close(release)
 	if err := <-done; err != nil {

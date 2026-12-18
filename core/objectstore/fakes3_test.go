@@ -7,6 +7,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -24,6 +25,12 @@ type testSecret string
 func (s testSecret) Reveal() string { return string(s) }
 func (testSecret) String() string   { return "[redacted]" }
 func (testSecret) GoString() string { return "[redacted]" }
+
+// The rest of config.Secret's redaction, so a Config holding testSecrets
+// prints like one holding config.Secrets.
+func (testSecret) Format(f fmt.State, _ rune)   { io.WriteString(f, "[redacted]") }
+func (testSecret) MarshalJSON() ([]byte, error) { return []byte(`"[redacted]"`), nil }
+func (testSecret) LogValue() slog.Value         { return slog.StringValue("[redacted]") }
 
 const (
 	fakeAccessKey = "GKfakeaccesskey0123456789"
@@ -63,7 +70,7 @@ type fakeUpload struct {
 func newFakeS3(t *testing.T) *fakeS3 {
 	f := &fakeS3{
 		t:           t,
-		sig:         signer{creds: &credentials{fakeAccessKey, fakeSecretKey}, region: fakeRegion},
+		sig:         signer{creds: newCreds(fakeAccessKey, fakeSecretKey), region: fakeRegion},
 		objects:     map[string][]byte{},
 		uploads:     map[string]*fakeUpload{},
 		uploadsPage: 1000,

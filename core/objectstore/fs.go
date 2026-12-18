@@ -28,7 +28,9 @@ type FS struct {
 
 var _ Store = (*FS)(nil)
 
-// NewFS opens dir as a store, creating it if needed.
+// NewFS opens dir as a store, creating it if needed. It sets dir to 0700
+// even when it already exists: modes are set explicitly, whatever the
+// umask or whoever made the directory, so dir should be the store's own.
 func NewFS(dir string) (*FS, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("objectstore: creating the store directory: %w", err)
@@ -68,6 +70,39 @@ func mkdir(root *os.Root, name string) error {
 		return fmt.Errorf("objectstore: creating a directory: %w", err)
 	}
 	return nil
+}
+
+// keyConflict is a Put of "a/b" while "a" is an object, or of "a" while
+// "a/b" is (see Store).
+func keyConflict(key string) error {
+	return fmt.Errorf("%w: %s and another key cannot both be objects (one is the other's directory)", ErrInvalidKey, key)
+}
+
+// object returns key's file information when key names a regular file
+// reached only through real directories. A symbolic link anywhere on the
+// way, even one pointing inside the root, is not an object: List skips
+// links, so Get, Head and Delete do too.
+func (f *FS) object(key string) (fs.FileInfo, error) {
+	for i := 0; i < len(key); i++ {
+		if key[i] != '/' {
+			continue
+		}
+		st, err := f.root.Lstat(key[:i])
+		if notFound(err) || (err == nil && !st.IsDir()) {
+			return nil, fmt.Errorf("objectstore: %s: %w", key, ErrNotFound)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("objectstore: %w", err)
+		}
+	}
+	st, err := f.root.Lstat(key)
+	if notFound(err) || (err == nil && !st.Mode().IsRegular()) {
+		return nil, fmt.Errorf("objectstore: %s: %w", key, ErrNotFound)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("objectstore: %w", err)
+	}
+	return st, nil
 }
 
 func notFound(err error) bool {
@@ -111,7 +146,7 @@ func (f *FS) Put(ctx context.Context, key string, r io.Reader, size int64, sha38
 		if n < size {
 			return fmt.Errorf("objectstore: reader ended after %d of %d bytes: %w", n, size, io.ErrUnexpectedEOF)
 		}
-		if _, _, err := fill(src, nil, true); err != nil {
+		if _, _, err := readPart(src, nil, 0, true); err != nil {
 			return err
 		}
 	} else if _, err := io.Copy(file, src); err != nil {
@@ -130,10 +165,17 @@ func (f *FS) Put(ctx context.Context, key string, r io.Reader, size int64, sha38
 	if dir != "." {
 		segs := strings.Split(dir, "/")
 		for i := range segs {
-			if err := mkdir(f.root, strings.Join(segs[:i+1], "/")); err != nil {
+			p := strings.Join(segs[:i+1], "/")
+			if err := mkdir(f.root, p); err != nil {
 				return err
 			}
+			if st, err := f.root.Lstat(p); err != nil || !st.IsDir() {
+				return keyConflict(key)
+			}
 		}
+	}
+	if st, err := f.root.Lstat(key); err == nil && st.IsDir() {
+		return keyConflict(key)
 	}
 	if err := f.root.Rename(tmp, key); err != nil {
 		return fmt.Errorf("objectstore: storing %s: %w", key, err)
@@ -171,20 +213,12 @@ func (f *FS) Get(ctx context.Context, key string, off, n int64) (io.ReadCloser, 
 	if err := checkRange(off, n); err != nil {
 		return nil, err
 	}
-	file, err := f.root.Open(key)
-	if notFound(err) {
-		return nil, fmt.Errorf("objectstore: %s: %w", key, ErrNotFound)
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
+	file, st, err := f.open(key)
 	if err != nil {
-		return nil, fmt.Errorf("objectstore: %w", err)
-	}
-	st, err := file.Stat()
-	if err != nil || !st.Mode().IsRegular() {
-		file.Close()
-		if err != nil {
-			return nil, fmt.Errorf("objectstore: %w", err)
-		}
-		return nil, fmt.Errorf("objectstore: %s: %w", key, ErrNotFound)
+		return nil, err
 	}
 	size := st.Size()
 	if (off != 0 || n != -1) && off >= size {
@@ -202,6 +236,36 @@ func (f *FS) Get(ctx context.Context, key string, off, n int64) (io.ReadCloser, 
 	return &fileRange{Reader: io.LimitReader(file, length), f: file}, nil
 }
 
+// open opens key's file, checking it is the object that object()
+// accepts. A concurrent Put renames a new file over the key at any time,
+// so the check and the open may see different files; it tries again
+// until both agree.
+func (f *FS) open(key string) (*os.File, fs.FileInfo, error) {
+	for range 8 {
+		want, err := f.object(key)
+		if err != nil {
+			return nil, nil, err
+		}
+		file, err := f.root.Open(key)
+		if notFound(err) {
+			return nil, nil, fmt.Errorf("objectstore: %s: %w", key, ErrNotFound)
+		}
+		if err != nil {
+			return nil, nil, fmt.Errorf("objectstore: %w", err)
+		}
+		st, err := file.Stat()
+		if err != nil {
+			file.Close()
+			return nil, nil, fmt.Errorf("objectstore: %w", err)
+		}
+		if os.SameFile(want, st) {
+			return file, st, nil
+		}
+		file.Close()
+	}
+	return nil, nil, fmt.Errorf("objectstore: %s keeps changing", key)
+}
+
 type fileRange struct {
 	io.Reader
 	f *os.File
@@ -214,12 +278,12 @@ func (f *FS) Head(ctx context.Context, key string) (int64, error) {
 	if !validKey(key) {
 		return 0, ErrInvalidKey
 	}
-	st, err := f.root.Stat(key)
-	if notFound(err) || (err == nil && !st.Mode().IsRegular()) {
-		return 0, fmt.Errorf("objectstore: %s: %w", key, ErrNotFound)
+	if err := ctx.Err(); err != nil {
+		return 0, err
 	}
+	st, err := f.object(key)
 	if err != nil {
-		return 0, fmt.Errorf("objectstore: %w", err)
+		return 0, err
 	}
 	return st.Size(), nil
 }
@@ -230,12 +294,13 @@ func (f *FS) Delete(ctx context.Context, key string) error {
 	if !validKey(key) {
 		return ErrInvalidKey
 	}
-	st, err := f.root.Lstat(key)
-	if notFound(err) || (err == nil && !st.Mode().IsRegular()) {
-		return nil
+	if err := ctx.Err(); err != nil {
+		return err
 	}
-	if err != nil {
-		return fmt.Errorf("objectstore: %w", err)
+	if _, err := f.object(key); errors.Is(err, ErrNotFound) {
+		return nil
+	} else if err != nil {
+		return err
 	}
 	if err := f.root.Remove(key); err != nil && !notFound(err) {
 		return fmt.Errorf("objectstore: %w", err)

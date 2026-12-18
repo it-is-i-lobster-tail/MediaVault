@@ -10,6 +10,8 @@ import (
 	"context"
 	"crypto/md5"
 	"crypto/sha256"
+	"crypto/sha512"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/xml"
 	"errors"
@@ -26,6 +28,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -106,7 +109,7 @@ func New(cfg Config) (*Client, error) {
 	}
 	c := &Client{
 		base:        u,
-		sig:         signer{creds: &credentials{cfg.AccessKey.Reveal(), cfg.SecretKey.Reveal()}, region: cfg.Region},
+		sig:         signer{creds: newCreds(cfg.AccessKey.Reveal(), cfg.SecretKey.Reveal()), region: cfg.Region},
 		now:         cfg.Now,
 		reqTO:       orDefault(cfg.RequestTimeout, defaultRequestTimeout),
 		idleTO:      orDefault(cfg.IdleTimeout, defaultIdleTimeout),
@@ -147,31 +150,49 @@ func orDefault(d, def time.Duration) time.Duration {
 	return def
 }
 
-// Error is a store's error answer.
+// Error is a store's error answer. Its text fields come from the store
+// and are cleaned before they are kept: the credentials, an Authorization
+// value and any Signature= or Credential= value are replaced by
+// "[redacted]", control, format and line-separator characters by spaces
+// (a store cannot forge a log line), and each field is cut to a fixed
+// length: Code 64 bytes, Message 256, RequestID 128.
 type Error struct {
 	Status    int
 	Code      string
 	Message   string
 	RequestID string
+	// missing marks an answer that says the key or upload does not exist
+	// (see readError); only such an Error matches ErrNotFound.
+	missing bool
 }
+
+const (
+	maxCodeLen      = 64
+	maxMessageLen   = 256
+	maxRequestIDLen = 128
+)
 
 func (e *Error) Error() string {
 	return fmt.Sprintf("objectstore: %d %s: %s", e.Status, e.Code, e.Message)
 }
 
 // Is lets callers test a store answer against ErrNotFound and
-// ErrInvalidRange.
+// ErrInvalidRange. A missing bucket (NoSuchBucket, or a 404 to an object
+// DELETE, which S3 answers 204 for a missing key) is a configuration
+// error: it matches neither and is not retryable. A 404 without a body to
+// a HEAD cannot say which is missing and matches ErrNotFound; the store's
+// start-up check is what catches a missing bucket.
 func (e *Error) Is(target error) bool {
 	switch target {
 	case ErrNotFound:
-		return e.Status == http.StatusNotFound || e.Code == "NoSuchKey" || e.Code == "NoSuchUpload" || e.Code == "NoSuchBucket"
+		return e.missing
 	case ErrInvalidRange:
 		return e.Status == http.StatusRequestedRangeNotSatisfiable || e.Code == "InvalidRange"
 	}
 	return false
 }
 
-// IsNotFound reports whether err is a missing bucket, key or upload.
+// IsNotFound reports whether err is a missing key or upload.
 func IsNotFound(err error) bool { return errors.Is(err, ErrNotFound) }
 
 // errTimeout is the cause given to an attempt that ran out of time or
@@ -326,7 +347,7 @@ func (c *Client) attempt(ctx context.Context, r request) (*exchange, error) {
 	}
 	x := &exchange{resp: resp, ctx: actx, cancel: cancel, dog: dog}
 	if resp.StatusCode/100 != 2 {
-		err := c.readError(resp)
+		err := c.readError(resp, r)
 		x.close()
 		return nil, err
 	}
@@ -427,7 +448,9 @@ func (b *downloadBody) Close() error {
 	return nil
 }
 
-func (c *Client) readError(resp *http.Response) error {
+// readError turns an answer outside 2xx into *Error. r is the request it
+// answers: whether the answer means a missing key depends on the call.
+func (c *Client) readError(resp *http.Response, r request) error {
 	e := &Error{Status: resp.StatusCode, Code: http.StatusText(resp.StatusCode)}
 	var x struct {
 		Code      string
@@ -435,18 +458,44 @@ func (c *Client) readError(resp *http.Response) error {
 		RequestID string `xml:"RequestId"`
 	}
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, maxXMLBody))
+	bodiless := true
 	if xml.Unmarshal(b, &x) == nil && x.Code != "" {
-		e.Code, e.Message, e.RequestID = x.Code, c.scrub(x.Message), x.RequestID
+		bodiless = false
+		e.Code, e.Message, e.RequestID = c.clean(x.Code, maxCodeLen), c.clean(x.Message, maxMessageLen), c.clean(x.RequestID, maxRequestIDLen)
 	}
+	objectDelete := r.method == http.MethodDelete && r.key != "" && !r.query.Has("uploadId")
+	e.missing = !objectDelete && (e.Code == "NoSuchKey" || e.Code == "NoSuchUpload" ||
+		(bodiless && e.Status == http.StatusNotFound && r.method == http.MethodHead))
 	return e
 }
 
-// scrub drops the credentials from text the store wrote: some stores name
-// the access key in an error message, and the key is configured as a
-// secret.
-func (c *Client) scrub(s string) string {
-	for _, k := range []string{c.sig.creds.accessKey, c.sig.creds.secretKey} {
+var (
+	authValueRE = regexp.MustCompile(`AWS4-HMAC-SHA256[^<>]*`)
+	signedRE    = regexp.MustCompile(`(?i)(signature|credential)=[^\s,&;"'<>]*`)
+)
+
+// clean makes text the store wrote fit to keep in an error (see Error).
+// Some stores quote the access key or the request's Authorization header
+// in a message; both are secrets here.
+func (c *Client) clean(s string, maxLen int) string {
+	s = strings.ToValidUTF8(s, "?")
+	for _, k := range []string{c.sig.creds.c.accessKey, c.sig.creds.c.secretKey} {
 		s = strings.ReplaceAll(s, k, "[redacted]")
+	}
+	s = authValueRE.ReplaceAllString(s, "[redacted]")
+	s = signedRE.ReplaceAllString(s, "${1}=[redacted]")
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) {
+			return ' '
+		}
+		return r
+	}, s)
+	if len(s) > maxLen {
+		cut := maxLen
+		for cut > 0 && !utf8.RuneStart(s[cut]) {
+			cut--
+		}
+		s = s[:cut]
 	}
 	return s
 }
@@ -459,9 +508,11 @@ func (c *Client) decodeXML(resp *http.Response, v any) error {
 	if len(b) > maxXMLBody {
 		return errors.New("objectstore: answer too large")
 	}
-	// CompleteMultipartUpload may answer 200 with an error body.
+	// CompleteMultipartUpload may answer 200 with an error body. Only
+	// calls that are not object DELETEs read XML, so the request's details
+	// do not change how such an answer is classified.
 	if bytes.Contains(b[:min(len(b), 256)], []byte("<Error>")) {
-		return c.readError(&http.Response{StatusCode: resp.StatusCode, Body: io.NopCloser(bytes.NewReader(b))})
+		return c.readError(&http.Response{StatusCode: resp.StatusCode, Body: io.NopCloser(bytes.NewReader(b))}, request{})
 	}
 	if err := xml.Unmarshal(b, v); err != nil {
 		return fmt.Errorf("objectstore: bad answer: %w", err)
@@ -496,11 +547,29 @@ func nonNil(b []byte) []byte {
 // upload; either way every request carries the SHA-256 of its body, which
 // the store verifies. A reader that fails, ends early or runs past size
 // fails the call, and so does a source whose SHA-384 is not sha384 (when
-// given; ErrDigestMismatch): the single PUT is then never sent, or the
-// multipart upload is aborted instead of completed, so the store never
-// shows a partial or wrong object under key. One part is held in memory at
-// a time.
+// given; ErrDigestMismatch, known only once every byte is read): the
+// single PUT is then never sent, or the multipart upload is aborted
+// instead of completed, so the store never shows a partial or wrong object
+// under key. At most one part is held in memory, and a source of unknown
+// size costs only what it holds, up to a part.
+//
+// When the store drops the upload before confirming it (the answer to
+// Complete was lost and the retry meets NoSuchUpload, or another put of
+// the key completed first), PutStream reads the key back: it succeeds if
+// the key holds this put's size and, when sha384 is given, its bytes, and
+// otherwise fails with an error saying the outcome is unknown. It never
+// returns an error matching ErrNotFound.
 func (c *Client) PutStream(ctx context.Context, bucket, key string, r io.Reader, size int64, sha384 []byte) error {
+	err := c.putStream(ctx, bucket, key, r, size, sha384)
+	if errors.Is(err, ErrNotFound) {
+		// "Not found" would read as an answer about the key; here it can
+		// only be an upload the store dropped.
+		return fmt.Errorf("objectstore: put %s: %v", key, err)
+	}
+	return err
+}
+
+func (c *Client) putStream(ctx context.Context, bucket, key string, r io.Reader, size int64, sha384 []byte) error {
 	if err := checkName(bucket, key); err != nil {
 		return err
 	}
@@ -513,51 +582,63 @@ func (c *Client) PutStream(ctx context.Context, bucket, key string, r io.Reader,
 		return err
 	}
 	first := part
-	if size >= 0 && size < first {
-		first = size
+	var buf []byte
+	if size >= 0 {
+		first = min(size, part)
+		buf = make([]byte, 0, first)
 	}
-	buf := make([]byte, first)
-	n, eof, err := fill(r, buf, size >= 0 && size <= part)
+	buf, eof, err := readPart(r, buf, first, size >= 0 && size <= part)
 	if err != nil {
 		return err
 	}
-	if size >= 0 && int64(n) < first {
-		return fmt.Errorf("objectstore: reader ended after %d of %d bytes: %w", n, size, io.ErrUnexpectedEOF)
+	if size >= 0 && int64(len(buf)) < first {
+		return fmt.Errorf("objectstore: reader ended after %d of %d bytes: %w", len(buf), size, io.ErrUnexpectedEOF)
 	}
 	if eof {
 		if err := dig.check(); err != nil {
 			return err
 		}
-		return c.putObject(ctx, bucket, key, buf[:n])
+		return c.putObject(ctx, bucket, key, buf)
 	}
-	return c.putMultipart(ctx, bucket, key, r, dig, size, part, buf, n)
+	return c.putMultipart(ctx, bucket, key, r, dig, size, part, buf)
 }
 
-// fill reads into buf until it is full or r ends; eof reports that r
-// ended. With probe set, a full buffer is followed by one more read, and
-// any byte there is an error: the source is longer than its size.
-func fill(r io.Reader, buf []byte, probe bool) (n int, eof bool, err error) {
-	n, err = io.ReadFull(r, buf)
-	switch {
-	case err == io.EOF || err == io.ErrUnexpectedEOF:
-		return n, true, nil
-	case err != nil:
-		return n, false, fmt.Errorf("objectstore: reading the source: %w", err)
+// readPart reads up to want bytes into buf, reusing its capacity and
+// growing it as data arrives, so a short source costs only what it
+// holds; eof reports that r ended. With probe set, a full part is followed
+// by one more read, and any byte there is an error: the source is longer
+// than its size.
+func readPart(r io.Reader, buf []byte, want int64, probe bool) (out []byte, eof bool, err error) {
+	buf = buf[:0]
+	for int64(len(buf)) < want {
+		if len(buf) == cap(buf) {
+			grown := make([]byte, len(buf), min(want, max(2*int64(cap(buf)), 64<<10)))
+			copy(grown, buf)
+			buf = grown
+		}
+		m, err := r.Read(buf[len(buf):min(int64(cap(buf)), want)])
+		buf = buf[:len(buf)+m]
+		if err == io.EOF {
+			return buf, true, nil
+		}
+		if err != nil {
+			return buf, false, fmt.Errorf("objectstore: reading the source: %w", err)
+		}
 	}
 	if !probe {
-		return n, false, nil
+		return buf, false, nil
 	}
 	var one [1]byte
 	for {
 		m, err := r.Read(one[:])
 		if m > 0 {
-			return n, false, errors.New("objectstore: the source is longer than its size")
+			return buf, false, errors.New("objectstore: the source is longer than its size")
 		}
 		if err == io.EOF {
-			return n, true, nil
+			return buf, true, nil
 		}
 		if err != nil {
-			return n, false, fmt.Errorf("objectstore: reading the source: %w", err)
+			return buf, false, fmt.Errorf("objectstore: reading the source: %w", err)
 		}
 	}
 }
@@ -582,7 +663,7 @@ func (c *Client) partSize(size int64) (int64, error) {
 	return p, nil
 }
 
-func (c *Client) putMultipart(ctx context.Context, bucket, key string, r io.Reader, dig *digester, size, partSize int64, buf []byte, n int) (err error) {
+func (c *Client) putMultipart(ctx context.Context, bucket, key string, r io.Reader, dig *digester, size, partSize int64, buf []byte) (err error) {
 	id, err := c.createMultipart(ctx, bucket, key, true)
 	if err != nil {
 		return err
@@ -600,19 +681,28 @@ func (c *Client) putMultipart(ctx context.Context, bucket, key string, r io.Read
 	}()
 	var parts []Part
 	total := int64(0)
+	// dropped: the store no longer knows the upload. The rest of the
+	// source is still read, to learn its size and digest for settle.
+	dropped := false
 	last := false
 	for num := 1; ; num++ {
 		if num > maxParts {
 			return errors.New("objectstore: the source needs more than 10,000 parts")
 		}
-		p, err := c.uploadPart(ctx, bucket, key, id, num, buf[:n])
-		if err != nil {
-			return err
+		if !dropped {
+			p, err := c.uploadPart(ctx, bucket, key, id, num, buf)
+			switch {
+			case IsNotFound(err):
+				dropped = true
+			case err != nil:
+				return err
+			default:
+				parts = append(parts, p)
+			}
 		}
-		parts = append(parts, p)
-		total += int64(n)
+		total += int64(len(buf))
 		if size >= 0 && total == size {
-			if _, _, err := fill(r, nil, true); err != nil {
+			if _, _, err := readPart(r, buf, 0, true); err != nil {
 				return err
 			}
 			break
@@ -624,14 +714,14 @@ func (c *Client) putMultipart(ctx context.Context, bucket, key string, r io.Read
 		if size >= 0 {
 			want = min(partSize, size-total)
 		}
-		n, last, err = fill(r, buf[:want], false)
+		buf, last, err = readPart(r, buf, want, false)
 		if err != nil {
 			return err
 		}
-		if size >= 0 && int64(n) < want {
-			return fmt.Errorf("objectstore: reader ended after %d of %d bytes: %w", total+int64(n), size, io.ErrUnexpectedEOF)
+		if size >= 0 && int64(len(buf)) < want {
+			return fmt.Errorf("objectstore: reader ended after %d of %d bytes: %w", total+int64(len(buf)), size, io.ErrUnexpectedEOF)
 		}
-		if n == 0 {
+		if len(buf) == 0 {
 			// The source ended on a part boundary.
 			break
 		}
@@ -639,7 +729,45 @@ func (c *Client) putMultipart(ctx context.Context, bucket, key string, r io.Read
 	if err := dig.check(); err != nil {
 		return err
 	}
-	return c.CompleteMultipartUpload(ctx, bucket, key, id, parts)
+	if !dropped {
+		err := c.CompleteMultipartUpload(ctx, bucket, key, id, parts)
+		if !IsNotFound(err) {
+			return err
+		}
+	}
+	return c.settle(ctx, bucket, key, total, dig)
+}
+
+// errOutcomeUnknown is a put whose upload the store dropped before
+// confirming it, while the key does not hold this put's bytes (another
+// put of the key may have won, or the read-back failed). It is not
+// retryable: the caller decides.
+var errOutcomeUnknown = errors.New("objectstore: the store dropped the upload before confirming it and the key does not hold this put's bytes: the outcome of the put is unknown")
+
+// settle decides a put whose upload the store no longer knows, by reading
+// the key back. It is rare (a lost answer, or competing puts of one key),
+// so a full read is acceptable.
+func (c *Client) settle(ctx context.Context, bucket, key string, size int64, dig *digester) error {
+	rc, got, err := c.GetObject(ctx, bucket, key, 0, -1)
+	if err != nil {
+		// %v, not %w: a missing key must not surface as ErrNotFound.
+		return fmt.Errorf("%w (reading the key back: %v)", errOutcomeUnknown, err)
+	}
+	defer rc.Close()
+	if got != size {
+		return errOutcomeUnknown
+	}
+	if dig == nil {
+		return nil
+	}
+	h := sha512.New384()
+	if _, err := io.Copy(h, rc); err != nil {
+		return fmt.Errorf("%w (reading the key back: %v)", errOutcomeUnknown, err)
+	}
+	if subtle.ConstantTimeCompare(h.Sum(nil), dig.want) != 1 {
+		return errOutcomeUnknown
+	}
+	return nil
 }
 
 func (c *Client) uploadPart(ctx context.Context, bucket, key, uploadID string, num int, body []byte) (Part, error) {
@@ -748,7 +876,8 @@ func checkAnswer(resp *http.Response, ranged bool, off, n int64) (size, length i
 		end = min(end, off+n-1)
 	}
 	if !ok || a != off || b != end || off >= t {
-		return 0, 0, fmt.Errorf("objectstore: asked for bytes from %d (length %d), the store answered %q", off, n, resp.Header.Get("Content-Range"))
+		cr := resp.Header.Get("Content-Range")
+		return 0, 0, fmt.Errorf("objectstore: asked for bytes from %d (length %d), the store answered %q", off, n, cr[:min(len(cr), 64)])
 	}
 	length = b - a + 1
 	if resp.ContentLength >= 0 && resp.ContentLength != length {
@@ -778,16 +907,15 @@ func parseContentRange(s string) (a, b, t int64, ok bool) {
 	return a, b, t, true
 }
 
-// DeleteObject removes an object; a missing one is not an error.
+// DeleteObject removes an object; a missing one is not an error, a
+// missing bucket is.
 func (c *Client) DeleteObject(ctx context.Context, bucket, key string) error {
 	if err := checkName(bucket, key); err != nil {
 		return err
 	}
-	err := c.send(ctx, request{method: http.MethodDelete, bucket: bucket, key: key}, nil)
-	if IsNotFound(err) {
-		return nil
-	}
-	return err
+	// S3 answers 204 for a missing key; a 404 here is a missing bucket,
+	// and that is an error.
+	return c.send(ctx, request{method: http.MethodDelete, bucket: bucket, key: key}, nil)
 }
 
 // CreateMultipartUpload starts an upload whose parts others send through
@@ -1058,8 +1186,8 @@ func (c *Client) ListObjects(ctx context.Context, bucket, prefix, startAfter str
 	// would make a caller skip or repeat keys, or never finish.
 	last := startAfter
 	for _, o := range x.Contents {
-		if o.Key <= last || !strings.HasPrefix(o.Key, prefix) {
-			return nil, false, errors.New("objectstore: the store's listing is out of order or outside the prefix")
+		if o.Key <= last || !strings.HasPrefix(o.Key, prefix) || o.Size < 0 {
+			return nil, false, errors.New("objectstore: the store's listing is out of order, outside the prefix or has a negative size")
 		}
 		last = o.Key
 	}

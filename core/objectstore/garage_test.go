@@ -2,9 +2,12 @@ package objectstore
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/sha512"
+	"errors"
+	"fmt"
 	"io"
 	mrand "math/rand/v2"
 	"os"
@@ -45,10 +48,9 @@ func TestRealS3(t *testing.T) {
 	prefix := "objectstore-test-" + strings.ToLower(rand.Text()[:12]) + "/"
 	ctx := t.Context()
 	t.Cleanup(func() {
-		ctx := t.Context()
-		if ctx.Err() != nil {
-			return
-		}
+		// t.Context is cancelled before cleanups run.
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
 		for {
 			objs, more, err := c.ListObjects(ctx, bucket, prefix, "", 1000)
 			if err != nil {
@@ -123,6 +125,53 @@ func TestRealS3(t *testing.T) {
 		}
 		if n, err := c.AbortStaleUploads(ctx, bucket, prefix, time.Now().Add(time.Minute)); err != nil || n != 1 {
 			t.Fatalf("aborted %d stale uploads, %v; want 1", n, err)
+		}
+	})
+
+	// Garage drops the other uploads of a key when one completes, so the
+	// losers of competing puts meet NoSuchUpload. With the same bytes every
+	// put succeeds; with different bytes a loser may fail, as an unknown
+	// outcome and never as "not found", and the key holds one whole body.
+	t.Run("CompetingPuts", func(t *testing.T) {
+		const writers = 4
+		for _, same := range []bool{true, false} {
+			key := fmt.Sprintf("race-%v", same)
+			bodies := make([][]byte, writers)
+			for i := range bodies {
+				b := byte('A' + i)
+				if same {
+					b = 'S'
+				}
+				bodies[i] = bytes.Repeat([]byte{b}, 11*mib)
+			}
+			errs := make(chan error, writers)
+			for i := range writers {
+				go func() {
+					sum := sha512.Sum384(bodies[i])
+					errs <- s.Put(ctx, key, bytes.NewReader(bodies[i]), -1, sum[:])
+				}()
+			}
+			for range writers {
+				err := <-errs
+				if same && err != nil {
+					t.Errorf("Put of the same bytes: %v", err)
+				}
+				if !same && err != nil && (errors.Is(err, ErrNotFound) || Retryable(err) || !errors.Is(err, errOutcomeUnknown)) {
+					t.Errorf("losing Put: %v", err)
+				}
+			}
+			rc, err := s.Get(ctx, key, 0, -1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, err := io.ReadAll(rc)
+			rc.Close()
+			if err != nil || len(b) != 11*mib || bytes.Count(b, b[:1]) != len(b) {
+				t.Errorf("final object (same bytes %v) is not one whole body: %d bytes, %v", same, len(b), err)
+			}
+		}
+		if ups, err := c.ListMultipartUploads(ctx, bucket, prefix); err != nil || len(ups) != 0 {
+			t.Errorf("pending uploads %v, %v", ups, err)
 		}
 	})
 

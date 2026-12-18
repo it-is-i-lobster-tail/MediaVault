@@ -10,7 +10,7 @@ import (
 // The examples in AWS's "Authenticating Requests (AWS Signature Version
 // 4)" guide for S3, with their published signatures.
 var (
-	awsExampleSigner = signer{creds: &credentials{accessKey: "AKIAIOSFODNN7EXAMPLE", secretKey: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"}, region: "us-east-1"}
+	awsExampleSigner = signer{creds: newCreds("AKIAIOSFODNN7EXAMPLE", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"), region: "us-east-1"}
 	awsExampleTime   = time.Date(2013, 5, 24, 0, 0, 0, 0, time.UTC)
 )
 

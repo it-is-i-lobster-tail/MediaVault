@@ -9,27 +9,37 @@ import (
 	"io"
 )
 
-// Store is where MediaVault keeps objects: byte strings under
-// keys the caller chooses. Put a reader, read a range back, ask the size,
-// delete, list. Nothing else, so every backend can offer all of it.
+// Store is where MediaVault keeps objects: byte strings under keys the
+// caller chooses. Put a reader, read a range back, ask the size, delete,
+// list. Nothing else, so every backend can offer all of it.
 //
 // Keys follow one rule (see validKey) and form a tree, as files do: "a"
-// and "a/b" cannot both be objects, because a filesystem cannot hold both.
+// and "a/b" are never both objects. Callers never do this; FS refuses it
+// with ErrInvalidKey, S3 does not detect it.
+//
+// A key is written once. Concurrent Puts of one key are safe only when
+// they carry the same bytes; with different bytes one wins, and a loser
+// may fail with an error saying its outcome is unknown.
 type Store interface {
-	// Put stores r's bytes under key, replacing any object there. size is
-	// the exact length, or -1 when unknown. sha384, when not nil, is the
-	// SHA-384 the bytes must have; a mismatch is ErrDigestMismatch. The
-	// object becomes visible only once complete: a reader that ends early,
-	// runs long or fails, or a mismatch, leaves key as it was and no
-	// partial write behind.
+	// Put stores r's bytes under key. size is the exact length, or -1
+	// when unknown. sha384, when not nil, is the SHA-384 the bytes must
+	// have; a mismatch is ErrDigestMismatch. The digest is checked once
+	// every byte is read, so a mismatch costs a full upload (never a
+	// visible object). The object becomes visible only once complete: a
+	// reader that ends early, runs long or fails, or a mismatch, leaves key
+	// as it was and no partial write behind. Put never returns an error
+	// matching ErrNotFound.
 	Put(ctx context.Context, key string, r io.Reader, size int64, sha384 []byte) error
 	// Get reads n bytes from off (n == -1: to the end); a range past the
 	// end is cut at the end. Only Get(key, 0, -1) may read an empty object:
-	// any other range must start inside it, else ErrInvalidRange.
+	// any other range must start inside it, else ErrInvalidRange, and
+	// n == 0 is ErrInvalidRange too.
 	Get(ctx context.Context, key string, off, n int64) (io.ReadCloser, error)
-	// Head returns the object's size.
+	// Head returns the object's size and nothing else on purpose: digests
+	// live in the blob catalog, not in the store.
 	Head(ctx context.Context, key string) (size int64, err error)
-	// Delete removes the object; a missing one is not an error.
+	// Delete removes the object; a missing one is not an error, a missing
+	// S3 bucket is.
 	Delete(ctx context.Context, key string) error
 	// List returns up to limit objects whose keys start with prefix and
 	// sort after after, in byte order. next is the after of the following
@@ -46,7 +56,9 @@ type Entry struct {
 var (
 	// ErrNotFound is a missing object.
 	ErrNotFound = errors.New("objectstore: no such object")
-	// ErrInvalidKey is a key, prefix or cursor outside the key rule.
+	// ErrInvalidKey is a key, prefix or cursor outside the key rule, or
+	// (FS) a Put of a key that is another key's directory or has an object
+	// as its directory.
 	ErrInvalidKey = errors.New("objectstore: invalid key")
 	// ErrInvalidRange is a range that does not start inside the object.
 	ErrInvalidRange = errors.New("objectstore: range outside the object")
