@@ -98,13 +98,27 @@ docker volume rm "$P-diskscratch" >/dev/null 2>&1 || true
 grep -qx 'mediavault-media: MEDIAVAULT_MEDIA_SCRATCH: not a tmpfs;.*MEDIAVAULT_MEDIA_SCRATCH_ON_DISK=allow.*' <<<"$out" && [ "$(wc -l <<<"$out")" -eq 1 ] ||
 	{ echo "want one line naming MEDIAVAULT_MEDIA_SCRATCH, got: $out"; exit 1; }
 
+# The scratch must hold the HLS total, the download cache and 512 MiB of
+# segments being written. The smoke plays short fixtures one at a time, so
+# a 1g tmpfs with the HLS total lowered to 512 MiB (no cache) is enough and
+# keeps the test machine small; the default caps need 2.5 GiB.
+scratch_caps=(-e MEDIAVAULT_MEDIA_HLS_TOTAL_SCRATCH_BYTES=536870912)
+
+step "worker: refuses a scratch smaller than its caps"
+out=$(docker run --rm --network none "${harden[@]}" --tmpfs /tmp:size=1g,mode=1777 \
+	-v "$P-media:/media/fx:ro" \
+	-e MEDIAVAULT_MEDIA_ROOTS=fx=/media/fx -e MEDIAVAULT_MEDIA_SCRATCH=/tmp \
+	"$WORKER_IMAGE" 2>&1) && { echo "worker started on a scratch smaller than its caps: $out"; exit 1; }
+grep -qx 'mediavault-media: MEDIAVAULT_MEDIA_SCRATCH: too small for .*' <<<"$out" && [ "$(wc -l <<<"$out")" -eq 1 ] ||
+	{ echo "want one line naming MEDIAVAULT_MEDIA_SCRATCH, got: $out"; exit 1; }
+
 step "worker: start-up check"
 # The scratch is the container's /tmp, a tmpfs: the worker starts without
 # the override.
 docker run -d --name "$P-worker" --network "$NET" "${harden[@]}" \
 	--tmpfs /tmp:size=1g,mode=1777 \
 	-v "$P-media:/media/fx:ro" \
-	-e MEDIAVAULT_MEDIA_ROOTS=fx=/media/fx -e MEDIAVAULT_MEDIA_SCRATCH=/tmp \
+	-e MEDIAVAULT_MEDIA_ROOTS=fx=/media/fx -e MEDIAVAULT_MEDIA_SCRATCH=/tmp "${scratch_caps[@]}" \
 	"$WORKER_IMAGE" >/dev/null
 for _ in $(seq 60); do
 	if docker logs "$P-worker" 2>&1 | grep -q '"mediavault-media starting"'; then break; fi
