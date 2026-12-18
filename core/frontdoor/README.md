@@ -23,10 +23,14 @@ the apps with CryptoKit is proposed, not approved.
 
 ## Logs
 
-JSON lines on standard output, one per request (`"msg":"http_request"`),
-one per refused handshake (`"msg":"tls_refused"`) and one per connection
-that finished the handshake and closed without a request
-(`"msg":"tls_no_request"`, a port probe or a client giving up). There is no
+Standard output is the log, one JSON object per line: one per request
+(`"msg":"http_request"`), one per refused handshake (`"msg":"tls_refused"`)
+and one per connection that finished the handshake but had nothing
+forwarded to the server (`"msg":"http_not_forwarded"`), except an HTTP/2
+connection that opened no stream and ended without a protocol error, which
+HAProxy does not log at all. Standard error is plain text, HAProxy's own
+start-up and fatal messages: a log shipper parses standard output as JSON
+and keeps standard error as text. There is no
 request line: play and download URLs carry their tokens in the path and
 the sign-in callback its code in the query, so no path, query, cookie,
 `Authorization` or User-Agent is logged. A request line has `time`,
@@ -52,10 +56,30 @@ the client offered, as hex TLS code points with GREASE left out:
 plus `client_ip` and `sni` (empty when the cipher suites or version
 already failed); its `tls_version`, `cipher` and `group` are empty. A
 stock client that cannot meet the profile shows up there, which is what
-deciding on a hybrid fallback would rest on. A `tls_no_request` line has
-the same fields, with `err` and `ssl_err` empty and the agreed
-`tls_version`, `cipher` and `group` filled in (HAProxy has one format for
-both, so the field set is shared).
+deciding on a hybrid fallback would rest on. Its `status` is 0 and its
+`termination` `PR`.
+
+An `http_not_forwarded` line has the same fields (HAProxy has one format
+for both), with `err` and `ssl_err` empty and the agreed `tls_version`,
+`cipher` and `group` filled in, and no `request_id`: no request was
+made, so no id was. It covers a client that sent nothing and a request
+HAProxy turned away before it became one, and HAProxy gives the two the
+same values, so `status` and `termination` (HAProxy's termination state)
+are what tells them apart: `400` `CR` is a client that closed before a
+whole request (nothing or part of one; nothing was sent back), `408`
+`cR` one that sent no whole request within 15 s, `PR` a request HAProxy
+refused with the `status` it sent (400 bad request line or header, 414
+request line too long, 431 headers too long; 0 for an HTTP/2 stream or
+connection it reset). The format language cannot choose a fourth
+message from these, as they are not visible to it at that point.
+
+The log is best effort under bursts: HAProxy writes to standard output
+without blocking, so when the pipe to Docker or the kubelet is full it
+drops the line rather than delay traffic, and counts it in `DroppedLogs`
+(`show info` on a stats socket; none is configured). In a test with 8
+to 32 connections at a time on a loaded machine, 2 to 2.5% of request
+lines were dropped, every one of them counted there. The server logs
+every request it served under the same `request_id`.
 
 Reading them (`docker compose logs --no-log-prefix frontdoor`, or
 `kubectl logs <pod> -c frontdoor`, piped into):
@@ -97,4 +121,11 @@ X25519MLKEM768), the refusals (AES-128 only, classical X25519 only,
 TLS 1.2), that a forged `X-Forwarded-For` never reaches the backend,
 the request ids, and that the log is JSON lines with no path, query,
 token, cookie or header in them (also checked on the configuration's
-log formats, against an allowlist).
+log formats, against an allowlist). It then runs `independent_test.sh`
+against a front door of its own: canaries in every place a client can
+put text (HTTP/1.1 and HTTP/2, rejected requests included), 3,000
+request ids, each kind of connection that ends without a request and the
+line it gives, odd SNIs, and hundreds of failed handshakes. That part's
+client is Python on OpenSSL 3.5 in `test-client.Dockerfile`'s image, so
+the host needs only Docker. About three minutes in all; CI runs it in
+`.github/workflows/frontdoor.yml`.

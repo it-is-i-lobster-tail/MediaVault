@@ -391,6 +391,67 @@ def slow():
 slow_t = threading.Thread(target=slow)
 slow_t.start()
 
+# Connections that end without a request reaching the server, each under its
+# own SNI so its line can be found among concurrent traffic. The two that
+# wait out `timeout http-request` (15 s) run in the background.
+REJ = {}
+
+
+def rej_h1(name, data, close_after=None, until_idle=2.0):
+    def go():
+        s = tls(sni="rej-%s.test" % name)
+        if data:
+            s.sendall(data)
+        if close_after is not None:
+            time.sleep(close_after)
+        else:
+            REJ[name] = recv_all(s, until_idle=until_idle)[:12]
+        s.close()
+    return go
+
+
+def rej_h2(name, payload, until_idle=2.0):
+    def go():
+        s = tls(alpn=("h2",), sni="rej-%s.test" % name)
+        s.sendall(b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n" + frame(4, 0, 0, b"") + payload)
+        REJ[name] = recv_all(s, until_idle=until_idle)[:12]
+        s.close()
+    return go
+
+
+h2_req = lambda *hs: frame(1, 5, 1, b"".join(hp_header(n, v) for n, v in
+                                             [(b":method", b"GET"), (b":scheme", b"https"), (b":path", b"/v1/x"), (b":authority", b"x")] + list(hs)))
+REJ_CASES = [
+    # (name, run, expected msg, status, termination)
+    ("nothing", rej_h1("nothing", b"", close_after=0.2), "http_not_forwarded", 400, "CR"),
+    ("badver", rej_h1("badver", b"GET /v1/x HTTX/1.1\r\nHost: x\r\n\r\n"), "http_not_forwarded", 400, "PR"),
+    ("ver99", rej_h1("ver99", b"GET /v1/x HTTP/9.9\r\nHost: x\r\nConnection: close\r\n\r\n"), "http_request", 200, "--"),
+    ("badhdr", rej_h1("badhdr", b"GET /v1/x HTTP/1.1\r\nHost: x\r\nBad Name: v\r\n\r\n"), "http_not_forwarded", 400, "PR"),
+    ("midhdr", rej_h1("midhdr", b"GET /v1/x HTTP/1.1\r\nHost: x\r\nX-A: b", close_after=0.3), "http_not_forwarded", 400, "CR"),
+    ("longline", rej_h1("longline", b"GET /" + b"a" * 20000 + b" HTTP/1.1\r\nHost: x\r\n\r\n"), "http_not_forwarded", 414, "PR"),
+    ("longhdrs", rej_h1("longhdrs", b"GET /v1/x HTTP/1.1\r\nHost: x\r\n" + b"".join(b"X-%d: %s\r\n" % (i, b"v" * 900) for i in range(40)) + b"\r\n"),
+     "http_not_forwarded", 431, "PR"),
+    ("h2upper", rej_h2("h2upper", h2_req((b"X-Up", b"v"))), "http_not_forwarded", 0, "PR"),
+    ("h2conn", rej_h2("h2conn", h2_req((b"connection", b"keep-alive"))), "http_not_forwarded", 0, "PR"),
+    ("h2garbage", rej_h2("h2garbage", b"\x00\x00\x04\x09\x00\x00\x00\x00\x07abcd"), "http_not_forwarded", 0, "PR"),
+    # The documented gap: an HTTP/2 connection that opened no stream and
+    # ended without a protocol error is not logged by HAProxy at all.
+    ("h2preface", rej_h2("h2preface", b"", until_idle=0.5), None, None, None),
+]
+REJ_SLOW = [
+    ("idle15", rej_h1("idle15", b"", until_idle=20), "http_not_forwarded", 408, "cR"),
+    ("partial15", rej_h1("partial15", b"GET /v1/x HTTP/1.1\r\nHost: x\r\n", until_idle=20), "http_not_forwarded", 408, "cR"),
+    ("h2idle", rej_h2("h2idle", b"", until_idle=20), None, None, None),
+]
+for _, go, *_ in REJ_CASES:
+    try:
+        go()
+    except Exception as e:
+        note("rejected case raised %r" % e)
+rej_slow_t = [threading.Thread(target=c[1]) for c in REJ_SLOW]
+for t in rej_slow_t:
+    t.start()
+
 # ---------------------------------------------------------------- 2. request ids
 
 backend_ids = []  # (rid, source)
@@ -506,6 +567,8 @@ c.close()
 # The half-sent request above ends by the proxy's own timeout; let it finish
 # so its line cannot land in a scenario's window.
 slow_t.join(40)
+for t in rej_slow_t:
+    t.join(40)
 time.sleep(2)
 marks = {}
 
@@ -651,19 +714,14 @@ for name in ("tls12", "aes128_only", "x25519_only", "p256_only", "garbage", "gar
 for name in ("connect_close",):
     l = one_line(name)
     note("connect-and-close logs: %s" % show(name))
-# An HTTP/2 connection that sent its preface and closed without a stream logs
-# nothing at all (the h2 mux never makes a stream, and no connection-level
-# line is written). Set FD_STRICT_H2=1 to make that a failure.
-if os.environ.get("FD_STRICT_H2"):
-    h2names = ("hs_h2_close",)
-else:
-    h2names = ()
-    note("h2 preface then close logs %d lines (a request-less h2 connection is silent)" % len(marks["hs_h2_close"]))
-for name in ("hs_close_unclean", "hs_close_notify", "hs_rst", "ossl_good_close") + h2names:
+# The documented gap: an HTTP/2 connection that sent its preface and closed
+# without a stream logs nothing (HAProxy writes no connection-level line).
+check(not marks["hs_h2_close"], "h2 preface then close logs no line (documented gap)", show("hs_h2_close"))
+for name in ("hs_close_unclean", "hs_close_notify", "hs_rst", "ossl_good_close"):
     l = one_line(name)
-    check(l is not None and l.get("msg") == "tls_no_request" and l.get("err") == "" and l.get("ssl_err") == "" and l.get("tls_version") == "TLSv1.3"
+    check(l is not None and l.get("msg") == "http_not_forwarded" and l.get("status") == 400 and l.get("termination") == "CR" and l.get("err") == "" and l.get("ssl_err") == "" and l.get("tls_version") == "TLSv1.3"
           and l.get("cipher") == "TLS_AES_256_GCM_SHA384" and l.get("group") == "X25519MLKEM768",
-          "%s: handshake then close is one tls_no_request line" % name, show(name))
+          "%s: handshake then close is one http_not_forwarded line, 400 CR" % name, show(name))
 l = one_line("x25519_only")
 check(l and l.get("groups") == "001D", "x25519-only refusal records groups 001D", show("x25519_only"))
 l = one_line("aes128_only")
@@ -755,38 +813,56 @@ for ln in lines:
     except Exception:
         nonjson.append(ln)
 check(not nonjson, "every stdout line is one JSON object (%d lines)" % len(lines), nonjson[:3])
-# strict: Python's json accepts NaN etc.; also jq on the whole stream
-p = subprocess.run(["jq", "-e", "-c", "."], input=out.encode(), capture_output=True)
-check(p.returncode == 0, "jq -e . accepts the whole of stdout", p.stderr[:300])
+# strict: Python's json accepts NaN and Infinity, which a strict parser
+# (jq, a log shipper) refuses.
+def strict(c):
+    raise ValueError(c)
+
+
+strict_bad = []
+for ln in lines:
+    try:
+        json.loads(ln, parse_constant=strict)
+    except Exception:
+        strict_bad.append(ln)
+check(not strict_bad, "every stdout line is strict JSON (no NaN or Infinity)", strict_bad[:3])
 check(all("\n" not in x and "\r" not in x for x in lines) and "\x00" not in out, "no raw control characters inside lines")
 msgs = collections.Counter(o.get("msg") for o in objs)
 print("msg counts:", dict(msgs))
-check(set(msgs) <= {"http_request", "tls_refused", "tls_no_request"}, "only the three documented msg values", set(msgs))
+check(set(msgs) <= {"http_request", "tls_refused", "http_not_forwarded"}, "only the three documented msg values", set(msgs))
 REQ = ["time", "service", "msg", "request_id", "client_ip", "method", "prefix", "status", "bytes", "duration_ms", "request_ms", "queue_ms", "connect_ms",
        "response_ms", "termination", "tls_version", "cipher", "group", "sni"]
-TLSF = ["time", "service", "msg", "client_ip", "err", "ssl_err", "tls_version", "cipher", "group", "sni", "versions", "ciphers", "groups", "sigalgs"]
+TLSF = ["time", "service", "msg", "client_ip", "status", "termination", "err", "ssl_err", "tls_version", "cipher", "group", "sni", "versions", "ciphers", "groups", "sigalgs"]
 badf = [o for o in objs if list(o.keys()) != (REQ if o.get("msg") == "http_request" else TLSF)]
 check(not badf, "stable field names and order per msg", badf[:2])
 check(all(o.get("service") == "frontdoor" for o in objs), "service is frontdoor on every line")
 check(all(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", o.get("time", "")) for o in objs), "time format on every line")
 check(all(o["prefix"] in ("/api/v1", "/core/v1", "/v1", "/o/v1", "/admin", "other") for o in objs if o.get("msg") == "http_request"), "prefix from the fixed list on every line")
 
-# Requests the proxy rejects (400/414/431) or that are cut off mid-headers
-# end up as tls_no_request lines, not http_request lines with a status.
-# FD_STRICT_REJECTED=1 makes that a failure.
-rej = [o for o in objs if o.get("msg") == "http_request" and o.get("status") in (-1, 400, 408, 414, 431)]
-note("http_request lines for rejected/cut-off requests: %d; tls_no_request lines: %d" % (len(rej), msgs.get("tls_no_request", 0)))
-if os.environ.get("FD_STRICT_REJECTED"):
-    check(len(rej) >= 8, "rejected and cut-off requests are logged as http_request with their status", len(rej))
+# Each connection above that ended without reaching the server is exactly
+# one http_not_forwarded line with the status HAProxy gave and its
+# termination state; a request HAProxy forwards (HTTP/9.9 is read as 1.1)
+# is an http_request line; the HTTP/2 connections with no stream are the
+# documented gap and log nothing.
+for name, _, msg, status, term in REJ_CASES + REJ_SLOW:
+    got = [o for o in objs if o.get("sni") == "rej-%s.test" % name]
+    if msg is None:
+        check(not got, "%s: no line (HTTP/2 connection without a stream, documented gap)" % name, got)
+        continue
+    check(len(got) == 1 and got[0]["msg"] == msg and got[0]["status"] == status and got[0]["termination"] == term,
+          "%s: one %s line, status %s, termination %s" % (name, msg, status, term), (got, REJ.get(name)))
+nf = [o for o in objs if o.get("msg") == "http_not_forwarded"]
+check(all(isinstance(o["status"], int) and o["termination"] for o in nf), "http_not_forwarded: status a number and termination set on every line", nf[:2])
+check(all("request_id" not in o for o in nf), "http_not_forwarded has no request_id (no stream made one)")
 
 # types
 reqs = [o for o in objs if o.get("msg") == "http_request"]
 tl = [o for o in objs if o.get("msg") != "http_request"]
 check(all(isinstance(o["status"], int) and isinstance(o["bytes"], int) for o in reqs), "status and bytes are numbers")
 check(all(o["tls_version"] == "" and o["cipher"] == "" and o["group"] == "" for o in tl if o["msg"] == "tls_refused"), "tls_refused: agreed fields empty on every line")
-check(all(o["err"] == "" and o["ssl_err"] == "" for o in tl if o["msg"] == "tls_no_request"), "tls_no_request: error fields empty on every line")
-check(all(o["tls_version"] == "TLSv1.3" and o["cipher"] == "TLS_AES_256_GCM_SHA384" and o["group"] == "X25519MLKEM768" for o in tl if o["msg"] == "tls_no_request"),
-      "tls_no_request: agreed fields filled on every line")
+check(all(o["err"] == "" and o["ssl_err"] == "" for o in tl if o["msg"] == "http_not_forwarded"), "http_not_forwarded: error fields empty on every line")
+check(all(o["tls_version"] == "TLSv1.3" and o["cipher"] == "TLS_AES_256_GCM_SHA384" and o["group"] == "X25519MLKEM768" for o in tl if o["msg"] == "http_not_forwarded"),
+      "http_not_forwarded: agreed fields filled on every line")
 mis = [o for o in tl if o["msg"] == "tls_refused" and not o["err"]]
 check(not mis, "every tls_refused has an err", mis[:2])
 # a refusal with a *completed* handshake would mean mislabelling

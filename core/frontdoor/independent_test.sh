@@ -2,18 +2,18 @@
 # Independent checks of the front door's logs and request ids, written apart
 # from test.sh: it starts its own HAProxy (built from this directory) and its
 # own tiny backend, drives them with the Python client next to it
-# (independent_test.py, standard library only, built on the host's OpenSSL
-# 3.5 so its default ClientHello offers the hybrid group), and reads the
-# proxy's standard output and standard error back.
+# (independent_test.py, standard library only, run in test-client.Dockerfile's
+# image so its default ClientHello offers the hybrid group), and reads the
+# proxy's standard output and standard error back. test.sh runs it.
 #
-# Needs Docker and python3 with OpenSSL 3.5, and jq. Containers are named
-# frontlog-test-*; only those are stopped. Port: MV_FD_TEST_PORT (default
+# Needs Docker only. Containers are named $MV_FRONTDOOR_TEST_PREFIX-ind-*
+# (default mvfd); only those are stopped. Port: MV_FD_TEST_PORT (default
 # 18710) on 127.0.0.1.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 port=${MV_FD_TEST_PORT:-18710}
-run=frontlog-test-$$
+run=${MV_FRONTDOOR_TEST_PREFIX:-mvfd}-ind-$$
 tag=$run-image
 net=$run-net
 work=$(mktemp -d)
@@ -23,17 +23,13 @@ image=$(sed -n 's/^FROM //p' "$here/Dockerfile")
 cleanup() {
 	docker rm -f "$run-fd" "$run-server" >/dev/null 2>&1 || true
 	docker network rm "$net" >/dev/null 2>&1 || true
-	docker rmi "$tag" >/dev/null 2>&1 || true
+	docker rmi "$tag" "$tag-client" >/dev/null 2>&1 || true
 	[ -n "${KEEP:-}" ] || rm -rf "$work"
 }
 trap cleanup EXIT
 
-python3 - <<'PY' || { echo "python3 with OpenSSL 3.5 is required"; exit 2; }
-import ssl, sys
-sys.exit(0 if ssl.OPENSSL_VERSION_INFO >= (3, 5) else 1)
-PY
-
 docker build -q -t "$tag" "$here" >/dev/null
+docker build -q -t "$tag-client" - <"$here/test-client.Dockerfile" >/dev/null
 docker network create "$net" >/dev/null
 
 docker run --rm --user "$(id -u):$(id -g)" -v "$work:/w" --entrypoint sh "$image" -c '
@@ -67,14 +63,18 @@ docker run -d --name "$run-fd" --network "$net" --network-alias frontdoor.test \
 	-e MV_FRONTDOOR_CERT=/certs/bundle.pem -e MV_SERVER_ADDR=server:8080 \
 	-v "$work:/certs:ro" "$tag" >/dev/null
 
+# The client runs on the host's network (the published port) and talks to
+# the host's Docker for the proxy's log and for OpenSSL's command line.
+pyrun() {
+	docker run --rm -i --network host -v /var/run/docker.sock:/var/run/docker.sock \
+		-v "$here:/t:ro" -e FD_CONTAINER="$run-fd" -e FD_PORT="$port" -e FD_NET="$net" -e FD_OPENSSL_IMAGE="$image" \
+		"$tag-client" python3 "$@"
+}
 for _ in $(seq 1 100); do
-	python3 - "$port" <<'PY' && break || sleep 0.3
+	pyrun - "$port" <<'PY' && break || sleep 0.3
 import socket, sys
 socket.create_connection(("127.0.0.1", int(sys.argv[1])), 2).close()
 PY
 done
 
-# A second container image run for refusals only OpenSSL's command line can
-# make (a chosen group or cipher suite): used in loops by the Python side.
-export FD_CONTAINER=$run-fd FD_PORT=$port FD_NET=$net FD_OPENSSL_IMAGE=$image
-python3 "${FD_SCRIPT:-$here/independent_test.py}"
+pyrun /t/independent_test.py

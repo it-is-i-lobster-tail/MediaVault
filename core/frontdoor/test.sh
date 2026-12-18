@@ -38,7 +38,7 @@ exprs=$(grep -o '%\[[^]]*\]' <<<"$formats" | sort -u)
 vars=$(sed -E 's/%\[[^]]*\]//g' <<<"$formats" | grep -oE '%(\{[^}]*\})?[A-Za-z]+' | sed -E 's/%(\{[^}]*\})?//' | sort -u)
 allowed_vars='B HM ST Ta Tc TR Tr Tw ci o sslc sslv ts'
 allowed_exprs='%[date(0,ms),ms_utime(%Y-%m-%dT%H:%M:%S.%3NZ)]
-%[fc_err,bool,iif(tls_refused,tls_no_request)]
+%[fc_err,bool,iif(tls_refused,http_not_forwarded)]
 %[fc_err_str,regsub(^Success\$,)]
 %[ssl_fc_cipherlist_bin(1),hex]
 %[ssl_fc_curve]
@@ -216,7 +216,7 @@ jq -e -s 'any(.[]; .ciphers == "1301")' <<<"$refusals" >/dev/null && pass "refus
 jq -e -s 'all(.[]; (.client_ip | length) > 0 and (.err | length) > 0 and .err != "Success" and .tls_version == "" and .cipher == "" and .group == "") and any(.[]; .sni == "frontdoor.test")' <<<"$refusals" >/dev/null && pass "refusal lines name the client, SNI and reason" || bad "refusal fields: $(head -1 <<<"$refusals")"
 
 # One connection at a time, so its line is the only new one: a handshake
-# that completes and closes without a request is tls_no_request with the
+# that completes and closes without a request is http_not_forwarded with the
 # agreed parameters and no error; a classical-only offer is tls_refused.
 new_line() {
 	local before
@@ -226,10 +226,16 @@ new_line() {
 	docker logs "$run-fd" 2>/dev/null | tail -n +"$((before + 1))"
 }
 line=$(new_line)
-jq -e -s 'length == 1 and .[0].msg == "tls_no_request" and .[0].err == "" and .[0].ssl_err == "" and .[0].tls_version == "TLSv1.3" and .[0].cipher == "TLS_AES_256_GCM_SHA384" and .[0].group == "X25519MLKEM768"' <<<"$line" >/dev/null &&
-	pass "handshake then close is tls_no_request with the agreed parameters" || bad "handshake then close: $line"
+jq -e -s 'length == 1 and .[0].msg == "http_not_forwarded" and .[0].status == 400 and .[0].termination == "CR" and .[0].err == "" and .[0].ssl_err == "" and .[0].tls_version == "TLSv1.3" and .[0].cipher == "TLS_AES_256_GCM_SHA384" and .[0].group == "X25519MLKEM768"' <<<"$line" >/dev/null &&
+	pass "handshake then close is http_not_forwarded (400 CR) with the agreed parameters" || bad "handshake then close: $line"
 line=$(new_line -tls1_3 -groups X25519)
-jq -e -s 'length == 1 and .[0].msg == "tls_refused" and .[0].groups == "001D" and (.[0].ssl_err | length) > 0 and .[0].group == ""' <<<"$line" >/dev/null &&
+jq -e -s 'length == 1 and .[0].msg == "tls_refused" and .[0].status == 0 and .[0].termination == "PR" and .[0].groups == "001D" and (.[0].ssl_err | length) > 0 and .[0].group == ""' <<<"$line" >/dev/null &&
 	pass "an X25519-only offer is tls_refused" || bad "X25519-only offer: $line"
+
+# The rest: canaries in every place a client can put text (HTTP/1.1 and
+# HTTP/2, rejected requests included), thousands of request ids, each kind
+# of connection that ends without a request, odd SNIs, and hammering with
+# failed handshakes, against a front door of its own.
+"$here/independent_test.sh" || fail=1
 
 exit $fail
