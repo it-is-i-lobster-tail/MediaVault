@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
+	"github.com/it-is-i-lobster-tail/mediavault/core/httprange"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 )
 
@@ -378,7 +378,7 @@ func (m *Module) podGetProgress(w http.ResponseWriter, r *http.Request, p princi
 	if e != nil {
 		return e
 	}
-	w.Header().Set("ETag", httpapi.ETag(x.Revision))
+	w.Header().Set("ETag", httprange.ETag(x.Revision))
 	audiocore.JSON(w, 200, x)
 	return nil
 }
@@ -449,7 +449,7 @@ func (m *Module) podPutProgress(w http.ResponseWriter, r *http.Request, p princi
 	}
 	x.Revision = rev
 	x.Accept = false
-	w.Header().Set("ETag", httpapi.ETag(rev))
+	w.Header().Set("ETag", httprange.ETag(rev))
 	audiocore.JSON(w, 200, x)
 	return nil
 }
@@ -502,7 +502,7 @@ func (m *Module) podQueue(w http.ResponseWriter, r *http.Request, p principal) e
 			return e
 		}
 		if rev != "" {
-			w.Header().Set("ETag", httpapi.ETag(rev))
+			w.Header().Set("ETag", httprange.ETag(rev))
 		}
 		audiocore.JSON(w, 200, x)
 		return nil
@@ -586,7 +586,7 @@ func (m *Module) podQueue(w http.ResponseWriter, r *http.Request, p principal) e
 	if e != nil {
 		return e
 	}
-	w.Header().Set("ETag", httpapi.ETag(rev))
+	w.Header().Set("ETag", httprange.ETag(rev))
 	audiocore.JSON(w, 200, stored)
 	return nil
 }

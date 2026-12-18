@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
+	"github.com/it-is-i-lobster-tail/mediavault/core/httprange"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 )
 
@@ -94,11 +94,11 @@ func (s *Service) ServeProfile(w http.ResponseWriter, r *http.Request, p audioco
 	}
 	// A live encode can only start at byte 0; a range from anywhere else
 	// waits for the complete file. A malformed range is ignored.
-	spec, hasRange, e := httpapi.ParseRange(r.Header)
+	spec, hasRange, e := httprange.ParseRange(r.Header)
 	switch {
-	case errors.Is(e, httpapi.ErrMultiRange):
+	case errors.Is(e, httprange.ErrMultiRange):
 		return audiocore.Problem{Status: 416, Code: "single_range_only"}
-	case errors.Is(e, httpapi.ErrRangeUnsatisfiable):
+	case errors.Is(e, httprange.ErrRangeUnsatisfiable):
 		return audiocore.Problem{Status: 416, Code: "range_not_satisfiable"}
 	}
 	pastStart := e == nil && hasRange && spec.Start != 0

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
+	"github.com/it-is-i-lobster-tail/mediavault/core/httprange"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api/apigen"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/scan"
@@ -383,8 +383,8 @@ func (s *Server) GetArtwork(ctx context.Context, req apigen.GetArtworkRequestObj
 	if !ok {
 		return nil, errNotFound
 	}
-	etag := httpapi.ETag(art.ETag + "-" + suffix)
-	if inm := req.Params.IfNoneMatch; inm != nil && httpapi.NoneMatch(http.Header{"If-None-Match": {*inm}}, etag) {
+	etag := httprange.ETag(art.ETag + "-" + suffix)
+	if inm := req.Params.IfNoneMatch; inm != nil && httprange.NoneMatch(http.Header{"If-None-Match": {*inm}}, etag) {
 		return apigen.GetArtwork304Response{Headers: apigen.GetArtwork304ResponseHeaders{CacheControl: artworkCacheControl, ETag: etag}}, nil
 	}
 	root, err := os.OpenRoot(s.d.DataDir)

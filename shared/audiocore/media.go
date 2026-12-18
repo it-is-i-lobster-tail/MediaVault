@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
+	"github.com/it-is-i-lobster-tail/mediavault/core/httprange"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
 )
 
@@ -252,7 +252,7 @@ func (a *App) StreamWriter(ctx context.Context, w http.ResponseWriter) io.Writer
 // device liveness check; it checks the grant and returns the file.
 func (a *App) ServeAudio(w http.ResponseWriter, r *http.Request, p Principal, resolve func(ctx context.Context) (Stream, error)) error {
 	// Refused before admission: it costs no stream slot or file open.
-	if _, _, e := httpapi.ParseRange(r.Header); errors.Is(e, httpapi.ErrMultiRange) {
+	if _, _, e := httprange.ParseRange(r.Header); errors.Is(e, httprange.ErrMultiRange) {
 		return Problem{416, "single_range_only"}
 	}
 	var s Stream
@@ -296,7 +296,7 @@ func (a *App) ServeAudio(w http.ResponseWriter, r *http.Request, p Principal, re
 		deadline = p.Expiry
 	}
 	_ = http.NewResponseController(w).SetWriteDeadline(deadline)
-	e = httpapi.ServeRange(chunkWriter{w, ctx, a.Metrics}, r, s.Size, httpapi.ETag(s.Digest), httpapi.RangeOptions{}, func(br httpapi.ByteRange) (io.ReadCloser, error) {
+	e = httprange.ServeRange(chunkWriter{w, ctx, a.Metrics}, r, s.Size, httprange.ETag(s.Digest), httprange.RangeOptions{}, func(br httprange.ByteRange) (io.ReadCloser, error) {
 		if _, e := f.Seek(br.Start, io.SeekStart); e != nil {
 			return nil, e
 		}
@@ -305,7 +305,7 @@ func (a *App) ServeAudio(w http.ResponseWriter, r *http.Request, p Principal, re
 	if e == nil {
 		return nil
 	}
-	if errors.Is(e, httpapi.ErrIncomplete) {
+	if errors.Is(e, httprange.ErrIncomplete) {
 		if ctx.Err() != nil {
 			// Revoked or gone: the stream's stop already set a past write
 			// deadline, so the connection is broken.
@@ -321,11 +321,11 @@ func (a *App) ServeAudio(w http.ResponseWriter, r *http.Request, p Principal, re
 		w.Header().Del(k)
 	}
 	switch {
-	case errors.Is(e, httpapi.ErrPreconditionFailed):
+	case errors.Is(e, httprange.ErrPreconditionFailed):
 		return Problem{412, "media_revision_changed"}
-	case errors.Is(e, httpapi.ErrMultiRange):
+	case errors.Is(e, httprange.ErrMultiRange):
 		return Problem{416, "single_range_only"}
-	case errors.Is(e, httpapi.ErrRangeUnsatisfiable):
+	case errors.Is(e, httprange.ErrRangeUnsatisfiable):
 		return Problem{416, "range_not_satisfiable"}
 	}
 	return e

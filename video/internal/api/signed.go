@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
+	"github.com/it-is-i-lobster-tail/mediavault/core/httprange"
 	"io"
 	"net/http"
 	"os"
@@ -283,7 +284,7 @@ func (s *Server) serveRendition(w http.ResponseWriter, r *http.Request, sess pla
 // starts over with the whole segment.
 func (s *Server) serveTaggedSegment(w http.ResponseWriter, r *http.Request, body io.Reader, size int64, etag string) {
 	ctx := r.Context()
-	err := httpapi.ServeRange(w, r, size, etag, httpapi.RangeOptions{IfRangeRequired: true, IgnoreBadRange: true}, func(br httpapi.ByteRange) (io.ReadCloser, error) {
+	err := httprange.ServeRange(w, r, size, etag, httprange.RangeOptions{IfRangeRequired: true, IgnoreBadRange: true}, func(br httprange.ByteRange) (io.ReadCloser, error) {
 		// The worker sends the whole segment; the bytes before the range
 		// are skipped here.
 		if _, err := io.CopyN(io.Discard, body, br.Start); err != nil {
@@ -293,11 +294,11 @@ func (s *Server) serveTaggedSegment(w http.ResponseWriter, r *http.Request, body
 	})
 	switch {
 	case err == nil:
-	case errors.Is(err, httpapi.ErrRangeUnsatisfiable):
+	case errors.Is(err, httprange.ErrRangeUnsatisfiable):
 		signedBareStatus(w, http.StatusRequestedRangeNotSatisfiable)
-	case errors.Is(err, httpapi.ErrPreconditionFailed):
+	case errors.Is(err, httprange.ErrPreconditionFailed):
 		signedBareStatus(w, http.StatusPreconditionFailed)
-	case errors.Is(err, httpapi.ErrIncomplete):
+	case errors.Is(err, httprange.ErrIncomplete):
 		if ctx.Err() != nil {
 			return // the client left
 		}

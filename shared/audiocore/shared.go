@@ -19,7 +19,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
+	"github.com/it-is-i-lobster-tail/mediavault/core/httprange"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/warmcache"
 )
@@ -474,7 +474,7 @@ func (a *App) artwork(w http.ResponseWriter, r *http.Request, p Principal) error
 	r.Header.Del("Range")
 	r.Header.Del("If-Range")
 	r.Header.Del("If-Match")
-	e = httpapi.ServeRange(w, r, st.Size(), httpapi.ETag(hash+"-"+strconv.Itoa(size)), httpapi.RangeOptions{}, func(httpapi.ByteRange) (io.ReadCloser, error) {
+	e = httprange.ServeRange(w, r, st.Size(), httprange.ETag(hash+"-"+strconv.Itoa(size)), httprange.RangeOptions{}, func(httprange.ByteRange) (io.ReadCloser, error) {
 		return io.NopCloser(f), nil
 	})
 	if e != nil && r.Context().Err() == nil {

@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
+	"github.com/it-is-i-lobster-tail/mediavault/core/httprange"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 )
 
@@ -23,9 +23,9 @@ var invalid = audiocore.ErrInvalid
 func writeJSON(w http.ResponseWriter, r *http.Request, v any) {
 	b, _ := json.Marshal(v)
 	sum := sha256.Sum256(b)
-	tag := httpapi.ETag(hex.EncodeToString(sum[:16]))
+	tag := httprange.ETag(hex.EncodeToString(sum[:16]))
 	w.Header().Set("ETag", tag)
-	if httpapi.NoneMatch(r.Header, tag) {
+	if httprange.NoneMatch(r.Header, tag) {
 		w.WriteHeader(304)
 		return
 	}
