@@ -1,0 +1,141 @@
+{
+  "format": "mediavault-keyfile v1",
+  "about": "ok: the text parses and its roots have root_key_ids, the first current. refused: the parser refuses the text.",
+  "cases": [
+    {
+      "name": "one root",
+      "text": "mediavault-keyfile v1\nroot AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\nserver QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8\n",
+      "expect": "ok",
+      "root_key_ids": [
+        "d6c04c18ff4e5cbd892837c2e293f2a9"
+      ]
+    },
+    {
+      "name": "two roots, the first current",
+      "text": "mediavault-keyfile v1\nroot ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8\nroot AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\nserver QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8\n",
+      "expect": "ok",
+      "root_key_ids": [
+        "8a2e1e335d1fca87114fd617a25ef9ed",
+        "d6c04c18ff4e5cbd892837c2e293f2a9"
+      ]
+    },
+    {
+      "name": "server line first",
+      "text": "mediavault-keyfile v1\nserver QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8\nroot AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\n",
+      "expect": "ok",
+      "root_key_ids": [
+        "d6c04c18ff4e5cbd892837c2e293f2a9"
+      ]
+    },
+    {
+      "name": "empty",
+      "text": "",
+      "expect": "refused"
+    },
+    {
+      "name": "header only",
+      "text": "mediavault-keyfile v1\n",
+      "expect": "refused"
+    },
+    {
+      "name": "no header",
+      "text": "root AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\nserver QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8\n",
+      "expect": "refused"
+    },
+    {
+      "name": "other version",
+      "text": "mediavault-keyfile v2\nroot AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\nserver QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8\n",
+      "expect": "refused"
+    },
+    {
+      "name": "no root line",
+      "text": "mediavault-keyfile v1\nserver QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8\n",
+      "expect": "refused"
+    },
+    {
+      "name": "no server line",
+      "text": "mediavault-keyfile v1\nroot AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\n",
+      "expect": "refused"
+    },
+    {
+      "name": "two server lines",
+      "text": "mediavault-keyfile v1\nroot AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\nserver QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8\nserver QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8\n",
+      "expect": "refused"
+    },
+    {
+      "name": "unknown line type",
+      "text": "mediavault-keyfile v1\nroot AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\nserver QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8\nroot-tpm2 ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8\n",
+      "expect": "refused"
+    },
+    {
+      "name": "bad base64",
+      "text": "mediavault-keyfile v1\nroot +AECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\nserver QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8\n",
+      "expect": "refused"
+    },
+    {
+      "name": "padding",
+      "text": "mediavault-keyfile v1\nroot AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=\nserver QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8\n",
+      "expect": "refused"
+    },
+    {
+      "name": "standard alphabet",
+      "text": "mediavault-keyfile v1\nroot +Pn6+/z9/v8AAQIDBAUGBwgJCgsMDQ4PEBESExQVFhc\nserver QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8\n",
+      "expect": "refused"
+    },
+    {
+      "name": "non-canonical last character",
+      "text": "mediavault-keyfile v1\nroot AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHhB\nserver QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8\n",
+      "expect": "refused"
+    },
+    {
+      "name": "short key",
+      "text": "mediavault-keyfile v1\nroot AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHg\nserver QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8\n",
+      "expect": "refused"
+    },
+    {
+      "name": "long key",
+      "text": "mediavault-keyfile v1\nroot AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8A\nserver QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8\n",
+      "expect": "refused"
+    },
+    {
+      "name": "CRLF",
+      "text": "mediavault-keyfile v1\r\nroot AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\r\nserver QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8\r\n",
+      "expect": "refused"
+    },
+    {
+      "name": "no final line feed",
+      "text": "mediavault-keyfile v1\nroot AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\nserver QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+      "expect": "refused"
+    },
+    {
+      "name": "empty line",
+      "text": "mediavault-keyfile v1\nroot AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\n\nserver QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8\n",
+      "expect": "refused"
+    },
+    {
+      "name": "two spaces",
+      "text": "mediavault-keyfile v1\nroot  AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\nserver QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8\n",
+      "expect": "refused"
+    },
+    {
+      "name": "trailing space",
+      "text": "mediavault-keyfile v1\nroot AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 \nserver QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8\n",
+      "expect": "refused"
+    },
+    {
+      "name": "tab",
+      "text": "mediavault-keyfile v1\nroot\tAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\nserver QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8\n",
+      "expect": "refused"
+    },
+    {
+      "name": "upper-case type",
+      "text": "mediavault-keyfile v1\nROOT AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\nserver QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8\n",
+      "expect": "refused"
+    },
+    {
+      "name": "the same root twice",
+      "text": "mediavault-keyfile v1\nroot AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\nroot AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\nserver QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8\n",
+      "expect": "refused"
+    }
+  ]
+}

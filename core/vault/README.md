@@ -155,6 +155,39 @@ they are reproducible.
 `blob_id` follows the context rule; `library_id` is the UUID's 16 raw
 bytes; `root_key_id` is the 16-byte id the keyring gives the root key.
 
+## Key file and keyring
+
+`MEDIAVAULT_KEY_FILE` names the key file, which only `mediavault keys init
+--out PATH` creates (mode 0600, never over an existing file). It is text,
+LF line ends (the last line too), at most 64 KiB:
+
+```
+mediavault-keyfile v1
+root <base64url without padding, 32 bytes>
+root <an older root, kept so its wraps still open>
+server <base64url without padding, 32 bytes>
+```
+
+At least one `root` line, the first current; exactly one `server` line; no
+other line type, no empty line, one space after the type. The server
+refuses the file unless it is a regular file of its own user with no
+group or other bits (0600 or 0400), outside the data directory and every
+media root once symbolic links are resolved. No error repeats a line.
+
+Every derivation is `HKDF(secret, salt = empty, info, length)`:
+
+| From | Info | Length | Use |
+| --- | --- | --- | --- |
+| root `R` | `"MV root v1 id"` | 16 | root key id, bound into KEK wraps |
+| root `R` | `"MV root v1 library-wrap"` | 32 | wraps library KEKs |
+| server `V` | `"MV server v1 auth-codes"` | 32 | email and pairing code HMAC |
+| server `V` | `"MV server v1 url-signing"` | 32 | play and download URLs |
+| server `V` | `"MV server v1 sync-cursor"` | 32 | sync cursors |
+| server `V` | `"MV server v1 ticket-core"` | 32 | the core's ticket key |
+| server `V` | `"MV server v1 ticket-edge" || 00 || lp(edge_id)` | 32 | one edge's ticket key |
+
+The labels live in `keyring.go` alone, with a test that no two are equal.
+
 ## Test vectors
 
 `testdata/vectors/*.json`, bytes as lowercase hex. `go test
@@ -179,6 +212,10 @@ the test fails if any byte would change. Plaintexts are either `{"hex":
   (`plaintext_length`, `blob_id`, `kind`, `dek`) reading `read_n` bytes
   at `read_off`. `expect` is `auth` (the open or the read fails) or `ok`
   (the bytes are the base plaintext's).
+- `keyfile.json` (Go only): key file `text` that must parse (`ok`, with
+  the roots' `root_key_ids`, the current first) or be `refused`.
+- `derive.json`: every derivation above for fixed roots and a fixed server
+  secret.
 - `wrap.json`: `ok` cases wrap `key` under `wrapping_key` with `nonce`
   to `ad` and `wrapped`; `auth` cases unwrap `wrapped` with the given
   fields and must fail.

@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/warmcache"
 )
 
@@ -98,6 +99,11 @@ type Server struct {
 	// alter. The trimmed text must be at least MinURLSigningKey bytes. Empty
 	// means the server generates one and keeps it in the data directory.
 	URLSigningKey Secret
+
+	// KeyFile is MEDIAVAULT_KEY_FILE, made by `mediavault keys init`;
+	// Keyring holds its keys, nil while the setting is empty.
+	KeyFile string
+	Keyring *vault.Keyring
 
 	// Watch configures the file watcher and scheduled scans
 	// (MEDIAVAULT_VIDEO_WATCH*, MEDIAVAULT_VIDEO_SCAN_INTERVAL).
@@ -202,6 +208,15 @@ func LoadServer(getenv func(string) string) (Server, error) {
 			add(errf("MEDIAVAULT_MEDIA_ROOTS", "%v", err))
 		}
 		c.Roots = roots
+	}
+
+	if f := get("MEDIAVAULT_KEY_FILE"); f != "" {
+		c.KeyFile = f
+		if err := CheckKeyFilePlace(f, c.DataDir, c.Roots); err != nil {
+			add(errf("MEDIAVAULT_KEY_FILE", "%v", err))
+		} else if c.Keyring, err = vault.LoadKeyFile(f); err != nil {
+			add(errf("MEDIAVAULT_KEY_FILE", "%v", err))
+		}
 	}
 
 	publicURLSet := false
@@ -346,6 +361,7 @@ func (c Server) LogValue() slog.Value {
 		slog.String("log_level", c.LogLevel.String()),
 		slog.String("log_format", c.LogFormat),
 		slog.Bool("url_signing_key_set", c.URLSigningKey != ""),
+		slog.String("key_file", c.KeyFile),
 		slog.Any("watch", c.Watch),
 		slog.Any("database", c.Database),
 		slog.Any("downloads", c.Downloads),
@@ -885,6 +901,52 @@ func CheckRoots(variable string, roots []Root) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// CheckKeyFilePlace refuses a key file path that is not absolute or
+// that lies, once symbolic links are resolved, inside the data directory
+// or a media root: those are backed up, copied or readable by the
+// worker, and the key file must travel apart from the data it opens.
+func CheckKeyFilePlace(path, dataDir string, roots []Root) error {
+	if !filepath.IsAbs(path) {
+		return fmt.Errorf("%q is not an absolute path", path)
+	}
+	type place struct{ dir, what string }
+	places := []place{{dataDir, "the data directory (MEDIAVAULT_DATA_DIR)"}}
+	for _, r := range roots {
+		places = append(places, place{r.Path, fmt.Sprintf("media root %q (MEDIAVAULT_MEDIA_ROOTS)", r.Name)})
+	}
+	raw, real := filepath.Clean(path), resolvePath(path)
+	for _, pl := range places {
+		if pl.dir == "" {
+			continue
+		}
+		if within(raw, filepath.Clean(pl.dir)) || within(real, resolvePath(pl.dir)) {
+			return fmt.Errorf("%s lies inside %s; keep the key file apart from the data", path, pl.what)
+		}
+	}
+	return nil
+}
+
+// resolvePath resolves symbolic links in p as far as p exists, so that a
+// file not created yet, or in a directory not created yet, is still
+// compared by where it would land.
+func resolvePath(p string) string {
+	p = filepath.Clean(p)
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	parent := filepath.Dir(p)
+	if parent == p {
+		return p
+	}
+	return filepath.Join(resolvePath(parent), filepath.Base(p))
+}
+
+// within reports whether p is dir or below it.
+func within(p, dir string) bool {
+	rel, err := filepath.Rel(dir, p)
+	return err == nil && (rel == "." || filepath.IsLocal(rel))
 }
 
 func unwrapPathErr(err error) error {
