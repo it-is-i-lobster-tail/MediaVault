@@ -31,15 +31,14 @@ const BaseURL = "/core/v1"
 // outside BaseURL because Apple fetches it at that exact path.
 const AASAPattern = "GET /.well-known/apple-app-site-association"
 
-// Limits are the per-IP limiters of the sign-in routes, and the budget of
-// failed refreshes, all callers together (a nil limiter does not limit). The
-// per-address and per-user limits of codes are in auth.CodeLimits.
+// Limits are the per-IP limiters of the sign-in routes (a nil limiter does
+// not limit). The per-address and per-user limits of codes are in
+// auth.CodeLimits.
 type Limits struct {
 	Start         *auth.Limiter // startOidcSignIn
 	Callback      *auth.Limiter // oidcCallback
 	Exchange      *auth.Limiter // exchangeOidcCode
 	Refresh       *auth.Limiter // refreshTokens
-	RefreshAll    *auth.Limiter // failed refreshTokens, all callers together
 	SetupClaim    *auth.Limiter // claimSetup
 	EmailStart    *auth.Limiter // startEmailSignIn
 	EmailVerify   *auth.Limiter // verifyEmailSignIn
@@ -58,7 +57,6 @@ func DefaultLimits(now func() time.Time) Limits {
 		Callback:   auth.NewLimiter(6*time.Second, 20, 0, now),
 		Exchange:   auth.NewLimiter(6*time.Second, 20, 0, now),
 		Refresh:    auth.NewLimiter(2*time.Second, 30, 0, now),
-		RefreshAll: auth.NewLimiter(5*time.Millisecond, 2000, 1, now),
 		SetupClaim: auth.NewLimiter(time.Minute, 5, 0, now),
 		// Email: a person asks for a code or two and types it once or
 		// twice; a script spraying addresses from one IP is slowed hard.
@@ -158,10 +156,10 @@ func Mount(h *httpapi.Host, d Deps) (*Server, error) {
 			return nil, fmt.Errorf("authapi: rate-limited route: %w", err)
 		}
 	}
-	// Refresh is not an auth route: anonymous sign-in starts spend the
-	// host's AuthAll, and a flood of them must not stop signed-in apps from
-	// refreshing. Its all-callers budget (RefreshAll) is spent by failed
-	// refreshes only, in the handler.
+	// Refresh is not an auth route, so a flood of anonymous sign-in starts
+	// cannot stop signed-in apps from refreshing, and it keeps only its
+	// per-address limit because an unknown token costs two reads and no
+	// write.
 	if err := h.Limit("POST "+BaseURL+"/auth/refresh", l.Refresh, false); err != nil {
 		return nil, fmt.Errorf("authapi: rate-limited route: %w", err)
 	}

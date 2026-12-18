@@ -322,13 +322,20 @@ func TestRefreshNotStarvedBySignInFlood(t *testing.T) {
 		t.Fatalf("refresh during a sign-in flood: %d %s, want 200", r.status, r.body)
 	}
 
-	// Refresh's own budget bounds all callers together.
-	lim = api.Limits{RefreshAll: auth.NewLimiter(time.Hour, 2, 1, clk.now)}
-	e = newAdvEnv(t, advOpts{limits: &lim, trustedProxies: []string{"127.0.0.0/8"}})
-	for i, want := range []int{401, 401, 429} {
-		if r := e.doHeaders("POST", "/core/v1/auth/refresh", "", map[string]any{"refresh_token": tok.RefreshToken}, from(fmt.Sprintf("203.0.113.%d", i+1))); r.status != want {
-			t.Errorf("refresh %d from its own address: %d, want %d", i+1, r.status, want)
+	// Refresh has no budget of all callers: junk from many addresses is
+	// 401 every time, never 429, and leaves the live token working.
+	junk := strings.Repeat("A", 43)
+	for i := range 600 {
+		if r := e.doHeaders("POST", "/core/v1/auth/refresh", "", map[string]any{"refresh_token": junk}, from(fmt.Sprintf("2001:db8:1:%x::1", i))); r.status != 401 {
+			t.Fatalf("junk refresh %d from its own network: %d, want 401", i, r.status)
 		}
+	}
+	var next struct {
+		RefreshToken string `json:"refresh_token"`
+	}
+	e.mustJSON(r, 200, &next)
+	if r := e.doHeaders("POST", "/core/v1/auth/refresh", "", map[string]any{"refresh_token": next.RefreshToken}, from("198.51.100.8")); r.status != 200 {
+		t.Fatalf("live refresh after 600 junk refreshes: %d %s", r.status, r.body)
 	}
 }
 
