@@ -17,10 +17,12 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"modernc.org/sqlite" // also registers the "sqlite" driver
@@ -281,14 +283,76 @@ func connect(ctx context.Context, d *sql.DB) error {
 	}
 }
 
-// gate is a database's writer gate: a one-slot channel, so writers queue
-// in arrival order (Go wakes the goroutines blocked on a channel first in,
-// first out).
-type gate chan struct{}
+// gate is a database's writer gate: one holder at a time, and writers
+// that find it held queue for it and are handed it in arrival order.
+type gate struct {
+	mu      sync.Mutex
+	held    bool
+	waiters []chan struct{} // closed when handed the gate, first first
+}
 
-func newGate() *gate {
-	g := make(gate, 1)
-	return &g
+func newGate() *gate { return &gate{} }
+
+// join takes g if it is free (ready is nil) or queues for it (ready is
+// closed once g is handed over). Taking and queueing happen under g.mu,
+// where gateJoining sees them.
+func (g *gate) join(ctx context.Context) (ready chan struct{}) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if h := gateJoining.Load(); h != nil {
+		(*h)(ctx)
+	}
+	if !g.held {
+		g.held = true
+		return nil
+	}
+	ready = make(chan struct{})
+	g.waiters = append(g.waiters, ready)
+	return ready
+}
+
+// leave gives up the place ready holds in the queue; if g was handed over
+// meanwhile, it passes it on.
+func (g *gate) leave(ready chan struct{}) {
+	g.mu.Lock()
+	if i := slices.Index(g.waiters, ready); i >= 0 {
+		g.waiters = slices.Delete(g.waiters, i, i+1)
+		g.mu.Unlock()
+		return
+	}
+	g.mu.Unlock()
+	g.release()
+}
+
+// release hands g to the first writer queued for it, or frees it.
+func (g *gate) release() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if len(g.waiters) == 0 {
+		g.held = false
+		return
+	}
+	close(g.waiters[0])
+	g.waiters = slices.Delete(g.waiters, 0, 1)
+}
+
+// take takes g, waiting in the queue until it is handed over, ctx ends
+// (the context's error) or timeout fires (ErrGateBusy).
+func (g *gate) take(ctx context.Context, timeout <-chan time.Time) error {
+	ready := g.join(ctx)
+	if ready == nil {
+		return nil
+	}
+	select {
+	case <-ready:
+		return nil
+	case <-timeout:
+		g.leave(ready)
+		return ErrGateBusy
+	case <-ctx.Done():
+		g.leave(ready)
+		return fmt.Errorf("db: wait for the writer gate: %w", ctx.Err())
+	}
 }
 
 var (
@@ -325,13 +389,20 @@ func gateOf(d *sql.DB) *gate {
 // that call waits for ever.
 func Tx(ctx context.Context, d *sql.DB, fn func(tx *sql.Tx) error) error {
 	g := gateOf(d)
-	select {
-	case *g <- struct{}{}:
-	case <-ctx.Done():
+	if ctx.Err() != nil {
 		return fmt.Errorf("db: wait for the writer gate: %w", ctx.Err())
+	}
+	if err := g.take(ctx, nil); err != nil {
+		return err
 	}
 	return runGated(ctx, d, g, fn)
 }
+
+// gateJoining, when set, is called with the writer's context at the
+// moment it takes the gate or joins its queue, under the gate's lock. The
+// fairness test counts turns from there, so a writer the machine stopped
+// on its way to the gate is not taken for one the gate let others pass.
+var gateJoining atomic.Pointer[func(context.Context)]
 
 // ErrGateBusy is returned by TryTx when the writer gate stayed taken for
 // the whole wait.
@@ -347,19 +418,11 @@ func TryTx(ctx context.Context, d *sql.DB, wait time.Duration, fn func(tx *sql.T
 	if ctx.Err() != nil {
 		return fmt.Errorf("db: wait for the writer gate: %w", ctx.Err())
 	}
-	select {
-	case *g <- struct{}{}: // a free gate is taken even with no wait
-		return runGated(ctx, d, g, fn)
-	default:
-	}
+	// A free gate is taken even with no wait.
 	t := time.NewTimer(wait)
 	defer t.Stop()
-	select {
-	case *g <- struct{}{}:
-	case <-t.C:
-		return ErrGateBusy
-	case <-ctx.Done():
-		return fmt.Errorf("db: wait for the writer gate: %w", ctx.Err())
+	if err := g.take(ctx, t.C); err != nil {
+		return err
 	}
 	return runGated(ctx, d, g, fn)
 }
@@ -370,13 +433,14 @@ func TryTx(ctx context.Context, d *sql.DB, wait time.Duration, fn func(tx *sql.T
 // every read, which is not what a busy gate does to a file database.
 func HoldGate(ctx context.Context, d *sql.DB) (release func(), err error) {
 	g := gateOf(d)
-	select {
-	case *g <- struct{}{}:
-	case <-ctx.Done():
+	if ctx.Err() != nil {
 		return nil, fmt.Errorf("db: wait for the writer gate: %w", ctx.Err())
 	}
+	if err := g.take(ctx, nil); err != nil {
+		return nil, err
+	}
 	var once sync.Once
-	return func() { once.Do(func() { <-*g }) }, nil
+	return func() { once.Do(g.release) }, nil
 }
 
 // runGated runs fn in a transaction while holding g. A panic in fn rolls
@@ -385,7 +449,7 @@ func HoldGate(ctx context.Context, d *sql.DB) (release func(), err error) {
 // or the next writer would meet the open write lock (and the one
 // connection of a memory database would never come back).
 func runGated(ctx context.Context, d *sql.DB, g *gate, fn func(tx *sql.Tx) error) (err error) {
-	defer func() { <-*g }()
+	defer g.release()
 	tx, err := d.BeginTx(ctx, nil)
 	if err != nil {
 		return err
