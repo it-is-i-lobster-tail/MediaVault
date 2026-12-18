@@ -23,8 +23,10 @@ the apps with CryptoKit is proposed, not approved.
 
 ## Logs
 
-JSON lines on standard output, one per request (`"msg":"http_request"`)
-and one per refused handshake (`"msg":"tls_refused"`). There is no
+JSON lines on standard output, one per request (`"msg":"http_request"`),
+one per refused handshake (`"msg":"tls_refused"`) and one per connection
+that finished the handshake and closed without a request
+(`"msg":"tls_no_request"`, a port probe or a client giving up). There is no
 request line: play and download URLs carry their tokens in the path and
 the sign-in callback its code in the query, so no path, query, cookie,
 `Authorization` or User-Agent is logged. A request line has `time`,
@@ -36,16 +38,24 @@ the sign-in callback its code in the query, so no path, query, cookie,
 
 Every request goes on with an `X-Request-Id` of 24 lower-case hex
 characters, the server's own format, and the same id is the line's
-`request_id`. A client's `X-Request-Id` in that format is kept; anything
-else is replaced and never logged.
+`request_id`. It is always the front door's own: every `X-Request-Id` a
+client sent is replaced and never logged, since a client's id would let
+a caller plant or collide ids across log lines. The front door does not
+touch the response, so the client sees the server's `X-Request-Id` and
+problem body `request_id`: the server's own id until it takes the front
+door's from a trusted proxy (milestone 1).
 
 A refused handshake's line has the reason (`err`, `ssl_err`) and what
 the client offered, as hex TLS code points with GREASE left out:
 `versions`, `ciphers` (`1302` is TLS_AES_256_GCM_SHA384), `groups`
 (`11EC` is X25519MLKEM768, `001D` X25519, `0017` P-256) and `sigalgs`,
 plus `client_ip` and `sni` (empty when the cipher suites or version
-already failed). A stock client that cannot meet the profile shows up
-there, which is what deciding on a hybrid fallback would rest on.
+already failed); its `tls_version`, `cipher` and `group` are empty. A
+stock client that cannot meet the profile shows up there, which is what
+deciding on a hybrid fallback would rest on. A `tls_no_request` line has
+the same fields, with `err` and `ssl_err` empty and the agreed
+`tls_version`, `cipher` and `group` filled in (HAProxy has one format for
+both, so the field set is shared).
 
 Reading them (`docker compose logs --no-log-prefix frontdoor`, or
 `kubectl logs <pod> -c frontdoor`, piped into):
