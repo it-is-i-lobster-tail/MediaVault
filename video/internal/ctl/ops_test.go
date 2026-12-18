@@ -110,3 +110,24 @@ func TestOperationsMatchSpec(t *testing.T) {
 		}
 	}
 }
+
+// TestSharingChecksCoverSharingRoutes: a library or share route added to
+// the core table without a signed-in user's expectation would be checked
+// only for anonymous callers, which says nothing about whose library a
+// user sees.
+func TestSharingChecksCoverSharingRoutes(t *testing.T) {
+	checked := map[string]bool{}
+	for _, c := range sharingChecks {
+		if _, ok := coreOperation(c.id); !ok {
+			t.Errorf("sharing check %s is not a core operation", c.id)
+		}
+		checked[c.id] = true
+	}
+	for _, op := range coreOperations {
+		for _, p := range []string{"/libraries", "/shares", "/share-recipients", "/me/access", "/me/shared-with-me"} {
+			if (op.path == p || strings.HasPrefix(op.path, p+"/")) && !checked[op.id] {
+				t.Errorf("%s (%s %s) has no sharing check", op.id, op.method, op.path)
+			}
+		}
+	}
+}
