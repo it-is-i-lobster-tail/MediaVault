@@ -48,8 +48,13 @@ type Config struct {
 	// if missing), which it empties at start-up to remove what a killed
 	// worker left behind; it never touches anything else in ScratchDir.
 	// Inside it each job has a directory of its own, removed when the job
-	// ends.
+	// ends. It must be a tmpfs: its segments and encodes are plaintext
+	// media, which never go to a disk.
 	ScratchDir string
+	// ScratchOnDisk lets the worker start on a scratch dir that is not a
+	// tmpfs: tests on a temporary directory, development, and macOS,
+	// which has no tmpfs.
+	ScratchOnDisk bool
 	// FFmpegPath and FFprobePath default to "ffmpeg" and "ffprobe" looked
 	// up in PATH at start-up.
 	FFmpegPath  string
@@ -97,11 +102,13 @@ type Config struct {
 	// above the ~10 s after which Apple's downloader asks again, so a
 	// grant being fetched keeps its jobs.
 	DownloadEvictAfter time.Duration
-	// HLSScratchBytes caps the produced segments one HLS job keeps on
-	// disk before it stops producing ahead; default 4 GiB.
+	// HLSScratchBytes caps the produced segments one HLS job keeps in
+	// the scratch dir before it stops producing ahead; default 512 MiB,
+	// about 48 s of an 80 Mb/s remux.
 	HLSScratchBytes int64
 	// HLSTotalScratchBytes caps the produced segments all HLS jobs keep
-	// on disk together; default 16 GiB. Near the cap, the lookahead of the
+	// in the scratch dir together; default 2 GiB, sized for memory, and
+	// DownloadCacheBytes must fit in it. Near the cap, the lookahead of the
 	// least recently requested jobs is paused and dropped first; a job
 	// fails busy only when even a requested segment cannot be kept.
 	HLSTotalScratchBytes int64
@@ -134,6 +141,9 @@ type Config struct {
 	// DRIDir is where render nodes are looked for; default /dev/dri.
 	DRIDir string
 
+	// onTmpfs reports whether a directory lies on a tmpfs; nil means the
+	// file system's own answer. Tests set it to try both answers.
+	onTmpfs func(dir string) (bool, error)
 	// goos is the system the GPU backends are chosen for; empty means
 	// runtime.GOOS. Tests whose fake ffmpeg stands in for a Linux one set
 	// it, so a Mac running them does not find VideoToolbox.
@@ -188,6 +198,14 @@ func (e *ToolError) Error() string {
 
 func (e *ToolError) Unwrap() error { return e.Err }
 
+// ErrScratchNotTmpfs refuses a scratch dir that is not a tmpfs while
+// ScratchOnDisk is not set.
+var ErrScratchNotTmpfs = errors.New("mediaworker: scratch dir is not a tmpfs")
+
+// ErrCacheOverScratch refuses a DownloadCacheBytes larger than
+// HLSTotalScratchBytes: the total is what the scratch tmpfs is sized for.
+var ErrCacheOverScratch = errors.New("mediaworker: download cache larger than the total scratch")
+
 // Server is the media worker's http.Handler.
 type Server struct {
 	cfg       Config
@@ -216,6 +234,9 @@ type Server struct {
 	// x265 is set when this ffmpeg encodes downloads: it has libx265 and
 	// the start-up check encoded Main and Main 10 with it.
 	x265 bool
+	// scratchTmpfs is whether the scratch dir is a tmpfs; false only with
+	// ScratchOnDisk.
+	scratchTmpfs bool
 }
 
 // New validates cfg, opens the roots and checks that ffmpeg and ffprobe run
@@ -318,6 +339,9 @@ func New(ctx context.Context, cfg Config) (*Server, error) {
 	if err := downloadDefaults(&cfg); err != nil {
 		return nil, err
 	}
+	if cfg.DownloadCacheBytes > cfg.HLSTotalScratchBytes {
+		return nil, fmt.Errorf("%w: %d bytes of cache, %d of scratch", ErrCacheOverScratch, cfg.DownloadCacheBytes, cfg.HLSTotalScratchBytes)
+	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
 	}
@@ -329,6 +353,18 @@ func New(ctx context.Context, cfg Config) (*Server, error) {
 		return nil, err
 	}
 	cfg.ScratchDir = scratch
+	if cfg.onTmpfs == nil {
+		cfg.onTmpfs = onTmpfs
+	}
+	// Checked on the worker's own subdirectory, where the files go, so a
+	// tmpfs mounted on it counts as well as one mounted above it.
+	scratchTmpfs, err := cfg.onTmpfs(scratch)
+	if err != nil {
+		return nil, err
+	}
+	if !scratchTmpfs && !cfg.ScratchOnDisk {
+		return nil, ErrScratchNotTmpfs
+	}
 
 	var toolErrs []error
 	for _, t := range []struct {
@@ -362,6 +398,7 @@ func New(ctx context.Context, cfg Config) (*Server, error) {
 		hlsWindow:        hlsWindow,
 		transcodeThreads: transcodeThreadCap(runtime.NumCPU(), cfg.MaxTranscodes, cfg.MaxGPUTranscodes, false),
 		nvencThreads:     transcodeThreadCap(runtime.NumCPU(), cfg.MaxTranscodes, cfg.MaxGPUTranscodes, true),
+		scratchTmpfs:     scratchTmpfs,
 	}
 	s.gpu = newGPU(s)
 	if len(cfg.Roots) == 0 {
@@ -498,6 +535,9 @@ func (s *Server) FFmpegVersion() string { return s.ffmpegVersion }
 
 // FFprobeVersion reports the ffprobe version found at start-up.
 func (s *Server) FFprobeVersion() string { return s.ffprobeVersion }
+
+// ScratchTmpfs reports whether the scratch dir is a tmpfs.
+func (s *Server) ScratchTmpfs() bool { return s.scratchTmpfs }
 
 // transcodeThreadCap is the thread cap of one transcoding run on a
 // machine with cpus CPUs. Transcodes share the machine: together they use
@@ -770,6 +810,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		Roots:          s.rootNames,
 		Video:          s.gpu.health(),
 		Downloads:      s.downloadHealth(),
+		Scratch:        worker.HealthScratch{TotalBytes: s.cfg.HLSTotalScratchBytes, Tmpfs: s.scratchTmpfs},
 	})
 }
 

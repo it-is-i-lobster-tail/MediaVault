@@ -238,6 +238,18 @@ type HealthInfo struct {
 	// from a worker that does not encode them (one from before they
 	// existed, or whose ffmpeg lacks libx265).
 	Downloads *HealthDownloads `json:"downloads,omitempty"`
+	// Scratch is the worker's scratch space.
+	Scratch HealthScratch `json:"scratch"`
+}
+
+// HealthScratch is the worker's scratch space, which holds plaintext media
+// and so belongs in memory.
+type HealthScratch struct {
+	// TotalBytes caps the segments all HLS jobs keep there.
+	TotalBytes int64 `json:"total_bytes"`
+	// Tmpfs is false only on a worker started with the override for a
+	// scratch on a disk.
+	Tmpfs bool `json:"tmpfs"`
 }
 
 // HealthDownloads is the worker's download encoding: its settings, which

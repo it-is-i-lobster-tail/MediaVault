@@ -64,6 +64,7 @@ func run(log *slog.Logger) error {
 	srv, err := mediaworker.New(ctx, mediaworker.Config{
 		Roots:                 cfg.RootMap(),
 		ScratchDir:            cfg.ScratchDir,
+		ScratchOnDisk:         cfg.ScratchOnDisk,
 		FFmpegPath:            cfg.FFmpeg,
 		FFprobePath:           cfg.FFprobe,
 		MaxConcurrent:         cfg.MaxConcurrent,
@@ -94,6 +95,9 @@ func run(log *slog.Logger) error {
 		return startupErr(err)
 	}
 	defer srv.Close()
+	if !srv.ScratchTmpfs() {
+		log.Warn("mediavault-media scratch is not a tmpfs: segments and encodes may reach a disk; MEDIAVAULT_MEDIA_SCRATCH_ON_DISK is for tests and development only")
+	}
 
 	roots := make([]string, 0, len(cfg.Roots))
 	for _, r := range cfg.Roots {
@@ -169,6 +173,10 @@ func startupErr(err error) error {
 		var ge *mediaworker.GPUError
 		msg := e.Error()
 		switch {
+		case errors.Is(e, mediaworker.ErrScratchNotTmpfs):
+			lines = append(lines, &config.Error{Var: "MEDIAVAULT_MEDIA_SCRATCH", Msg: "not a tmpfs; the worker keeps plaintext media only in memory: mount a tmpfs there, or set MEDIAVAULT_MEDIA_SCRATCH_ON_DISK=allow for tests and development only"})
+		case errors.Is(e, mediaworker.ErrCacheOverScratch):
+			lines = append(lines, &config.Error{Var: "MEDIAVAULT_MEDIA_DOWNLOAD_CACHE_BYTES", Msg: "must fit in MEDIAVAULT_MEDIA_HLS_TOTAL_SCRATCH_BYTES (" + e.Error() + ")"})
 		case errors.As(e, &ge):
 			lines = append(lines, &config.Error{Var: "MEDIAVAULT_MEDIA_HWACCEL", Msg: "nvidia: " + ge.Err.Error()})
 		case errors.As(e, &te):

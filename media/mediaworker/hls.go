@@ -110,8 +110,8 @@ const (
 	defaultMaxDownloadJobs      = 6
 	defaultDownloadIdleTimeout  = 5 * time.Minute
 	defaultDownloadEvictAfter   = 20 * time.Second
-	defaultHLSScratchBytes      = 4 << 30
-	defaultHLSTotalScratchBytes = 16 << 30
+	defaultHLSScratchBytes      = 512 << 20
+	defaultHLSTotalScratchBytes = 2 << 30
 	defaultHLSIdleTimeout       = 60 * time.Second
 	defaultHLSLookahead         = 48
 	defaultHLSSegmentWait       = 2 * time.Minute

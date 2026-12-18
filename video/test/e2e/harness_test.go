@@ -370,6 +370,8 @@ func (st *stack) workerEnv() []string {
 		fmt.Sprintf("MEDIAVAULT_MEDIA_LISTEN=127.0.0.1:%d", st.workerPort),
 		"MEDIAVAULT_MEDIA_ROOTS=fx="+fxDir+",bulk="+st.bulkDir,
 		"MEDIAVAULT_MEDIA_SCRATCH="+filepath.Join(st.dir, "scratch"),
+		// t.TempDir is rarely a tmpfs.
+		"MEDIAVAULT_MEDIA_SCRATCH_ON_DISK=allow",
 		"MEDIAVAULT_MEDIA_HWACCEL="+hw,
 	), st.workerExtra...)
 }

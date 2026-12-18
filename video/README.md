@@ -89,6 +89,7 @@ mkdir -p "$D/data" "$D/scratch"
 MEDIAVAULT_MEDIA_ROOTS="fx=$D/fixtures" \
 MEDIAVAULT_MEDIA_LISTEN=127.0.0.1:8081 \
 MEDIAVAULT_MEDIA_SCRATCH="$D/scratch" \
+MEDIAVAULT_MEDIA_SCRATCH_ON_DISK=allow \
   ./bin/mediavault-media &
 
 MEDIAVAULT_DATA_DIR="$D/data" \
@@ -705,18 +706,19 @@ twice.
 | --- | --- | --- |
 | `MEDIAVAULT_MEDIA_ROOTS` | required | Same format and names as the server's. |
 | `MEDIAVAULT_MEDIA_LISTEN` | `:8081` | `host:port` to listen on. Keep it on an internal network. |
-| `MEDIAVAULT_MEDIA_SCRATCH` | the system temp dir | The worker works in its own subdirectory `mediavault-media` of this directory (created 0700, emptied at start-up); nothing else in it is touched. |
+| `MEDIAVAULT_MEDIA_SCRATCH` | the system temp dir | The worker works in its own subdirectory `mediavault-media` of this directory (created 0700, emptied at start-up); nothing else in it is touched. It must be a tmpfs (plaintext media never goes to a disk): the worker refuses to start on anything else. |
+| `MEDIAVAULT_MEDIA_SCRATCH_ON_DISK` | unset | `allow` lets the worker start on a scratch directory that is not a tmpfs, with a warning: tests, development and macOS only; no shipped deployment sets it. |
 | `MEDIAVAULT_MEDIA_MAX_CONCURRENT` | half the CPUs, at least 1 | Simultaneous ffmpeg/ffprobe jobs. |
 | `MEDIAVAULT_MEDIA_MAX_INTERACTIVE` | `4` | A separate pool of job slots for work a player waits on (HLS job start-up, subtitle conversion and keyframe indexing for a play session), 1 to 64, so a library scan cannot starve playback. |
 | `MEDIAVAULT_MEDIA_MAX_HLS_JOBS` | `12` | HLS jobs (one per playing rendition) that may exist at once, 1 to 1024. A play session that already holds a job may go a few jobs over it, so it is not refused its audio. |
 | `MEDIAVAULT_MEDIA_DOWNLOAD_MAX_JOBS` | `6` | HLS jobs that serve download grants, 1 to 1024, counted apart from play sessions' `MEDIAVAULT_MEDIA_MAX_HLS_JOBS` so downloads cannot take a player's jobs. A grant may go a few jobs over it for its other renditions. An idle download job is closed after 5 minutes. |
 | `MEDIAVAULT_MEDIA_DOWNLOAD_MAX_ENCODES` | `1` | Encodes of downloads' encoded levels (`high`, `medium`, `low`; HEVC with libx265) that run at once, 1 to 16, a pool of their own beside the transcode pools; they run at a lower CPU priority (nice 10) so live playback wins. A request that finds the pool full waits its turn. |
-| `MEDIAVAULT_MEDIA_DOWNLOAD_CACHE_BYTES` | `0` | Encode-ahead cache for downloads, in the scratch directory: 0 encodes only while a device fetches (5 segments ahead), else at least 64 MiB, which the worker fills while devices are away. |
+| `MEDIAVAULT_MEDIA_DOWNLOAD_CACHE_BYTES` | `0` | Encode-ahead cache for downloads, in the scratch directory: 0 encodes only while a device fetches (5 segments ahead), else at least 64 MiB and at most `MEDIAVAULT_MEDIA_HLS_TOTAL_SCRATCH_BYTES`, which the worker fills while devices are away. |
 | `MEDIAVAULT_MEDIA_DOWNLOAD_X265_PRESET` | `fast` | libx265 preset of download encodes (the same names as `MEDIAVAULT_MEDIA_X264_PRESET`). |
 | `MEDIAVAULT_MEDIA_DOWNLOAD_CRF_HIGH`, `_MEDIUM`, `_LOW` | `20`, `19`, `19` | x265 CRF of each encoded level, 1 to 51 (lower is better and larger). |
 | `MEDIAVAULT_MEDIA_DOWNLOAD_MAXRATE_HIGH`, `_MEDIUM`, `_LOW` | `25000000`, `10000000`, `5000000` | Bit-rate ceiling of each encoded level in bits/s, 1000000 to 240000000 (VBV buffer 1.5 s of it). A grant keeps the settings it was made with. |
-| `MEDIAVAULT_MEDIA_HLS_SCRATCH_BYTES` | 4 GiB | Produced segments one HLS job may keep in the scratch directory, at least 64 MiB. |
-| `MEDIAVAULT_MEDIA_HLS_TOTAL_SCRATCH_BYTES` | 16 GiB | Produced segments all HLS jobs together may keep in the scratch directory, at least 64 MiB. |
+| `MEDIAVAULT_MEDIA_HLS_SCRATCH_BYTES` | 512 MiB | Produced segments one HLS job may keep in the scratch directory, at least 64 MiB. |
+| `MEDIAVAULT_MEDIA_HLS_TOTAL_SCRATCH_BYTES` | 2 GiB | Produced segments all HLS jobs together may keep in the scratch directory, at least 64 MiB. |
 | `MEDIAVAULT_MEDIA_X264_PRESET` | `veryfast` | libx264 preset for video transcoding: `ultrafast`, `superfast`, `veryfast`, `faster`, `fast`, `medium`, `slow`, `slower` or `veryslow`. Slower presets give better pictures at the same bit rate for more CPU. |
 | `MEDIAVAULT_MEDIA_MAX_TRANSCODES` | `2` | Transcoding ffmpeg processes that may run at once, 1 to 64. Beyond it a segment request is told to retry (503 `worker_unavailable`), except that a session's own idle transcode makes room for its new variant. |
 | `MEDIAVAULT_MEDIA_HWACCEL` | `auto` | `auto`: use the first GPU encoder whose start-up encode check passes, trying NVIDIA, then VA-API (Linux), then VideoToolbox (macOS). `nvidia`, `vaapi` (Intel or AMD) or `videotoolbox` (Apple silicon): that one, refusing to start without it. `none`: never look. |

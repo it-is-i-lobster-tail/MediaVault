@@ -102,7 +102,7 @@ func TestEndToEndFixtureLibrary(t *testing.T) {
 	t.Cleanup(func() { d.Close() })
 	st := library.New(d, nil)
 
-	srv, err := mediaworker.New(ctx, mediaworker.Config{Roots: map[string]string{"fx": dir}, ScratchDir: t.TempDir(), MaxConcurrent: 4,
+	srv, err := mediaworker.New(ctx, mediaworker.Config{Roots: map[string]string{"fx": dir}, ScratchDir: t.TempDir(), ScratchOnDisk: true, MaxConcurrent: 4,
 		Logger: slog.New(slog.DiscardHandler)})
 	if err != nil {
 		t.Fatal(err)
