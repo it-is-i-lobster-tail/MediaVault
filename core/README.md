@@ -8,6 +8,7 @@ What every MediaVault product runs on.
 | `passkey` | The only importer of the WebAuthn library; `passkeytest` is a software authenticator for tests and the CLI. |
 | `mail` | The SMTP sender of sign-in codes; `mailtest` is a fake relay. |
 | `db` | Opens SQLite or PostgreSQL 18, migrations, the Postgres query rewriter, the single-writer gate (`db.Tx`), the search change feed's writes (`db.RecordSearchChange`: a write that changes searchable text records a change in the same transaction), copy between the databases, post-quantum TLS to Postgres. |
+| `vault` | The encrypted object format (MVOB v1: 128-byte preamble, AES-256-GCM chunks of 64 KiB under HKDF-SHA384 window keys) and the MVWK v1 wraps of DEKs under library KEKs and of KEKs under the root wrapping key. Standard library only; `README.md` there is the byte-level specification, `testdata/vectors` its shared test vectors. |
 | `api` | `core.yaml`: the core API (sign-in, the account, its devices, setup) at `/core/v1`, which every app generates its sign-in client from. |
 | `authapi` | Serves `core.yaml` (`coregen` is its generated code): every sign-in method, refresh, `/me`, devices, setup claim, and `/.well-known/apple-app-site-association`. |
 | `httpapi` | The HTTP host every API mounts on: request ids, access log, security headers, rate limits, bearer authentication by route class (derived from each spec's `security`), body caps and deadlines, strict bodies, `application/problem+json` errors. Products bring their generated server and an error mapper. |

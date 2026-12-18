@@ -1,0 +1,627 @@
+{
+  "format": "MVOB v1",
+  "about": "Objects: encrypt plaintext with dek, salt, blob_id, kind and the key block; expect header, window_keys, ciphertext_size, ciphertext_sha384 (and ciphertext when small) and each range's chunks. See core/vault/README.md.",
+  "cases": [
+    {
+      "name": "empty",
+      "dek": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "salt": "793dd1786e3206143e8d2d355d7106cbc8c4589285a7eeff16ccb91c45e6e116",
+      "blob_id": "11111111-1111-4111-8111-111111111100",
+      "kind": "original",
+      "library_id": "5a0b6f1e2d3c4b8a99a8b7c6d5e4f302",
+      "kek_generation": 1,
+      "wrapped_dek": "c0c1c2c3c4c5c6c7c8c9cacb5f4532cd7e9f3bec7cb02e3da7aeacc28fe44c42ca3b381fe4aa2977346764595b268dd3413407c8facdebf14def0e1c",
+      "plaintext": {
+        "pattern": "mv1",
+        "length": 0
+      },
+      "context": "2431313131313131312d313131312d343131312d383131312d313131313131313131313030086f726967696e616c",
+      "header": "4d564f42010001100a00000000000000793dd1786e3206143e8d2d355d7106cbc8c4589285a7eeff16ccb91c45e6e116",
+      "window_keys": [
+        {
+          "window": 0,
+          "key": "0098359c4ed277b87f8917cdc698a49b0764e9d53cf9c3a608368e7fbcc3701f"
+        }
+      ],
+      "ciphertext_size": 144,
+      "ciphertext_sha384": "0d335f06fa5303add49f0d2427790cd8ab48b9ce402c19cc724c9174901067615eff8cd9aa319d032c3bc3408d4a38c8",
+      "ciphertext": "4d564f42010001100a00000000000000793dd1786e3206143e8d2d355d7106cbc8c4589285a7eeff16ccb91c45e6e1165a0b6f1e2d3c4b8a99a8b7c6d5e4f30200000001c0c1c2c3c4c5c6c7c8c9cacb5f4532cd7e9f3bec7cb02e3da7aeacc28fe44c42ca3b381fe4aa2977346764595b268dd3413407c8facdebf14def0e1c9ba0c0203afbea76520087cd8eade4c0",
+      "ranges": []
+    },
+    {
+      "name": "one byte",
+      "dek": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "salt": "e399ff72de3c03832d9d45c2585a51248ee7e3d351ef0f4fc345b1d6523c30f2",
+      "blob_id": "11111111-1111-4111-8111-111111111101",
+      "kind": "original",
+      "library_id": "5a0b6f1e2d3c4b8a99a8b7c6d5e4f302",
+      "kek_generation": 1,
+      "wrapped_dek": "c0c1c2c3c4c5c6c7c8c9cacb5f4532cd7e9f3bec7cb02e3da7aeacc28fe44c42ca3b381fe4aa297734676459207feb81c44529f5ab16f52dae299dc9",
+      "plaintext": {
+        "pattern": "mv1",
+        "length": 1
+      },
+      "context": "2431313131313131312d313131312d343131312d383131312d313131313131313131313031086f726967696e616c",
+      "header": "4d564f42010001100a00000000000000e399ff72de3c03832d9d45c2585a51248ee7e3d351ef0f4fc345b1d6523c30f2",
+      "window_keys": [
+        {
+          "window": 0,
+          "key": "6ca768e63748297c9a408e0dcce5c01272fb771952f45921139e70d21270b83b"
+        }
+      ],
+      "ciphertext_size": 145,
+      "ciphertext_sha384": "67234f6e52332b168aee4cb75547ce74117e74dc097726c9f74bbec646d5ce484857af808df49ce87196c25b4d498c71",
+      "ciphertext": "4d564f42010001100a00000000000000e399ff72de3c03832d9d45c2585a51248ee7e3d351ef0f4fc345b1d6523c30f25a0b6f1e2d3c4b8a99a8b7c6d5e4f30200000001c0c1c2c3c4c5c6c7c8c9cacb5f4532cd7e9f3bec7cb02e3da7aeacc28fe44c42ca3b381fe4aa297734676459207feb81c44529f5ab16f52dae299dc92f22186ff36964841d8a2327bab68f1fce",
+      "ranges": [
+        {
+          "off": 0,
+          "n": 1,
+          "first_chunk": 0,
+          "last_chunk": 0,
+          "cipher_off": 128,
+          "cipher_len": 17
+        },
+        {
+          "off": 0,
+          "n": 1,
+          "first_chunk": 0,
+          "last_chunk": 0,
+          "cipher_off": 128,
+          "cipher_len": 17
+        },
+        {
+          "off": 0,
+          "n": 1,
+          "first_chunk": 0,
+          "last_chunk": 0,
+          "cipher_off": 128,
+          "cipher_len": 17
+        }
+      ]
+    },
+    {
+      "name": "hello",
+      "dek": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "salt": "5ff9c1128b9ad38a054d016f8c040b040fb81cc91bc149ae23866bbdb8c3c7fc",
+      "blob_id": "11111111-1111-4111-8111-111111111102",
+      "kind": "subtitle",
+      "library_id": "5a0b6f1e2d3c4b8a99a8b7c6d5e4f302",
+      "kek_generation": 1,
+      "wrapped_dek": "c0c1c2c3c4c5c6c7c8c9cacb5f4532cd7e9f3bec7cb02e3da7aeacc28fe44c42ca3b381fe4aa297734676459ad9441764bd65bb2597bd6488a6229b6",
+      "plaintext": {
+        "hex": "68656c6c6f",
+        "length": 5
+      },
+      "context": "2431313131313131312d313131312d343131312d383131312d313131313131313131313032087375627469746c65",
+      "header": "4d564f42010001100a000000000000005ff9c1128b9ad38a054d016f8c040b040fb81cc91bc149ae23866bbdb8c3c7fc",
+      "window_keys": [
+        {
+          "window": 0,
+          "key": "bf6d361524de2476f0185dc7b3406511f56072b73192472dbae814053597d7e5"
+        }
+      ],
+      "ciphertext_size": 149,
+      "ciphertext_sha384": "d9d6ed99dfc9c029b03594913bfd2c53c8d8f163561568980c5b5b1acb4c293623dd62f1655ac7e82b27d00a7c3ee024",
+      "ciphertext": "4d564f42010001100a000000000000005ff9c1128b9ad38a054d016f8c040b040fb81cc91bc149ae23866bbdb8c3c7fc5a0b6f1e2d3c4b8a99a8b7c6d5e4f30200000001c0c1c2c3c4c5c6c7c8c9cacb5f4532cd7e9f3bec7cb02e3da7aeacc28fe44c42ca3b381fe4aa297734676459ad9441764bd65bb2597bd6488a6229b61436f96e39bf8985bd1dbf664059dd447266b9a2ac",
+      "ranges": [
+        {
+          "off": 0,
+          "n": 1,
+          "first_chunk": 0,
+          "last_chunk": 0,
+          "cipher_off": 128,
+          "cipher_len": 21
+        },
+        {
+          "off": 4,
+          "n": 1,
+          "first_chunk": 0,
+          "last_chunk": 0,
+          "cipher_off": 128,
+          "cipher_len": 21
+        },
+        {
+          "off": 0,
+          "n": 5,
+          "first_chunk": 0,
+          "last_chunk": 0,
+          "cipher_off": 128,
+          "cipher_len": 21
+        }
+      ]
+    },
+    {
+      "name": "100 bytes",
+      "dek": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "salt": "16c5b130722c8692dc4a2587da7d79db7d7122464ed1731a2774663b94191c28",
+      "blob_id": "11111111-1111-4111-8111-111111111103",
+      "kind": "artwork",
+      "library_id": "5a0b6f1e2d3c4b8a99a8b7c6d5e4f302",
+      "kek_generation": 1,
+      "wrapped_dek": "c0c1c2c3c4c5c6c7c8c9cacb5f4532cd7e9f3bec7cb02e3da7aeacc28fe44c42ca3b381fe4aa297734676459d6cd2724cea7758f08a0c89469a4ba63",
+      "plaintext": {
+        "pattern": "mv1",
+        "length": 100
+      },
+      "context": "2431313131313131312d313131312d343131312d383131312d31313131313131313131303307617274776f726b",
+      "header": "4d564f42010001100a0000000000000016c5b130722c8692dc4a2587da7d79db7d7122464ed1731a2774663b94191c28",
+      "window_keys": [
+        {
+          "window": 0,
+          "key": "28731cce741ec8ad178f7579afa5a5e6065abcac0b6d3178c0a553084555afd8"
+        }
+      ],
+      "ciphertext_size": 244,
+      "ciphertext_sha384": "8657d143850d1f6848890fa820f1060be36a27c05577146f9afba19767e8e963dabca6d1108663311c332e9b7bbeffb5",
+      "ciphertext": "4d564f42010001100a0000000000000016c5b130722c8692dc4a2587da7d79db7d7122464ed1731a2774663b94191c285a0b6f1e2d3c4b8a99a8b7c6d5e4f30200000001c0c1c2c3c4c5c6c7c8c9cacb5f4532cd7e9f3bec7cb02e3da7aeacc28fe44c42ca3b381fe4aa297734676459d6cd2724cea7758f08a0c89469a4ba637590f4e6dc266a2a7ffa5d96edd48a30b291a9ac1a797efd379c7d0937999732d0269ec4251460c3963fe721cfc289c3fa37ce9040eb1deb18574950fbe07304d09b61e13e299a339248444aba432a3075ec10206cfdc804ff7a2170e5eec9ee779a6247d9b37547d5dc1e72b18008b4c11b37dc",
+      "ranges": [
+        {
+          "off": 0,
+          "n": 1,
+          "first_chunk": 0,
+          "last_chunk": 0,
+          "cipher_off": 128,
+          "cipher_len": 116
+        },
+        {
+          "off": 99,
+          "n": 1,
+          "first_chunk": 0,
+          "last_chunk": 0,
+          "cipher_off": 128,
+          "cipher_len": 116
+        },
+        {
+          "off": 0,
+          "n": 100,
+          "first_chunk": 0,
+          "last_chunk": 0,
+          "cipher_off": 128,
+          "cipher_len": 116
+        }
+      ]
+    },
+    {
+      "name": "C-1",
+      "dek": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "salt": "8f7118b6052d040fe345ca3852499f50208193ddd84ea92444880b39b6eaf2d1",
+      "blob_id": "11111111-1111-4111-8111-111111111104",
+      "kind": "original",
+      "library_id": "5a0b6f1e2d3c4b8a99a8b7c6d5e4f302",
+      "kek_generation": 1,
+      "wrapped_dek": "c0c1c2c3c4c5c6c7c8c9cacb5f4532cd7e9f3bec7cb02e3da7aeacc28fe44c42ca3b381fe4aa2977346764597443149954f0bf3dbda19082c2f54149",
+      "plaintext": {
+        "pattern": "mv1",
+        "length": 65535
+      },
+      "context": "2431313131313131312d313131312d343131312d383131312d313131313131313131313034086f726967696e616c",
+      "header": "4d564f42010001100a000000000000008f7118b6052d040fe345ca3852499f50208193ddd84ea92444880b39b6eaf2d1",
+      "window_keys": [
+        {
+          "window": 0,
+          "key": "eeb0b7db89f897608d3409685c3c71bc36e7f6915e61d28eadce2fff06964495"
+        }
+      ],
+      "ciphertext_size": 65679,
+      "ciphertext_sha384": "d1ddb362d9e87779dbefc3a0d516033e8818a039a765f3f5f3d25c794a60821b5b6fc7cdc90cb3caf695b457d12a17a3",
+      "ranges": [
+        {
+          "off": 0,
+          "n": 1,
+          "first_chunk": 0,
+          "last_chunk": 0,
+          "cipher_off": 128,
+          "cipher_len": 65551
+        },
+        {
+          "off": 65534,
+          "n": 1,
+          "first_chunk": 0,
+          "last_chunk": 0,
+          "cipher_off": 128,
+          "cipher_len": 65551
+        },
+        {
+          "off": 0,
+          "n": 65535,
+          "first_chunk": 0,
+          "last_chunk": 0,
+          "cipher_off": 128,
+          "cipher_len": 65551
+        }
+      ]
+    },
+    {
+      "name": "C",
+      "dek": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "salt": "e4c29a77cc2a99617a17c77d418a1ab104aec7511a36facc12d615ed3c3da732",
+      "blob_id": "11111111-1111-4111-8111-111111111105",
+      "kind": "original",
+      "library_id": "5a0b6f1e2d3c4b8a99a8b7c6d5e4f302",
+      "kek_generation": 1,
+      "wrapped_dek": "c0c1c2c3c4c5c6c7c8c9cacb5f4532cd7e9f3bec7cb02e3da7aeacc28fe44c42ca3b381fe4aa2977346764590f1a72cbd1819100ec7a8e5e2133d29c",
+      "plaintext": {
+        "pattern": "mv1",
+        "length": 65536
+      },
+      "context": "2431313131313131312d313131312d343131312d383131312d313131313131313131313035086f726967696e616c",
+      "header": "4d564f42010001100a00000000000000e4c29a77cc2a99617a17c77d418a1ab104aec7511a36facc12d615ed3c3da732",
+      "window_keys": [
+        {
+          "window": 0,
+          "key": "beb73d203efdb48186e31400ccc47114382895b44077b37c1e4d34ff8345fd56"
+        }
+      ],
+      "ciphertext_size": 65680,
+      "ciphertext_sha384": "127efd54c6e07a9520ef463c719e77926c6ec7c26d45e35af89f3da8741c11c0bdb383f4804d0fbf46091fdf955a5bda",
+      "ranges": [
+        {
+          "off": 0,
+          "n": 1,
+          "first_chunk": 0,
+          "last_chunk": 0,
+          "cipher_off": 128,
+          "cipher_len": 65552
+        },
+        {
+          "off": 65535,
+          "n": 1,
+          "first_chunk": 0,
+          "last_chunk": 0,
+          "cipher_off": 128,
+          "cipher_len": 65552
+        },
+        {
+          "off": 0,
+          "n": 65536,
+          "first_chunk": 0,
+          "last_chunk": 0,
+          "cipher_off": 128,
+          "cipher_len": 65552
+        }
+      ]
+    },
+    {
+      "name": "C+1",
+      "dek": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "salt": "f77137d46f0b3d62da4dd8a4ab51f409981f7eb5991361ecb6cf00ae30dc7379",
+      "blob_id": "11111111-1111-4111-8111-111111111106",
+      "kind": "original",
+      "library_id": "5a0b6f1e2d3c4b8a99a8b7c6d5e4f302",
+      "kek_generation": 1,
+      "wrapped_dek": "c0c1c2c3c4c5c6c7c8c9cacb5f4532cd7e9f3bec7cb02e3da7aeacc28fe44c42ca3b381fe4aa29773467645982f1d83c5e12e3471e17ad3b057866e3",
+      "plaintext": {
+        "pattern": "mv1",
+        "length": 65537
+      },
+      "context": "2431313131313131312d313131312d343131312d383131312d313131313131313131313036086f726967696e616c",
+      "header": "4d564f42010001100a00000000000000f77137d46f0b3d62da4dd8a4ab51f409981f7eb5991361ecb6cf00ae30dc7379",
+      "window_keys": [
+        {
+          "window": 0,
+          "key": "10b3a1b2362fd0f6a491f37ac290e2da29382327453f1a24cb35af09b3cfe77f"
+        }
+      ],
+      "ciphertext_size": 65697,
+      "ciphertext_sha384": "d94fb0d3cefa860f7159ab6aeda14171ce5f0298dc8740c18608ad43ce40e17a685c0b739df8e787d184931d692bab24",
+      "ranges": [
+        {
+          "off": 0,
+          "n": 1,
+          "first_chunk": 0,
+          "last_chunk": 0,
+          "cipher_off": 128,
+          "cipher_len": 65552
+        },
+        {
+          "off": 65536,
+          "n": 1,
+          "first_chunk": 1,
+          "last_chunk": 1,
+          "cipher_off": 65680,
+          "cipher_len": 17
+        },
+        {
+          "off": 0,
+          "n": 65537,
+          "first_chunk": 0,
+          "last_chunk": 1,
+          "cipher_off": 128,
+          "cipher_len": 65569
+        },
+        {
+          "off": 65535,
+          "n": 2,
+          "first_chunk": 0,
+          "last_chunk": 1,
+          "cipher_off": 128,
+          "cipher_len": 65569
+        },
+        {
+          "off": 65536,
+          "n": 1,
+          "first_chunk": 1,
+          "last_chunk": 1,
+          "cipher_off": 65680,
+          "cipher_len": 17
+        }
+      ]
+    },
+    {
+      "name": "2C",
+      "dek": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "salt": "8ccc1d16aebc26dc3a5f9edd61ddd1193fbd4dfd9dddd75ca7ed7b2657ca2872",
+      "blob_id": "11111111-1111-4111-8111-111111111107",
+      "kind": "original",
+      "library_id": "5a0b6f1e2d3c4b8a99a8b7c6d5e4f302",
+      "kek_generation": 1,
+      "wrapped_dek": "c0c1c2c3c4c5c6c7c8c9cacb5f4532cd7e9f3bec7cb02e3da7aeacc28fe44c42ca3b381fe4aa297734676459f9a8be6edb63cd7a4fccb3e7e6bef536",
+      "plaintext": {
+        "pattern": "mv1",
+        "length": 131072
+      },
+      "context": "2431313131313131312d313131312d343131312d383131312d313131313131313131313037086f726967696e616c",
+      "header": "4d564f42010001100a000000000000008ccc1d16aebc26dc3a5f9edd61ddd1193fbd4dfd9dddd75ca7ed7b2657ca2872",
+      "window_keys": [
+        {
+          "window": 0,
+          "key": "a41874580d5361bb272230afec3ed34638f0b1793074e3973bd73a40af27d976"
+        }
+      ],
+      "ciphertext_size": 131232,
+      "ciphertext_sha384": "7992b1bc79958f8685d51731b61ccee39bd87a7230e8fa3c9298660396d6c7b48403bc1350124957ff4f1730bda63146",
+      "ranges": [
+        {
+          "off": 0,
+          "n": 1,
+          "first_chunk": 0,
+          "last_chunk": 0,
+          "cipher_off": 128,
+          "cipher_len": 65552
+        },
+        {
+          "off": 131071,
+          "n": 1,
+          "first_chunk": 1,
+          "last_chunk": 1,
+          "cipher_off": 65680,
+          "cipher_len": 65552
+        },
+        {
+          "off": 0,
+          "n": 131072,
+          "first_chunk": 0,
+          "last_chunk": 1,
+          "cipher_off": 128,
+          "cipher_len": 131104
+        },
+        {
+          "off": 65535,
+          "n": 2,
+          "first_chunk": 0,
+          "last_chunk": 1,
+          "cipher_off": 128,
+          "cipher_len": 131104
+        },
+        {
+          "off": 65536,
+          "n": 1,
+          "first_chunk": 1,
+          "last_chunk": 1,
+          "cipher_off": 65680,
+          "cipher_len": 65552
+        }
+      ]
+    },
+    {
+      "name": "3C+5",
+      "dek": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "salt": "e389212de08e24300467bfc1e03cc5f7791545c2c4fcfe8e4f82320030dd7310",
+      "blob_id": "11111111-1111-4111-8111-111111111108",
+      "kind": "rendition",
+      "library_id": "5a0b6f1e2d3c4b8a99a8b7c6d5e4f302",
+      "kek_generation": 1,
+      "wrapped_dek": "c0c1c2c3c4c5c6c7c8c9cacb5f4532cd7e9f3bec7cb02e3da7aeacc28fe44c42ca3b381fe4aa29773467645905edbf476abd762274151d1653db90b6",
+      "plaintext": {
+        "pattern": "mv1",
+        "length": 196613
+      },
+      "context": "2431313131313131312d313131312d343131312d383131312d3131313131313131313130380972656e646974696f6e",
+      "header": "4d564f42010001100a00000000000000e389212de08e24300467bfc1e03cc5f7791545c2c4fcfe8e4f82320030dd7310",
+      "window_keys": [
+        {
+          "window": 0,
+          "key": "5e25fdcec94fe2c4234bcb51d43ccfc692efc4ac6c717f963dfc9686e63ea50b"
+        }
+      ],
+      "ciphertext_size": 196805,
+      "ciphertext_sha384": "bae251caf47674a6792e513e0285ccbd771a594dbff17e7cde1b9eeb40f39c637049d4edfab79adbb0e7df4c64ed375c",
+      "ranges": [
+        {
+          "off": 0,
+          "n": 1,
+          "first_chunk": 0,
+          "last_chunk": 0,
+          "cipher_off": 128,
+          "cipher_len": 65552
+        },
+        {
+          "off": 196612,
+          "n": 1,
+          "first_chunk": 3,
+          "last_chunk": 3,
+          "cipher_off": 196784,
+          "cipher_len": 21
+        },
+        {
+          "off": 0,
+          "n": 196613,
+          "first_chunk": 0,
+          "last_chunk": 3,
+          "cipher_off": 128,
+          "cipher_len": 196677
+        },
+        {
+          "off": 65535,
+          "n": 2,
+          "first_chunk": 0,
+          "last_chunk": 1,
+          "cipher_off": 128,
+          "cipher_len": 131104
+        },
+        {
+          "off": 65536,
+          "n": 1,
+          "first_chunk": 1,
+          "last_chunk": 1,
+          "cipher_off": 65680,
+          "cipher_len": 65552
+        }
+      ]
+    },
+    {
+      "name": "1024C",
+      "dek": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "salt": "7e1b16775e285e48403358d8fd3100dda8b4efe79ba4005533525125adb71d57",
+      "blob_id": "11111111-1111-4111-8111-111111111109",
+      "kind": "original",
+      "library_id": "5a0b6f1e2d3c4b8a99a8b7c6d5e4f302",
+      "kek_generation": 1,
+      "wrapped_dek": "c0c1c2c3c4c5c6c7c8c9cacb5f4532cd7e9f3bec7cb02e3da7aeacc28fe44c42ca3b381fe4aa2977346764597eb4d915efcc581f25ce03cab01d0363",
+      "plaintext": {
+        "pattern": "mv1",
+        "length": 67108864
+      },
+      "context": "2431313131313131312d313131312d343131312d383131312d313131313131313131313039086f726967696e616c",
+      "header": "4d564f42010001100a000000000000007e1b16775e285e48403358d8fd3100dda8b4efe79ba4005533525125adb71d57",
+      "window_keys": [
+        {
+          "window": 0,
+          "key": "199104d050d28842002488557715e5d1fd5975af657e13e14be2bd4b98afec86"
+        }
+      ],
+      "ciphertext_size": 67125376,
+      "ciphertext_sha384": "1c0e23d84db215b58d1b9ba4ce8d8ce816df0aa9ae13758971d318cdc7e56dc46a2499bb5360922834ed0c80d3739979",
+      "ranges": [
+        {
+          "off": 0,
+          "n": 1,
+          "first_chunk": 0,
+          "last_chunk": 0,
+          "cipher_off": 128,
+          "cipher_len": 65552
+        },
+        {
+          "off": 67108863,
+          "n": 1,
+          "first_chunk": 1023,
+          "last_chunk": 1023,
+          "cipher_off": 67059824,
+          "cipher_len": 65552
+        },
+        {
+          "off": 0,
+          "n": 67108864,
+          "first_chunk": 0,
+          "last_chunk": 1023,
+          "cipher_off": 128,
+          "cipher_len": 67125248
+        },
+        {
+          "off": 65535,
+          "n": 2,
+          "first_chunk": 0,
+          "last_chunk": 1,
+          "cipher_off": 128,
+          "cipher_len": 131104
+        },
+        {
+          "off": 65536,
+          "n": 1,
+          "first_chunk": 1,
+          "last_chunk": 1,
+          "cipher_off": 65680,
+          "cipher_len": 65552
+        }
+      ]
+    },
+    {
+      "name": "1024C+1",
+      "dek": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "salt": "994e9c939b49b953255e7d0e89087e5205861bb953fe4fc06b6ae26f7eef604f",
+      "blob_id": "11111111-1111-4111-8111-11111111110a",
+      "kind": "original",
+      "library_id": "5a0b6f1e2d3c4b8a99a8b7c6d5e4f302",
+      "kek_generation": 1,
+      "wrapped_dek": "c0c1c2c3c4c5c6c7c8c9cacb5f4532cd7e9f3bec7cb02e3da7aeacc28fe44c42ca3b381fe4aa2977346764592db01a08cf1c4574c060afdb63e455ce",
+      "plaintext": {
+        "pattern": "mv1",
+        "length": 67108865
+      },
+      "context": "2431313131313131312d313131312d343131312d383131312d313131313131313131313061086f726967696e616c",
+      "header": "4d564f42010001100a00000000000000994e9c939b49b953255e7d0e89087e5205861bb953fe4fc06b6ae26f7eef604f",
+      "window_keys": [
+        {
+          "window": 0,
+          "key": "98c7799b5f64608a19b4efd77d62b3eb7679e55cd59e67a09cf57e761c0fc67b"
+        },
+        {
+          "window": 1,
+          "key": "8fab41703d9b40ecf903353a9ecb9fefe98387e3a4a00b96b983127bbbc17d0c"
+        }
+      ],
+      "ciphertext_size": 67125393,
+      "ciphertext_sha384": "8b36ec4aa59729796385fe639e03dcb95f729fe6cdbf52a50f716466243e07cd82e75edc4114002821da2d58d2a364ce",
+      "ranges": [
+        {
+          "off": 0,
+          "n": 1,
+          "first_chunk": 0,
+          "last_chunk": 0,
+          "cipher_off": 128,
+          "cipher_len": 65552
+        },
+        {
+          "off": 67108864,
+          "n": 1,
+          "first_chunk": 1024,
+          "last_chunk": 1024,
+          "cipher_off": 67125376,
+          "cipher_len": 17
+        },
+        {
+          "off": 0,
+          "n": 67108865,
+          "first_chunk": 0,
+          "last_chunk": 1024,
+          "cipher_off": 128,
+          "cipher_len": 67125265
+        },
+        {
+          "off": 65535,
+          "n": 2,
+          "first_chunk": 0,
+          "last_chunk": 1,
+          "cipher_off": 128,
+          "cipher_len": 131104
+        },
+        {
+          "off": 65536,
+          "n": 1,
+          "first_chunk": 1,
+          "last_chunk": 1,
+          "cipher_off": 65680,
+          "cipher_len": 65552
+        },
+        {
+          "off": 67108863,
+          "n": 2,
+          "first_chunk": 1023,
+          "last_chunk": 1024,
+          "cipher_off": 67059824,
+          "cipher_len": 65569
+        }
+      ]
+    }
+  ]
+}
