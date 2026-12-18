@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/scan"
 )
 
 // x6Scans accepts every start (never answers "conflict") so that the
@@ -44,12 +44,12 @@ func newX6Scans(clock Clock) *x6Scans {
 	return &x6Scans{running: map[string]string{}, release: map[string]chan struct{}{}, clock: clock}
 }
 
-func (f *x6Scans) StartWith(_ context.Context, lib string, opts scan.StartOptions) (library.Scan, error) {
+func (f *x6Scans) StartWith(_ context.Context, lib string, opts scan.StartOptions) (scan.Scan, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.failNext > 0 {
 		f.failNext--
-		return library.Scan{}, errors.New("database is locked")
+		return scan.Scan{}, errors.New("database is locked")
 	}
 	if opts.Force {
 		f.forced++
@@ -70,7 +70,7 @@ func (f *x6Scans) StartWith(_ context.Context, lib string, opts scan.StartOption
 			f.end(lib, id)
 		}()
 	}
-	return library.Scan{ID: id, LibraryID: lib, Trigger: opts.Trigger}, nil
+	return scan.Scan{ID: id, LibraryID: lib, Trigger: opts.Trigger}, nil
 }
 
 func (f *x6Scans) end(lib, id string) {
@@ -200,7 +200,7 @@ func TestX6ServiceStormNeverOverlapsAndCatchesUp(t *testing.T) {
 		for _, s := range starts {
 			if s.lib == id {
 				n++
-				if s.trigger != library.TriggerWatch {
+				if s.trigger != scan.TriggerWatch {
 					t.Errorf("trigger %q", s.trigger)
 				}
 				last = s.at
@@ -332,7 +332,7 @@ func TestX6ServiceSlotsStartOneLibraryAtATime(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 		st, _, _ := sc.snapshot()
-		if len(st) != i+1 || st[i].lib != s.id || st[i].trigger != library.TriggerSchedule {
+		if len(st) != i+1 || st[i].lib != s.id || st[i].trigger != scan.TriggerSchedule {
 			t.Fatalf("slot %d: starts %+v, want only %s", i, st, s.id)
 		}
 		sc.mu.Lock()

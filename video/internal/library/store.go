@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarydb"
 )
 
@@ -50,7 +51,7 @@ type Store struct {
 	search atomic.Pointer[SearchIndex]
 
 	hookMu    sync.RWMutex
-	scanHooks []func(Scan)
+	scanHooks []func(scan.Scan)
 	libHooks  []func()
 }
 

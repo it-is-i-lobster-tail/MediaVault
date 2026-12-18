@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 )
 
@@ -22,25 +23,25 @@ func TestX6LastScanTimesByState(t *testing.T) {
 		return l
 	}
 	never, failed, cancelled, done, queued, running, mixed := mk("never"), mk("failed"), mk("cancelled"), mk("done"), mk("queued"), mk("running"), mk("mixed")
-	scan := func(l library.Library, end string) library.Scan {
-		sc, err := s.CreateScanWith(ctx, l.ID, library.TriggerSchedule)
+	startScan := func(l library.Library, end string) scan.Scan {
+		sc, err := s.CreateScanWith(ctx, l.ID, scan.TriggerSchedule)
 		xMust(t, err)
 		switch end {
 		case "":
 		case "running":
 			xMust(t, s.MarkScanRunning(ctx, sc.ID))
 		default:
-			xMust(t, s.MarkScanFinished(ctx, sc.ID, end, library.ScanCounters{}, "boom"))
+			xMust(t, s.MarkScanFinished(ctx, sc.ID, end, scan.Counters{}, "boom"))
 		}
 		return sc
 	}
-	scan(failed, library.ScanFailed)
-	scan(cancelled, library.ScanCancelled)
-	dn := scan(done, library.ScanDone)
-	qd := scan(queued, "")
-	rn := scan(running, "running")
-	d1 := scan(mixed, library.ScanDone)
-	scan(mixed, library.ScanFailed) // newer, but did not run
+	startScan(failed, scan.Failed)
+	startScan(cancelled, scan.Cancelled)
+	dn := startScan(done, scan.Done)
+	qd := startScan(queued, "")
+	rn := startScan(running, "running")
+	d1 := startScan(mixed, scan.Done)
+	startScan(mixed, scan.Failed) // newer, but did not run
 	last, err := s.LastScanTimes(ctx)
 	xMust(t, err)
 	for _, l := range []library.Library{never, failed, cancelled} {
@@ -48,7 +49,7 @@ func TestX6LastScanTimesByState(t *testing.T) {
 			t.Errorf("%s has a last scan time; its scans did not run", l.Name)
 		}
 	}
-	for l, sc := range map[string]library.Scan{done.ID: dn, queued.ID: qd, running.ID: rn, mixed.ID: d1} {
+	for l, sc := range map[string]scan.Scan{done.ID: dn, queued.ID: qd, running.ID: rn, mixed.ID: d1} {
 		if got, ok := last[l]; !ok || got != sc.CreatedAt {
 			t.Errorf("library %s: last %d (%v), want %d", l, got, ok, sc.CreatedAt)
 		}
@@ -77,7 +78,7 @@ func TestX6OneLiveScanPerLibraryUnderRace(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			trig := []string{library.TriggerManual, library.TriggerWatch, library.TriggerSchedule}[i%3]
+			trig := []string{scan.TriggerManual, scan.TriggerWatch, scan.TriggerSchedule}[i%3]
 			_, err := s.CreateScanWith(ctx, l.ID, trig)
 			switch {
 			case err == nil:

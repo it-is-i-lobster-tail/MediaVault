@@ -49,3 +49,6 @@ WHERE scan_id = sqlc.arg(scan_id)
   AND id > sqlc.arg(after_id)
 ORDER BY id
 LIMIT sqlc.arg(lim);
+
+-- name: LibrarySourceMode :one
+SELECT source_mode FROM libraries WHERE id = ?;

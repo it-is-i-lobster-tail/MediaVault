@@ -22,6 +22,7 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
+	scanfw "github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
 )
@@ -133,7 +134,7 @@ type ttEnv struct {
 	data  string
 	d     *sql.DB
 	st    *library.Store
-	svc   *Service
+	svc   *scanfw.Service
 	w     *ttWorker
 	hs    *httptest.Server
 	tr    *http.Transport
@@ -263,7 +264,7 @@ func (e *ttEnv) mkLib(name, kind, path string) library.Library {
 }
 
 // startWait starts a scan and waits for it; the returned scan is as stored.
-func (e *ttEnv) startWait(libID string) library.Scan {
+func (e *ttEnv) startWait(libID string) scanfw.Scan {
 	e.t.Helper()
 	ctx := context.Background()
 	sc, err := e.svc.Start(ctx, libID)
@@ -273,7 +274,7 @@ func (e *ttEnv) startWait(libID string) library.Scan {
 	return e.waitScan(sc.ID)
 }
 
-func (e *ttEnv) waitScan(id string) library.Scan {
+func (e *ttEnv) waitScan(id string) scanfw.Scan {
 	e.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
@@ -288,19 +289,19 @@ func (e *ttEnv) waitScan(id string) library.Scan {
 }
 
 // scan runs a scan that must end done.
-func (e *ttEnv) scan(libID string) library.Scan {
+func (e *ttEnv) scan(libID string) scanfw.Scan {
 	e.t.Helper()
 	sc := e.startWait(libID)
-	if sc.State != library.ScanDone {
+	if sc.State != scanfw.Done {
 		e.t.Fatalf("scan state %s: %s", sc.State, sc.Error)
 	}
 	return sc
 }
 
 // entries returns a scan's whole report as "code rel" strings.
-func (e *ttEnv) entries(scanID string) []library.ScanEntry {
+func (e *ttEnv) entries(scanID string) []scanfw.Entry {
 	e.t.Helper()
-	var out []library.ScanEntry
+	var out []scanfw.Entry
 	cur := ""
 	for {
 		p, err := e.st.ListScanEntries(context.Background(), scanID, "", library.Page{Cursor: cur, Limit: 200})
@@ -317,7 +318,7 @@ func (e *ttEnv) entries(scanID string) []library.ScanEntry {
 
 // ttReportHas looks for an entry. Report paths are "root:path"; a rel
 // without a root is taken to be in the harness's media root "m".
-func ttReportHas(entries []library.ScanEntry, code, rel string) bool {
+func ttReportHas(entries []scanfw.Entry, code, rel string) bool {
 	if rel != "" && !strings.Contains(rel, ":") {
 		rel = "m:" + rel
 	}
@@ -329,7 +330,7 @@ func ttReportHas(entries []library.ScanEntry, code, rel string) bool {
 	return false
 }
 
-func ttCodes(entries []library.ScanEntry) string {
+func ttCodes(entries []scanfw.Entry) string {
 	var b strings.Builder
 	for _, x := range entries {
 		fmt.Fprintf(&b, "%s %q\n", x.Code, x.RelPath)

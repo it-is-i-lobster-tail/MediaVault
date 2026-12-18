@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"slices"
 	"strings"
 
@@ -50,40 +51,24 @@ func (w *Writer) Changes() int64 { return w.changes }
 
 func (w *Writer) changed(n int64) { w.changes += n }
 
-// KnownFile is a media_files row as the scanner needs it for diffing.
-type KnownFile struct {
-	ID           string
-	RelPath      string
-	FileKey      string
-	Size         int64
-	Mtime        int64
-	ItemID       string
-	ProbedAt     *int64
-	MissingSince *int64
-	ProbeError   string // the last probe's error, "" when it succeeded or never ran
-	// ProbeErrorCode is the machine code of ProbeError (a worker error
-	// code), "" when unknown.
-	ProbeErrorCode string
-}
-
 // KnownFiles lists the media files recorded for a library folder.
-func (s *Store) KnownFiles(ctx context.Context, folderID string) ([]KnownFile, error) {
+func (s *Store) KnownFiles(ctx context.Context, folderID string) ([]scan.Known, error) {
 	return knownFiles(ctx, s.q, folderID)
 }
 
 // KnownFiles is Store.KnownFiles inside the transaction.
-func (w *Writer) KnownFiles(ctx context.Context, folderID string) ([]KnownFile, error) {
+func (w *Writer) KnownFiles(ctx context.Context, folderID string) ([]scan.Known, error) {
 	return knownFiles(ctx, w.q, folderID)
 }
 
-func knownFiles(ctx context.Context, q *librarydb.Queries, folderID string) ([]KnownFile, error) {
+func knownFiles(ctx context.Context, q *librarydb.Queries, folderID string) ([]scan.Known, error) {
 	rows, err := q.ListKnownFiles(ctx, folderID)
 	if err != nil {
 		return nil, fmt.Errorf("library: list known files: %w", err)
 	}
-	out := make([]KnownFile, len(rows))
+	out := make([]scan.Known, len(rows))
 	for i, r := range rows {
-		out[i] = KnownFile{
+		out[i] = scan.Known{
 			ID: r.ID, RelPath: r.RelPath, FileKey: r.FileKey, Size: r.Size, Mtime: r.Mtime,
 			ItemID: r.ItemID.String, ProbedAt: int64Ptr(r.ProbedAt), MissingSince: int64Ptr(r.MissingSince),
 			ProbeError: r.ProbeError.String, ProbeErrorCode: r.ProbeErrorCode.String,

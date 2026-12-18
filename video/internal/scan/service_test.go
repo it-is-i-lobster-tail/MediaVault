@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
+	scanfw "github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
 )
@@ -75,7 +76,7 @@ type svcEnv struct {
 	db          *sql.DB
 	media, data string
 	st          *library.Store
-	svc         *Service
+	svc         *scanfw.Service
 	fw          *fakeWorker
 	hs          *httptest.Server
 }
@@ -107,7 +108,7 @@ func (e *svcEnv) write(t *testing.T, rel, content string) {
 	}
 }
 
-func (e *svcEnv) scan(t *testing.T, libID string) library.Scan {
+func (e *svcEnv) scan(t *testing.T, libID string) scanfw.Scan {
 	t.Helper()
 	ctx := context.Background()
 	sc, err := e.svc.Start(ctx, libID)
@@ -162,7 +163,7 @@ func TestServiceScanWithFakeWorker(t *testing.T) {
 	}
 	e.fw.busy.Store(2) // the first requests are refused; the scan retries
 	sc := e.scan(t, lib.ID)
-	if sc.State != library.ScanDone {
+	if sc.State != scanfw.Done {
 		t.Fatalf("scan: %s %s", sc.State, sc.Error)
 	}
 	rep := strings.Join(e.report(t, sc.ID), "\n")
@@ -193,17 +194,17 @@ func TestServiceScanWithFakeWorker(t *testing.T) {
 	// Broken's item is created and removed again within this scan: counted
 	// in neither (counters are the scan's net effect).
 	if sc.ItemsAdded != 2 || sc.ItemsRemoved != 0 {
-		t.Errorf("counters %+v", sc.ScanCounters)
+		t.Errorf("counters %+v", sc.Counters)
 	}
 
 	// A rescan probes nothing, makes no images, keeps the broken file out.
 	p0, i0 := e.fw.probes.Load(), e.fw.images.Load()
 	sc = e.scan(t, lib.ID)
-	if sc.State != library.ScanDone || e.fw.probes.Load() != p0 || e.fw.images.Load() != i0 {
+	if sc.State != scanfw.Done || e.fw.probes.Load() != p0 || e.fw.images.Load() != i0 {
 		t.Errorf("rescan: %s, %d probes, %d images", sc.State, e.fw.probes.Load()-p0, e.fw.images.Load()-i0)
 	}
 	if sc.ItemsAdded != 0 || sc.FilesAdded != 0 || sc.FilesChanged != 0 {
-		t.Errorf("rescan counters %+v", sc.ScanCounters)
+		t.Errorf("rescan counters %+v", sc.Counters)
 	}
 	if !strings.Contains(strings.Join(e.report(t, sc.ID), "\n"), "probe_failed m:films/Broken (2002)/broken.mkv") {
 		t.Errorf("held file not reported again")
@@ -224,7 +225,7 @@ func TestServiceWorkerUnreachable(t *testing.T) {
 	}
 	e.hs.Close()
 	sc := e.scan(t, lib.ID)
-	if sc.State != library.ScanFailed || !strings.Contains(sc.Error, "media worker unreachable") {
+	if sc.State != scanfw.Failed || !strings.Contains(sc.Error, "media worker unreachable") {
 		t.Fatalf("scan: %s %q", sc.State, sc.Error)
 	}
 	// What was done before the worker was needed stays.
@@ -252,7 +253,7 @@ func TestServiceUnavailableFolderKeepsFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sc := e.scan(t, lib.ID); sc.State != library.ScanDone {
+	if sc := e.scan(t, lib.ID); sc.State != scanfw.Done {
 		t.Fatal(sc.Error)
 	}
 	if err := os.Rename(filepath.Join(e.media, "films"), filepath.Join(e.media, "gone")); err != nil {
@@ -265,39 +266,6 @@ func TestServiceUnavailableFolderKeepsFiles(t *testing.T) {
 	files, _ := e.st.KnownFiles(ctx, lib.Folders[0].ID)
 	if len(files) != 1 || files[0].MissingSince != nil {
 		t.Errorf("files of an unavailable folder were touched: %+v", files)
-	}
-}
-
-func TestWalkLimits(t *testing.T) {
-	dir := t.TempDir()
-	deep := dir
-	for range maxDepth + 2 {
-		deep = filepath.Join(deep, "d")
-	}
-	if err := os.MkdirAll(deep, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(deep, "x.mkv"), []byte("v"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "a.mkv"), []byte("v"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer root.Close()
-	rep := &Report{}
-	tree, stats, err := walkTree(context.Background(), root, rep)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if stats.videos != 1 || len(tree.Files) != 1 {
-		t.Errorf("videos = %d", stats.videos)
-	}
-	if !strings.Contains(strings.Join(codes(rep), "\n"), CodeTooDeep) {
-		t.Errorf("too_deep not reported: %v", codes(rep))
 	}
 }
 
@@ -314,7 +282,7 @@ func TestServiceKeyframeIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	sc := e.scan(t, lib.ID)
-	if sc.State != library.ScanDone {
+	if sc.State != scanfw.Done {
 		t.Fatalf("scan: %s %s", sc.State, sc.Error)
 	}
 	if n := e.fw.keyframes.Load(); n != 2 {

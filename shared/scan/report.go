@@ -5,11 +5,10 @@ import (
 	"fmt"
 	"strings"
 	"sync"
-
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 )
 
-// Scan report codes. They are stable: clients and tests match on them.
+// Scan report codes of the framework; each kind adds its own. They are
+// stable: clients and tests match on them.
 //
 // Report paths have one form everywhere: "<media root>:<path>", where path
 // is relative to the media root, slash-separated, exactly as the library
@@ -17,60 +16,12 @@ import (
 // (1995)/Heat (1995).mkv"; "films:." for the media root itself). An entry
 // about the library as a whole (report_truncated) has an empty path.
 const (
-	// CodeUnparsedEpisode: a video in a shows library has no episode
-	// number the scanner could read; it was not added.
-	CodeUnparsedEpisode = "unparsed_episode"
-	// CodeAmbiguousEpisode: an episode number was read with low
-	// confidence (a bare number, "Episode 5" without a season).
-	CodeAmbiguousEpisode = "ambiguous_episode"
-	// CodeSpecialEpisode: an OVA, OAD, SP, NCOP, ... was filed under
-	// season 0 (Specials). Info.
-	CodeSpecialEpisode = "special_episode"
-	// CodeDuplicateEpisode: two files claim the same episode of one series;
-	// they were kept as two versions of it. Info; the message names the
-	// other file.
-	CodeDuplicateEpisode = "duplicate_episode"
-	// CodeDateEpisodes: date-based episodes were put in a season per year,
-	// numbered by air date.
-	CodeDateEpisodes = "date_based_episodes"
-	// CodeAbsoluteEpisodes: absolute-numbered episodes were put in season 1
-	// (or their season folder) with the absolute number as index.
-	CodeAbsoluteEpisodes = "absolute_episodes"
-	// CodeDuplicateSeries: two series folders resolve to the same title and
-	// year; both were kept as separate series.
-	CodeDuplicateSeries = "duplicate_series"
-	// CodeNestedSeries: a folder inside a series looks like a series of its
-	// own (tvshow.nfo, or season folders and episodes of another name); it
-	// was classified as its own series, keyed by its path. Warning.
-	CodeNestedSeries = "nested_series"
-	// CodeLooseSeasonFolder: a season folder sits directly in the root of a
-	// shows library, with no series folder around it; nothing was added.
-	CodeLooseSeasonFolder = "loose_season_folder"
-	// CodeOrphanExtra: an extra (by suffix, "X-trailer.mkv", or in an
-	// extras folder) has no movie to belong to; it was not added.
-	CodeOrphanExtra = "orphan_extra"
-	// CodeUnexpectedVideo: a video inside a Subs/Sub/Subtitles folder; it
-	// was not added.
-	CodeUnexpectedVideo = "unexpected_video"
 	// CodeProbeFailed: the media worker could not read the file. A file of
 	// an item that existed before the scan stays attached (the version is
 	// unplayable); a new item none of whose files can be read is not added.
 	// The file is probed again when it changes, or on every scan when the
 	// error was a timeout.
 	CodeProbeFailed = "probe_failed"
-	// CodeProbeTooLarge: the worker's probe answer was over the library's
-	// size cap; only its format-level fields were stored.
-	CodeProbeTooLarge = "probe_too_large"
-	// CodeKeyframesFailed: the keyframe index of the file's video could not
-	// be built or stored. The file is playable; its first HLS play session
-	// builds the index (and may wait for it).
-	CodeKeyframesFailed = "keyframes_failed"
-	// CodeNFOInvalid: an NFO file could not be used.
-	CodeNFOInvalid = "nfo_invalid"
-	// CodeNFOWarning: an NFO file was used but had problems.
-	CodeNFOWarning = "nfo_warning"
-	// CodeInfoJSONInvalid: a yt-dlp .info.json file could not be used.
-	CodeInfoJSONInvalid = "infojson_invalid"
 	// CodeSkippedIgnoredDir: a folder holding a .ignore or .nomedia marker,
 	// or a NAS/OS junk folder (@eaDir, #recycle, ...), was skipped with
 	// everything below it.
@@ -79,9 +30,6 @@ const (
 	CodeSampleSkipped = "sample_skipped"
 	// CodeEmptyOrCorruptFile: a media file is empty (0 bytes) and was skipped.
 	CodeEmptyOrCorruptFile = "empty_or_corrupt_file"
-	// CodeLooseFile: a video sits where the library kind expects folders
-	// (the root of a shows or YouTube library); it was not added.
-	CodeLooseFile = "loose_file"
 	// CodeInvalidName: a file or folder name is not valid UTF-8, so it
 	// cannot be named to the media worker; it was skipped. Warning.
 	CodeInvalidName = "invalid_name"
@@ -114,9 +62,6 @@ const (
 	// been missing for MEDIAVAULT_VIDEO_SCAN_MISSING_GRACE yet. Info; a manual scan
 	// deletes it.
 	CodeMissingGrace = "missing_grace"
-	// CodeArtworkFailed: the worker could not make an image from a source,
-	// or what it returned was not acceptable; nothing was written.
-	CodeArtworkFailed = "artwork_failed"
 	// CodeTruncated: the report hit its cap for one severity; later entries
 	// of that severity were dropped (one marker per severity).
 	CodeTruncated = "report_truncated"
@@ -156,7 +101,7 @@ func reportCap(sev string, late bool) int {
 // Report collects scan report entries. Safe for concurrent use.
 type Report struct {
 	mu      sync.Mutex
-	entries []library.ScanEntry
+	entries []Entry
 	count   map[string]int
 	cut     map[string]bool
 	late    bool
@@ -171,7 +116,7 @@ func (r *Report) add(sev, code, rel, format string, args ...any) {
 	if limit := reportCap(sev, r.late); r.count[sev] >= limit {
 		if !r.cut[sev] {
 			r.cut[sev] = true
-			r.entries = append(r.entries, library.ScanEntry{Severity: sev, Code: CodeTruncated,
+			r.entries = append(r.entries, Entry{Severity: sev, Code: CodeTruncated,
 				Message: fmt.Sprintf("more than %d %s entries; the rest were dropped", limit, sev)})
 		}
 		return
@@ -181,7 +126,7 @@ func (r *Report) add(sev, code, rel, format string, args ...any) {
 	if len(msg) > 2000 {
 		msg = strings.ToValidUTF8(msg[:2000], "")
 	}
-	r.entries = append(r.entries, library.ScanEntry{Severity: sev, Code: code, RelPath: strings.ToValidUTF8(rel, "\uFFFD"), Message: msg})
+	r.entries = append(r.entries, Entry{Severity: sev, Code: code, RelPath: strings.ToValidUTF8(rel, "\uFFFD"), Message: msg})
 }
 
 // lateEntries opens the reserve of the probe and artwork phases.
@@ -207,7 +152,7 @@ func (r *Report) Error(code, rel, format string, args ...any) {
 }
 
 // take returns and clears the buffered entries.
-func (r *Report) take() []library.ScanEntry {
+func (r *Report) take() []Entry {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	out := r.entries
@@ -216,10 +161,17 @@ func (r *Report) take() []library.ScanEntry {
 }
 
 // Entries returns the buffered entries without clearing them (for tests).
-func (r *Report) Entries() []library.ScanEntry {
+func (r *Report) Entries() []Entry {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return append([]library.ScanEntry(nil), r.entries...)
+	return append([]Entry(nil), r.entries...)
+}
+
+// Reporter receives scan report entries.
+type Reporter interface {
+	Info(code, rel, format string, args ...any)
+	Warn(code, rel, format string, args ...any)
+	Error(code, rel, format string, args ...any)
 }
 
 // prefixed returns a view of r for one library folder that turns
@@ -268,7 +220,7 @@ func (f *folderReport) Error(code, rel, format string, args ...any) {
 }
 
 // flush writes buffered entries to the store.
-func (r *Report) flush(ctx context.Context, st *library.Store, scanID string) error {
+func (r *Report) flush(ctx context.Context, st Store, scanID string) error {
 	e := r.take()
 	if len(e) == 0 {
 		return nil

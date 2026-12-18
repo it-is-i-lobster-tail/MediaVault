@@ -16,6 +16,7 @@ import (
 	"sync"
 
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
+	scanfw "github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 )
 
@@ -64,21 +65,21 @@ type artJob struct {
 	item     *Item
 	kind     string
 	source   string // worker source
-	folder   *folderState
+	folder   *scanfw.Listing
 	rel      string
 	sig      string // stored in artwork.source
 	existing *library.Artwork
 }
 
 // fileSig is the cheap source signature: path, size and mtime.
-func fileSig(f *File) string {
+func fileSig(f *scanfw.File) string {
 	return f.Rel + "#" + strconv.FormatInt(f.Size, 10) + ":" + strconv.FormatInt(f.Mtime, 10)
 }
 
 // artwork makes the images of every planned item whose best source changed.
 func (j *job) artwork(ctx context.Context) error {
 	st := j.store()
-	keys, err := st.ItemKeys(ctx, j.libraryID)
+	keys, err := st.ItemKeys(ctx, j.Library.ID)
 	if err != nil {
 		return err
 	}
@@ -86,7 +87,7 @@ func (j *job) artwork(ctx context.Context) error {
 	for _, k := range keys {
 		live[k.ID] = true
 	}
-	rows, err := st.LibraryArtwork(ctx, j.libraryID)
+	rows, err := st.LibraryArtwork(ctx, j.Library.ID)
 	if err != nil {
 		return err
 	}
@@ -111,20 +112,20 @@ func (j *job) artwork(ctx context.Context) error {
 			ex := have[it.id+"\x00"+kind]
 			var aj *artJob
 			for _, c := range it.Art {
-				if c.Kind == kind && j.byFolder[c.FolderID] != nil {
-					aj = &artJob{item: it, kind: kind, source: worker.SourceFile, folder: j.byFolder[c.FolderID], rel: c.File.Rel, sig: srcLocal + ":" + fileSig(c.File)}
+				if c.Kind == kind && j.Folder(c.FolderID) != nil {
+					aj = &artJob{item: it, kind: kind, source: worker.SourceFile, folder: j.Folder(c.FolderID), rel: c.File.Rel, sig: srcLocal + ":" + fileSig(c.File)}
 					break
 				}
 			}
 			if aj == nil && len(fallbacks) > 0 {
 				pf := primaryFile(it)
-				if pf != nil && pf.mediaID != "" && j.byFolder[pf.FolderID] != nil {
+				if pf != nil && pf.mediaID != "" && j.Folder(pf.FolderID) != nil {
 					sig := fileSig(pf.File)
 					if ex != nil && slices.ContainsFunc(fallbacks, func(fb string) bool { return ex.Source == fb+":"+sig }) {
 						continue // already made from this very file version
 					}
 					// Embedded cover or frame: the probe decides, below.
-					needProbe = append(needProbe, &artJob{item: it, kind: kind, folder: j.byFolder[pf.FolderID],
+					needProbe = append(needProbe, &artJob{item: it, kind: kind, folder: j.Folder(pf.FolderID),
 						rel: pf.File.Rel, sig: sig, source: strings.Join(fallbacks, ","), existing: ex})
 					continue
 				}
@@ -211,7 +212,7 @@ func (j *job) artwork(ctx context.Context) error {
 		return nil
 	}
 
-	data, err := os.OpenRoot(j.s.deps.DataDir)
+	data, err := os.OpenRoot(j.deps.DataDir)
 	if err != nil {
 		return fmt.Errorf("open data dir: %w", err)
 	}
@@ -223,10 +224,10 @@ func (j *job) artwork(ctx context.Context) error {
 	var fatal error
 	var once sync.Once
 	var wg sync.WaitGroup
-	for range min(j.s.deps.Concurrency, len(jobs)) {
-		j.goSafe(&wg, func() {
+	for range min(j.deps.Concurrency, len(jobs)) {
+		j.Go(&wg, func() {
 			for aj := range ch {
-				hook("image", aj.folder.reportPath(aj.rel))
+				hook("image", aj.folder.ReportPath(aj.rel))
 				if err := j.makeArt(actx, data, aj); err != nil {
 					once.Do(func() { fatal = err; cancel() })
 					return
@@ -254,23 +255,24 @@ feed:
 // go into the report; only a fatal error is returned.
 func (j *job) makeArt(ctx context.Context, data *os.Root, aj *artJob) error {
 	w := artWidths[aj.kind]
-	req := worker.ImageRequest{Root: aj.folder.Root, Path: aj.folder.workerPath(aj.rel), Source: aj.source, Widths: w[:]}
+	root, p := aj.folder.Source.WorkerInput(aj.rel)
+	req := worker.ImageRequest{Root: root, Path: p, Source: aj.source, Widths: w[:]}
 	var res *worker.ImageResult
 	err := j.callWorker(ctx, func(ctx context.Context) error {
-		j.images.Add(1)
+		j.Images.Add(1)
 		var err error
-		res, err = j.s.deps.Worker.Image(ctx, req)
+		res, err = j.deps.Worker.Image(ctx, req)
 		return err
 	})
 	if err != nil {
 		if worker.IsFileError(err) {
-			j.rep.Warn(CodeArtworkFailed, j.rootRel(aj.folder.ID, aj.rel), "no %s image from this %s: %s", aj.kind, aj.source, workerMessage(err))
+			j.Report.Warn(CodeArtworkFailed, j.RootRel(aj.folder.ID, aj.rel), "no %s image from this %s: %s", aj.kind, aj.source, workerMessage(err))
 			return nil
 		}
 		return err
 	}
 	if msg := validateImages(res.Images, len(w)); msg != "" {
-		j.rep.Warn(CodeArtworkFailed, j.rootRel(aj.folder.ID, aj.rel), "no %s image from this %s: the media worker's answer is unusable: %s", aj.kind, aj.source, msg)
+		j.Report.Warn(CodeArtworkFailed, j.RootRel(aj.folder.ID, aj.rel), "no %s image from this %s: the media worker's answer is unusable: %s", aj.kind, aj.source, msg)
 		return nil
 	}
 	large := res.Images[len(res.Images)-1]
@@ -304,7 +306,7 @@ func (j *job) makeArt(ctx context.Context, data *os.Root, aj *artJob) error {
 			return ctx.Err()
 		}
 		// The item may have been pruned meanwhile; not worth failing a scan.
-		j.log.Warn("scan: record artwork", "err", err)
+		j.Log.Warn("scan: record artwork", "err", err)
 		return nil
 	}
 	for i, size := range artSizes {
@@ -446,12 +448,12 @@ func randomName() string {
 
 // removeArtworkFiles deletes the image files of removed artwork rows.
 func (j *job) removeArtworkFiles(ids []string) {
-	if len(ids) == 0 || j.s.deps.DataDir == "" {
+	if len(ids) == 0 || j.deps.DataDir == "" {
 		return
 	}
-	data, err := os.OpenRoot(j.s.deps.DataDir)
+	data, err := os.OpenRoot(j.deps.DataDir)
 	if err != nil {
-		j.log.Warn("scan: open data dir to remove artwork", "err", err)
+		j.Log.Warn("scan: open data dir to remove artwork", "err", err)
 		return
 	}
 	defer data.Close()
@@ -459,7 +461,7 @@ func (j *job) removeArtworkFiles(ids []string) {
 		for _, size := range artSizes {
 			if rel, ok := ArtworkRelPath(id, size); ok {
 				if err := data.Remove(rel); err != nil && !errors.Is(err, os.ErrNotExist) {
-					j.log.Warn("scan: remove artwork file", "err", err)
+					j.Log.Warn("scan: remove artwork file", "err", err)
 				}
 			}
 		}

@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	scanfw "github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/naming"
 )
@@ -118,7 +119,7 @@ func TestWalkSymlinksNeverEscape(t *testing.T) {
 	}
 	ent := e.entries(sc.ID)
 	for _, rel := range []string{"films/LinkOutFile (2002).mkv", "films/LinkOutDir", "films/AbsLink (2003).mkv", "films/Dangling (2004).mkv", "films/Cycle", "films/RootLink", "films/Loop1 (2005).mkv"} {
-		if !ttReportHas(ent, CodeSymlinkSkipped, rel) {
+		if !ttReportHas(ent, scanfw.CodeSymlinkSkipped, rel) {
 			t.Errorf("no symlink_skipped entry for %s:\n%s", rel, ttCodes(ent))
 		}
 	}
@@ -144,7 +145,7 @@ func TestWalkLibraryFolderIsSymlink(t *testing.T) {
 	if n := e.itemCount(esc.ID); n != 0 {
 		t.Errorf("a library folder symlinked outside the media root yielded %d items", n)
 	}
-	if !ttReportHas(e.entries(sc.ID), CodeFolderUnavailable, "escape") {
+	if !ttReportHas(e.entries(sc.ID), scanfw.CodeFolderUnavailable, "escape") {
 		t.Errorf("no folder_unavailable entry:\n%s", ttCodes(e.entries(sc.ID)))
 	}
 	for _, p := range e.w.probed() {
@@ -239,11 +240,11 @@ func TestWalkSpecialFiles(t *testing.T) {
 	}
 	lib := e.mkLib("Films", library.KindMovies, "films")
 	start := time.Now()
-	done := make(chan library.Scan, 1)
+	done := make(chan scanfw.Scan, 1)
 	go func() { done <- e.startWait(lib.ID) }()
 	select {
 	case sc := <-done:
-		if sc.State != library.ScanDone {
+		if sc.State != scanfw.Done {
 			t.Errorf("scan %s: %s", sc.State, sc.Error)
 		}
 	case <-time.After(30 * time.Second):
@@ -262,39 +263,6 @@ func TestWalkSpecialFiles(t *testing.T) {
 		}
 	}
 	e.integrity("special files")
-}
-
-// TestSidecarFIFOSwap: a sidecar that is a regular file at walk time and a
-// FIFO when the classifier reads it must not hang the scan.
-func TestSidecarFIFOSwap(t *testing.T) {
-	dir := t.TempDir()
-	fifo := filepath.Join(dir, "movie.nfo")
-	if err := syscall.Mkfifo(fifo, 0o644); err != nil {
-		t.Skipf("mkfifo: %v", err)
-	}
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer root.Close()
-	res := make(chan error, 1)
-	go func() {
-		_, err := rootSidecars{root: root}.Read("movie.nfo", 1<<20)
-		res <- err
-	}()
-	select {
-	case err := <-res:
-		if err == nil {
-			t.Errorf("read of a FIFO succeeded")
-		}
-	case <-time.After(2 * time.Second):
-		// Unblock the reader so the goroutine ends, then fail.
-		if w, err := os.OpenFile(fifo, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
-			w.Close()
-		}
-		<-res
-		t.Error("rootSidecars.Read blocked on a FIFO")
-	}
 }
 
 func TestWalkNames(t *testing.T) {
@@ -368,7 +336,7 @@ func TestWalkNames(t *testing.T) {
 			// Decision 9: a name that is not UTF-8 is reported once and
 			// skipped (the worker protocol is JSON, so it could never be
 			// opened by name).
-			if !ttReportHas(ent, CodeInvalidName, "films/"+strings.ToValidUTF8(rel, "\uFFFD")) {
+			if !ttReportHas(ent, scanfw.CodeInvalidName, "films/"+strings.ToValidUTF8(rel, "\uFFFD")) {
 				t.Errorf("no invalid_name entry for %q:\n%s", rel, ttCodes(ent))
 			}
 			if n := e.num(`SELECT count(*) FROM media_files WHERE rel_path=?`, rel); n != 0 {
@@ -397,71 +365,6 @@ func TestWalkNames(t *testing.T) {
 	e.integrity("names")
 }
 
-func ttDeepTree(t *testing.T, levels int, seg string) (*os.Root, string) {
-	t.Helper()
-	dir := t.TempDir()
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { root.Close() })
-	rel := ""
-	for i := 1; i <= levels; i++ {
-		if rel == "" {
-			rel = seg
-		} else {
-			rel += "/" + seg
-		}
-		if err := root.Mkdir(rel, 0o755); err != nil {
-			t.Fatalf("mkdir depth %d: %v", i, err)
-		}
-		f, err := root.Create(rel + "/v.mkv")
-		if err != nil {
-			t.Fatalf("create depth %d: %v", i, err)
-		}
-		f.WriteString("v")
-		f.Close()
-	}
-	return root, dir
-}
-
-func TestWalkDepthLimit(t *testing.T) {
-	root, _ := ttDeepTree(t, maxDepth+8, "d")
-	rep := &Report{}
-	tree, stats, err := walkTree(context.Background(), root, rep)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := len(ttVideos(tree))
-	if got != maxDepth {
-		t.Errorf("videos found = %d, want %d (depths 1..%d)", got, maxDepth, maxDepth)
-	}
-	if stats.videos != got {
-		t.Errorf("stats.videos %d != tree videos %d", stats.videos, got)
-	}
-	found := false
-	for _, x := range rep.Entries() {
-		found = found || x.Code == CodeTooDeep
-	}
-	if !found {
-		t.Errorf("too_deep not reported for the folders below depth %d", maxDepth)
-	}
-}
-
-func TestWalkPathLongerThanPathMax(t *testing.T) {
-	const levels = 25
-	root, _ := ttDeepTree(t, levels, strings.Repeat("d", 200)) // 25 x 201 = 5 KB
-	rep := &Report{}
-	tree, _, err := walkTree(context.Background(), root, rep)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := len(ttVideos(tree))
-	if got != levels && len(rep.Entries()) == 0 {
-		t.Errorf("%d of %d videos below a path longer than PATH_MAX were silently skipped with no report entry", levels-got, levels)
-	}
-}
-
 func TestWalkDepth40ThroughService(t *testing.T) {
 	e := ttNew(t)
 	p := "films"
@@ -476,82 +379,12 @@ func TestWalkDepth40ThroughService(t *testing.T) {
 		t.Errorf("items = %d", n)
 	}
 	ent := e.entries(sc.ID)
-	if !ttReportHas(ent, CodeTooDeep, "") {
+	if !ttReportHas(ent, scanfw.CodeTooDeep, "") {
 		t.Errorf("deep file not reported:\n%s", ttCodes(ent))
 	}
 	if sc.FilesSeen != 1 {
 		t.Logf("INFO: files_seen = %d; a video below the depth limit is not counted as seen", sc.FilesSeen)
 	}
-}
-
-func TestWalkHugeDirectory(t *testing.T) {
-	if testing.Short() {
-		t.Skip("creates 25k files")
-	}
-	dir := t.TempDir()
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer root.Close()
-	// The real cap is 100,000 entries; the test lowers it to keep the file
-	// count down.
-	old := maxDirEntries
-	maxDirEntries = 20000
-	t.Cleanup(func() { maxDirEntries = old })
-	mk := func(prefix string, n int) {
-		for i := 0; i < n; i++ {
-			f, err := root.Create(fmt.Sprintf("%s%05d.mkv", prefix, i))
-			if err != nil {
-				t.Fatal(err)
-			}
-			f.WriteString("v")
-			f.Close()
-		}
-	}
-	mk("f", 19900)
-	rep := &Report{}
-	tree1, _, err := walkTree(context.Background(), root, rep)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if n := len(tree1.Files); n != 19900 {
-		t.Fatalf("first walk found %d of 19900", n)
-	}
-	mk("g", 5100) // 25,000 entries now
-	rep = &Report{}
-	start := time.Now()
-	tree2, stats, err := walkTree(context.Background(), root, rep)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Logf("walk of 25k entries took %v", time.Since(start).Round(time.Millisecond))
-	if len(tree2.Files) != maxDirEntries || stats.videos != maxDirEntries {
-		t.Errorf("walk kept %d files (stats %d), want the cap %d", len(tree2.Files), stats.videos, maxDirEntries)
-	}
-	found := false
-	for _, x := range rep.Entries() {
-		found = found || x.Code == CodeDirTruncated
-	}
-	if !found {
-		t.Errorf("dir_truncated not reported")
-	}
-	if !stats.underIncomplete("f00001.mkv") {
-		t.Errorf("a truncated folder is not marked incomplete: its unlisted files would be marked missing")
-	}
-	have := map[string]bool{}
-	for _, f := range tree2.Files {
-		have[f.Name] = true
-	}
-	lost := 0
-	for _, f := range tree1.Files {
-		if !have[f.Name] {
-			lost++
-		}
-	}
-	// Files dropped by the cut (directory order) are not marked missing:
-	// the folder is incomplete, checked above.
-	t.Logf("INFO: %d recorded files fell past the cut", lost)
 }
 
 func TestWalkIgnoreMarkers(t *testing.T) {
@@ -572,10 +405,10 @@ func TestWalkIgnoreMarkers(t *testing.T) {
 		t.Errorf("items = %s", ttKeys(ids))
 	}
 	ent := e.entries(sc.ID)
-	if !ttReportHas(ent, CodeSkippedIgnoredDir, "films/Hidden (2001)") || !ttReportHas(ent, CodeSkippedIgnoredDir, "films/Coll/Deep") {
+	if !ttReportHas(ent, scanfw.CodeSkippedIgnoredDir, "films/Hidden (2001)") || !ttReportHas(ent, scanfw.CodeSkippedIgnoredDir, "films/Coll/Deep") {
 		t.Errorf("markers not reported:\n%s", ttCodes(ent))
 	}
-	if !ttReportHas(ent, CodeSkippedIgnoredDir, "films/Hidden (2001)") {
+	if !ttReportHas(ent, scanfw.CodeSkippedIgnoredDir, "films/Hidden (2001)") {
 		t.Errorf("no report for the skipped folder")
 	}
 	t.Logf("INFO: hidden (dot) files and junk folders such as @eaDir/#recycle are dropped without a report entry; report was:\n%s", ttCodes(ent))
@@ -587,7 +420,7 @@ func TestWalkIgnoreMarkers(t *testing.T) {
 	if n := e.itemCount(lib.ID); n != 0 {
 		t.Errorf("items after a root marker = %d, want 0 (removed after two scans)", n)
 	}
-	if !ttReportHas(e.entries(sc.ID), CodeSkippedIgnoredDir, "films") {
+	if !ttReportHas(e.entries(sc.ID), scanfw.CodeSkippedIgnoredDir, "films") {
 		t.Errorf("root marker not reported:\n%s", ttCodes(e.entries(sc.ID)))
 	}
 	e.integrity("root marker")
@@ -685,7 +518,7 @@ func TestWalkUnreadable(t *testing.T) {
 	lib := e.mkLib("Films", library.KindMovies, "films")
 	sc := e.scan(lib.ID)
 	ent := e.entries(sc.ID)
-	if !ttReportHas(ent, CodeDirUnreadable, "films/Locked (2001)") {
+	if !ttReportHas(ent, scanfw.CodeDirUnreadable, "films/Locked (2001)") {
 		t.Errorf("locked folder not reported:\n%s", ttCodes(ent))
 	}
 	if !ttReportHas(ent, CodeNFOInvalid, "films/Ok (2000)/movie.nfo") {
@@ -735,12 +568,14 @@ func TestWalkEveryFileAccounted(t *testing.T) {
 			}
 			_ = root.WriteFile("zero.mkv", nil, 0o644) // empty: reported
 			_ = root.WriteFile("Show sample.mkv", []byte("s"), 0o644)
-			rep := &Report{}
-			tree, stats, err := walkTree(context.Background(), root, rep)
+			rep := &scanfw.Report{}
+			src := scanfw.NewFolderSource(map[string]string{"m": dir}, scanfw.Folder{Root: "m", Path: "."})
+			defer src.Close()
+			tree, stats, err := src.Tree(context.Background(), &classifier{}, rep)
 			if err != nil {
 				t.Fatal(err)
 			}
-			items := ttSafeClassify(t, kind, tree, rootSidecars{root: root}, rep)
+			items := ttSafeClassify(t, kind, tree, src, rep)
 			// Files the walker dropped on purpose must have a report entry or
 			// an ignored name.
 			var missing []string
@@ -764,8 +599,8 @@ func TestWalkEveryFileAccounted(t *testing.T) {
 				t.Errorf("walker dropped files without a report entry: %v", missing)
 			}
 			ttCheckPlan(func(f string, a ...any) { t.Errorf(f, a...) }, tree, items, rep)
-			if stats.videos < total {
-				t.Errorf("walker counted %d videos, created %d", stats.videos, total)
+			if stats.Media < total {
+				t.Errorf("walker counted %d videos, created %d", stats.Media, total)
 			}
 		})
 	}

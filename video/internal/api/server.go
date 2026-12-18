@@ -16,17 +16,17 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/authapi"
 	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api/apigen"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/events"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/playback"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/scan"
 )
 
 // Scanner starts and cancels scans (scan.Service).
 type Scanner interface {
-	StartWith(ctx context.Context, libraryID string, opts scan.StartOptions) (library.Scan, error)
+	StartWith(ctx context.Context, libraryID string, opts scan.StartOptions) (scan.Scan, error)
 	Cancel(ctx context.Context, scanID string) error
 }
 

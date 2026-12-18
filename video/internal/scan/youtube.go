@@ -3,6 +3,7 @@ package scan
 import (
 	"strings"
 
+	scanfw "github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/metadata"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/naming"
@@ -23,8 +24,8 @@ const maxVideoGenres = 10
 // and its YouTube id when known (so it survives moves between the channel's
 // subfolders), else by its path inside the channel folder without
 // extension. The same id in two channels is two videos.
-func ClassifyYouTube(root *Dir, sc Sidecars, rep reporter) []*Item {
-	for _, f := range root.files(naming.ClassVideo) {
+func ClassifyYouTube(root *scanfw.Dir, sc scanfw.Sidecars, rep scanfw.Reporter) []*Item {
+	for _, f := range root.Of(classVideo) {
 		rep.Warn(CodeLooseFile, f.Rel, "video in the root of a YouTube library; put it in a channel folder")
 	}
 	var out []*Item
@@ -36,18 +37,18 @@ func ClassifyYouTube(root *Dir, sc Sidecars, rep reporter) []*Item {
 	return out
 }
 
-func classifyChannel(d *Dir, sc Sidecars, rep reporter) *Item {
+func classifyChannel(d *scanfw.Dir, sc scanfw.Sidecars, rep scanfw.Reporter) *Item {
 	cf := naming.ParseChannelFolder(d.Name)
 	ch := &Item{Kind: library.ItemChannel, Key: "c:" + keyPath(d.Rel)}
 	channelID := cf.ChannelID
 
 	videoBases := map[string]bool{}
-	for _, f := range d.files(naming.ClassVideo) {
-		videoBases[lowerName(f.Base())] = true
+	for _, f := range d.Of(classVideo) {
+		videoBases[lowerName(fileBase(f))] = true
 	}
 	var infoBase string
-	for _, f := range d.files(naming.ClassInfoJSON) {
-		if videoBases[lowerName(f.Base())] {
+	for _, f := range d.Of(classInfoJSON) {
+		if videoBases[lowerName(fileBase(f))] {
 			continue
 		}
 		ij, ok := readInfoJSON(sc, f, rep)
@@ -60,7 +61,7 @@ func classifyChannel(d *Dir, sc Sidecars, rep reporter) *Item {
 		if channelID == "" {
 			channelID = p.ChannelID
 		}
-		infoBase = f.Base()
+		infoBase = fileBase(f)
 		break
 	}
 	if strings.TrimSpace(ch.Meta.Title) == "" {
@@ -73,7 +74,7 @@ func classifyChannel(d *Dir, sc Sidecars, rep reporter) *Item {
 	if channelID != "" {
 		ch.Meta.ExternalIDs = map[string]string{metadata.IDYouTube: channelID}
 	}
-	for _, img := range d.files(naming.ClassImage) {
+	for _, img := range d.Of(classImage) {
 		for _, b := range []string{d.Name, infoBase} {
 			if b == "" {
 				continue
@@ -87,16 +88,16 @@ func classifyChannel(d *Dir, sc Sidecars, rep reporter) *Item {
 			}
 		}
 	}
-	for _, img := range d.files(naming.ClassImage) {
+	for _, img := range d.Of(classImage) {
 		if a, ok := naming.ParseArtwork("", img.Name); ok && a.ForBase == "" && a.Season == nil {
 			ch.addArt(artKind(a.Kind), img)
 		}
 	}
 
 	byKey := map[string]*Item{}
-	var walk func(vd *Dir)
-	walk = func(vd *Dir) {
-		videos := vd.files(naming.ClassVideo)
+	var walk func(vd *scanfw.Dir)
+	walk = func(vd *scanfw.Dir) {
+		videos := vd.Of(classVideo)
 		for _, f := range videos {
 			v := classifyVideo(ch.Key, d, vd, f, videos, sc, rep)
 			if have := byKey[v.Key]; have != nil {
@@ -120,12 +121,12 @@ func classifyChannel(d *Dir, sc Sidecars, rep reporter) *Item {
 	return ch
 }
 
-func classifyVideo(chKey string, chDir, d *Dir, f *File, siblings []*File, sc Sidecars, rep reporter) *Item {
+func classifyVideo(chKey string, chDir, d *scanfw.Dir, f *scanfw.File, siblings []*scanfw.File, sc scanfw.Sidecars, rep scanfw.Reporter) *Item {
 	yv := naming.ParseYouTubeVideo(f.Name)
 	it := &Item{Kind: library.ItemVideo, NameOnly: true}
 	var studio string
 	foreign := false
-	if jf := findFile(d, naming.ClassInfoJSON, lowerName(f.Base()+".info.json")); jf != nil {
+	if jf := findFile(d, classInfoJSON, lowerName(fileBase(f)+".info.json")); jf != nil {
 		if ij, ok := readInfoJSON(sc, jf, rep); ok {
 			if ij.Kind == metadata.InfoVideo {
 				v := ij.Video
@@ -165,9 +166,9 @@ func classifyVideo(chKey string, chDir, d *Dir, f *File, siblings []*File, sc Si
 		rel := strings.TrimPrefix(f.Rel, chDir.Rel+"/")
 		it.Key = chKey + "/vf:" + keyPath(strings.TrimSuffix(rel, "."+extOf(f.Name)))
 	}
-	it.Files = []*PlannedFile{{File: f, Subtitles: subtitlesFor(f, siblings, withSubs(d)...)}}
-	for _, img := range d.files(naming.ClassImage) {
-		a, ok := naming.ParseArtwork(f.Base(), img.Name)
+	it.Files = []*PlannedFile{{Original: scanfw.Original{File: f}, Subtitles: subtitlesFor(f, siblings, withSubs(d)...)}}
+	for _, img := range d.Of(classImage) {
+		a, ok := naming.ParseArtwork(fileBase(f), img.Name)
 		if !ok || a.ForBase == "" {
 			continue
 		}

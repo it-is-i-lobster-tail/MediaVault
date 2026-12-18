@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
 )
@@ -367,7 +368,7 @@ func TestLibraryFoldersAndScans(t *testing.T) {
 	if err := s.MarkScanRunning(ctx, sc.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddScanEntries(ctx, sc.ID, []library.ScanEntry{{Severity: "warning", Code: "x", RelPath: "a", Message: "m"}, {Severity: "error", Code: "y", RelPath: "b", Message: "n"}}); err != nil {
+	if err := s.AddScanEntries(ctx, sc.ID, []scan.Entry{{Severity: "warning", Code: "x", RelPath: "a", Message: "m"}, {Severity: "error", Code: "y", RelPath: "b", Message: "n"}}); err != nil {
 		t.Fatal(err)
 	}
 	ents, err := s.ListScanEntries(ctx, sc.ID, "", library.Page{Limit: 1})
@@ -381,7 +382,7 @@ func TestLibraryFoldersAndScans(t *testing.T) {
 	if n, err := s.FailInterruptedScans(ctx); err != nil || n != 1 {
 		t.Errorf("fail interrupted = %d, %v", n, err)
 	}
-	if err := s.MarkScanFinished(ctx, sc.ID, library.ScanDone, library.ScanCounters{}, ""); !errors.Is(err, library.ErrConflict) {
+	if err := s.MarkScanFinished(ctx, sc.ID, scan.Done, scan.Counters{}, ""); !errors.Is(err, library.ErrConflict) {
 		t.Errorf("finish failed scan err = %v", err)
 	}
 

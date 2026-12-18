@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/playback"
 )
 
@@ -455,7 +455,7 @@ func TestEventStream(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.f.Store.MarkScanFinished(ctx, sc.ID, library.ScanDone, library.ScanCounters{FilesAdded: 1}, ""); err != nil {
+	if err := e.f.Store.MarkScanFinished(ctx, sc.ID, scan.Done, scan.Counters{FilesAdded: 1}, ""); err != nil {
 		t.Fatal(err)
 	}
 	if ev, ok = aliceSt.next(t, "library.changed"); !ok || !strings.Contains(ev.data, e.f.Films.ID) {
@@ -464,7 +464,7 @@ func TestEventStream(t *testing.T) {
 	// A scan without changes says nothing; bob (no access) heard nothing
 	// of alice's activity or the library.
 	sc, _ = e.f.Store.CreateScan(ctx, e.f.Films.ID)
-	_ = e.f.Store.MarkScanFinished(ctx, sc.ID, library.ScanDone, library.ScanCounters{FilesSeen: 10}, "")
+	_ = e.f.Store.MarkScanFinished(ctx, sc.ID, scan.Done, scan.Counters{FilesSeen: 10}, "")
 	e.mustJSON(e.do("PUT", "/api/v1/items/"+e.f.AlienID+"/played", alice2.AccessToken, nil), 200, nil)
 	if ev, ok = aliceSt.next(t, "user_data.changed"); !ok || strings.Contains(ev.data, "library") {
 		t.Fatalf("expected the played event next, got %+v", ev)

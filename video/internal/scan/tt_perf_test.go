@@ -137,7 +137,7 @@ func TestPerfTwentyThousandFiles(t *testing.T) {
 	close(stop)
 	<-done
 	t.Logf("PERF: %d files (race=%v): first scan %v (%d items, %d probes), rescan %v (%d probes, counters %+v), peak heap %d MiB; slowest concurrent write during probes %v",
-		folders*perFolder, ttRace, first.Round(time.Millisecond), sc.ItemsAdded, p0, second.Round(time.Millisecond), e.w.probes.Load()-p0, sc2.ScanCounters, peak.Load()>>20,
+		folders*perFolder, ttRace, first.Round(time.Millisecond), sc.ItemsAdded, p0, second.Round(time.Millisecond), e.w.probes.Load()-p0, sc2.Counters, peak.Load()>>20,
 		time.Duration(probe.maxNs.Load()).Round(time.Microsecond))
 	if first > 120*time.Second || second > 120*time.Second {
 		t.Errorf("scan too slow: %v / %v", first, second)

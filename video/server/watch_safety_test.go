@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
+	scanfw "github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/scan"
@@ -112,7 +113,7 @@ func TestWatchNeverDestroysAnUnmountedLibrary(t *testing.T) {
 
 	seen := map[string]bool{first.ID: true}
 	// nextWatchScan waits for a watch scan not seen before to end.
-	nextWatchScan := func(what string) library.Scan {
+	nextWatchScan := func(what string) scanfw.Scan {
 		t.Helper()
 		deadline := time.Now().Add(30 * time.Second)
 		for time.Now().Before(deadline) {
@@ -121,11 +122,11 @@ func TestWatchNeverDestroysAnUnmountedLibrary(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, sc := range page.Scans {
-				if seen[sc.ID] || sc.State == library.ScanQueued || sc.State == library.ScanRunning {
+				if seen[sc.ID] || sc.State == scanfw.Queued || sc.State == scanfw.Running {
 					continue
 				}
 				seen[sc.ID] = true
-				if sc.Trigger != library.TriggerWatch {
+				if sc.Trigger != scanfw.TriggerWatch {
 					t.Fatalf("%s: a %s scan ran", what, sc.Trigger)
 				}
 				return sc
@@ -133,9 +134,9 @@ func TestWatchNeverDestroysAnUnmountedLibrary(t *testing.T) {
 			time.Sleep(50 * time.Millisecond)
 		}
 		t.Fatalf("%s: no watch scan within 30s; log:\n%s", what, logs.String())
-		return library.Scan{}
+		return scanfw.Scan{}
 	}
-	codes := func(sc library.Scan) map[string]int {
+	codes := func(sc scanfw.Scan) map[string]int {
 		page, err := store.ListScanEntries(ctx, sc.ID, "", library.Page{Limit: 200})
 		if err != nil {
 			t.Fatal(err)
@@ -177,7 +178,7 @@ func TestWatchNeverDestroysAnUnmountedLibrary(t *testing.T) {
 	}
 	for pass := range 2 {
 		sc := nextWatchScan("emptied folder")
-		if codes(sc)[scan.CodeFolderUnavailable] == 0 {
+		if codes(sc)[scanfw.CodeFolderUnavailable] == 0 {
 			t.Fatalf("emptied folder: no folder_unavailable entry: %v", codes(sc))
 		}
 		wantKept("emptied folder", 0)
@@ -213,9 +214,9 @@ func TestWatchNeverDestroysAnUnmountedLibrary(t *testing.T) {
 		}
 		sc := nextWatchScan("within the grace")
 		if sc.FilesRemoved != 0 || sc.ItemsRemoved != 0 {
-			t.Fatalf("watch scan %d within the grace removed: %+v", i, sc.ScanCounters)
+			t.Fatalf("watch scan %d within the grace removed: %+v", i, sc.Counters)
 		}
-		if codes(sc)[scan.CodeMissingGrace] != 3 {
+		if codes(sc)[scanfw.CodeMissingGrace] != 3 {
 			t.Fatalf("watch scan %d: missing_grace entries %v", i, codes(sc))
 		}
 		wantKept("within the grace", 3)

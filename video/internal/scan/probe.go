@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
+	scanfw "github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 )
 
@@ -38,7 +39,7 @@ var errWorkerUnreachable = errors.New("media worker unreachable")
 // retried with back-off.
 func (j *job) callWorker(ctx context.Context, fn func(context.Context) error) error {
 	busy, fails := 0, 0
-	delay := j.s.deps.RetryBase
+	delay := j.deps.RetryBase
 	for {
 		err := fn(ctx)
 		if err == nil || worker.IsFileError(err) {
@@ -75,7 +76,7 @@ func (j *job) callWorker(ctx context.Context, fn func(context.Context) error) er
 // any write transaction; the index is stored in a write of its own. A file
 // whose stored index matches its size and mtime is left alone, and a file
 // without video needs none.
-func (j *job) indexKeyframes(ctx context.Context, fs *folderState, f library.UnprobedFile, res *worker.ProbeResult) error {
+func (j *job) indexKeyframes(ctx context.Context, fs *scanfw.Listing, f library.UnprobedFile, res *worker.ProbeResult) error {
 	if len(res.Video) == 0 {
 		return nil
 	}
@@ -94,12 +95,13 @@ func (j *job) indexKeyframes(ctx context.Context, fs *folderState, f library.Unp
 }
 
 // buildKeyframes asks the worker for a stream's keyframe index and stores it.
-func (j *job) buildKeyframes(ctx context.Context, fs *folderState, f library.UnprobedFile, stream int) error {
+func (j *job) buildKeyframes(ctx context.Context, fs *scanfw.Listing, f library.UnprobedFile, stream int) error {
 	st := j.store()
 	var kf *worker.KeyframesResult
 	err := j.callWorker(ctx, func(ctx context.Context) error {
 		var err error
-		kf, err = j.s.deps.Worker.Keyframes(ctx, worker.KeyframesRequest{Root: fs.Root, Path: fs.workerPath(f.RelPath), Stream: stream})
+		root, p := fs.Source.WorkerInput(f.RelPath)
+		kf, err = j.deps.Worker.Keyframes(ctx, worker.KeyframesRequest{Root: root, Path: p, Stream: stream})
 		return err
 	})
 	if err != nil {
@@ -119,7 +121,7 @@ type probeOutcome struct {
 // at a time, and stores the results in small batches.
 func (j *job) probe(ctx context.Context) error {
 	st := j.store()
-	files, err := st.UnprobedFiles(ctx, j.libraryID)
+	files, err := st.UnprobedFiles(ctx, j.Library.ID)
 	if err != nil {
 		return err
 	}
@@ -152,19 +154,20 @@ func (j *job) probe(ctx context.Context) error {
 	var fatal error
 	var fatalOnce sync.Once
 	var wg sync.WaitGroup
-	for range min(j.s.deps.Concurrency, len(files)) {
-		j.goSafe(&wg, func() {
+	for range min(j.deps.Concurrency, len(files)) {
+		j.Go(&wg, func() {
 			for f := range jobs {
-				fs := j.byFolder[f.FolderID]
+				fs := j.Folder(f.FolderID)
 				if fs == nil {
 					continue
 				}
-				hook("probe", fs.reportPath(f.RelPath))
+				hook("probe", fs.ReportPath(f.RelPath))
 				var res *worker.ProbeResult
 				err := j.callWorker(pctx, func(ctx context.Context) error {
-					j.probes.Add(1)
+					j.Probes.Add(1)
 					var err error
-					res, err = j.s.deps.Worker.Probe(ctx, worker.ProbeRequest{Root: fs.Root, Path: fs.workerPath(f.RelPath)})
+					root, p := fs.Source.WorkerInput(f.RelPath)
+					res, err = j.deps.Worker.Probe(ctx, worker.ProbeRequest{Root: root, Path: p})
 					return err
 				})
 				if err != nil && !worker.IsFileError(err) {
@@ -177,7 +180,7 @@ func (j *job) probe(ctx context.Context) error {
 						if !worker.IsFileError(kerr) && pctx.Err() != nil {
 							return
 						}
-						j.rep.Warn(CodeKeyframesFailed, fs.reportPath(f.RelPath),
+						j.Report.Warn(CodeKeyframesFailed, fs.ReportPath(f.RelPath),
 							"the keyframe index could not be built; the first HLS play session builds it: %s", workerMessage(kerr))
 					}
 				}
@@ -190,7 +193,7 @@ func (j *job) probe(ctx context.Context) error {
 		})
 	}
 	go func() {
-		defer j.recoverPanic()
+		defer j.RecoverPanic()
 		defer close(jobs)
 		for _, f := range files {
 			select {
@@ -240,7 +243,7 @@ func (j *job) probe(ctx context.Context) error {
 			// chapters or tags), or no JSON at all if even that is too big.
 			raw, err := json.Marshal(o.res)
 			if err == nil && len(raw) > library.MaxProbeBytes {
-				j.rep.Warn(CodeProbeTooLarge, j.rootRel(o.file.FolderID, o.file.RelPath),
+				j.Report.Warn(CodeProbeTooLarge, j.RootRel(o.file.FolderID, o.file.RelPath),
 					"the media worker's answer is %d bytes, over the %d byte limit; streams, chapters and tags are not stored", len(raw), library.MaxProbeBytes)
 				r := o.res
 				raw, err = json.Marshal(worker.ProbeResult{Container: r.Container, FormatLongName: r.FormatLongName, DurationMS: r.DurationMS,
@@ -259,9 +262,9 @@ func (j *job) probe(ctx context.Context) error {
 		}
 		if o.err != nil {
 			for _, pf := range byMedia[o.file.ID] {
-				pf.failed = true
+				pf.Failed = true
 			}
-			j.rep.Warn(CodeProbeFailed, j.rootRel(o.file.FolderID, o.file.RelPath), "the media worker could not read the file: %s", workerMessage(o.err))
+			j.Report.Warn(scanfw.CodeProbeFailed, j.RootRel(o.file.FolderID, o.file.RelPath), "the media worker could not read the file: %s", workerMessage(o.err))
 		} else {
 			for _, it := range tagItems[o.file.ID] {
 				if applyTags(it, o.res.Tags) {
@@ -296,7 +299,7 @@ func (j *job) probe(ctx context.Context) error {
 	err = st.Write(ctx, func(w *library.Writer) error {
 		for _, it := range drop {
 			for _, pf := range it.Files {
-				if pf.mediaID != "" && !pf.held {
+				if pf.mediaID != "" && !pf.Held {
 					if err := w.AttachMediaFile(ctx, pf.mediaID, "", "", 0); err != nil {
 						return err
 					}
@@ -316,10 +319,10 @@ func (j *job) probe(ctx context.Context) error {
 			}
 		}
 		var err error
-		if pruned, err = w.PruneItems(ctx, j.libraryID); err != nil {
+		if pruned, err = w.PruneItems(ctx, j.Library.ID); err != nil {
 			return err
 		}
-		return w.RecomputeLibrary(ctx, j.libraryID)
+		return w.RecomputeLibrary(ctx, j.Library.ID)
 	})
 	if err != nil {
 		return fmt.Errorf("finish probe: %w", err)
@@ -340,7 +343,7 @@ func (j *job) failedItems() []*Item {
 	dead = func(it *Item) bool {
 		d := it.id != "" && it.created && (len(it.Files) > 0 || len(it.Children) > 0)
 		for _, pf := range it.Files {
-			if !pf.failed && !pf.held {
+			if !pf.Failed && !pf.Held {
 				d = false
 			}
 		}
@@ -367,9 +370,9 @@ func (j *job) failedItems() []*Item {
 		}
 		path := ""
 		if fs := it.allFiles(); len(fs) > 0 {
-			path = j.rootRel(fs[0].FolderID, fs[0].File.Rel)
+			path = j.RootRel(fs[0].FolderID, fs[0].File.Rel)
 		}
-		j.rep.Warn(CodeProbeFailed, path, "%s %q was not added: the media worker could not read any of its files", it.Kind, it.Meta.Title)
+		j.Report.Warn(scanfw.CodeProbeFailed, path, "%s %q was not added: the media worker could not read any of its files", it.Kind, it.Meta.Title)
 	})
 	return out
 }
@@ -499,7 +502,7 @@ func workerMessage(err error) string {
 // that cannot answer stops the pass, to be resumed by the next scan; a
 // failed file is reported like a failed index of a probed file.
 func (j *job) refreshKeyframes(ctx context.Context) error {
-	stale, err := j.store().KeyframesWithoutBytes(ctx, j.libraryID)
+	stale, err := j.store().KeyframesWithoutBytes(ctx, j.Library.ID)
 	if err != nil || len(stale) == 0 {
 		return err
 	}
@@ -507,10 +510,10 @@ func (j *job) refreshKeyframes(ctx context.Context) error {
 	defer cancel()
 	work := make(chan library.StaleKeyframeIndex)
 	var wg sync.WaitGroup
-	for range min(j.s.deps.Concurrency, len(stale)) {
-		j.goSafe(&wg, func() {
+	for range min(j.deps.Concurrency, len(stale)) {
+		j.Go(&wg, func() {
 			for k := range work {
-				fs := j.byFolder[k.File.FolderID]
+				fs := j.Folder(k.File.FolderID)
 				if fs == nil {
 					continue
 				}
@@ -522,7 +525,7 @@ func (j *job) refreshKeyframes(ctx context.Context) error {
 					cancel()
 					return
 				}
-				j.rep.Warn(CodeKeyframesFailed, fs.reportPath(k.File.RelPath),
+				j.Report.Warn(CodeKeyframesFailed, fs.ReportPath(k.File.RelPath),
 					"the keyframe index could not be rebuilt; the first HLS play session builds it: %s", workerMessage(err))
 			}
 		})
