@@ -2544,14 +2544,19 @@ type Problem struct {
 	//   user with an OIDC identity; `download_limit`: the device
 	//   already holds the most live download grants the server
 	//   allows; `download_ended`: the download grant has ended and
-	//   cannot be renewed.
+	//   cannot be renewed; `delivery_unavailable_here`: a native
+	//   original with no publication was asked for through the
+	//   edge, where it is never streamed.
 	// - 413 `body_too_large`: the request body is over 1 MiB.
 	// - 422 `playback_unsupported`: the file's video can be neither
 	//   copied nor transcoded for the client, or direct play was
 	//   demanded where it is not possible; `download_unsupported`: the
 	//   client cannot take the video a download level would deliver;
 	//   `download_level_unavailable`: the download level is not
-	//   available for this file or client (`detail` says why).
+	//   available for this file or client (`detail` says why);
+	//   `delivery_not_accepted`: the original can be delivered only
+	//   in a way the client did not list in `MediaVault-Deliveries`
+	//   (`required` names it).
 	// - 429 `rate_limited`: see `Retry-After`.
 	// - 500 `internal_error`: see `request_id` in the server log.
 	// - 501 `not_implemented`: the operation is specified but not
@@ -2560,10 +2565,11 @@ type Problem struct {
 	//   `worker_unavailable`: the media worker is needed and cannot be
 	//   reached; `preparing`: the server is preparing what the request
 	//   needs (a keyframe index, subtitles), repeat it after
-	//   `Retry-After` seconds; `media_unavailable` (download
-	//   URLs only): the grant is live but its media file is not on
-	//   the server now (see `Download.source_missing`), resume
-	//   later; `unavailable`: the server is shutting down or the
+	//   `Retry-After` seconds; `media_unavailable`: on download
+	//   URLs, the grant is live but its media file is not on the
+	//   server now (see `Download.source_missing`), resume later;
+	//   on `createPlaySession`, a native original's source is not
+	//   available now or native reads are off; `unavailable`: the server is shutting down or the
 	//   request timed out.
 	Code string `json:"code"`
 
@@ -2572,6 +2578,12 @@ type Problem struct {
 
 	// RequestID The request's id, also sent as `X-Request-Id`; quote it when reporting a problem.
 	RequestID *string `json:"request_id,omitempty"`
+
+	// Required How an original is delivered: `object`, a stored object
+	// (`ObjectRef`); `core_stream`, a native original streamed by the
+	// core (`CoreStream`). A client lists the kinds it can play in the
+	// `MediaVault-Deliveries` request header.
+	Required *MediaDeliveryKind `json:"required,omitempty"`
 
 	// Status The HTTP status code.
 	Status int32 `json:"status"`
@@ -3295,6 +3307,14 @@ type ListPlaySessionsParams struct {
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// CreatePlaySessionParams defines parameters for CreatePlaySession.
+type CreatePlaySessionParams struct {
+	// MediaVaultDeliveries The deliveries this client can play, comma-separated
+	// (`object, core_stream`). Absent means `object` only. An unknown
+	// value is 400 `invalid_request`. Browsers never send it.
+	MediaVaultDeliveries *Deliveries `json:"MediaVault-Deliveries,omitempty"`
+}
+
 // SearchParams defines parameters for Search.
 type SearchParams struct {
 	Q string `form:"q" json:"q"`
@@ -3993,10 +4013,18 @@ type ClientInterface interface {
 	// keys, so this answer, `getPlaySession`'s and `listPlaySessions`'
 	// are sent with `Cache-Control: no-store`.
 	//
+	// `delivery` follows the deliveries the client lists in
+	// `MediaVault-Deliveries` (absent: `object` only). The server
+	// decides and never falls back: an original that only a core stream
+	// can deliver is 422 `delivery_not_accepted` for a client that did
+	// not list `core_stream`, and 409 `delivery_unavailable_here` when
+	// the request came through the edge, where nothing is streamed from
+	// the core. Playing never starts a publication.
+	//
 	// Takes any type of body and a specified content type.
 	//
 	// Corresponds with POST /playback/sessions (the `CreatePlaySession` operationId).
-	CreatePlaySessionWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+	CreatePlaySessionWithBody(ctx context.Context, params *CreatePlaySessionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreatePlaySession Start playing an item on the calling device.
 	//
@@ -4017,10 +4045,18 @@ type ClientInterface interface {
 	// keys, so this answer, `getPlaySession`'s and `listPlaySessions`'
 	// are sent with `Cache-Control: no-store`.
 	//
+	// `delivery` follows the deliveries the client lists in
+	// `MediaVault-Deliveries` (absent: `object` only). The server
+	// decides and never falls back: an original that only a core stream
+	// can deliver is 422 `delivery_not_accepted` for a client that did
+	// not list `core_stream`, and 409 `delivery_unavailable_here` when
+	// the request came through the edge, where nothing is streamed from
+	// the core. Playing never starts a publication.
+	//
 	// Takes a body of the `application/json` content type.
 	//
 	// Corresponds with POST /playback/sessions (the `CreatePlaySession` operationId).
-	CreatePlaySession(ctx context.Context, body CreatePlaySessionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+	CreatePlaySession(ctx context.Context, params *CreatePlaySessionParams, body CreatePlaySessionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// StopPlaySessionWithBody Stop playing.
 	//
@@ -5281,11 +5317,19 @@ func (c *Client) ListPlaySessions(ctx context.Context, params *ListPlaySessionsP
 // keys, so this answer, `getPlaySession`'s and `listPlaySessions`'
 // are sent with `Cache-Control: no-store`.
 //
+// `delivery` follows the deliveries the client lists in
+// `MediaVault-Deliveries` (absent: `object` only). The server
+// decides and never falls back: an original that only a core stream
+// can deliver is 422 `delivery_not_accepted` for a client that did
+// not list `core_stream`, and 409 `delivery_unavailable_here` when
+// the request came through the edge, where nothing is streamed from
+// the core. Playing never starts a publication.
+//
 // Takes any type of body and a specified content type.
 //
 // Corresponds with POST /playback/sessions (the `CreatePlaySession` operationId).
-func (c *Client) CreatePlaySessionWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewCreatePlaySessionRequestWithBody(c.Server, contentType, body)
+func (c *Client) CreatePlaySessionWithBody(ctx context.Context, params *CreatePlaySessionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreatePlaySessionRequestWithBody(c.Server, params, contentType, body)
 	if err != nil {
 		return nil, err
 	}
@@ -5315,11 +5359,19 @@ func (c *Client) CreatePlaySessionWithBody(ctx context.Context, contentType stri
 // keys, so this answer, `getPlaySession`'s and `listPlaySessions`'
 // are sent with `Cache-Control: no-store`.
 //
+// `delivery` follows the deliveries the client lists in
+// `MediaVault-Deliveries` (absent: `object` only). The server
+// decides and never falls back: an original that only a core stream
+// can deliver is 422 `delivery_not_accepted` for a client that did
+// not list `core_stream`, and 409 `delivery_unavailable_here` when
+// the request came through the edge, where nothing is streamed from
+// the core. Playing never starts a publication.
+//
 // Takes a body of the `application/json` content type.
 //
 // Corresponds with POST /playback/sessions (the `CreatePlaySession` operationId).
-func (c *Client) CreatePlaySession(ctx context.Context, body CreatePlaySessionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewCreatePlaySessionRequest(c.Server, body)
+func (c *Client) CreatePlaySession(ctx context.Context, params *CreatePlaySessionParams, body CreatePlaySessionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreatePlaySessionRequest(c.Server, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -8032,18 +8084,18 @@ func NewListPlaySessionsRequest(server string, params *ListPlaySessionsParams) (
 }
 
 // NewCreatePlaySessionRequest calls the generic CreatePlaySession builder with application/json body
-func NewCreatePlaySessionRequest(server string, body CreatePlaySessionJSONRequestBody) (*http.Request, error) {
+func NewCreatePlaySessionRequest(server string, params *CreatePlaySessionParams, body CreatePlaySessionJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
 	buf, err := runtime.JSONMarshal(body)
 	if err != nil {
 		return nil, err
 	}
 	bodyReader = bytes.NewReader(buf)
-	return NewCreatePlaySessionRequestWithBody(server, "application/json", bodyReader)
+	return NewCreatePlaySessionRequestWithBody(server, params, "application/json", bodyReader)
 }
 
 // NewCreatePlaySessionRequestWithBody constructs an http.Request for the CreatePlaySession method, with any body, and a specified content type
-func NewCreatePlaySessionRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+func NewCreatePlaySessionRequestWithBody(server string, params *CreatePlaySessionParams, contentType string, body io.Reader) (*http.Request, error) {
 	var err error
 
 	serverURL, err := url.Parse(server)
@@ -8067,6 +8119,21 @@ func NewCreatePlaySessionRequestWithBody(server string, contentType string, body
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.MediaVaultDeliveries != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "MediaVault-Deliveries", *params.MediaVaultDeliveries, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "array", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("MediaVault-Deliveries", headerParam0)
+		}
+
+	}
 
 	return req, nil
 }
@@ -9052,10 +9119,18 @@ type ClientWithResponsesInterface interface {
 	// keys, so this answer, `getPlaySession`'s and `listPlaySessions`'
 	// are sent with `Cache-Control: no-store`.
 	//
+	// `delivery` follows the deliveries the client lists in
+	// `MediaVault-Deliveries` (absent: `object` only). The server
+	// decides and never falls back: an original that only a core stream
+	// can deliver is 422 `delivery_not_accepted` for a client that did
+	// not list `core_stream`, and 409 `delivery_unavailable_here` when
+	// the request came through the edge, where nothing is streamed from
+	// the core. Playing never starts a publication.
+	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /playback/sessions (the `CreatePlaySession` operationId).
-	CreatePlaySessionWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreatePlaySessionResponse, error)
+	CreatePlaySessionWithBodyWithResponse(ctx context.Context, params *CreatePlaySessionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreatePlaySessionResponse, error)
 
 	// CreatePlaySessionWithResponse Start playing an item on the calling device.
 	//
@@ -9076,10 +9151,18 @@ type ClientWithResponsesInterface interface {
 	// keys, so this answer, `getPlaySession`'s and `listPlaySessions`'
 	// are sent with `Cache-Control: no-store`.
 	//
+	// `delivery` follows the deliveries the client lists in
+	// `MediaVault-Deliveries` (absent: `object` only). The server
+	// decides and never falls back: an original that only a core stream
+	// can deliver is 422 `delivery_not_accepted` for a client that did
+	// not list `core_stream`, and 409 `delivery_unavailable_here` when
+	// the request came through the edge, where nothing is streamed from
+	// the core. Playing never starts a publication.
+	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /playback/sessions (the `CreatePlaySession` operationId).
-	CreatePlaySessionWithResponse(ctx context.Context, body CreatePlaySessionJSONRequestBody, reqEditors ...RequestEditorFn) (*CreatePlaySessionResponse, error)
+	CreatePlaySessionWithResponse(ctx context.Context, params *CreatePlaySessionParams, body CreatePlaySessionJSONRequestBody, reqEditors ...RequestEditorFn) (*CreatePlaySessionResponse, error)
 
 	// StopPlaySessionWithBodyWithResponse Stop playing.
 	//
@@ -12182,6 +12265,8 @@ type CreatePlaySessionResponse struct {
 	ApplicationProblemJSON401 *Unauthorized
 	// ApplicationProblemJSON404 the response for an HTTP 404 `application/problem+json` response
 	ApplicationProblemJSON404 *NotFound
+	// ApplicationProblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationProblemJSON409 *Problem
 	// ApplicationProblemJSON422 the response for an HTTP 422 `application/problem+json` response
 	ApplicationProblemJSON422 *Problem
 	// ApplicationProblemJSON503 the response for an HTTP 503 `application/problem+json` response
@@ -12208,6 +12293,11 @@ func (r CreatePlaySessionResponse) GetApplicationProblemJSON401() *Unauthorized 
 // GetApplicationProblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
 func (r CreatePlaySessionResponse) GetApplicationProblemJSON404() *NotFound {
 	return r.ApplicationProblemJSON404
+}
+
+// GetApplicationProblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r CreatePlaySessionResponse) GetApplicationProblemJSON409() *Problem {
+	return r.ApplicationProblemJSON409
 }
 
 // GetApplicationProblemJSON422 returns the response for an HTTP 422 `application/problem+json` response
@@ -13589,11 +13679,19 @@ func (c *ClientWithResponses) ListPlaySessionsWithResponse(ctx context.Context, 
 // keys, so this answer, `getPlaySession`'s and `listPlaySessions`'
 // are sent with `Cache-Control: no-store`.
 //
+// `delivery` follows the deliveries the client lists in
+// `MediaVault-Deliveries` (absent: `object` only). The server
+// decides and never falls back: an original that only a core stream
+// can deliver is 422 `delivery_not_accepted` for a client that did
+// not list `core_stream`, and 409 `delivery_unavailable_here` when
+// the request came through the edge, where nothing is streamed from
+// the core. Playing never starts a publication.
+//
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
 // Corresponds with POST /playback/sessions (the `CreatePlaySession` operationId).
-func (c *ClientWithResponses) CreatePlaySessionWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreatePlaySessionResponse, error) {
-	rsp, err := c.CreatePlaySessionWithBody(ctx, contentType, body, reqEditors...)
+func (c *ClientWithResponses) CreatePlaySessionWithBodyWithResponse(ctx context.Context, params *CreatePlaySessionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreatePlaySessionResponse, error) {
+	rsp, err := c.CreatePlaySessionWithBody(ctx, params, contentType, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -13619,11 +13717,19 @@ func (c *ClientWithResponses) CreatePlaySessionWithBodyWithResponse(ctx context.
 // keys, so this answer, `getPlaySession`'s and `listPlaySessions`'
 // are sent with `Cache-Control: no-store`.
 //
+// `delivery` follows the deliveries the client lists in
+// `MediaVault-Deliveries` (absent: `object` only). The server
+// decides and never falls back: an original that only a core stream
+// can deliver is 422 `delivery_not_accepted` for a client that did
+// not list `core_stream`, and 409 `delivery_unavailable_here` when
+// the request came through the edge, where nothing is streamed from
+// the core. Playing never starts a publication.
+//
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
 // Corresponds with POST /playback/sessions (the `CreatePlaySession` operationId).
-func (c *ClientWithResponses) CreatePlaySessionWithResponse(ctx context.Context, body CreatePlaySessionJSONRequestBody, reqEditors ...RequestEditorFn) (*CreatePlaySessionResponse, error) {
-	rsp, err := c.CreatePlaySession(ctx, body, reqEditors...)
+func (c *ClientWithResponses) CreatePlaySessionWithResponse(ctx context.Context, params *CreatePlaySessionParams, body CreatePlaySessionJSONRequestBody, reqEditors ...RequestEditorFn) (*CreatePlaySessionResponse, error) {
+	rsp, err := c.CreatePlaySession(ctx, params, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -16105,6 +16211,13 @@ func ParseCreatePlaySessionResponse(rsp *http.Response) (*CreatePlaySessionRespo
 		}
 		response.ApplicationProblemJSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON409 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
 		var dest Problem
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
@@ -16557,7 +16670,7 @@ type ServerInterface interface {
 	ListPlaySessions(w http.ResponseWriter, r *http.Request, params ListPlaySessionsParams)
 	// CreatePlaySession Start playing an item on the calling device.
 	// (POST /playback/sessions)
-	CreatePlaySession(w http.ResponseWriter, r *http.Request)
+	CreatePlaySession(w http.ResponseWriter, r *http.Request, params CreatePlaySessionParams)
 	// StopPlaySession Stop playing.
 	// (DELETE /playback/sessions/{play_session_id})
 	StopPlaySession(w http.ResponseWriter, r *http.Request, playSessionID PlaySessionIDPath)
@@ -18670,14 +18783,41 @@ func (siw *ServerInterfaceWrapper) ListPlaySessions(w http.ResponseWriter, r *ht
 // CreatePlaySession operation middleware
 func (siw *ServerInterfaceWrapper) CreatePlaySession(w http.ResponseWriter, r *http.Request) {
 
+	var err error
+	_ = err
+
 	ctx := r.Context()
 
 	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
 
 	r = r.WithContext(ctx)
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreatePlaySessionParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "MediaVault-Deliveries" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("MediaVault-Deliveries")]; found {
+		var MediaVaultDeliveries Deliveries
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "MediaVault-Deliveries", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "MediaVault-Deliveries", valueList[0], &MediaVaultDeliveries, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "array", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "MediaVault-Deliveries", Err: err})
+			return
+		}
+
+		params.MediaVaultDeliveries = &MediaVaultDeliveries
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.CreatePlaySession(w, r)
+		siw.Handler.CreatePlaySession(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -22547,7 +22687,8 @@ func (response ListPlaySessions401ApplicationProblemPlusJSONResponse) VisitListP
 }
 
 type CreatePlaySessionRequestObject struct {
-	Body *CreatePlaySessionJSONRequestBody
+	Params CreatePlaySessionParams
+	Body   *CreatePlaySessionJSONRequestBody
 }
 
 type CreatePlaySessionResponseObject interface {
@@ -22612,6 +22753,20 @@ func (response CreatePlaySession404ApplicationProblemPlusJSONResponse) VisitCrea
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePlaySession409ApplicationProblemPlusJSONResponse Problem
+
+func (response CreatePlaySession409ApplicationProblemPlusJSONResponse) VisitCreatePlaySessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -24597,8 +24752,10 @@ func (sh *strictHandler) ListPlaySessions(w http.ResponseWriter, r *http.Request
 }
 
 // CreatePlaySession operation middleware
-func (sh *strictHandler) CreatePlaySession(w http.ResponseWriter, r *http.Request) {
+func (sh *strictHandler) CreatePlaySession(w http.ResponseWriter, r *http.Request, params CreatePlaySessionParams) {
 	var request CreatePlaySessionRequestObject
+
+	request.Params = params
 
 	var body CreatePlaySessionJSONRequestBody
 	if err := runtime.BindJSONBody(r, &body); err != nil {

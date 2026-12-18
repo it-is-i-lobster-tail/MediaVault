@@ -987,6 +987,16 @@ paths:
         A direct session's `delivery` and subtitle `object`s carry content
         keys, so this answer, `getPlaySession`'s and `listPlaySessions`'
         are sent with `Cache-Control: no-store`.
+
+        `delivery` follows the deliveries the client lists in
+        `MediaVault-Deliveries` (absent: `object` only). The server
+        decides and never falls back: an original that only a core stream
+        can deliver is 422 `delivery_not_accepted` for a client that did
+        not list `core_stream`, and 409 `delivery_unavailable_here` when
+        the request came through the edge, where nothing is streamed from
+        the core. Playing never starts a publication.
+      parameters:
+        - $ref: '#/components/parameters/Deliveries'
       requestBody:
         required: true
         content:
@@ -1006,21 +1016,39 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            The original can be delivered only as a core stream and the
+            request came through the edge (`delivery_unavailable_here`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              examples:
+                edge:
+                  $ref: '#/components/examples/DeliveryUnavailableHere'
         '422':
           description: |
             The client cannot play this file: its video can be neither
             copied nor transcoded for the client (`playback_unsupported`),
             or `prefer: direct` was asked for a file that cannot be played
-            directly.
+            directly; or the original can be delivered only in a way the
+            client did not list in `MediaVault-Deliveries`
+            (`delivery_not_accepted`, `required` names it).
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+              examples:
+                object_only:
+                  $ref: '#/components/examples/DeliveryNotAccepted'
         '503':
           description: |
             The media worker is needed and cannot be reached
             (`worker_unavailable`), or the server is still preparing the
-            file (`preparing`); retry after `Retry-After` seconds.
+            file (`preparing`); retry after `Retry-After` seconds. A native
+            original whose source is not available now, or while native
+            reads are off, is `media_unavailable`.
           headers:
             Retry-After:
               description: Seconds to wait before repeating the request.
@@ -2232,6 +2260,23 @@ components:
           size: 31457280
           blob_id: 0b7d4c2a-9e13-4f6b-8a20-5c1d2e3f4a5b
           kind: podcast
+    DeliveryNotAccepted:
+      summary: An object-only client asks for a native track that has no publication
+      value:
+        type: about:blank
+        title: Delivery not accepted
+        status: 422
+        code: delivery_not_accepted
+        required: core_stream
+        request_id: 6f1c2a9e0b3d4c5e8a7f9b1d2c3e4f50
+    DeliveryUnavailableHere:
+      summary: A native track that has no publication, asked for through the edge
+      value:
+        type: about:blank
+        title: Delivery unavailable here
+        status: 409
+        code: delivery_unavailable_here
+        request_id: 6f1c2a9e0b3d4c5e8a7f9b1d2c3e4f50
 
   schemas:
     # --------------------------------------------- delivery (shared text)
@@ -2448,14 +2493,19 @@ components:
               user with an OIDC identity; `download_limit`: the device
               already holds the most live download grants the server
               allows; `download_ended`: the download grant has ended and
-              cannot be renewed.
+              cannot be renewed; `delivery_unavailable_here`: a native
+              original with no publication was asked for through the
+              edge, where it is never streamed.
             - 413 `body_too_large`: the request body is over 1 MiB.
             - 422 `playback_unsupported`: the file's video can be neither
               copied nor transcoded for the client, or direct play was
               demanded where it is not possible; `download_unsupported`: the
               client cannot take the video a download level would deliver;
               `download_level_unavailable`: the download level is not
-              available for this file or client (`detail` says why).
+              available for this file or client (`detail` says why);
+              `delivery_not_accepted`: the original can be delivered only
+              in a way the client did not list in `MediaVault-Deliveries`
+              (`required` names it).
             - 429 `rate_limited`: see `Retry-After`.
             - 500 `internal_error`: see `request_id` in the server log.
             - 501 `not_implemented`: the operation is specified but not
@@ -2464,14 +2514,17 @@ components:
               `worker_unavailable`: the media worker is needed and cannot be
               reached; `preparing`: the server is preparing what the request
               needs (a keyframe index, subtitles), repeat it after
-              `Retry-After` seconds; `media_unavailable` (download
-              URLs only): the grant is live but its media file is not on
-              the server now (see `Download.source_missing`), resume
-              later; `unavailable`: the server is shutting down or the
+              `Retry-After` seconds; `media_unavailable`: on download
+              URLs, the grant is live but its media file is not on the
+              server now (see `Download.source_missing`), resume later;
+              on `createPlaySession`, a native original's source is not
+              available now or native reads are off; `unavailable`: the server is shutting down or the
               request timed out.
         request_id:
           type: string
           description: The request's id, also sent as `X-Request-Id`; quote it when reporting a problem.
+        required:
+          $ref: '#/components/schemas/MediaDeliveryKind'
 
     SortOrder:
       type: string

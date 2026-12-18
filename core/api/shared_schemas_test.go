@@ -20,7 +20,7 @@ var (
 	sharedComponents = map[string][]string{
 		"schemas":    {"ObjectKind", "ObjectRef", "CoreStream", "MediaDeliveryKind", "MediaDelivery", "PublicationState", "PublicationStatus"},
 		"parameters": {"Deliveries"},
-		"examples":   {"DeliveryVaultTrack", "DeliveryNativeTrack", "DeliveryPodcastEpisode"},
+		"examples":   {"DeliveryVaultTrack", "DeliveryNativeTrack", "DeliveryPodcastEpisode", "DeliveryNotAccepted", "DeliveryUnavailableHere"},
 	}
 )
 
@@ -154,5 +154,63 @@ func TestNoHandlerAnswersCoreStream(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// pathItem returns the text of one path item of a spec.
+func pathItem(spec, path string) string {
+	_, rest, ok := strings.Cut(spec, "\n  "+path+":\n")
+	if !ok {
+		return ""
+	}
+	if i := strings.Index(rest, "\n  /"); i >= 0 {
+		rest = rest[:i]
+	}
+	return rest
+}
+
+// TestDeliveryDecisionFixtures: every row of the delivery decision (hybrid
+// H2: which answer a request for an original gets) has a fixture the specs
+// carry, and the operations that answer a delivery show them.
+func TestDeliveryDecisionFixtures(t *testing.T) {
+	specs := readSpecs(t)
+	rows := []struct {
+		row, example string
+		holds        []string
+	}{
+		{"vault item", "DeliveryVaultTrack", []string{"kind: object", "kind: original"}},
+		{"native item with a committed publication", "DeliveryVaultTrack", []string{"native one with a committed publication"}},
+		{"native, no publication, client lists core_stream, direct", "DeliveryNativeTrack", []string{"kind: core_stream", "/core/v1/streams/"}},
+		{"native, no publication, object-only client", "DeliveryNotAccepted", []string{"status: 422", "code: delivery_not_accepted", "required: core_stream"}},
+		{"native, no publication, through the edge", "DeliveryUnavailableHere", []string{"status: 409", "code: delivery_unavailable_here"}},
+		{"managed podcast episode", "DeliveryPodcastEpisode", []string{"kind: object", "kind: podcast"}},
+	}
+	for _, r := range rows {
+		text, ok := component(specs[specFiles[0]], "examples", r.example)
+		if !ok {
+			t.Fatalf("%s: no example %s", r.row, r.example)
+		}
+		for _, h := range r.holds {
+			if !strings.Contains(text, h) {
+				t.Errorf("%s: example %s lacks %q", r.row, r.example, h)
+			}
+		}
+	}
+	// The operations that hand out an original: each lists the header, the
+	// refusals and the existing media_unavailable (a native source that is
+	// gone, or native reads switched off).
+	ops := []struct{ file, path string }{
+		{specFiles[1], "/playback/sessions"},
+		{specFiles[2], "/music/tracks/{id}/delivery"},
+		{specFiles[2], "/tracks/{id}/delivery"},
+		{specFiles[2], "/episodes/{id}/delivery"},
+	}
+	for _, o := range ops {
+		item := pathItem(specs[o.file], o.path)
+		for _, want := range []string{"parameters/Deliveries", "examples/DeliveryNotAccepted", "examples/DeliveryUnavailableHere", "media_unavailable"} {
+			if !strings.Contains(item, want) && !(want == "examples/DeliveryNotAccepted" && strings.Contains(item, "responses/DeliveryNotAccepted")) {
+				t.Errorf("%s %s: no %s", o.file, o.path, want)
+			}
+		}
 	}
 }

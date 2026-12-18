@@ -293,6 +293,24 @@ func (e EdgeWebMode) Valid() bool {
 	}
 }
 
+// Defines values for MediaDeliveryKind.
+const (
+	MediaDeliveryKindCoreStream MediaDeliveryKind = "core_stream"
+	MediaDeliveryKindObject     MediaDeliveryKind = "object"
+)
+
+// Valid indicates whether the value is a known member of the MediaDeliveryKind enum.
+func (e MediaDeliveryKind) Valid() bool {
+	switch e {
+	case MediaDeliveryKindCoreStream:
+		return true
+	case MediaDeliveryKindObject:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PairingStatus.
 const (
 	PairingStatusApproved PairingStatus = "approved"
@@ -311,6 +329,27 @@ func (e PairingStatus) Valid() bool {
 	case PairingStatusExpired:
 		return true
 	case PairingStatusPending:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PublicationState.
+const (
+	PublicationStateFailed    PublicationState = "failed"
+	PublicationStatePreparing PublicationState = "preparing"
+	PublicationStateReady     PublicationState = "ready"
+)
+
+// Valid indicates whether the value is a known member of the PublicationState enum.
+func (e PublicationState) Valid() bool {
+	switch e {
+	case PublicationStateFailed:
+		return true
+	case PublicationStatePreparing:
+		return true
+	case PublicationStateReady:
 		return true
 	default:
 		return false
@@ -749,6 +788,12 @@ type KeptObjectsRequest struct {
 	BlobIds []string `json:"blob_ids"`
 }
 
+// MediaDeliveryKind How an original is delivered: `object`, a stored object
+// (`ObjectRef`); `core_stream`, a native original streamed by the
+// core (`CoreStream`). A client lists the kinds it can play in the
+// `MediaVault-Deliveries` request header.
+type MediaDeliveryKind string
+
 // OIDCExchangeRequest defines model for OidcExchangeRequest.
 type OIDCExchangeRequest struct {
 	// Code The one-time login code from the redirect.
@@ -1007,7 +1052,12 @@ type Problem struct {
 	//   expired or already decided; `service_unavailable_here`: the
 	//   request belongs to a service that is off at the entry point
 	//   it came through (any API route of any MediaVault API).
+	// - 202 `publication_preparing` is not a problem: the answer is
+	//   a `PublicationStatus` with `Retry-After` and `Location`.
 	// - 409 `conflict`: the change clashes with current state;
+	//   `delivery_unavailable_here`: a native original with no
+	//   publication was asked for through the edge, where it is
+	//   never streamed (any MediaVault API);
 	//   `admin_exists`: setup was already claimed;
 	//   `passkey_limit`: the account already has 20 passkeys;
 	//   `edge_limit`: an edge that is not revoked already exists
@@ -1017,6 +1067,10 @@ type Problem struct {
 	// - 428 `revision_required`: a change that needs `If-Match` came
 	//   without it.
 	// - 413 `body_too_large`: the request body is over 1 MiB.
+	// - 422 `delivery_not_accepted`: the original can be delivered
+	//   only in a way the client did not list in
+	//   `MediaVault-Deliveries`; `required` names it (any MediaVault
+	//   API).
 	// - 429 `rate_limited`: see `Retry-After`.
 	// - 500 `internal_error`: see `request_id` in the server log.
 	// - 501 `not_implemented`: the operation is specified but not
@@ -1033,6 +1087,12 @@ type Problem struct {
 	// RequestID The request's id, also sent as `X-Request-Id`; quote it when reporting a problem.
 	RequestID *string `json:"request_id,omitempty"`
 
+	// Required How an original is delivered: `object`, a stored object
+	// (`ObjectRef`); `core_stream`, a native original streamed by the
+	// core (`CoreStream`). A client lists the kinds it can play in the
+	// `MediaVault-Deliveries` request header.
+	Required *MediaDeliveryKind `json:"required,omitempty"`
+
 	// Status The HTTP status code.
 	Status int32 `json:"status"`
 
@@ -1043,6 +1103,32 @@ type Problem struct {
 	//
 	// Example: about:blank
 	Type string `json:"type"`
+}
+
+// PublicationState `preparing`: the core is making the encrypted copy; `ready`: it is
+// made, ask for the item again; `failed`: see `code`.
+type PublicationState string
+
+// PublicationStatus An encrypted copy of a native original, made only where one is
+// required: for an offline download, or for an item placed on the
+// edge and asked for through it; playing never starts one. The body
+// of a 202 (`publication_preparing`, with `Retry-After` and
+// `Location: /core/v1/publications/{id}`) and the answer of the core
+// API's `getPublication`.
+type PublicationStatus struct {
+	// Code Present when `failed`: a stable machine code,
+	// `source_unavailable`, `source_changed`,
+	// `publication_limit_reached`, `integrity_failed` or
+	// `publish_failed`.
+	Code *string `json:"code,omitempty"`
+	ID   string  `json:"id"`
+
+	// RetryAfterMs Present while `preparing`; how long to wait before asking again.
+	RetryAfterMs *int64 `json:"retry_after_ms,omitempty"`
+
+	// State `preparing`: the core is making the encrypted copy; `ready`: it is
+	// made, ask for the item again; `failed`: see `code`.
+	State PublicationState `json:"state"`
 }
 
 // RefreshRequest defines model for RefreshRequest.
@@ -1078,6 +1164,14 @@ type SearchPassRequest struct {
 type ServerInfo struct {
 	// APIVersion The API version (the spec's `info.version`).
 	APIVersion string `json:"api_version"`
+
+	// CoreStream The services whose native originals this entry point can
+	// stream from the core (`core_stream`): native reads are on, the
+	// service has native libraries (music first), and the request did
+	// not come through the edge. Through the edge it is always empty.
+	// Absent means none. Apps use it to say "plays at home only"
+	// before trying.
+	CoreStream *[]ServiceName `json:"core_stream,omitempty"`
 
 	// Name The server's display name.
 	Name string `json:"name"`
@@ -1207,6 +1301,9 @@ type Limit = int32
 // PasskeyIDPath defines model for PasskeyIdPath.
 type PasskeyIDPath = string
 
+// PublicationIDPath defines model for PublicationIdPath.
+type PublicationIDPath = string
+
 // BadRequest An RFC 9457 problem. Switch on `code`, not on `title`.
 type BadRequest = Problem
 
@@ -1276,6 +1373,13 @@ type ListMyDevicesParams struct {
 
 	// Limit Page size.
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// GetCoreStreamParams defines parameters for GetCoreStream.
+type GetCoreStreamParams struct {
+	Range       *string `json:"Range,omitempty"`
+	IfRange     *string `json:"If-Range,omitempty"`
+	IfNoneMatch *string `json:"If-None-Match,omitempty"`
 }
 
 // CreateEdgeJSONRequestBody defines body for CreateEdge for application/json ContentType.
@@ -1973,6 +2077,16 @@ type ClientInterface interface {
 	// Corresponds with POST /objects/kept (the `ListKeptObjects` operationId).
 	ListKeptObjects(ctx context.Context, body ListKeptObjectsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetPublication The state of a publication of a native original.
+	//
+	// The `Location` of a 202 `publication_preparing`. Answered to a
+	// caller who may see the item it publishes; anyone else, and an
+	// unknown id, get 404 `not_found`. Once `ready`, the client repeats
+	// the request that was answered 202.
+	//
+	// Corresponds with GET /publications/{publication_id} (the `GetPublication` operationId).
+	GetPublication(ctx context.Context, publicationID PublicationIDPath, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// CreateSearchPassWithBody A search pass for searching a service on the edge.
 	//
 	// Ask for a pass when `getServerInfo` says the service's search is at
@@ -2023,6 +2137,28 @@ type ClientInterface interface {
 	//
 	// Corresponds with POST /setup/claim (the `ClaimSetup` operationId).
 	ClaimSetup(ctx context.Context, body ClaimSetupJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetCoreStream The plaintext of a native original, by ticket.
+	//
+	// The URL of a `CoreStream`, which already holds the whole URL. The
+	// core reads the native file through its verified source reader and
+	// streams its plaintext inside TLS that ends at the core, for
+	// foreground playback only. Never answered through an edge, never
+	// redirected, never cached: every answer is `Cache-Control:
+	// no-store`. No header but `Range`, `If-Range` and `If-None-Match`
+	// is read; no token is sent: the ticket names the source version,
+	// the sign-in session, the access revision it was made under and an
+	// expiry. Each request, before any byte or validator, checks the
+	// ticket, the access revision, the session and that the version is
+	// still current; a long answer checks them again while it streams
+	// and ends when one fails. Every failure (malformed, forged or
+	// expired ticket, an older revision, an ended session, a changed or
+	// missing file, a request that came through the edge, native reads
+	// switched off) is the same 404 with no body; the client resolves
+	// the item again.
+	//
+	// Corresponds with GET /streams/{ticket} (the `GetCoreStream` operationId).
+	GetCoreStream(ctx context.Context, ticket string, params *GetCoreStreamParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
 
 // ListEdges The edges (at most one in this version).
@@ -3099,6 +3235,26 @@ func (c *Client) ListKeptObjects(ctx context.Context, body ListKeptObjectsJSONRe
 	return c.Client.Do(req)
 }
 
+// GetPublication The state of a publication of a native original.
+//
+// The `Location` of a 202 `publication_preparing`. Answered to a
+// caller who may see the item it publishes; anyone else, and an
+// unknown id, get 404 `not_found`. Once `ready`, the client repeats
+// the request that was answered 202.
+//
+// Corresponds with GET /publications/{publication_id} (the `GetPublication` operationId).
+func (c *Client) GetPublication(ctx context.Context, publicationID PublicationIDPath, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetPublicationRequest(c.Server, publicationID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // CreateSearchPassWithBody A search pass for searching a service on the edge.
 //
 // Ask for a pass when `getServerInfo` says the service's search is at
@@ -3190,6 +3346,38 @@ func (c *Client) ClaimSetupWithBody(ctx context.Context, contentType string, bod
 // Corresponds with POST /setup/claim (the `ClaimSetup` operationId).
 func (c *Client) ClaimSetup(ctx context.Context, body ClaimSetupJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewClaimSetupRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetCoreStream The plaintext of a native original, by ticket.
+//
+// The URL of a `CoreStream`, which already holds the whole URL. The
+// core reads the native file through its verified source reader and
+// streams its plaintext inside TLS that ends at the core, for
+// foreground playback only. Never answered through an edge, never
+// redirected, never cached: every answer is `Cache-Control:
+// no-store`. No header but `Range`, `If-Range` and `If-None-Match`
+// is read; no token is sent: the ticket names the source version,
+// the sign-in session, the access revision it was made under and an
+// expiry. Each request, before any byte or validator, checks the
+// ticket, the access revision, the session and that the version is
+// still current; a long answer checks them again while it streams
+// and ends when one fails. Every failure (malformed, forged or
+// expired ticket, an older revision, an ended session, a changed or
+// missing file, a request that came through the edge, native reads
+// switched off) is the same 404 with no body; the client resolves
+// the item again.
+//
+// Corresponds with GET /streams/{ticket} (the `GetCoreStream` operationId).
+func (c *Client) GetCoreStream(ctx context.Context, ticket string, params *GetCoreStreamParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetCoreStreamRequest(c.Server, ticket, params)
 	if err != nil {
 		return nil, err
 	}
@@ -4632,6 +4820,40 @@ func NewListKeptObjectsRequestWithBody(server string, contentType string, body i
 	return req, nil
 }
 
+// NewGetPublicationRequest constructs an http.Request for the GetPublication method
+func NewGetPublicationRequest(server string, publicationID PublicationIDPath) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "publication_id", publicationID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/publications/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewCreateSearchPassRequest calls the generic CreateSearchPass builder with application/json body
 func NewCreateSearchPassRequest(server string, body CreateSearchPassJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -4735,6 +4957,77 @@ func NewClaimSetupRequestWithBody(server string, contentType string, body io.Rea
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetCoreStreamRequest constructs an http.Request for the GetCoreStream method
+func NewGetCoreStreamRequest(server string, ticket string, params *GetCoreStreamParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "ticket", ticket, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/streams/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.Range != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Range", *params.Range, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Range", headerParam0)
+		}
+
+		if params.IfRange != nil {
+			var headerParam1 string
+
+			headerParam1, err = runtime.StyleParamWithOptions("simple", false, "If-Range", *params.IfRange, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-Range", headerParam1)
+		}
+
+		if params.IfNoneMatch != nil {
+			var headerParam2 string
+
+			headerParam2, err = runtime.StyleParamWithOptions("simple", false, "If-None-Match", *params.IfNoneMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-None-Match", headerParam2)
+		}
+
+	}
 
 	return req, nil
 }
@@ -5381,6 +5674,18 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /objects/kept (the `ListKeptObjects` operationId).
 	ListKeptObjectsWithResponse(ctx context.Context, body ListKeptObjectsJSONRequestBody, reqEditors ...RequestEditorFn) (*ListKeptObjectsResponse, error)
 
+	// GetPublicationWithResponse The state of a publication of a native original.
+	//
+	// The `Location` of a 202 `publication_preparing`. Answered to a
+	// caller who may see the item it publishes; anyone else, and an
+	// unknown id, get 404 `not_found`. Once `ready`, the client repeats
+	// the request that was answered 202.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /publications/{publication_id} (the `GetPublication` operationId).
+	GetPublicationWithResponse(ctx context.Context, publicationID PublicationIDPath, reqEditors ...RequestEditorFn) (*GetPublicationResponse, error)
+
 	// CreateSearchPassWithBodyWithResponse A search pass for searching a service on the edge.
 	//
 	// Ask for a pass when `getServerInfo` says the service's search is at
@@ -5433,6 +5738,30 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with POST /setup/claim (the `ClaimSetup` operationId).
 	ClaimSetupWithResponse(ctx context.Context, body ClaimSetupJSONRequestBody, reqEditors ...RequestEditorFn) (*ClaimSetupResponse, error)
+
+	// GetCoreStreamWithResponse The plaintext of a native original, by ticket.
+	//
+	// The URL of a `CoreStream`, which already holds the whole URL. The
+	// core reads the native file through its verified source reader and
+	// streams its plaintext inside TLS that ends at the core, for
+	// foreground playback only. Never answered through an edge, never
+	// redirected, never cached: every answer is `Cache-Control:
+	// no-store`. No header but `Range`, `If-Range` and `If-None-Match`
+	// is read; no token is sent: the ticket names the source version,
+	// the sign-in session, the access revision it was made under and an
+	// expiry. Each request, before any byte or validator, checks the
+	// ticket, the access revision, the session and that the version is
+	// still current; a long answer checks them again while it streams
+	// and ends when one fails. Every failure (malformed, forged or
+	// expired ticket, an older revision, an ended session, a changed or
+	// missing file, a request that came through the edge, native reads
+	// switched off) is the same 404 with no body; the client resolves
+	// the item again.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /streams/{ticket} (the `GetCoreStream` operationId).
+	GetCoreStreamWithResponse(ctx context.Context, ticket string, params *GetCoreStreamParams, reqEditors ...RequestEditorFn) (*GetCoreStreamResponse, error)
 }
 
 type ListEdgesResponse struct {
@@ -7690,6 +8019,68 @@ func (r ListKeptObjectsResponse) ContentType() string {
 	return ""
 }
 
+type GetPublicationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *PublicationStatus
+	// ApplicationProblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationProblemJSON401 *Unauthorized
+	// ApplicationProblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationProblemJSON404 *NotFound
+	// ApplicationProblemJSON501 the response for an HTTP 501 `application/problem+json` response
+	ApplicationProblemJSON501 *NotImplemented
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetPublicationResponse) GetJSON200() *PublicationStatus {
+	return r.JSON200
+}
+
+// GetApplicationProblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r GetPublicationResponse) GetApplicationProblemJSON401() *Unauthorized {
+	return r.ApplicationProblemJSON401
+}
+
+// GetApplicationProblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r GetPublicationResponse) GetApplicationProblemJSON404() *NotFound {
+	return r.ApplicationProblemJSON404
+}
+
+// GetApplicationProblemJSON501 returns the response for an HTTP 501 `application/problem+json` response
+func (r GetPublicationResponse) GetApplicationProblemJSON501() *NotImplemented {
+	return r.ApplicationProblemJSON501
+}
+
+// GetBody returns the raw response body bytes
+func (r GetPublicationResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetPublicationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetPublicationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetPublicationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type CreateSearchPassResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -7877,6 +8268,67 @@ func (r ClaimSetupResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ClaimSetupResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// GetCoreStreamResponse200Headers the declared response headers of an HTTP 200 response for GetCoreStream
+type GetCoreStreamResponse200Headers struct {
+	AcceptRanges *string
+	CacheControl *string
+	ETag         *string
+}
+
+// GetCoreStreamResponse206Headers the declared response headers of an HTTP 206 response for GetCoreStream
+type GetCoreStreamResponse206Headers struct {
+	AcceptRanges *string
+	CacheControl *string
+	ContentRange *string
+	ETag         *string
+}
+
+// GetCoreStreamResponse304Headers the declared response headers of an HTTP 304 response for GetCoreStream
+type GetCoreStreamResponse304Headers struct {
+	CacheControl *string
+	ETag         *string
+}
+
+type GetCoreStreamResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *GetCoreStreamResponse200Headers
+	// Headers206 the parsed response headers for an HTTP 206 response
+	Headers206 *GetCoreStreamResponse206Headers
+	// Headers304 the parsed response headers for an HTTP 304 response
+	Headers304 *GetCoreStreamResponse304Headers
+}
+
+// GetBody returns the raw response body bytes
+func (r GetCoreStreamResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetCoreStreamResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetCoreStreamResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetCoreStreamResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -8787,6 +9239,24 @@ func (c *ClientWithResponses) ListKeptObjectsWithResponse(ctx context.Context, b
 	return ParseListKeptObjectsResponse(rsp)
 }
 
+// GetPublicationWithResponse The state of a publication of a native original.
+//
+// The `Location` of a 202 `publication_preparing`. Answered to a
+// caller who may see the item it publishes; anyone else, and an
+// unknown id, get 404 `not_found`. Once `ready`, the client repeats
+// the request that was answered 202.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /publications/{publication_id} (the `GetPublication` operationId).
+func (c *ClientWithResponses) GetPublicationWithResponse(ctx context.Context, publicationID PublicationIDPath, reqEditors ...RequestEditorFn) (*GetPublicationResponse, error) {
+	rsp, err := c.GetPublication(ctx, publicationID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetPublicationResponse(rsp)
+}
+
 // CreateSearchPassWithBodyWithResponse A search pass for searching a service on the edge.
 //
 // Ask for a pass when `getServerInfo` says the service's search is at
@@ -8868,6 +9338,36 @@ func (c *ClientWithResponses) ClaimSetupWithResponse(ctx context.Context, body C
 		return nil, err
 	}
 	return ParseClaimSetupResponse(rsp)
+}
+
+// GetCoreStreamWithResponse The plaintext of a native original, by ticket.
+//
+// The URL of a `CoreStream`, which already holds the whole URL. The
+// core reads the native file through its verified source reader and
+// streams its plaintext inside TLS that ends at the core, for
+// foreground playback only. Never answered through an edge, never
+// redirected, never cached: every answer is `Cache-Control:
+// no-store`. No header but `Range`, `If-Range` and `If-None-Match`
+// is read; no token is sent: the ticket names the source version,
+// the sign-in session, the access revision it was made under and an
+// expiry. Each request, before any byte or validator, checks the
+// ticket, the access revision, the session and that the version is
+// still current; a long answer checks them again while it streams
+// and ends when one fails. Every failure (malformed, forged or
+// expired ticket, an older revision, an ended session, a changed or
+// missing file, a request that came through the edge, native reads
+// switched off) is the same 404 with no body; the client resolves
+// the item again.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /streams/{ticket} (the `GetCoreStream` operationId).
+func (c *ClientWithResponses) GetCoreStreamWithResponse(ctx context.Context, ticket string, params *GetCoreStreamParams, reqEditors ...RequestEditorFn) (*GetCoreStreamResponse, error) {
+	rsp, err := c.GetCoreStream(ctx, ticket, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetCoreStreamResponse(rsp)
 }
 
 // ParseListEdgesResponse parses an HTTP response from a ListEdgesWithResponse call
@@ -10744,6 +11244,53 @@ func ParseListKeptObjectsResponse(rsp *http.Response) (*ListKeptObjectsResponse,
 	return response, nil
 }
 
+// ParseGetPublicationResponse parses an HTTP response from a GetPublicationWithResponse call
+func ParseGetPublicationResponse(rsp *http.Response) (*GetPublicationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetPublicationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest PublicationStatus
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest NotImplemented
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseCreateSearchPassResponse parses an HTTP response from a CreateSearchPassWithResponse call
 func ParseCreateSearchPassResponse(rsp *http.Response) (*CreateSearchPassResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -10898,6 +11445,97 @@ func ParseClaimSetupResponse(rsp *http.Response) (*ClaimSetupResponse, error) {
 	return response, nil
 }
 
+// ParseGetCoreStreamResponse parses an HTTP response from a GetCoreStreamWithResponse call
+func ParseGetCoreStreamResponse(rsp *http.Response) (*GetCoreStreamResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetCoreStreamResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers GetCoreStreamResponse200Headers
+		if values := rsp.Header.Values("Accept-Ranges"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Accept-Ranges", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.AcceptRanges = &value
+		}
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.CacheControl = &value
+		}
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = &value
+		}
+		response.Headers200 = &headers
+	case rsp.StatusCode == 206:
+		var headers GetCoreStreamResponse206Headers
+		if values := rsp.Header.Values("Accept-Ranges"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Accept-Ranges", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.AcceptRanges = &value
+		}
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.CacheControl = &value
+		}
+		if values := rsp.Header.Values("Content-Range"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Content-Range", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ContentRange = &value
+		}
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = &value
+		}
+		response.Headers206 = &headers
+	case rsp.StatusCode == 304:
+		var headers GetCoreStreamResponse304Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.CacheControl = &value
+		}
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = &value
+		}
+		response.Headers304 = &headers
+	}
+
+	return response, nil
+}
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// ListEdges The edges (at most one in this version).
@@ -11002,6 +11640,9 @@ type ServerInterface interface {
 	// ListKeptObjects Which of the caller's offline copies it may still keep.
 	// (POST /objects/kept)
 	ListKeptObjects(w http.ResponseWriter, r *http.Request)
+	// GetPublication The state of a publication of a native original.
+	// (GET /publications/{publication_id})
+	GetPublication(w http.ResponseWriter, r *http.Request, publicationID PublicationIDPath)
 	// CreateSearchPass A search pass for searching a service on the edge.
 	// (POST /search-passes)
 	CreateSearchPass(w http.ResponseWriter, r *http.Request)
@@ -11011,6 +11652,9 @@ type ServerInterface interface {
 	// ClaimSetup Redeem the one-time setup code to become the first admin.
 	// (POST /setup/claim)
 	ClaimSetup(w http.ResponseWriter, r *http.Request)
+	// GetCoreStream The plaintext of a native original, by ticket.
+	// (GET /streams/{ticket})
+	GetCoreStream(w http.ResponseWriter, r *http.Request, ticket string, params GetCoreStreamParams)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -11982,6 +12626,38 @@ func (siw *ServerInterfaceWrapper) ListKeptObjects(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// GetPublication operation middleware
+func (siw *ServerInterfaceWrapper) GetPublication(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "publication_id" -------------
+	var publicationID PublicationIDPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "publication_id", r.PathValue("publication_id"), &publicationID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "publication_id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPublication(w, r, publicationID)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // CreateSearchPass operation middleware
 func (siw *ServerInterfaceWrapper) CreateSearchPass(w http.ResponseWriter, r *http.Request) {
 
@@ -12027,6 +12703,94 @@ func (siw *ServerInterfaceWrapper) ClaimSetup(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ClaimSetup(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetCoreStream operation middleware
+func (siw *ServerInterfaceWrapper) GetCoreStream(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "ticket" -------------
+	var ticket string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "ticket", r.PathValue("ticket"), &ticket, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ticket", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetCoreStreamParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Range" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Range")]; found {
+		var Range string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Range", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Range", valueList[0], &Range, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Range", Err: err})
+			return
+		}
+
+		params.Range = &Range
+
+	}
+
+	// ------------- Optional header parameter "If-Range" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Range")]; found {
+		var IfRange string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Range", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Range", valueList[0], &IfRange, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Range", Err: err})
+			return
+		}
+
+		params.IfRange = &IfRange
+
+	}
+
+	// ------------- Optional header parameter "If-None-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-None-Match")]; found {
+		var IfNoneMatch string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-None-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-None-Match", valueList[0], &IfNoneMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-None-Match", Err: err})
+			return
+		}
+
+		params.IfNoneMatch = &IfNoneMatch
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetCoreStream(w, r, ticket, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -12182,6 +12946,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/setup/claim", wrapper.ClaimSetup)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/search-passes", wrapper.CreateSearchPass)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/objects/kept", wrapper.ListKeptObjects)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/publications/{publication_id}", wrapper.GetPublication)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/streams/{ticket}", wrapper.GetCoreStream)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/admin/edges", wrapper.ListEdges)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/admin/edges", wrapper.CreateEdge)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/admin/edges/{edge_id}", wrapper.DeleteEdge)
@@ -14930,6 +15696,76 @@ func (response ListKeptObjects501ApplicationProblemPlusJSONResponse) VisitListKe
 	return err
 }
 
+type GetPublicationRequestObject struct {
+	PublicationID PublicationIDPath `json:"publication_id"`
+}
+
+type GetPublicationResponseObject interface {
+	VisitGetPublicationResponse(w http.ResponseWriter) error
+}
+
+type GetPublication200JSONResponse PublicationStatus
+
+func (response GetPublication200JSONResponse) VisitGetPublicationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPublication401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetPublication401ApplicationProblemPlusJSONResponse) VisitGetPublicationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPublication404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetPublication404ApplicationProblemPlusJSONResponse) VisitGetPublicationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPublication501ApplicationProblemPlusJSONResponse struct {
+	NotImplementedApplicationProblemPlusJSONResponse
+}
+
+func (response GetPublication501ApplicationProblemPlusJSONResponse) VisitGetPublicationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotImplementedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(501)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateSearchPassRequestObject struct {
 	Body *CreateSearchPassJSONRequestBody
 }
@@ -15146,6 +15982,173 @@ func (response ClaimSetup429ApplicationProblemPlusJSONResponse) VisitClaimSetupR
 	return err
 }
 
+type GetCoreStreamRequestObject struct {
+	Ticket string `json:"ticket"`
+	Params GetCoreStreamParams
+}
+
+type GetCoreStreamResponseObject interface {
+	VisitGetCoreStreamResponse(w http.ResponseWriter) error
+}
+
+type GetCoreStream200ResponseHeaders struct {
+	AcceptRanges *string
+	CacheControl *string
+	ETag         *string
+}
+
+type GetCoreStream200ApplicationOctetStreamResponse struct {
+	Body          io.Reader
+	Headers       GetCoreStream200ResponseHeaders
+	ContentLength int64
+}
+
+func (response GetCoreStream200ApplicationOctetStreamResponse) VisitGetCoreStreamResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "application/octet-stream")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	if response.Headers.AcceptRanges != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Accept-Ranges", *response.Headers.AcceptRanges, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Accept-Ranges: %w", err)
+			}
+			w.Header().Set("Accept-Ranges", v)
+		}
+	}
+	if response.Headers.CacheControl != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", *response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Cache-Control: %w", err)
+			}
+			w.Header().Set("Cache-Control", v)
+		}
+	}
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetCoreStream206ResponseHeaders struct {
+	AcceptRanges *string
+	CacheControl *string
+	ContentRange *string
+	ETag         *string
+}
+
+type GetCoreStream206ApplicationOctetStreamResponse struct {
+	Body          io.Reader
+	Headers       GetCoreStream206ResponseHeaders
+	ContentLength int64
+}
+
+func (response GetCoreStream206ApplicationOctetStreamResponse) VisitGetCoreStreamResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "application/octet-stream")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	if response.Headers.AcceptRanges != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Accept-Ranges", *response.Headers.AcceptRanges, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Accept-Ranges: %w", err)
+			}
+			w.Header().Set("Accept-Ranges", v)
+		}
+	}
+	if response.Headers.CacheControl != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", *response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Cache-Control: %w", err)
+			}
+			w.Header().Set("Cache-Control", v)
+		}
+	}
+	if response.Headers.ContentRange != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Content-Range", *response.Headers.ContentRange, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Content-Range: %w", err)
+			}
+			w.Header().Set("Content-Range", v)
+		}
+	}
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	w.WriteHeader(206)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetCoreStream304ResponseHeaders struct {
+	CacheControl *string
+	ETag         *string
+}
+
+type GetCoreStream304Response struct {
+	Headers GetCoreStream304ResponseHeaders
+}
+
+func (response GetCoreStream304Response) VisitGetCoreStreamResponse(w http.ResponseWriter) error {
+	if response.Headers.CacheControl != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", *response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Cache-Control: %w", err)
+			}
+			w.Header().Set("Cache-Control", v)
+		}
+	}
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	w.WriteHeader(304)
+	return nil
+}
+
+type GetCoreStream404Response struct {
+}
+
+func (response GetCoreStream404Response) VisitGetCoreStreamResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// ListEdges The edges (at most one in this version).
@@ -15250,6 +16253,9 @@ type StrictServerInterface interface {
 	// ListKeptObjects Which of the caller's offline copies it may still keep.
 	// (POST /objects/kept)
 	ListKeptObjects(ctx context.Context, request ListKeptObjectsRequestObject) (ListKeptObjectsResponseObject, error)
+	// GetPublication The state of a publication of a native original.
+	// (GET /publications/{publication_id})
+	GetPublication(ctx context.Context, request GetPublicationRequestObject) (GetPublicationResponseObject, error)
 	// CreateSearchPass A search pass for searching a service on the edge.
 	// (POST /search-passes)
 	CreateSearchPass(ctx context.Context, request CreateSearchPassRequestObject) (CreateSearchPassResponseObject, error)
@@ -15259,6 +16265,9 @@ type StrictServerInterface interface {
 	// ClaimSetup Redeem the one-time setup code to become the first admin.
 	// (POST /setup/claim)
 	ClaimSetup(ctx context.Context, request ClaimSetupRequestObject) (ClaimSetupResponseObject, error)
+	// GetCoreStream The plaintext of a native original, by ticket.
+	// (GET /streams/{ticket})
+	GetCoreStream(ctx context.Context, request GetCoreStreamRequestObject) (GetCoreStreamResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -16273,6 +17282,32 @@ func (sh *strictHandler) ListKeptObjects(w http.ResponseWriter, r *http.Request)
 	}
 }
 
+// GetPublication operation middleware
+func (sh *strictHandler) GetPublication(w http.ResponseWriter, r *http.Request, publicationID PublicationIDPath) {
+	var request GetPublicationRequestObject
+
+	request.PublicationID = publicationID
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetPublication(ctx, request.(GetPublicationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPublication")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPublicationResponseObject); ok {
+		if err := validResponse.VisitGetPublicationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // CreateSearchPass operation middleware
 func (sh *strictHandler) CreateSearchPass(w http.ResponseWriter, r *http.Request) {
 	var request CreateSearchPassRequestObject
@@ -16352,6 +17387,33 @@ func (sh *strictHandler) ClaimSetup(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ClaimSetupResponseObject); ok {
 		if err := validResponse.VisitClaimSetupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetCoreStream operation middleware
+func (sh *strictHandler) GetCoreStream(w http.ResponseWriter, r *http.Request, ticket string, params GetCoreStreamParams) {
+	var request GetCoreStreamRequestObject
+
+	request.Ticket = ticket
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetCoreStream(ctx, request.(GetCoreStreamRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetCoreStream")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetCoreStreamResponseObject); ok {
+		if err := validResponse.VisitGetCoreStreamResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

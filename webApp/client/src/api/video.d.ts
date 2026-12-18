@@ -442,6 +442,14 @@ export interface paths {
          *     A direct session's `delivery` and subtitle `object`s carry content
          *     keys, so this answer, `getPlaySession`'s and `listPlaySessions`'
          *     are sent with `Cache-Control: no-store`.
+         *
+         *     `delivery` follows the deliveries the client lists in
+         *     `MediaVault-Deliveries` (absent: `object` only). The server
+         *     decides and never falls back: an original that only a core stream
+         *     can deliver is 422 `delivery_not_accepted` for a client that did
+         *     not list `core_stream`, and 409 `delivery_unavailable_here` when
+         *     the request came through the edge, where nothing is streamed from
+         *     the core. Playing never starts a publication.
          */
         post: operations["createPlaySession"];
         delete?: never;
@@ -1201,14 +1209,19 @@ export interface components {
              *       user with an OIDC identity; `download_limit`: the device
              *       already holds the most live download grants the server
              *       allows; `download_ended`: the download grant has ended and
-             *       cannot be renewed.
+             *       cannot be renewed; `delivery_unavailable_here`: a native
+             *       original with no publication was asked for through the
+             *       edge, where it is never streamed.
              *     - 413 `body_too_large`: the request body is over 1 MiB.
              *     - 422 `playback_unsupported`: the file's video can be neither
              *       copied nor transcoded for the client, or direct play was
              *       demanded where it is not possible; `download_unsupported`: the
              *       client cannot take the video a download level would deliver;
              *       `download_level_unavailable`: the download level is not
-             *       available for this file or client (`detail` says why).
+             *       available for this file or client (`detail` says why);
+             *       `delivery_not_accepted`: the original can be delivered only
+             *       in a way the client did not list in `MediaVault-Deliveries`
+             *       (`required` names it).
              *     - 429 `rate_limited`: see `Retry-After`.
              *     - 500 `internal_error`: see `request_id` in the server log.
              *     - 501 `not_implemented`: the operation is specified but not
@@ -1217,15 +1230,17 @@ export interface components {
              *       `worker_unavailable`: the media worker is needed and cannot be
              *       reached; `preparing`: the server is preparing what the request
              *       needs (a keyframe index, subtitles), repeat it after
-             *       `Retry-After` seconds; `media_unavailable` (download
-             *       URLs only): the grant is live but its media file is not on
-             *       the server now (see `Download.source_missing`), resume
-             *       later; `unavailable`: the server is shutting down or the
+             *       `Retry-After` seconds; `media_unavailable`: on download
+             *       URLs, the grant is live but its media file is not on the
+             *       server now (see `Download.source_missing`), resume later;
+             *       on `createPlaySession`, a native original's source is not
+             *       available now or native reads are off; `unavailable`: the server is shutting down or the
              *       request timed out.
              */
             code: string;
             /** @description The request's id, also sent as `X-Request-Id`; quote it when reporting a problem. */
             request_id?: string;
+            required?: components["schemas"]["MediaDeliveryKind"];
         };
         /** @enum {string} */
         SortOrder: "asc" | "desc";
@@ -3797,7 +3812,14 @@ export interface operations {
     createPlaySession: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description The deliveries this client can play, comma-separated
+                 *     (`object, core_stream`). Absent means `object` only. An unknown
+                 *     value is 400 `invalid_request`. Browsers never send it.
+                 */
+                "MediaVault-Deliveries"?: components["parameters"]["Deliveries"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -3820,10 +3842,24 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
             /**
+             * @description The original can be delivered only as a core stream and the
+             *     request came through the edge (`delivery_unavailable_here`).
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /**
              * @description The client cannot play this file: its video can be neither
              *     copied nor transcoded for the client (`playback_unsupported`),
              *     or `prefer: direct` was asked for a file that cannot be played
-             *     directly.
+             *     directly; or the original can be delivered only in a way the
+             *     client did not list in `MediaVault-Deliveries`
+             *     (`delivery_not_accepted`, `required` names it).
              */
             422: {
                 headers: {
@@ -3836,7 +3872,9 @@ export interface operations {
             /**
              * @description The media worker is needed and cannot be reached
              *     (`worker_unavailable`), or the server is still preparing the
-             *     file (`preparing`); retry after `Retry-After` seconds.
+             *     file (`preparing`); retry after `Retry-After` seconds. A native
+             *     original whose source is not available now, or while native
+             *     reads are off, is `media_unavailable`.
              */
             503: {
                 headers: {

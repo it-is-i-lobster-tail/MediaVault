@@ -56,6 +56,8 @@ var coreOperations = []operation{
 	{id: "claimSetup", method: "POST", path: "/setup/claim", class: classUser, body: true},
 	{id: "createSearchPass", method: "POST", path: "/search-passes", class: classUser, body: true},
 	{id: "listKeptObjects", method: "POST", path: "/objects/kept", class: classUser, body: true},
+	{id: "getPublication", method: "GET", path: "/publications/{publication_id}", class: classUser},
+	{id: "getCoreStream", method: "GET", path: "/streams/{ticket}", class: classPublic},
 	{id: "listEdges", method: "GET", path: "/admin/edges", class: classAdmin},
 	{id: "createEdge", method: "POST", path: "/admin/edges", class: classAdmin, body: true},
 	{id: "getEdge", method: "GET", path: "/admin/edges/{edge_id}", class: classAdmin},

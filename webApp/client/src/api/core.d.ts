@@ -573,6 +573,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/publications/{publication_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The state of a publication of a native original.
+         * @description The `Location` of a 202 `publication_preparing`. Answered to a
+         *     caller who may see the item it publishes; anyone else, and an
+         *     unknown id, get 404 `not_found`. Once `ready`, the client repeats
+         *     the request that was answered 202.
+         */
+        get: operations["getPublication"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/streams/{ticket}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The plaintext of a native original, by ticket.
+         * @description The URL of a `CoreStream`, which already holds the whole URL. The
+         *     core reads the native file through its verified source reader and
+         *     streams its plaintext inside TLS that ends at the core, for
+         *     foreground playback only. Never answered through an edge, never
+         *     redirected, never cached: every answer is `Cache-Control:
+         *     no-store`. No header but `Range`, `If-Range` and `If-None-Match`
+         *     is read; no token is sent: the ticket names the source version,
+         *     the sign-in session, the access revision it was made under and an
+         *     expiry. Each request, before any byte or validator, checks the
+         *     ticket, the access revision, the session and that the version is
+         *     still current; a long answer checks them again while it streams
+         *     and ends when one fails. Every failure (malformed, forged or
+         *     expired ticket, an older revision, an ended session, a changed or
+         *     missing file, a request that came through the edge, native reads
+         *     switched off) is the same 404 with no body; the client resolves
+         *     the item again.
+         */
+        get: operations["getCoreStream"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/o/v1/{ticket}": {
         parameters: {
             query?: never;
@@ -978,7 +1036,12 @@ export interface components {
              *       expired or already decided; `service_unavailable_here`: the
              *       request belongs to a service that is off at the entry point
              *       it came through (any API route of any MediaVault API).
+             *     - 202 `publication_preparing` is not a problem: the answer is
+             *       a `PublicationStatus` with `Retry-After` and `Location`.
              *     - 409 `conflict`: the change clashes with current state;
+             *       `delivery_unavailable_here`: a native original with no
+             *       publication was asked for through the edge, where it is
+             *       never streamed (any MediaVault API);
              *       `admin_exists`: setup was already claimed;
              *       `passkey_limit`: the account already has 20 passkeys;
              *       `edge_limit`: an edge that is not revoked already exists
@@ -988,6 +1051,10 @@ export interface components {
              *     - 428 `revision_required`: a change that needs `If-Match` came
              *       without it.
              *     - 413 `body_too_large`: the request body is over 1 MiB.
+             *     - 422 `delivery_not_accepted`: the original can be delivered
+             *       only in a way the client did not list in
+             *       `MediaVault-Deliveries`; `required` names it (any MediaVault
+             *       API).
              *     - 429 `rate_limited`: see `Retry-After`.
              *     - 500 `internal_error`: see `request_id` in the server log.
              *     - 501 `not_implemented`: the operation is specified but not
@@ -1000,6 +1067,7 @@ export interface components {
             code: string;
             /** @description The request's id, also sent as `X-Request-Id`; quote it when reporting a problem. */
             request_id?: string;
+            required?: components["schemas"]["MediaDeliveryKind"];
         };
         ServerInfo: {
             /** @description The server's display name. */
@@ -1022,6 +1090,15 @@ export interface components {
              */
             services: components["schemas"]["ServiceName"][];
             search: components["schemas"]["ServerSearch"];
+            /**
+             * @description The services whose native originals this entry point can
+             *     stream from the core (`core_stream`): native reads are on, the
+             *     service has native libraries (music first), and the request did
+             *     not come through the edge. Through the edge it is always empty.
+             *     Absent means none. Apps use it to say "plays at home only"
+             *     before trying.
+             */
+            core_stream?: components["schemas"]["ServiceName"][];
         };
         /** @enum {string} */
         ServiceName: "video" | "music" | "audiobooks" | "podcasts" | "web";
@@ -1743,6 +1820,7 @@ export interface components {
         /** @description Page size. */
         Limit: number;
         DeviceIdPath: string;
+        PublicationIdPath: string;
         PasskeyIdPath: string;
         EdgeIdPath: string;
         EdgeServicePath: components["schemas"]["EdgeService"];
@@ -2545,6 +2623,90 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             501: components["responses"]["NotImplemented"];
+        };
+    };
+    getPublication: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                publication_id: components["parameters"]["PublicationIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The publication's state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicationStatus"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            501: components["responses"]["NotImplemented"];
+        };
+    };
+    getCoreStream: {
+        parameters: {
+            query?: never;
+            header?: {
+                Range?: string;
+                "If-Range"?: string;
+                "If-None-Match"?: string;
+            };
+            path: {
+                /** @description Opaque. Its format is in `core/edge`, under its own label; clients never parse it. */
+                ticket: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The whole file. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    "Accept-Ranges"?: string;
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description One range of the file. */
+            206: {
+                headers: {
+                    ETag?: string;
+                    "Accept-Ranges"?: string;
+                    "Cache-Control"?: string;
+                    "Content-Range"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description The ETag in `If-None-Match` is still current. */
+            304: {
+                headers: {
+                    ETag?: string;
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The uniform answer to every failure, with no body. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     getObject: {
