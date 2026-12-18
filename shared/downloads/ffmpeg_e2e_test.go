@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
 	"github.com/it-is-i-lobster-tail/mediavault/media/audiotranscode"
 	"github.com/it-is-i-lobster-tail/mediavault/media/audiotranscode/mediatest"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
@@ -88,7 +89,7 @@ func TestRealFFmpegDownloadAndStream(t *testing.T) {
 	sha := str(file.SHA256)
 	url := "/v1/me/downloads/" + v.ID + "/files/" + file.FileID
 	part1 := f.mustStatus(f.as("GET", url, "", map[string]string{"Range": "bytes=0-9999"}), 206).Body.Bytes()
-	part2 := f.mustStatus(f.as("GET", url, "", map[string]string{"Range": "bytes=10000-", "If-Range": audiocore.RevETag(sha)}), 206).Body.Bytes()
+	part2 := f.mustStatus(f.as("GET", url, "", map[string]string{"Range": "bytes=10000-", "If-Range": httpapi.ETag(sha)}), 206).Body.Bytes()
 	body := append(append([]byte{}, part1...), part2...)
 	sum := sha256.Sum256(body)
 	if hex.EncodeToString(sum[:]) != sha || int64(len(body)) != *file.Bytes {
@@ -123,7 +124,7 @@ func TestRealFFmpegDownloadAndStream(t *testing.T) {
 	}
 	// The cached representation is now served with ranges on the audio route.
 	w := f.mustStatus(f.as("GET", "/v1/tracks/"+track+"/audio?profile=32", "", nil), 200)
-	if w.Header().Get("ETag") != audiocore.RevETag(sha) || w.Header().Get(audiotranscode.HeaderState) != "cached" {
+	if w.Header().Get("ETag") != httpapi.ETag(sha) || w.Header().Get(audiotranscode.HeaderState) != "cached" {
 		t.Fatalf("cached audio %v", w.Header())
 	}
 
@@ -401,7 +402,7 @@ func TestRealCompletedLiveStreamIsCached(t *testing.T) {
 	}
 	var rep repView
 	f.eventuallyFor("160 cached after the live stream", 60*time.Second, func() bool { rep = rep160(track); return rep.Ready })
-	tag := audiocore.RevETag(str(rep.SHA256))
+	tag := httpapi.ETag(str(rep.SHA256))
 	if h := head(audio); h.Get(audiotranscode.HeaderState) != "cached" || h.Get("ETag") != tag {
 		t.Fatalf("HEAD after the fill: %v", h)
 	}

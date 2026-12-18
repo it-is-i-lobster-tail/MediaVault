@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"net/http"
 	"os"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api/apigen"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/scan"
@@ -381,8 +383,8 @@ func (s *Server) GetArtwork(ctx context.Context, req apigen.GetArtworkRequestObj
 	if !ok {
 		return nil, errNotFound
 	}
-	etag := `"` + art.ETag + "-" + suffix + `"`
-	if inm := req.Params.IfNoneMatch; inm != nil && etagMatches(*inm, etag) {
+	etag := httpapi.ETag(art.ETag + "-" + suffix)
+	if inm := req.Params.IfNoneMatch; inm != nil && httpapi.NoneMatch(http.Header{"If-None-Match": {*inm}}, etag) {
 		return apigen.GetArtwork304Response{Headers: apigen.GetArtwork304ResponseHeaders{CacheControl: artworkCacheControl, ETag: etag}}, nil
 	}
 	root, err := os.OpenRoot(s.d.DataDir)
@@ -409,15 +411,4 @@ func (s *Server) GetArtwork(ctx context.Context, req apigen.GetArtworkRequestObj
 		Body: f, ContentLength: st.Size(),
 		Headers: apigen.GetArtwork200ResponseHeaders{CacheControl: artworkCacheControl, ETag: etag},
 	}, nil
-}
-
-// etagMatches implements If-None-Match's weak comparison over a list.
-func etagMatches(header, etag string) bool {
-	for _, t := range strings.Split(header, ",") {
-		t = strings.TrimSpace(t)
-		if t == "*" || strings.TrimPrefix(t, "W/") == etag {
-			return true
-		}
-	}
-	return false
 }

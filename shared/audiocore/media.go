@@ -5,16 +5,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
-	"net/textproto"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
 )
 
@@ -180,70 +177,6 @@ type Stream struct {
 	Release func()
 }
 
-// etagListMatch reports whether an If-Match (strong) or If-None-Match (weak)
-// list names tag, as net/http compares them.
-func etagListMatch(list, tag string, weak bool) bool {
-	for _, t := range strings.Split(list, ",") {
-		t = textproto.TrimString(t)
-		if t == "*" {
-			return true
-		}
-		if weak {
-			t = strings.TrimPrefix(t, "W/")
-		}
-		if t == tag {
-			return true
-		}
-	}
-	return false
-}
-
-// rangeApplies mirrors If-Range handling in http.ServeContent: an entity tag
-// must match strongly; a date never matches because no modtime is served.
-func rangeApplies(r *http.Request, tag string) bool {
-	ir := textproto.TrimString(r.Header.Get("If-Range"))
-	return ir == "" || ir == tag
-}
-
-// rangeUnsatisfiable reports whether http.ServeContent would answer a single
-// Range header with 416: malformed, starting beyond a non-empty file, or a
-// zero-length suffix.
-func rangeUnsatisfiable(h string, size int64) bool {
-	if h == "" {
-		return false
-	}
-	spec, ok := strings.CutPrefix(h, "bytes=")
-	if !ok {
-		return true
-	}
-	if spec = textproto.TrimString(spec); spec == "" {
-		return false
-	}
-	start, end, ok := strings.Cut(spec, "-")
-	if !ok {
-		return true
-	}
-	start, end = textproto.TrimString(start), textproto.TrimString(end)
-	if start == "" {
-		// A zero-length suffix ("bytes=-0") selects nothing: RFC 9110 makes
-		// it unsatisfiable, where http.ServeContent would send an empty 206.
-		n, e := strconv.ParseInt(end, 10, 64)
-		return end == "" || end[0] == '-' || e != nil || n <= 0
-	}
-	i, e := strconv.ParseInt(start, 10, 64)
-	if e != nil || i < 0 {
-		return true
-	}
-	if i >= size {
-		return size > 0
-	}
-	if end != "" {
-		j, e := strconv.ParseInt(end, 10, 64)
-		return e != nil || i > j
-	}
-	return false
-}
-
 // LockStreams serializes against stream admission and revocation. Modules use
 // it to make their own per-stream bookkeeping (for example retention) atomic
 // with admission; ServeAudio's resolve and Release run with it held.
@@ -318,7 +251,8 @@ func (a *App) StreamWriter(ctx context.Context, w http.ResponseWriter) io.Writer
 // write-stall deadlines. resolve runs with the stream lock held after the
 // device liveness check; it checks the grant and returns the file.
 func (a *App) ServeAudio(w http.ResponseWriter, r *http.Request, p Principal, resolve func(ctx context.Context) (Stream, error)) error {
-	if len(r.Header.Values("Range")) > 1 || strings.Contains(r.Header.Get("Range"), ",") {
+	// Refused before admission: it costs no stream slot or file open.
+	if _, _, e := httpapi.ParseRange(r.Header); errors.Is(e, httpapi.ErrMultiRange) {
 		return Problem{416, "single_range_only"}
 	}
 	var s Stream
@@ -344,18 +278,6 @@ func (a *App) ServeAudio(w http.ResponseWriter, r *http.Request, p Principal, re
 	if ctx.Err() != nil {
 		return Problem{403, "stream_ended"}
 	}
-	// Answer the precondition and range failures http.ServeContent would
-	// otherwise send as a bare 412 or a plain-text 416, in its order.
-	tag := RevETag(s.Digest)
-	if im := r.Header.Get("If-Match"); im != "" && !etagListMatch(im, tag, false) {
-		return Problem{412, "media_revision_changed"}
-	}
-	inm := r.Header.Get("If-None-Match")
-	if (inm == "" || !etagListMatch(inm, tag, true)) && rangeApplies(r, tag) && rangeUnsatisfiable(r.Header.Get("Range"), s.Size) {
-		w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", s.Size))
-		return Problem{416, "range_not_satisfiable"}
-	}
-	w.Header().Set("ETag", tag)
 	for k, v := range s.Header {
 		w.Header().Set(k, v)
 	}
@@ -374,8 +296,39 @@ func (a *App) ServeAudio(w http.ResponseWriter, r *http.Request, p Principal, re
 		deadline = p.Expiry
 	}
 	_ = http.NewResponseController(w).SetWriteDeadline(deadline)
-	http.ServeContent(chunkWriter{w, ctx, a.Metrics}, r, "audio", time.Time{}, streamReader{ctx, f})
-	return nil
+	e = httpapi.ServeRange(chunkWriter{w, ctx, a.Metrics}, r, s.Size, httpapi.ETag(s.Digest), httpapi.RangeOptions{}, func(br httpapi.ByteRange) (io.ReadCloser, error) {
+		if _, e := f.Seek(br.Start, io.SeekStart); e != nil {
+			return nil, e
+		}
+		return io.NopCloser(streamReader{ctx, f}), nil
+	})
+	if e == nil {
+		return nil
+	}
+	if errors.Is(e, httpapi.ErrIncomplete) {
+		if ctx.Err() != nil {
+			// Revoked or gone: the stream's stop already set a past write
+			// deadline, so the connection is broken.
+			return nil
+		}
+		// A failed read of the file after a success status: the client
+		// must see a broken response, not a short clean one.
+		panic(http.ErrAbortHandler)
+	}
+	// Nothing was written: the problem carries none of the media's fields.
+	w.Header().Del("ETag")
+	for k := range s.Header {
+		w.Header().Del(k)
+	}
+	switch {
+	case errors.Is(e, httpapi.ErrPreconditionFailed):
+		return Problem{412, "media_revision_changed"}
+	case errors.Is(e, httpapi.ErrMultiRange):
+		return Problem{416, "single_range_only"}
+	case errors.Is(e, httpapi.ErrRangeUnsatisfiable):
+		return Problem{416, "range_not_satisfiable"}
+	}
+	return e
 }
 
 // OpenMediaDeferred opens a resolved file confined to its root and checks size

@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore/audiocoretest"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
@@ -723,17 +724,17 @@ func TestPlaylists(t *testing.T) {
 	}
 	// Other accounts cannot see or change it.
 	l.get(l.bob, path, 404, nil)
-	if l.do(l.bob, "DELETE", path, "", map[string]string{"If-Match": audiocore.RevETag(pl.Revision)}).Code != 404 {
+	if l.do(l.bob, "DELETE", path, "", map[string]string{"If-Match": httpapi.ETag(pl.Revision)}).Code != 404 {
 		t.Fatal("bob deleted")
 	}
 	// Preconditions.
 	if w := l.do(l.alice, "POST", path+"/items", `{"track_ids":["`+c+`"]}`, nil); w.Code != 428 {
 		t.Fatalf("no precondition %d", w.Code)
 	}
-	if w := l.do(l.alice, "POST", path+"/items", `{"track_ids":["`+c+`"]}`, map[string]string{"If-Match": audiocore.RevETag(audiocore.NewID())}); w.Code != 412 {
+	if w := l.do(l.alice, "POST", path+"/items", `{"track_ids":["`+c+`"]}`, map[string]string{"If-Match": httpapi.ETag(audiocore.NewID())}); w.Code != 412 {
 		t.Fatalf("stale %d", w.Code)
 	}
-	w = l.do(l.alice, "POST", path+"/items", `{"track_ids":["`+c+`"],"index":0}`, map[string]string{"If-Match": audiocore.RevETag(pl.Revision)})
+	w = l.do(l.alice, "POST", path+"/items", `{"track_ids":["`+c+`"],"index":0}`, map[string]string{"If-Match": httpapi.ETag(pl.Revision)})
 	if w.Code != 200 {
 		t.Fatalf("add %d %s", w.Code, w.Body)
 	}
@@ -744,7 +745,7 @@ func TestPlaylists(t *testing.T) {
 	}
 	// Bob's tracks cannot be added: no grant, 404.
 	l.grant("alice")
-	if w := l.do(l.alice, "POST", path+"/items", `{"track_ids":["`+c+`"]}`, map[string]string{"If-Match": audiocore.RevETag(pl.Revision)}); w.Code != 404 {
+	if w := l.do(l.alice, "POST", path+"/items", `{"track_ids":["`+c+`"]}`, map[string]string{"If-Match": httpapi.ETag(pl.Revision)}); w.Code != 404 {
 		t.Fatalf("ungranted add %d", w.Code)
 	}
 	var hidden Playlist
@@ -755,11 +756,11 @@ func TestPlaylists(t *testing.T) {
 	l.grant("alice", "demo")
 	// Reorder must name every entry.
 	order := fmt.Sprintf(`{"entry_ids":["%s","%s"]}`, es[2].ID, es[1].ID)
-	if w := l.do(l.alice, "PUT", path+"/items/order", order, map[string]string{"If-Match": audiocore.RevETag(pl.Revision)}); w.Code != 409 {
+	if w := l.do(l.alice, "PUT", path+"/items/order", order, map[string]string{"If-Match": httpapi.ETag(pl.Revision)}); w.Code != 409 {
 		t.Fatalf("partial order %d", w.Code)
 	}
 	order = fmt.Sprintf(`{"entry_ids":["%s","%s","%s"]}`, es[2].ID, es[1].ID, es[0].ID)
-	w = l.do(l.alice, "PUT", path+"/items/order", order, map[string]string{"If-Match": audiocore.RevETag(pl.Revision)})
+	w = l.do(l.alice, "PUT", path+"/items/order", order, map[string]string{"If-Match": httpapi.ETag(pl.Revision)})
 	if w.Code != 200 {
 		t.Fatalf("order %d %s", w.Code, w.Body)
 	}
@@ -767,12 +768,12 @@ func TestPlaylists(t *testing.T) {
 	if (*pl.Entries)[0].TrackID != b {
 		t.Fatalf("reordered %+v", pl.Entries)
 	}
-	w = l.do(l.alice, "POST", path+"/items/remove", `{"entry_ids":["`+es[1].ID+`"]}`, map[string]string{"If-Match": audiocore.RevETag(pl.Revision)})
+	w = l.do(l.alice, "POST", path+"/items/remove", `{"entry_ids":["`+es[1].ID+`"]}`, map[string]string{"If-Match": httpapi.ETag(pl.Revision)})
 	_ = json.Unmarshal(w.Body.Bytes(), &pl)
 	if w.Code != 200 || pl.ItemCount != 2 {
 		t.Fatalf("remove %d %+v", w.Code, pl)
 	}
-	w = l.do(l.alice, "PUT", path, `{"name":"Renamed","description":""}`, map[string]string{"If-Match": audiocore.RevETag(pl.Revision)})
+	w = l.do(l.alice, "PUT", path, `{"name":"Renamed","description":""}`, map[string]string{"If-Match": httpapi.ETag(pl.Revision)})
 	_ = json.Unmarshal(w.Body.Bytes(), &pl)
 	if w.Code != 200 || pl.Name != "Renamed" || pl.ItemCount != 2 {
 		t.Fatalf("put %d %+v", w.Code, pl)
@@ -784,7 +785,7 @@ func TestPlaylists(t *testing.T) {
 	if len(list.Playlists) != 1 || list.Playlists[0].Entries != nil {
 		t.Fatalf("list %+v", list)
 	}
-	if w := l.do(l.alice, "DELETE", path, "", map[string]string{"If-Match": audiocore.RevETag(pl.Revision)}); w.Code != 204 {
+	if w := l.do(l.alice, "DELETE", path, "", map[string]string{"If-Match": httpapi.ETag(pl.Revision)}); w.Code != 204 {
 		t.Fatalf("delete %d %s", w.Code, w.Body)
 	}
 	l.get(l.alice, path, 404, nil)
@@ -901,7 +902,7 @@ func TestDocumentedMaximaFit(t *testing.T) {
 	send := func(method, path string, body any, want int) {
 		t.Helper()
 		b, _ := json.Marshal(body)
-		w := l.do(l.alice, method, "/v1/me/playlists/"+pl.ID+path, string(b), map[string]string{"If-Match": audiocore.RevETag(pl.Revision)})
+		w := l.do(l.alice, method, "/v1/me/playlists/"+pl.ID+path, string(b), map[string]string{"If-Match": httpapi.ETag(pl.Revision)})
 		if w.Code != want {
 			t.Fatalf("%s %s (%d bytes): %d %s", method, path, len(b), w.Code, w.Body)
 		}
@@ -1048,14 +1049,14 @@ func TestFavouritesRatingsQueuePlays(t *testing.T) {
 	if w := l.do(l.alice, "PUT", "/v1/me/music-queue", body, map[string]string{"If-None-Match": "*"}); w.Code != 412 {
 		t.Fatalf("recreate %d", w.Code)
 	}
-	if w := l.do(l.alice, "PUT", "/v1/me/music-queue", body, map[string]string{"If-Match": audiocore.RevETag(q.Revision)}); w.Code != 200 {
+	if w := l.do(l.alice, "PUT", "/v1/me/music-queue", body, map[string]string{"If-Match": httpapi.ETag(q.Revision)}); w.Code != 200 {
 		t.Fatalf("update %d", w.Code)
 	}
 	if w := l.do(l.bob, "PUT", "/v1/me/music-queue", body, map[string]string{"If-None-Match": "*"}); w.Code != 404 {
 		t.Fatalf("bob queue %d", w.Code)
 	}
 	for _, bad := range []string{`{"track_ids":[],"current_index":0,"position_ms":0,"shuffle":false,"repeat":"off"}`, `{"track_ids":[],"current_index":null,"position_ms":0,"shuffle":false,"repeat":"loop"}`} {
-		if w := l.do(l.alice, "PUT", "/v1/me/music-queue", bad, map[string]string{"If-Match": audiocore.RevETag(q.Revision)}); w.Code != 400 {
+		if w := l.do(l.alice, "PUT", "/v1/me/music-queue", bad, map[string]string{"If-Match": httpapi.ETag(q.Revision)}); w.Code != 400 {
 			t.Fatalf("%s %d", bad, w.Code)
 		}
 	}
@@ -1276,7 +1277,7 @@ func TestSyncAccountState(t *testing.T) {
 	w = l.do(l.alice, "POST", "/v1/me/playlists", `{"name":"Second"}`, nil)
 	var second Playlist
 	_ = json.Unmarshal(w.Body.Bytes(), &second)
-	l.do(l.alice, "POST", "/v1/me/playlists/"+first.ID+"/items", `{"track_ids":["`+track+`"]}`, map[string]string{"If-Match": audiocore.RevETag(first.Revision)})
+	l.do(l.alice, "POST", "/v1/me/playlists/"+first.ID+"/items", `{"track_ids":["`+track+`"]}`, map[string]string{"If-Match": httpapi.ETag(first.Revision)})
 	l.do(l.alice, "DELETE", "/v1/me/favourites/music_track/"+track, "", nil)
 	delta, cur2 := drain(l.alice, cur, "")
 	if c := delta["playlist/"+first.ID]; c.Op != "upsert" || c.Item["playlist"].(map[string]any)["item_count"] != float64(2) {
@@ -1288,7 +1289,7 @@ func TestSyncAccountState(t *testing.T) {
 	if c := delta["favourite/"+fav]; c.Op != "delete" || c.Reason != "deleted" || c.Favourite != nil {
 		t.Fatalf("favourite tombstone: %+v", delta)
 	}
-	l.do(l.alice, "DELETE", "/v1/me/playlists/"+second.ID, "", map[string]string{"If-Match": audiocore.RevETag(second.Revision)})
+	l.do(l.alice, "DELETE", "/v1/me/playlists/"+second.ID, "", map[string]string{"If-Match": httpapi.ETag(second.Revision)})
 	delta, cur3 := drain(l.alice, cur2, "")
 	if c := delta["playlist/"+second.ID]; c.Op != "delete" || c.Reason != "deleted" || len(delta) != 1 {
 		t.Fatalf("playlist tombstone: %+v", delta)

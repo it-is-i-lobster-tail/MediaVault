@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 )
 
@@ -41,37 +42,6 @@ func ParseStart(v string) (int64, error) {
 		ms += f
 	}
 	return ms, nil
-}
-
-// RangeStart returns the first byte of a single "bytes=N-[M]" range, -1 when
-// there is no usable Range header (absent or not a byte range), and an error
-// for several ranges.
-func RangeStart(h http.Header) (int64, error) {
-	vals := h.Values("Range")
-	if len(vals) == 0 {
-		return -1, nil
-	}
-	if len(vals) > 1 || strings.Contains(vals[0], ",") {
-		return 0, audiocore.Problem{Status: 416, Code: "single_range_only"}
-	}
-	spec, ok := strings.CutPrefix(vals[0], "bytes=")
-	if !ok {
-		return -1, nil
-	}
-	first, last, ok := strings.Cut(spec, "-")
-	if ok && strings.TrimSpace(first) == "" {
-		if n, e := strconv.ParseInt(strings.TrimSpace(last), 10, 64); e == nil && n == 0 {
-			return 0, audiocore.Problem{Status: 416, Code: "range_not_satisfiable"} // zero-length suffix
-		}
-	}
-	if !ok || first == "" { // suffix range: counts from the unknown end
-		return 1, nil
-	}
-	n, e := strconv.ParseInt(first, 10, 64)
-	if e != nil || n < 0 {
-		return -1, nil
-	}
-	return n, nil
 }
 
 var errPending = audiocore.Problem{Status: 409, Code: "representation_not_ready"}
@@ -122,10 +92,16 @@ func (s *Service) ServeProfile(w http.ResponseWriter, r *http.Request, p audioco
 		}
 		pr.hasT = true
 	}
-	rangeStart, e := RangeStart(r.Header)
-	if e != nil {
-		return e
+	// A live encode can only start at byte 0; a range from anywhere else
+	// waits for the complete file. A malformed range is ignored.
+	spec, hasRange, e := httpapi.ParseRange(r.Header)
+	switch {
+	case errors.Is(e, httpapi.ErrMultiRange):
+		return audiocore.Problem{Status: 416, Code: "single_range_only"}
+	case errors.Is(e, httpapi.ErrRangeUnsatisfiable):
+		return audiocore.Problem{Status: 416, Code: "range_not_satisfiable"}
 	}
+	pastStart := e == nil && hasRange && spec.Start != 0
 	if pr.m, e = s.app.ResolveMedia(r.Context(), p, ref); e != nil {
 		return e
 	}
@@ -170,7 +146,7 @@ func (s *Service) ServeProfile(w http.ResponseWriter, r *http.Request, p audioco
 			return audiocore.Problem{Status: 409, Code: code}
 		}
 		_, cached := s.Cache.Peek(key)
-		if !pr.hasT && rangeStart > 0 || !s.liveFor(ref.Kind) || pr.rep.Encoder.LiveMuxer == "" {
+		if !pr.hasT && pastStart || !s.liveFor(ref.Kind) || pr.rep.Encoder.LiveMuxer == "" {
 			h.Set("Retry-After", "5")
 			return errPending
 		}
@@ -187,7 +163,7 @@ func (s *Service) ServeProfile(w http.ResponseWriter, r *http.Request, p audioco
 		return e
 	}
 	_, cached := s.Cache.Peek(key)
-	if !pr.hasT && rangeStart > 0 || !s.liveFor(ref.Kind) || pr.rep.Encoder.LiveMuxer == "" {
+	if !pr.hasT && pastStart || !s.liveFor(ref.Kind) || pr.rep.Encoder.LiveMuxer == "" {
 		h.Set("Retry-After", "5")
 		return errPending
 	}

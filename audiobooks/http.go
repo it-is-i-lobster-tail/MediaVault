@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 )
 
@@ -197,7 +198,7 @@ func (m *Module) progress(w http.ResponseWriter, r *http.Request, p principal) e
 	if e != nil {
 		return e
 	}
-	w.Header().Set("ETag", audiocore.RevETag(v.Revision))
+	w.Header().Set("ETag", httpapi.ETag(v.Revision))
 	audiocore.JSON(w, 200, v)
 	return nil
 }
@@ -250,7 +251,7 @@ func (m *Module) putProgress(w http.ResponseWriter, r *http.Request, p principal
 		return e
 	}
 	v.Revision = next
-	w.Header().Set("ETag", audiocore.RevETag(next))
+	w.Header().Set("ETag", httpapi.ETag(next))
 	audiocore.JSON(w, 200, v)
 	return nil
 }

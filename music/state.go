@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 )
 
@@ -171,9 +172,9 @@ func (m *Module) playlist(w http.ResponseWriter, r *http.Request, p audiocore.Pr
 	if e != nil {
 		return e
 	}
-	tag := audiocore.RevETag(v.Revision)
+	tag := httpapi.ETag(v.Revision)
 	w.Header().Set("ETag", tag)
-	if r.Header.Get("If-None-Match") == tag {
+	if httpapi.NoneMatch(r.Header, tag) {
 		w.WriteHeader(304)
 		return nil
 	}
@@ -295,7 +296,7 @@ func (m *Module) mutate(w http.ResponseWriter, r *http.Request, p audiocore.Prin
 		w.WriteHeader(204)
 		return nil
 	}
-	w.Header().Set("ETag", audiocore.RevETag(v.Revision))
+	w.Header().Set("ETag", httpapi.ETag(v.Revision))
 	audiocore.JSON(w, 200, v)
 	return nil
 }
@@ -338,7 +339,7 @@ func (m *Module) createPlaylist(w http.ResponseWriter, r *http.Request, p audioc
 		if e != nil {
 			return e
 		}
-		w.Header().Set("ETag", audiocore.RevETag(rev))
+		w.Header().Set("ETag", httpapi.ETag(rev))
 		w.Header().Set("Location", "/v1/me/playlists/"+id)
 		audiocore.JSON(w, 201, v)
 		return nil
@@ -806,7 +807,7 @@ func (m *Module) queue(w http.ResponseWriter, r *http.Request, p audiocore.Princ
 		return e
 	}
 	if v.Revision != "" {
-		w.Header().Set("ETag", audiocore.RevETag(v.Revision))
+		w.Header().Set("ETag", httpapi.ETag(v.Revision))
 	}
 	audiocore.JSON(w, 200, v)
 	return nil
@@ -871,7 +872,7 @@ func (m *Module) putQueue(w http.ResponseWriter, r *http.Request, p audiocore.Pr
 	if e != nil {
 		return e
 	}
-	w.Header().Set("ETag", audiocore.RevETag(rev))
+	w.Header().Set("ETag", httpapi.ETag(rev))
 	audiocore.JSON(w, 200, v)
 	return nil
 }
@@ -966,7 +967,7 @@ func (m *Module) ReplayCreation(ctx context.Context, tx *sql.Tx, w http.Response
 	if err != nil {
 		return err
 	}
-	w.Header().Set("ETag", audiocore.RevETag(v.Revision))
+	w.Header().Set("ETag", httpapi.ETag(v.Revision))
 	w.Header().Set("Location", "/v1/me/playlists/"+id)
 	audiocore.JSON(w, 201, v)
 	return nil

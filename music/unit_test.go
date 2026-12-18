@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
 )
@@ -234,7 +235,7 @@ func FuzzPlaylistOps(f *testing.F) {
 		_ = json.Unmarshal(w.Body.Bytes(), &pl)
 		path := "/v1/me/playlists/" + pl.ID
 		defer func() {
-			if w := l.do(l.alice, "DELETE", path, "", map[string]string{"If-Match": audiocore.RevETag(pl.Revision)}); w.Code != 204 {
+			if w := l.do(l.alice, "DELETE", path, "", map[string]string{"If-Match": httpapi.ETag(pl.Revision)}); w.Code != 204 {
 				t.Fatalf("delete %d", w.Code)
 			}
 		}()
@@ -269,7 +270,7 @@ func FuzzPlaylistOps(f *testing.F) {
 			case 3:
 				body, url, method = fmt.Sprintf(`{"name":"n%d","description":"d"}`, arg), path, "PUT"
 			}
-			w := l.do(l.alice, method, url, body, map[string]string{"If-Match": audiocore.RevETag(pl.Revision)})
+			w := l.do(l.alice, method, url, body, map[string]string{"If-Match": httpapi.ETag(pl.Revision)})
 			if w.Code != 200 {
 				t.Fatalf("op %d: %d %s", op, w.Code, w.Body)
 			}

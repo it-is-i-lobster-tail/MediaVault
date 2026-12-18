@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
 	"github.com/it-is-i-lobster-tail/mediavault/media/audiotranscode"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 )
@@ -170,7 +171,7 @@ type File struct {
 }
 
 // ETag of a download: its revision, which changes on every state change.
-func (d Download) ETag() string { return `"` + d.Revision + `"` }
+func (d Download) ETag() string { return httpapi.ETag(d.Revision) }
 
 func ts(ns int64) time.Time { return time.Unix(0, ns).UTC().Truncate(time.Second) }
 
@@ -635,8 +636,7 @@ func (m *Module) get(w http.ResponseWriter, r *http.Request, p audiocore.Princip
 	if e != nil {
 		return e
 	}
-	inm := r.Header.Get("If-None-Match")
-	if inm != "" && inm == d.ETag() && wait > 0 {
+	if httpapi.NoneMatch(r.Header, d.ETag()) && wait > 0 {
 		deadline := time.NewTimer(time.Duration(wait) * time.Second)
 		defer deadline.Stop()
 		// Subscribe before reloading so a local commit cannot be missed.
@@ -644,7 +644,7 @@ func (m *Module) get(w http.ResponseWriter, r *http.Request, p audiocore.Princip
 		if d, e = m.load(ctx, p, id, p.DeviceID, true); e != nil {
 			return e
 		}
-		for inm == d.ETag() {
+		for httpapi.NoneMatch(r.Header, d.ETag()) {
 			expired := false
 			select {
 			case <-ch:
@@ -663,7 +663,7 @@ func (m *Module) get(w http.ResponseWriter, r *http.Request, p audiocore.Princip
 		}
 	}
 	w.Header().Set("ETag", d.ETag())
-	if inm != "" && inm == d.ETag() {
+	if httpapi.NoneMatch(r.Header, d.ETag()) {
 		w.WriteHeader(http.StatusNotModified)
 		return nil
 	}
