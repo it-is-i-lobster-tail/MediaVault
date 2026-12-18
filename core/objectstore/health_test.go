@@ -44,14 +44,36 @@ func TestCheckLeavesOnlyReadyKey(t *testing.T) {
 	}
 }
 
-func TestSetAbortIncompleteUploads(t *testing.T) {
+// TestAbortStaleUploads: an upload unfinished for more than a day is
+// aborted, one started an hour ago (a process just restarted may still
+// be sending it) is left alone.
+func TestAbortStaleUploads(t *testing.T) {
+	ctx := context.Background()
 	f := newFakeS3(t)
-	s := newFakeS3Store(t, f.client(t), fakeBucket)
-	if err := s.SetAbortIncompleteUploads(context.Background()); err != nil {
+	c := f.client(t)
+	s := newFakeS3Store(t, c, fakeBucket)
+	stale, err := c.CreateMultipartUpload(ctx, fakeBucket, "b/aa/stale")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if b := string(f.lifecycle); !strings.Contains(b, "<AbortIncompleteMultipartUpload><DaysAfterInitiation>1</DaysAfterInitiation>") {
-		t.Fatalf("lifecycle %q", b)
+	fresh, err := c.CreateMultipartUpload(ctx, fakeBucket, "b/aa/fresh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	f.uploads[stale].initiated = time.Now().Add(-25 * time.Hour)
+	f.uploads[fresh].initiated = time.Now().Add(-time.Hour)
+	f.mu.Unlock()
+	if n, err := s.AbortStaleUploads(ctx); err != nil || n != 1 {
+		t.Fatalf("aborted %d (%v), want 1", n, err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.uploads[stale]; ok {
+		t.Error("the stale upload is still there")
+	}
+	if _, ok := f.uploads[fresh]; !ok {
+		t.Error("the fresh upload was aborted")
 	}
 }
 
@@ -256,8 +278,8 @@ func TestHealthErrorsArePathFree(t *testing.T) {
 	}
 	err = s.Ready(ctx)
 	pathFree(t, "s3 ready", err, "health/", fakeBucket, host, "denied")
-	err = s.SetAbortIncompleteUploads(ctx)
-	pathFree(t, "s3 lifecycle", err, fakeBucket, host, "denied")
+	_, err = s.AbortStaleUploads(ctx)
+	pathFree(t, "s3 stale uploads", err, fakeBucket, host, "denied")
 	f.setHook(func(w http.ResponseWriter, r *http.Request, _ []byte) bool {
 		s3Error(w, http.StatusForbidden, "Bad <"+r.URL.Path+">", "x")
 		return true

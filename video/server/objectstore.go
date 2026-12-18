@@ -38,22 +38,29 @@ func OpenStore(c config.Store) (objectstore.Backend, error) {
 	return nil, &config.Error{Var: "MEDIAVAULT_STORE", Msg: "required: fs or s3"}
 }
 
-// CheckStore is the start-up check (objectstore.Check, and on S3 the
-// lifecycle rule that drops abandoned uploads). It logs one line with
-// the kind and the result; a failure is one *config.Error naming the
+// CheckStore is the start-up check (objectstore.Check). It logs one line
+// with the kind and the result; a failure is one *config.Error naming the
 // setting at fault. Neither says where the store is: no endpoint, bucket
-// or key.
+// or key. On S3 it then aborts the store's multipart uploads older than
+// a day; a failure there is one warning and start-up goes on.
 func CheckStore(ctx context.Context, c config.Store, s objectstore.Backend, log *slog.Logger) error {
 	ctx, cancel := context.WithTimeout(ctx, storeCheckTimeout)
 	defer cancel()
 	err := objectstore.Check(ctx, s)
-	step := "check"
-	if s3, ok := s.(*objectstore.S3); ok && err == nil {
-		step = "lifecycle"
-		err = s3.SetAbortIncompleteUploads(ctx)
-	}
 	if err == nil {
 		log.Info("object store ready", "kind", c.Kind, "result", "ok")
+		if s3, ok := s.(*objectstore.S3); ok {
+			if n, err := s3.AbortStaleUploads(ctx); err != nil {
+				var he *objectstore.HealthError
+				class := "error"
+				if errors.As(err, &he) {
+					class = he.Class
+				}
+				log.Warn("could not abort stale multipart uploads; the next start tries again", "kind", c.Kind, "class", class)
+			} else if n > 0 {
+				log.Info("aborted stale multipart uploads", "kind", c.Kind, "count", n)
+			}
+		}
 		return nil
 	}
 	if c.Kind == config.StoreFS {
@@ -61,7 +68,7 @@ func CheckStore(ctx context.Context, c config.Store, s objectstore.Backend, log 
 		log.Error("object store check failed", "kind", c.Kind, "result", "failed", "problem", cerr.Error())
 		return cerr
 	}
-	cerr, skew, skewed := s3Problem(step, err)
+	cerr, skew, skewed := s3Problem(err)
 	attrs := []any{"kind", c.Kind, "result", "failed", "problem", cerr.Error()}
 	if skewed {
 		attrs = append(attrs, "clock_skew", skew.Round(time.Second).String())
@@ -73,11 +80,8 @@ func CheckStore(ctx context.Context, c config.Store, s objectstore.Backend, log 
 // s3Problem names the setting an S3 failure points at. Its text is built
 // from the answer's status and code only, never the store's message,
 // which can quote the bucket or the request.
-func s3Problem(step string, err error) (cerr *config.Error, skew time.Duration, skewed bool) {
+func s3Problem(err error) (cerr *config.Error, skew time.Duration, skewed bool) {
 	what := "the store check failed"
-	if step == "lifecycle" {
-		what = "setting the bucket's lifecycle rule (abort incomplete uploads after 1 day) failed"
-	}
 	fault, code := objectstore.FaultOf(err)
 	switch fault {
 	case objectstore.FaultAccessKey:

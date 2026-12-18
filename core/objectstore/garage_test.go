@@ -194,10 +194,4 @@ func TestRealS3(t *testing.T) {
 			t.Fatalf("presigned GET = %d %q", resp.StatusCode, b)
 		}
 	})
-
-	t.Run("Lifecycle", func(t *testing.T) {
-		if err := c.SetAbortIncompleteUploads(ctx, bucket, 1); err != nil {
-			t.Fatal(err)
-		}
-	})
 }

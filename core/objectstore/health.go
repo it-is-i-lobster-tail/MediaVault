@@ -24,8 +24,10 @@ const ReadyKey = "health/ready"
 const (
 	readyTTL     = 2 * time.Second
 	readyTimeout = 2 * time.Second
-	// abortUploadsDays drops multipart uploads a crash left behind.
-	abortUploadsDays = 1
+	// staleUploadAge is how old an unfinished multipart upload must be
+	// before the start-up sweep aborts it: older than any upload a
+	// process that just restarted beside this one could still be sending.
+	staleUploadAge = 24 * time.Hour
 )
 
 // Backend is a Store that can say whether it serves: FS and S3.
@@ -72,15 +74,16 @@ func (f *FS) Ready(ctx context.Context) error { return f.ready.probe(ctx, "fs", 
 // Ready reports whether the bucket answers and still holds ReadyKey.
 func (s *S3) Ready(ctx context.Context) error { return s.ready.probe(ctx, "s3", s.Head) }
 
-// SetAbortIncompleteUploads sets the bucket's lifecycle rule that drops
-// multipart uploads left unfinished for a day (see
-// Client.SetAbortIncompleteUploads: it replaces any other rule). Its
-// error is a *HealthError.
-func (s *S3) SetAbortIncompleteUploads(ctx context.Context) error {
-	if err := s.c.SetAbortIncompleteUploads(ctx, s.bucket, abortUploadsDays); err != nil {
-		return healthErr("lifecycle", "s3", err)
+// AbortStaleUploads aborts this store's multipart uploads started more
+// than a day ago, which a crash or a lost answer left unfinished, and
+// returns how many. It never sets a bucket lifecycle rule, which would
+// replace the operator's own. Its error is a *HealthError.
+func (s *S3) AbortStaleUploads(ctx context.Context) (int, error) {
+	n, err := s.c.AbortStaleUploads(ctx, s.bucket, s.prefix, s.c.now().Add(-staleUploadAge))
+	if err != nil {
+		return n, healthErr("stale upload sweep", "s3", err)
 	}
-	return nil
+	return n, nil
 }
 
 // Check is the start-up check: it puts a canary object under health/,

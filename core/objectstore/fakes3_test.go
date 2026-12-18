@@ -55,8 +55,6 @@ type fakeS3 struct {
 	requests int
 	// uploadsPage is the page size of upload listings.
 	uploadsPage int
-	// lifecycle is the bucket's last lifecycle configuration.
-	lifecycle []byte
 	// hook, when set, sees every correctly signed request first and
 	// answers it by returning true.
 	hook func(w http.ResponseWriter, r *http.Request, body []byte) bool
@@ -150,8 +148,6 @@ func (f *fakeS3) serve(w http.ResponseWriter, r *http.Request) {
 		f.listObjects(w, q)
 	case key == "" && r.Method == http.MethodGet && q.Has("uploads"):
 		f.listUploads(w, q)
-	case key == "" && r.Method == http.MethodPut && q.Has("lifecycle"):
-		f.lifecycle = body
 	case key == "":
 		s3Error(w, http.StatusNotImplemented, "NotImplemented", "bucket call")
 	case r.Method == http.MethodPost && q.Has("uploads"):

@@ -54,12 +54,14 @@ each by default; `0` turns it off). The code is `shared/warmcache`; the
 layout log is `shared/storagelayout`.
 
 The server also checks the object store before it serves: it puts,
-reads back and deletes a canary object under `health/`, writes
-`health/ready`, and on S3 sets the lifecycle rule that aborts multipart
-uploads left unfinished for a day. It logs one line with the store's
-kind and the result; a failure stops start-up with one line naming the
-setting at fault (the access or secret key file, the bucket, the region,
-or the endpoint, with the clock skew when the store refused the time).
+reads back and deletes a canary object under `health/`, and writes
+`health/ready`. It logs one line with the store's kind and the result;
+a failure stops start-up with one line naming the setting at fault (the
+access or secret key file, the bucket, the region, or the endpoint, with
+the clock skew when the store refused the time). MediaVault never sets
+bucket lifecycle rules: once the check has passed, on S3 it aborts its
+own multipart uploads (objects over 16 MiB go up in parts) left
+unfinished for more than a day, and a failed sweep only logs a warning.
 Then it writes any library key object (`k/`) the store lacks. Its
 readiness check heads `health/ready`, remembering the answer for two
 seconds, so a store that went away or lost its objects reads as not
