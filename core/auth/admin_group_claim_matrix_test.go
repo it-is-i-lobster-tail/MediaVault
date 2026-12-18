@@ -38,6 +38,7 @@ func TestAdminGroupClaimShapes(t *testing.T) {
 		{"trailing space as a string", grp + " ", false, false},
 		{"list with a non-string", []any{grp, 7}, true, true},
 		{"list of numbers", []any{1, 2}, true, true},
+		{"a number", 7, true, true},
 		{"nested object", map[string]any{"groups": []string{grp}}, true, true},
 		{"keycloak path", []string{"/" + grp}, true, false},
 		{"keycloak path as a string", "/" + grp, true, false},
