@@ -235,3 +235,8 @@ line that names the value to fix. This file renders nothing.
 {{- end -}}
 {{- end -}}
 {{- end -}}
+
+{{- /* The key file. */ -}}
+{{- if not $v.server.keyFile.existingSecret -}}
+{{- fail "server.keyFile.existingSecret: required: the Secret holding the key file (MEDIAVAULT_KEY_FILE) that every server secret comes from; make one with `mediavault keys init --out PATH`, then kubectl create secret generic mediavault-keys --from-file=key-file=PATH" -}}
+{{- end -}}

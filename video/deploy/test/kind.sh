@@ -427,7 +427,10 @@ docker rm "$id" >/dev/null
 kubectl create configmap -n "$NS" issuer-ca --from-file=ca.crt="$TMP/certs/ca.crt" >/dev/null
 kubectl create secret tls -n "$NS" issuer-tls --cert="$TMP/certs/tls.crt" --key="$TMP/certs/tls.key" >/dev/null
 kubectl create secret generic -n "$NS" oidc --from-literal=client-secret="$(head -c 32 /dev/urandom | base64 | tr -d '\n/+=')" >/dev/null
-kubectl create secret generic -n "$NS" auth-key --from-literal=auth-key="$(head -c 48 /dev/urandom | base64 | tr -d '\n')" >/dev/null
+# The key file, in the format `mediavault keys init` writes.
+b64u() { head -c 32 /dev/urandom | base64 -w0 | tr '+/' '-_' | tr -d '='; }
+printf 'mediavault-keyfile v1\nroot %s\nserver %s\n' "$(b64u)" "$(b64u)" >"$TMP/key-file"
+kubectl create secret generic -n "$NS" mediavault-keys --from-file=key-file="$TMP/key-file" >/dev/null
 pod issuer '{"app.kubernetes.io/name":"mediavault-kind-issuer"}' "$DRIVER" \
 	'[{"name":"tls","secret":{"secretName":"issuer-tls"}},{"name":"oidc","secret":{"secretName":"oidc"}}]' \
 	'[{"name":"tls","mountPath":"/tls","readOnly":true},{"name":"oidc","mountPath":"/oidc","readOnly":true}]' \
@@ -498,10 +501,10 @@ networkPolicy:
 EOF
 cat >"$TMP/values-current.yaml" <<EOF
 server:
-  # The phase 6 settings. The auth key comes from a Secret. No relay
+  # The key file comes from a Secret. No relay
   # runs: nothing here sends mail, so the SMTP values prove only that the
   # server accepts them and their CA mount.
-  authKey: {existingSecret: auth-key, key: auth-key}
+  keyFile: {existingSecret: mediavault-keys, key: key-file}
   smtp:
     addr: relay.$NS.svc:587
     from: MediaVault <media@example.com>

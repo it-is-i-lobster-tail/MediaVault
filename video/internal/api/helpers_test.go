@@ -19,6 +19,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth/oidctest"
 	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
+	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api"
@@ -97,7 +98,21 @@ type env struct {
 }
 
 // testSigningKey signs the test servers' media URLs.
-var testSigningKey = []byte("test-signing-key-test-signing-key")
+var testSigningKey = urlSigningKey(vault.GenerateKeyFile())
+
+// urlSigningKey is the URL-signing key of a key file, as the server
+// derives it.
+func urlSigningKey(file []byte) vault.Key {
+	kr, err := vault.ParseKeyFile(file)
+	if err != nil {
+		panic(err)
+	}
+	k, err := kr.URLSigningKey()
+	if err != nil {
+		panic(err)
+	}
+	return k
+}
 
 // playbackDeps builds the playback service (over an in-process fake media
 // worker) and event hub of a test server.

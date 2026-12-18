@@ -166,8 +166,12 @@ bytes; `root_key_id` is the 16-byte id the keyring gives the root key.
 
 ## Key file and keyring
 
-`MEDIAVAULT_KEY_FILE` names the key file, which only `mediavault keys init
---out PATH` creates (mode 0600, never over an existing file). It is text,
+`MEDIAVAULT_KEY_FILE` names the key file, which `mediavault keys init
+--out PATH` creates (mode 0600, never over an existing file; the Compose
+setup service and the kind test write the same format with openssl and
+urandom). `serve` requires it and reads it once at start; no other
+package reads it, and nothing keeps a key in the data directory or the
+database. It is text,
 LF line ends (the last line too), at most 64 KiB:
 
 ```
@@ -201,6 +205,9 @@ Every derivation is `HKDF(secret, salt = empty, info, length)`:
 | server `V` | `"MV server v1 ticket-edge" || 00 || lp(edge_id)` | 32 | an edge-audience ticket's other MAC, shared with that edge |
 
 The labels live in `keyring.go` alone, with a test that no two are equal.
+A new `server` line changes every server-derived key at once: outstanding
+email and pairing codes, play and download URLs, sync cursors and
+tickets stop verifying (by design; clients start again).
 Derived keys are `Key` values; `Key.MAC(hash, msg)` returns an HMAC tag
 under one, and no keyed object (an `hmac` hash, whose pads give the key
 away when printed) leaves the package.

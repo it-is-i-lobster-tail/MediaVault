@@ -18,19 +18,13 @@ import (
 const maxCAFile = 1 << 20
 
 // setupSignIn completes the auth configuration with the sign-in methods
-// besides OIDC: the auth key (configured, else generated into the data
-// directory), the mail sender (whose goroutine runs until ctx ends) when a
+// besides OIDC: the auth-code key from the key file, the mail sender (whose goroutine runs until ctx ends) when a
 // relay is configured, and the passkey relying party when the public URL
 // allows one. Each method that stays off is logged with the reason.
 func setupSignIn(ctx context.Context, cfg config.Server, ac *auth.Config, log *slog.Logger) error {
-	root, err := os.OpenRoot(cfg.DataDir)
+	key, err := cfg.Keyring.AuthCodeKey()
 	if err != nil {
-		return fmt.Errorf("MEDIAVAULT_DATA_DIR: %w", err)
-	}
-	key, err := auth.LoadOrCreateKey(root, []byte(cfg.SignIn.AuthKey.Reveal()))
-	root.Close()
-	if err != nil {
-		return fmt.Errorf("auth key: %w", err)
+		return fmt.Errorf("MEDIAVAULT_KEY_FILE: auth-code key: %w", err)
 	}
 	ac.HMACKey = key
 

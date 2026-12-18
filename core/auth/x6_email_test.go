@@ -8,8 +8,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/mail"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,6 +16,7 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
+	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 )
 
 type x6Env struct {
@@ -397,11 +396,13 @@ func TestX6EmailKeyRotatedBetweenStartAndVerify(t *testing.T) {
 	}
 	defer d.Close()
 	c := &clock{t: time.Now()}
+	// Two key files: their server lines differ, so their auth-code keys do.
+	files := map[byte][]byte{1: vault.GenerateKeyFile(), 2: vault.GenerateKeyFile()}
 	mk := func(key byte) (*auth.Service, *fakeMailer) {
 		m := &fakeMailer{}
 		cfg := auth.DefaultConfig()
 		cfg.Mailer = m
-		cfg.HMACKey = bytes.Repeat([]byte{key}, 32)
+		cfg.HMACKey = authCodeKey(t, files[key])
 		s, err := auth.New(d, cfg, c.now, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -423,67 +424,18 @@ func TestX6EmailKeyRotatedBetweenStartAndVerify(t *testing.T) {
 	if _, err := s2.EmailVerify(ctx, id, "ada@example.com", m2.last("ada@example.com"), dev("x"), "192.0.2.1"); err != nil {
 		t.Fatalf("new code under the new key: %v", err)
 	}
-	// Short configured keys are refused.
+	// The first key file again, as after a restart: its code verifies.
+	s3, _ := mk(1)
+	id, _ = s1.EmailStart(ctx, "ada@example.com")
+	if _, err := s3.EmailVerify(ctx, id, "ada@example.com", m1.last("ada@example.com"), dev("y"), "192.0.2.1"); err != nil {
+		t.Fatalf("same key file after a restart: %v", err)
+	}
+	// A zeroed key is refused, not replaced by a random one.
 	cfg := auth.DefaultConfig()
-	cfg.HMACKey = []byte("short")
+	k := authCodeKey(t, files[1])
+	cfg.HMACKey = k
+	k.Zero()
 	if _, err := auth.New(d, cfg, c.now, nil); err == nil {
-		t.Fatal("short key accepted")
-	}
-}
-
-func TestX6AuthKeyFileHostile(t *testing.T) {
-	dir := t.TempDir()
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer root.Close()
-	p := filepath.Join(dir, auth.KeyFile)
-	// A directory, a symlink out of the root, a huge file, a loose mode.
-	if err := os.Mkdir(p, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := auth.LoadOrCreateKey(root, nil); err == nil {
-		t.Fatal("directory accepted as key")
-	}
-	_ = os.Remove(p)
-	outside := filepath.Join(t.TempDir(), "k")
-	_ = os.WriteFile(outside, bytes.Repeat([]byte{7}, 64), 0o600)
-	if err := os.Symlink(outside, p); err != nil {
-		t.Fatal(err)
-	}
-	if k, err := auth.LoadOrCreateKey(root, nil); err == nil {
-		t.Fatalf("symlink out of the data dir followed (%d bytes)", len(k))
-	}
-	_ = os.Remove(p)
-	_ = os.WriteFile(p, bytes.Repeat([]byte{1}, 1<<20), 0o600)
-	if _, err := auth.LoadOrCreateKey(root, nil); err == nil {
-		t.Fatal("1 MiB key accepted")
-	}
-	_ = os.WriteFile(p, bytes.Repeat([]byte{1}, 40), 0o644)
-	if _, err := auth.LoadOrCreateKey(root, nil); err != nil {
-		t.Fatal(err)
-	}
-	if st, _ := os.Stat(p); st.Mode().Perm() != 0o600 {
-		t.Fatalf("mode %v", st.Mode())
-	}
-	// Concurrent first starts agree.
-	dir2 := t.TempDir()
-	r2, _ := os.OpenRoot(dir2)
-	defer r2.Close()
-	keys := make([][]byte, 8)
-	var wg sync.WaitGroup
-	for i := range keys {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			keys[i], _ = auth.LoadOrCreateKey(r2, nil)
-		}()
-	}
-	wg.Wait()
-	for _, k := range keys {
-		if len(k) != 32 || !bytes.Equal(k, keys[0]) {
-			t.Fatal("racing starts disagree")
-		}
+		t.Fatal("zeroed key accepted")
 	}
 }

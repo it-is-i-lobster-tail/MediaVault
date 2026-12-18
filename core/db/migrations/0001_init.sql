@@ -539,7 +539,7 @@ CREATE TABLE media_keyframes (
 -- not past a ceiling, whether or not the address belongs to an account
 -- (then code_hmac is random bytes that no code matches), so that start and
 -- verify do the same work either way. The code (8 digits) is stored only
--- as HMAC-SHA256 under the server's auth key: a plain hash of 8 digits is
+-- as HMAC-SHA256 under the server's auth-code key: a plain hash of 8 digits is
 -- reversed offline in moments. attempts counts wrong tries; the fifth, or
 -- a success, makes the row dead (code_hmac emptied). Dead and expired rows
 -- stay 24 hours as tombstones, because the per-address and global ceilings
@@ -600,7 +600,7 @@ CREATE INDEX passkey_ceremonies_requester ON passkey_ceremonies(requester, expir
 -- A device-code pairing: a TV asks, a signed-in user approves on another
 -- device, the TV's poll then receives tokens once and the row is deleted.
 -- device_code_hash is SHA-256 of the TV's 32-byte secret; user_code_hmac is
--- HMAC-SHA256 (auth key) of the normalised 8-character code a person types.
+-- HMAC-SHA256 (auth-code key) of the normalised 8-character code a person types.
 -- requested_ip is shown to the approver; requester is its network (IPv4
 -- address or IPv6 /56), for the per-network cap on live rows.
 CREATE TABLE pairings (
@@ -700,7 +700,6 @@ CREATE TABLE removal_approvals(library_id TEXT PRIMARY KEY REFERENCES audio_libr
 CREATE TABLE idempotency(account_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,key TEXT NOT NULL,fingerprint TEXT NOT NULL,status INTEGER NOT NULL,etag TEXT NOT NULL,location TEXT NOT NULL,content_type TEXT NOT NULL,body BLOB NOT NULL,created_ns INTEGER NOT NULL,PRIMARY KEY(account_id,key));
 CREATE INDEX idempotency_by_age ON idempotency(created_ns);
 CREATE INDEX audit_by_time ON audit(created DESC, id DESC);
-CREATE TABLE server_keys(name TEXT PRIMARY KEY,key BLOB NOT NULL,created_ns INTEGER NOT NULL);
 CREATE TABLE creation_keys(account_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,key TEXT NOT NULL,fingerprint TEXT NOT NULL,module TEXT NOT NULL,object_id TEXT NOT NULL,PRIMARY KEY(account_id,key));
 
 -- Audiobooks.

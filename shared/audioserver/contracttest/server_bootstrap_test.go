@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
+	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 	podfeed "github.com/it-is-i-lobster-tail/mediavault/podcasts/feed"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore/audiocoretest"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audioserver"
@@ -50,6 +51,7 @@ func startServerWith(t *testing.T, tune func(c *audioserver.Config, d string)) *
 	d := t.TempDir()
 	c := audioserver.Config{
 		StateDir: d + "/state", ExchangeDir: d + "/exchange", ScratchDir: d + "/scratch", Libraries: map[string]string{"demo": d + "/media"},
+		SyncCursorKey: audiocoretest.SyncCursorKey(t, vault.GenerateKeyFile()),
 		Podcasts: &audioserver.PodcastConfig{
 			Staging: d + "/pod-input", Reports: d + "/pod-reports", Store: d + "/pod-store", MaxBytes: 512 << 20,
 			Sources: []audioserver.PodcastSource{{ID: "source", Library: "demo", Title: "Fixture"}},

@@ -4,10 +4,11 @@ import (
 	"bytes"
 	"encoding/base64"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 )
 
 const (
@@ -38,7 +39,7 @@ func TestSignerRoundTrip(t *testing.T) {
 
 func TestSignerRejects(t *testing.T) {
 	s, _ := NewSigner(testKey)
-	other, _ := NewSigner(bytes.Repeat([]byte{'k'}, 32))
+	other, _ := NewSigner(mustURLKey(vault.GenerateKeyFile()))
 	now := time.Unix(1_800_000_000, 0)
 	exp := now.Add(time.Hour)
 	tok := s.Sign(sessA, exp)
@@ -104,92 +105,46 @@ func TestSignerConstantTimeCompare(t *testing.T) {
 	}
 }
 
-func TestNewSignerKeyLength(t *testing.T) {
-	if _, err := NewSigner(make([]byte, MinKeyLen-1)); err == nil {
-		t.Fatal("a 31-byte key was accepted")
-	}
-	key := bytes.Repeat([]byte{1}, MinKeyLen)
-	s, err := NewSigner(key)
+// TestSignerKeyFromKeyFile: the signing key is the key file's: the same
+// file read again (a restart) verifies play and download tokens, another
+// file (another server line) verifies neither, a zeroed key is refused
+// and the Signer keeps its own copy.
+func TestSignerKeyFromKeyFile(t *testing.T) {
+	file := vault.GenerateKeyFile()
+	now := time.Unix(1_800_000_000, 0)
+	exp := now.Add(time.Hour)
+	s, err := NewSigner(mustURLKey(file))
 	if err != nil {
 		t.Fatal(err)
 	}
-	key[0] = 2 // the signer keeps its own copy
-	if !bytes.Equal(s.key, bytes.Repeat([]byte{1}, MinKeyLen)) {
-		t.Fatal("signer shares the caller's key slice")
+	tok, dl := s.Sign(sessA, exp), s.SignDownload(sessB)
+	again, _ := NewSigner(mustURLKey(file))
+	if _, err := again.Verify(tok, sessA, now); err != nil {
+		t.Fatalf("play token after a restart: %v", err)
 	}
-}
-
-func TestLoadOrCreateKey(t *testing.T) {
-	dir := t.TempDir()
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		t.Fatal(err)
+	if err := again.VerifyDownload(dl, sessB); err != nil {
+		t.Fatalf("download token after a restart: %v", err)
 	}
-	defer root.Close()
-
-	k1, err := LoadOrCreateKey(root, nil)
-	if err != nil {
-		t.Fatal(err)
+	other, _ := NewSigner(mustURLKey(vault.GenerateKeyFile()))
+	if _, err := other.Verify(tok, sessA, now); err == nil {
+		t.Fatal("play token verified under another server secret")
 	}
-	if len(k1) != 32 {
-		t.Fatalf("generated key is %d bytes", len(k1))
+	if err := other.VerifyDownload(dl, sessB); err == nil {
+		t.Fatal("download token verified under another server secret")
 	}
-	st, err := os.Stat(filepath.Join(dir, KeyFile))
-	if err != nil {
-		t.Fatal(err)
+	k := mustURLKey(file)
+	own, _ := NewSigner(k)
+	k.Zero()
+	if own.Sign(sessA, exp) != tok {
+		t.Fatal("signer shares the caller's key")
 	}
-	if st.Mode().Perm() != 0o600 {
-		t.Fatalf("key file mode %o, want 0600", st.Mode().Perm())
+	zeroed := mustURLKey(file)
+	copyOf := zeroed
+	zeroed.Zero()
+	if _, err := NewSigner(copyOf); err == nil {
+		t.Fatal("a zeroed key was accepted")
 	}
-	k2, err := LoadOrCreateKey(root, nil)
-	if err != nil || !bytes.Equal(k1, k2) {
-		t.Fatalf("second load = %x, %v; want the stored key", k2, err)
-	}
-
-	// A key file opened up by someone is tightened, not refused.
-	if err := os.Chmod(filepath.Join(dir, KeyFile), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := LoadOrCreateKey(root, nil); err != nil {
-		t.Fatal(err)
-	}
-	if st, _ := os.Stat(filepath.Join(dir, KeyFile)); st.Mode().Perm() != 0o600 {
-		t.Fatalf("key file mode %o after load, want 0600", st.Mode().Perm())
-	}
-
-	// The configured key wins and is not written anywhere.
-	conf := bytes.Repeat([]byte{'c'}, 40)
-	k3, err := LoadOrCreateKey(root, conf)
-	if err != nil || !bytes.Equal(k3, conf) {
-		t.Fatalf("configured key = %x, %v", k3, err)
-	}
-	if _, err := LoadOrCreateKey(root, []byte("short")); err == nil {
-		t.Fatal("a short configured key was accepted")
-	}
-
-	// A truncated stored key is an error, never silently replaced.
-	if err := os.WriteFile(filepath.Join(dir, KeyFile), []byte("tiny"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := LoadOrCreateKey(root, nil); err == nil {
-		t.Fatal("a truncated key file was accepted")
-	}
-
-	// A symlink pointing out of the data directory is not followed.
-	out := filepath.Join(t.TempDir(), "elsewhere.key")
-	if err := os.WriteFile(out, bytes.Repeat([]byte{'e'}, 32), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	dir2 := t.TempDir()
-	if err := os.Symlink(out, filepath.Join(dir2, KeyFile)); err != nil {
-		t.Skip("symlinks not available:", err)
-	}
-	root2, err := os.OpenRoot(dir2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer root2.Close()
-	if k, err := LoadOrCreateKey(root2, nil); err == nil {
-		t.Fatalf("a key outside the data directory was read: %x", k)
+	if _, err := NewSigner(vault.Key{}); err == nil {
+		t.Fatal("the zero key was accepted")
 	}
 }

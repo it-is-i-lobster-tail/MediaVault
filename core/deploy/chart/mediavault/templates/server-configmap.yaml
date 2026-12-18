@@ -32,8 +32,7 @@ data:
   MEDIAVAULT_OIDC_ADMIN_GROUP: {{ $s.oidc.adminGroup | default "" | toString | quote }}
   MEDIAVAULT_OIDC_GROUPS_CLAIM: {{ $s.oidc.groupsClaim | default "" | toString | quote }}
   MEDIAVAULT_OIDC_AUTO_PROVISION: {{ include "mediavault.str" $s.oidc.autoProvision | quote }}
-  MEDIAVAULT_URL_SIGNING_KEY_FILE: {{ ternary (printf "%s/url-signing/url-signing-key" $sec) "" (not (empty $s.urlSigningKey.existingSecret)) | quote }}
-  MEDIAVAULT_AUTH_KEY_FILE: {{ ternary (printf "%s/auth/auth-key" $sec) "" (not (empty $s.authKey.existingSecret)) | quote }}
+  MEDIAVAULT_KEY_FILE: {{ printf "%s/keys/key-file" $sec | quote }}
   MEDIAVAULT_SMTP_ADDR: {{ $m.addr | default "" | toString | quote }}
   MEDIAVAULT_SMTP_FROM: {{ $m.from | default "" | toString | quote }}
   MEDIAVAULT_SMTP_USERNAME: {{ $m.username | default "" | toString | quote }}
