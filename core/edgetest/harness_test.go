@@ -34,6 +34,7 @@ type Harness struct {
 	// are the edge's data directory, hot cache and cold store.
 	CoreDir, OriginDir, MediaDir string
 	EdgeDir, HotDir, ColdDir     string
+	edgeHome                     string
 
 	coreAddr, edgeAddr string // the processes' plain listeners
 	fronts             *fronts
@@ -65,7 +66,14 @@ func New(t *testing.T) *Harness {
 	if testing.Short() {
 		t.Skip("-short: the edge harness starts real processes")
 	}
-	h := &Harness{t: t, dir: t.TempDir()}
+	// Under runDir rather than t.TempDir, so a run killed by -timeout
+	// leaves it where the next run's stale-run sweep finds it.
+	dir, err := os.MkdirTemp(runDir, "harness-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	h := &Harness{t: t, dir: dir}
 	sub := func(p ...string) string {
 		d := filepath.Join(append([]string{h.dir}, p...)...)
 		if err := os.MkdirAll(d, 0o700); err != nil {
@@ -75,6 +83,9 @@ func New(t *testing.T) *Harness {
 	}
 	h.CoreDir, h.OriginDir, h.MediaDir = sub("core", "data"), sub("core", "origin"), sub("core", "media")
 	h.EdgeDir, h.ColdDir = sub("edge", "data"), sub("edge", "cold")
+	// The edge's HOME is its own empty directory, apart from the core's
+	// keys and secrets, so the edge machine's disk is only what it wrote.
+	h.edgeHome = sub("edge", "home")
 	// The hot cache refuses a directory holding anything not its own.
 	h.HotDir = filepath.Join(h.dir, "edge", "hot")
 	keys, secrets := sub("keys"), sub("secrets")
@@ -209,7 +220,7 @@ func (h *Harness) StartEdge() {
 		h.t.Fatal(err)
 	}
 	// Only the edge's own settings: it refuses any other.
-	env := append(baseEnv(h.dir),
+	env := append(baseEnv(h.edgeHome),
 		"MEDIAVAULT_EDGE_CORE_URL=https://"+coreName,
 		// The core's real address: its front door's main bind.
 		"MEDIAVAULT_EDGE_CORE_ADDR="+h.fronts.mainBind.Addr().String(),

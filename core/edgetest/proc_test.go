@@ -45,7 +45,7 @@ func startProc(name string, env []string, args ...string) (*Proc, error) {
 	p.cmd = exec.Command(binPath, args...)
 	p.cmd.Env = env
 	p.cmd.Stdout, p.cmd.Stderr = &p.log, &p.log
-	if err := p.cmd.Start(); err != nil {
+	if err := start(p.cmd); err != nil {
 		return nil, err
 	}
 	go func() {
@@ -116,11 +116,16 @@ func runOnce(t *testing.T, env []string, args ...string) string {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binPath, args...)
 	cmd.Env = env
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("mediavault %v: %v\n%s", args, err, out)
+	var out lockedBuf
+	cmd.Stdout, cmd.Stderr = &out, &out
+	err := start(cmd)
+	if err == nil {
+		err = cmd.Wait()
 	}
-	return string(out)
+	if err != nil {
+		t.Fatalf("mediavault %v: %v\n%s", args, err, out.String())
+	}
+	return out.String()
 }
 
 func baseEnv(home string) []string {
