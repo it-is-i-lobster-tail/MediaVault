@@ -1,8 +1,8 @@
 {{- $np := .Values.networkPolicy -}}
-# Default deny: every pod of the release (server, worker, backup job) gets
-# no traffic in or out beyond what the policies below allow. With
+# Default deny: every pod of the release (server, worker) gets no traffic
+# in or out beyond what the policies below allow. With
 # networkPolicy.enabled=false the server is left out of it (and has no
-# policy of its own); the worker and the backup job never are.
+# policy of its own); the worker never is.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -101,30 +101,6 @@ spec:
     {{- with $np.extraEgress }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
-{{- end }}
-{{- if and .Values.backup.enabled (eq (toString .Values.database.type) "postgres") }}
----
-# The backup job with database.type postgres: nothing in; out to DNS and
-# the Postgres server only. Rendered whatever networkPolicy.enabled says,
-# since the default deny always covers the job.
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: {{ include "mediavault.backupName" . | quote }}
-  namespace: {{ .Release.Namespace | quote }}
-  labels:
-    {{- include "mediavault.labels" (dict "ctx" $ "component" "backup") | nindent 4 }}
-spec:
-  podSelector:
-    matchLabels:
-      {{- include "mediavault.selectorLabels" (dict "ctx" $ "component" "backup") | nindent 6 }}
-  policyTypes:
-    - Ingress
-    - Egress
-  ingress: []
-  egress:
-    {{- include "mediavault.dnsEgress" . | nindent 4 }}
-    {{- include "mediavault.postgresEgress" . | nindent 4 }}
 {{- end }}
 ---
 # The worker: in from the server's pods on the worker port only; no egress

@@ -52,32 +52,25 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 	if err := ensurePrivate(path); err != nil {
 		return nil, err
 	}
-	return openFile(ctx, path, 0)
-}
-
-// OpenAt is Open that applies migrations only up to version (at least 1),
-// leaving later ones pending. Upgrade tests use it to build a database as
-// an earlier release left it.
-func OpenAt(ctx context.Context, path string, version int) (*sql.DB, error) {
-	if version < 1 {
-		return nil, fmt.Errorf("db: OpenAt: version %d: want 1 or more", version)
-	}
-	if err := ensurePrivate(path); err != nil {
-		return nil, err
-	}
-	return openFile(ctx, path, version)
+	return openFile(ctx, path)
 }
 
 // openFile opens the file database at path with the server's pragmas. The
 // writer gate is the file's, so two handles on one file in this process
 // (a test's, or a command's beside the server's) still take turns.
-func openFile(ctx context.Context, path string, upTo int) (*sql.DB, error) {
+func openFile(ctx context.Context, path string) (*sql.DB, error) {
 	key := path
 	if abs, err := filepath.Abs(path); err == nil {
 		key = abs
 	}
 	g, _ := fileGates.LoadOrStore(key, newGate())
-	return open(ctx, uriPath(path)+"?"+pragmas(true), g.(*gate), upTo)
+	return open(ctx, uriPath(path)+"?"+pragmas(true), g.(*gate), 0)
+}
+
+// uriPath makes path a SQLite URI filename, escaping the characters ('?',
+// '#', '%') a URI would otherwise read as syntax.
+func uriPath(path string) string {
+	return "file:" + (&url.URL{Path: path}).EscapedPath()
 }
 
 // OpenPostgres opens the Postgres database named by dsn (a postgres://
@@ -88,15 +81,6 @@ func openFile(ctx context.Context, path string, upTo int) (*sql.DB, error) {
 // processes take turns with them as SQLite's file lock makes them.
 func OpenPostgres(ctx context.Context, dsn string, opts ...PostgresOption) (*sql.DB, error) {
 	return openPostgres(ctx, dsn, 0, opts)
-}
-
-// OpenPostgresAt is OpenPostgres that applies migrations only up to
-// version (at least 1). Restores and upgrade tests use it.
-func OpenPostgresAt(ctx context.Context, dsn string, version int, opts ...PostgresOption) (*sql.DB, error) {
-	if version < 1 {
-		return nil, fmt.Errorf("db: OpenPostgresAt: version %d: want 1 or more", version)
-	}
-	return openPostgres(ctx, dsn, version, opts)
 }
 
 func openPostgres(ctx context.Context, dsn string, upTo int, opts []PostgresOption) (*sql.DB, error) {
@@ -128,7 +112,8 @@ func openPGConnector(ctx context.Context, c driver.Connector, dsn string, upTo i
 
 // OpenPostgresExisting opens the Postgres database named by dsn as it is:
 // it runs no migration and writes nothing, so a database of any schema
-// version is left exactly as found. For backups and restores.
+// version is left exactly as found. For tests that inspect or administer
+// a database without migrating it.
 func OpenPostgresExisting(ctx context.Context, dsn string, opts ...PostgresOption) (*sql.DB, error) {
 	c, err := newPGConnector(dsn, opts...)
 	if err != nil {
@@ -148,53 +133,6 @@ func OpenPostgresExisting(ctx context.Context, dsn string, opts ...PostgresOptio
 // max_connections.
 const pgMaxConns = 16
 
-// OpenExisting opens the database at path for reading as it is: it never
-// creates the file, runs no migrations and sets no persistent pragma
-// (journal mode included), so a database of any schema version, older or
-// newer than this binary's, is left exactly as found. The connection is
-// read-write only because a reader of a WAL database must be able to
-// create and update its -shm index; nothing else is written. For backups.
-func OpenExisting(ctx context.Context, path string) (*sql.DB, error) {
-	q := url.Values{}
-	q.Add("mode", "rw")
-	q.Add("_pragma", "busy_timeout(5000)")
-	return openPlain(ctx, uriPath(path)+"?"+q.Encode())
-}
-
-// OpenReadOnly opens a database file that no one else is writing (a
-// finished backup) strictly read-only: immutable, so SQLite takes no locks
-// and creates no -wal or -shm file next to it.
-func OpenReadOnly(ctx context.Context, path string) (*sql.DB, error) {
-	q := url.Values{}
-	q.Add("mode", "ro")
-	q.Add("immutable", "1")
-	return openPlain(ctx, uriPath(path)+"?"+q.Encode())
-}
-
-// uriPath makes path a SQLite URI filename, escaping the characters ('?',
-// '#', '%') a URI would otherwise read as syntax. Every file database is
-// opened through it (Open, OpenAt, OpenExisting, OpenReadOnly), so the
-// server and a backup always name the same file.
-func uriPath(path string) string {
-	return "file:" + (&url.URL{Path: path}).EscapedPath()
-}
-
-// openPlain opens dsn and checks that the file is readable as a database;
-// no migration runs.
-func openPlain(ctx context.Context, dsn string) (*sql.DB, error) {
-	d, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		return nil, err
-	}
-	d.SetMaxOpenConns(1)
-	var n int
-	if err := d.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema`).Scan(&n); err != nil {
-		d.Close()
-		return nil, fmt.Errorf("db: open: %w", err)
-	}
-	return d, nil
-}
-
 // HeadVersion is the newest migration embedded in this binary.
 func HeadVersion() int {
 	ms, err := migrations(SQLite)
@@ -209,12 +147,6 @@ func HeadVersion() int {
 // or an empty file).
 func SchemaVersion(ctx context.Context, d *sql.DB) (int, error) {
 	return schemaVersion(ctx, d, DialectOf(d))
-}
-
-// SchemaVersionOf is SchemaVersion read through q (a snapshot transaction,
-// say) of a database of the given dialect.
-func SchemaVersionOf(ctx context.Context, q Querier, dialect Dialect) (int, error) {
-	return schemaVersion(ctx, q, dialect)
 }
 
 func schemaVersion(ctx context.Context, q interface {
@@ -288,7 +220,8 @@ func pragmas(wal bool) string {
 	// A plain BEGIN takes the write lock up front: a write transaction
 	// never fails with SQLITE_BUSY on upgrading a read lock. Writers of
 	// this process do not meet on the lock at all (they take turns at the
-	// gate, see Tx); busy_timeout is for another process, such as a backup.
+	// gate, see Tx); busy_timeout is for another process, such as an admin
+	// subcommand beside the server.
 	q.Add("_txlock", "immediate")
 	return q.Encode()
 }
@@ -383,7 +316,7 @@ func gateOf(d *sql.DB) *gate {
 // takes the database's writer gate, in arrival order, and holds it until
 // the commit or rollback: writers of this process take turns, each waiting
 // only for the transactions queued before it, and never meet on SQLite's
-// lock. A writer in another process (a backup's checkpoint) still meets
+// lock. A writer in another process (an admin subcommand) still meets
 // them there, under busy_timeout. Waiting at the gate ends with ctx.
 //
 // The gate is held for all of fn, so fn must not do file or network I/O or

@@ -11,11 +11,11 @@ here=$(cd "$(dirname "$0")" && pwd)
 export MEDIAVAULT_IMAGE=${1:-mediavault:dev}
 export MEDIAVAULT_FRONTDOOR_IMAGE=${2:-mediavault-frontdoor:dev}
 work=$(mktemp -d)
-mkdir -p "$work/media" "$work/tls" "$work/backups" "$work/secrets" "$work/fast"
+mkdir -p "$work/media" "$work/tls" "$work/secrets" "$work/fast"
 chmod 0755 "$work" "$work/media"
 export MEDIAVAULT_PUBLIC_URL=https://mediavault.test:8443
 export MEDIAVAULT_MEDIA_DIR=$work/media MEDIAVAULT_TLS_DIR=$work/tls
-export MEDIAVAULT_BACKUP_DIR=$work/backups MEDIAVAULT_SECRETS_DIR=$work/secrets
+export MEDIAVAULT_SECRETS_DIR=$work/secrets
 export MEDIAVAULT_BIND=127.0.0.1 MEDIAVAULT_PORT=${MEDIAVAULT_TEST_PORT:-18443}
 pgimage=${MEDIAVAULT_TEST_POSTGRES_IMAGE:-postgres:18}
 export COMPOSE_PROJECT_NAME=mvtest-$$
@@ -64,8 +64,6 @@ round() {
 	id=$(dc run --rm -T server user create --admin --email admin@mediavault.test 2>/dev/null | tail -1)
 	dc run --rm -T server user list 2>/dev/null | grep -q "^$id .*admin@mediavault.test .*true" &&
 		pass "$name: admin created from the command line" || bad "$name: user create/list: $id"
-	out=$(dc run --rm -T backup 2>&1 || true)
-	grep -q 'integrity ok' <<<"$out" && pass "$name: backup written and verified" || bad "$name: backup: $out"
 
 	if [ "$name" = postgres ]; then
 		[ "$(docker exec "$COMPOSE_PROJECT_NAME-pg" psql -U postgres -Atc "select count(*) from users where email = 'admin@mediavault.test'")" = 1 ] &&

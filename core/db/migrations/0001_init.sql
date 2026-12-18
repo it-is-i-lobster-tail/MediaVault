@@ -779,7 +779,7 @@ CREATE TABLE transcode_policy(id INTEGER PRIMARY KEY CHECK(id=1),revision TEXT N
 -- (shared/search/feed): written by db.RecordSearchChange in the
 -- transaction that changes the data, read by the index's feeder in seq
 -- order, pruned after 24 hours. No foreign keys: a row may name something
--- already deleted, which the feeder reads as a deletion. Not copied by a
--- backup or a restore: every index is rebuilt at start-up.
+-- already deleted, which the feeder reads as a deletion. No state: every
+-- index is rebuilt at start-up.
 CREATE TABLE search_changes(seq INTEGER PRIMARY KEY AUTOINCREMENT,index_name TEXT NOT NULL,kind TEXT NOT NULL,ref_id TEXT NOT NULL,at INTEGER NOT NULL);
 CREATE INDEX search_changes_by_at ON search_changes(at);

@@ -17,10 +17,7 @@
 {{- end -}}
 
 {{- define "mediavault.workerName" -}}{{ include "mediavault.fullname" . }}-media{{- end -}}
-{{- /* A CronJob name may be 52 characters (its Jobs append 11). */ -}}
-{{- define "mediavault.backupName" -}}{{ include "mediavault.fullname" . | trunc 45 | trimSuffix "-" }}-backup{{- end -}}
 {{- define "mediavault.dataClaim" -}}{{ .Values.persistence.data.existingClaim | default (printf "%s-data" (include "mediavault.fullname" .)) }}{{- end -}}
-{{- define "mediavault.backupClaim" -}}{{ .Values.backup.claim.existingClaim | default (printf "%s-backup" (include "mediavault.fullname" .)) }}{{- end -}}
 
 {{/* Labels. Call with (dict "ctx" $ "component" "server"). */}}
 {{- define "mediavault.selectorLabels" -}}
@@ -225,13 +222,12 @@ roots never share a claim. Call with (dict "ctx" $ "root" .).
 {{- define "mediavault.dataDir" -}}/data/mediavault{{- end -}}
 {{- define "mediavault.secretsDir" -}}/run/secrets/mediavault{{- end -}}
 {{- define "mediavault.caDir" -}}/etc/mediavault/ca{{- end -}}
-{{- define "mediavault.backupMount" -}}/backup{{- end -}}
 {{/* Paths no media mount may be, contain or sit under. */}}
 {{- define "mediavault.reservedPaths" -}}
-/data /scratch /tmp /backup /run/secrets/mediavault /etc/mediavault /proc /sys /dev /etc /usr /bin /sbin /lib /lib64 /run /var/run
+/data /scratch /tmp /run/secrets/mediavault /etc/mediavault /proc /sys /dev /etc /usr /bin /sbin /lib /lib64 /run /var/run
 {{- end -}}
 
-{{/* Secret and CA volumes/mounts/env of the server (shared with the backup job). */}}
+{{/* Secret and CA volumes/mounts/env of the server. */}}
 {{- define "mediavault.serverSecretVolumes" -}}
 {{- $s := .Values.server -}}
 {{- if $s.oidc.clientSecret.existingSecret }}
@@ -328,9 +324,8 @@ roots never share a claim. Call with (dict "ctx" $ "root" .).
 {{- end -}}
 
 {{/*
-The Postgres connection URL (database.type postgres), for the server and
-the backup job alike: MEDIAVAULT_POSTGRES_URL_FILE in the shared ConfigMap
-names this path.
+The Postgres connection URL (database.type postgres), for the server:
+MEDIAVAULT_POSTGRES_URL_FILE in the server's ConfigMap names this path.
 */}}
 {{- define "mediavault.postgresVolume" -}}
 {{- if eq (toString .Values.database.type) "postgres" }}
@@ -352,8 +347,8 @@ names this path.
 {{- end -}}
 
 {{/*
-Egress rules shared by the server's and the backup job's policies: cluster
-DNS, and the Postgres server when database.type is postgres.
+Egress rules of the server's policy: cluster DNS, and the Postgres server
+when database.type is postgres.
 */}}
 {{- define "mediavault.dnsEgress" -}}
 {{- $np := .Values.networkPolicy -}}

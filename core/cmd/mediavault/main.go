@@ -35,8 +35,8 @@ import (
 )
 
 // The command line is the video server's (video/servercmd): the same
-// database and settings, so `mediavault user`, `backup`, `restore` and
-// `healthcheck` are its subcommands unchanged; only serve differs.
+// database and settings, so `mediavault user` and `healthcheck` are its
+// subcommands unchanged; only serve differs.
 func main() {
 	os.Exit(servercmd.RunAs("mediavault", run, os.Args[1:], os.Getenv, os.Stdout, os.Stderr))
 }

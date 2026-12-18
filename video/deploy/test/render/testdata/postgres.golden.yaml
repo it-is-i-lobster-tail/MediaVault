@@ -1,9 +1,9 @@
 ---
 # Source: mediavault/templates/networkpolicy.yaml
-# Default deny: every pod of the release (server, worker, backup job) gets
-# no traffic in or out beyond what the policies below allow. With
+# Default deny: every pod of the release (server, worker) gets no traffic
+# in or out beyond what the policies below allow. With
 # networkPolicy.enabled=false the server is left out of it (and has no
-# policy of its own); the worker and the backup job never are.
+# policy of its own); the worker never is.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -73,62 +73,6 @@ spec:
       ports:
         - port: 8081
           protocol: TCP
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: kube-system
-          podSelector:
-            matchLabels:
-              k8s-app: kube-dns
-      ports:
-        - port: 53
-          protocol: UDP
-        - port: 53
-          protocol: TCP
-    
-    # postgres
-    - to:
-        - ipBlock:
-            cidr: "10.20.0.15/32"
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: db
-          podSelector:
-            matchLabels:
-              cnpg.io/cluster: mediavault
-      ports:
-        - port: 5432
-          protocol: TCP
-
----
-# Source: mediavault/templates/networkpolicy.yaml
-# The backup job with database.type postgres: nothing in; out to DNS and
-# the Postgres server only. Rendered whatever networkPolicy.enabled says,
-# since the default deny always covers the job.
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: "cm-mediavault-backup"
-  namespace: "media"
-  labels:
-    app.kubernetes.io/name: "mediavault"
-    app.kubernetes.io/instance: "cm"
-    app.kubernetes.io/component: "backup"
-    app.kubernetes.io/part-of: mediavault
-    app.kubernetes.io/version: "0.1.0"
-    app.kubernetes.io/managed-by: "Helm"
-    helm.sh/chart: "mediavault-0.1.0"
-spec:
-  podSelector:
-    matchLabels:
-      app.kubernetes.io/name: "mediavault"
-      app.kubernetes.io/instance: "cm"
-      app.kubernetes.io/component: "backup"
-  policyTypes:
-    - Ingress
-    - Egress
-  ingress: []
-  egress:
     - to:
         - namespaceSelector:
             matchLabels:
@@ -333,30 +277,6 @@ data:
   MEDIAVAULT_MEDIA_VAAPI_DEVICE: ""
   MEDIAVAULT_MEDIA_FFMPEG: "/usr/local/bin/ffmpeg"
   MEDIAVAULT_MEDIA_FFPROBE: "/usr/local/bin/ffprobe"
-
----
-# Source: mediavault/templates/backup.yaml
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: "cm-mediavault-backup"
-  namespace: "media"
-  labels:
-    app.kubernetes.io/name: "mediavault"
-    app.kubernetes.io/instance: "cm"
-    app.kubernetes.io/component: "backup"
-    app.kubernetes.io/part-of: mediavault
-    app.kubernetes.io/version: "0.1.0"
-    app.kubernetes.io/managed-by: "Helm"
-    helm.sh/chart: "mediavault-0.1.0"
-  annotations:
-    helm.sh/resource-policy: keep
-spec:
-  accessModes:
-    - ReadWriteOnce
-  resources:
-    requests:
-      storage: "20Gi"
 
 ---
 # Source: mediavault/templates/data-pvc.yaml
@@ -579,10 +499,6 @@ spec:
             items:
               - key: "url"
                 path: postgres-url
-        - name: backup
-          persistentVolumeClaim:
-            claimName: "cm-mediavault-backup"
-            readOnly: true
 ---
 # Source: mediavault/templates/worker-deployment.yaml
 apiVersion: apps/v1
@@ -706,128 +622,3 @@ spec:
           persistentVolumeClaim:
             claimName: "films"
             readOnly: true
----
-# Source: mediavault/templates/backup.yaml
-apiVersion: batch/v1
-kind: CronJob
-metadata:
-  name: "cm-mediavault-backup"
-  namespace: "media"
-  labels:
-    app.kubernetes.io/name: "mediavault"
-    app.kubernetes.io/instance: "cm"
-    app.kubernetes.io/component: "backup"
-    app.kubernetes.io/part-of: mediavault
-    app.kubernetes.io/version: "0.1.0"
-    app.kubernetes.io/managed-by: "Helm"
-    helm.sh/chart: "mediavault-0.1.0"
-spec:
-  schedule: "17 3 * * *"
-  concurrencyPolicy: Forbid
-  startingDeadlineSeconds: 600
-  successfulJobsHistoryLimit: 3
-  failedJobsHistoryLimit: 3
-  jobTemplate:
-    metadata:
-      labels:
-        app.kubernetes.io/name: "mediavault"
-        app.kubernetes.io/instance: "cm"
-        app.kubernetes.io/component: "backup"
-        app.kubernetes.io/part-of: mediavault
-        app.kubernetes.io/version: "0.1.0"
-        app.kubernetes.io/managed-by: "Helm"
-        helm.sh/chart: "mediavault-0.1.0"
-    spec:
-      backoffLimit: 1
-      activeDeadlineSeconds: 3600
-      template:
-        metadata:
-          labels:
-            app.kubernetes.io/name: "mediavault"
-            app.kubernetes.io/instance: "cm"
-            app.kubernetes.io/component: "backup"
-            app.kubernetes.io/part-of: mediavault
-            app.kubernetes.io/version: "0.1.0"
-            app.kubernetes.io/managed-by: "Helm"
-            helm.sh/chart: "mediavault-0.1.0"
-        spec:
-          serviceAccountName: "cm-mediavault"
-          automountServiceAccountToken: false
-          enableServiceLinks: false
-          restartPolicy: "Never"
-          securityContext:
-            runAsNonRoot: true
-            runAsUser: 65532
-            runAsGroup: 65532
-            fsGroup: 65532
-            fsGroupChangePolicy: OnRootMismatch
-            seccompProfile:
-              type: RuntimeDefault
-          affinity:
-            podAffinity:
-              requiredDuringSchedulingIgnoredDuringExecution:
-              - labelSelector:
-                  matchLabels:
-                    app.kubernetes.io/component: server
-                    app.kubernetes.io/instance: cm
-                    app.kubernetes.io/name: mediavault
-                topologyKey: kubernetes.io/hostname
-          containers:
-            - name: backup
-              image: "ghcr.io/it-is-i-lobster-tail/mediavault:0.1.0"
-              imagePullPolicy: "IfNotPresent"
-              # The server's ConfigMap gives the data directory, where the URL-signing
-              # key lives and the database. The backup reads no secret but the Postgres
-              # URL (database.type postgres), so no other is mounted.
-              args: ["backup", "--out", "/backup", "--keep", "7"]
-              envFrom:
-                - configMapRef:
-                    name: "cm-mediavault"
-              env:
-                - name: GOMEMLIMIT
-                  value: "241591910"
-              resources:
-                limits:
-                  memory: 256Mi
-                requests:
-                  cpu: 50m
-                  memory: 64Mi
-              securityContext:
-                runAsNonRoot: true
-                runAsUser: 65532
-                runAsGroup: 65532
-                allowPrivilegeEscalation: false
-                readOnlyRootFilesystem: true
-                privileged: false
-                capabilities:
-                  drop:
-                    - ALL
-                seccompProfile:
-                  type: RuntimeDefault
-              volumeMounts:
-                - name: data
-                  mountPath: "/data"
-                - name: backup
-                  mountPath: "/backup"
-                - name: tmp
-                  mountPath: /tmp
-                - name: postgres-url
-                  mountPath: /run/secrets/mediavault/postgres
-                  readOnly: true
-          volumes:
-            - name: data
-              persistentVolumeClaim:
-                claimName: "cm-mediavault-data"
-            - name: backup
-              persistentVolumeClaim:
-                claimName: "cm-mediavault-backup"
-            - name: tmp
-              emptyDir:
-                sizeLimit: 256Mi
-            - name: postgres-url
-              secret:
-                secretName: "mediavault-postgres"
-                defaultMode: 0440
-                items:
-                  - key: "url"
-                    path: postgres-url

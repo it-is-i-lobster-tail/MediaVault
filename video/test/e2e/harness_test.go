@@ -173,7 +173,9 @@ func openDB(ctx context.Context, home, dataDir string) (*sql.DB, error) {
 		pgMu.Unlock()
 		return db.OpenPostgresExisting(ctx, dsn)
 	}
-	return db.OpenExisting(ctx, filepath.Join(dataDir, "mediavault.db"))
+	// The server holds the file: wait for its writer, never migrate.
+	q := url.Values{"mode": {"rw"}, "_pragma": {"busy_timeout(5000)"}}
+	return sql.Open("sqlite", "file:"+(&url.URL{Path: filepath.Join(dataDir, "mediavault.db")}).EscapedPath()+"?"+q.Encode())
 }
 
 func freePort() int {

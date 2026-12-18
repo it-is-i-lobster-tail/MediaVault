@@ -47,7 +47,7 @@ All seven phases (0 to 6) are built. What works today:
   `check downloads`.
 - Deployment (phase 5): two hardened container images, a Helm chart for the
   restricted Pod Security Standard with default-deny network policies and
-  GPU settings, `mediavault-video backup`, and tests that every earlier schema
+  GPU settings, and tests that every earlier schema
   upgrades (see [Deployment](#deployment)).
 - Sign-in without a browser and keeping libraries current (phase 6): 8-digit
   codes by email through an SMTP relay, passkeys (WebAuthn, with the
@@ -66,7 +66,7 @@ a real mailbox (the tests use a fake relay), passkeys from an Apple device
 
 | Binary | Role |
 | --- | --- |
-| `mediavault-video` | The server: database, users, libraries, metadata, the API. `mediavault-video serve` (the default), plus local commands that work on the database directly: `user create` (`--email`, `--admin`, `--oidc-subject`), `user list`, `user set-admin`, `user set-downloads` (and `user create --no-downloads`), `backup`, `restore`, `version`, `healthcheck`. |
+| `mediavault-video` | The server: database, users, libraries, metadata, the API. `mediavault-video serve` (the default), plus local commands that work on the database directly: `user create` (`--email`, `--admin`, `--oidc-subject`), `user list`, `user set-admin`, `user set-downloads` (and `user create --no-downloads`), `version`, `healthcheck`. |
 | `mediavault-media` | The media worker. The only process that runs ffprobe/ffmpeg. No database, no secrets, no outbound network; it answers `mediavault-video` over HTTP. |
 | `mediavaultctl` | The CLI: sign-in, browsing, admin commands and scripted checks. Talks only to the public API. |
 
@@ -382,7 +382,7 @@ runs it as a separate program.
 `../core/deploy/chart/mediavault` installs the server (one replica, `Recreate`: SQLite
 has one writer, and the data claim is ReadWriteOnce with either database), the worker (a Deployment and a ClusterIP Service only the
 server may reach), their ConfigMaps, the data claim, network policies and,
-optionally, an Ingress and the backup CronJob. Every pod passes the
+optionally, an Ingress. Every pod passes the
 restricted Pod Security Standard: non-root 65532, RuntimeDefault seccomp,
 no privilege escalation, read-only root, all capabilities dropped, no
 service-account token. Every `MEDIAVAULT_*` variable is set from a value or
@@ -411,9 +411,9 @@ and the chart's own checks fail the render with a message naming the value):
 | `server.publicURL` | none | `MEDIAVAULT_PUBLIC_URL`; required with an issuer. Passkeys need it with https and a host name (an IP address renders, but the server then turns passkeys off). |
 | `server.oidc.*` | none | `issuer`, `clientID`, `clientSecret.existingSecret`/`key`, `scopes`, `redirects`, `adminGroup`, `groupsClaim`, `autoProvision`. |
 | `server.urlSigningKey.existingSecret` | none | URL-signing key from a Secret; empty = generated into the data directory (and backed up). |
-| `server.authKey.existingSecret` | none | `MEDIAVAULT_AUTH_KEY_FILE` from a Secret (at least 32 bytes); empty = generated into the data directory (not backed up: see [Backups](#backups-and-restore)). |
-| `server.caBundle.configMap` | none | Extra CA certificates (PEM) for outbound TLS, e.g. a private issuer's or the database's. The backup job gets them too. |
-| `server.hostAliases` | none | Extra `/etc/hosts` entries (`ip`, `hostnames`) for the server and the backup job, for an issuer or database the cluster's DNS does not know. |
+| `server.authKey.existingSecret` | none | `MEDIAVAULT_AUTH_KEY_FILE` from a Secret (at least 32 bytes); empty = generated into the data directory (losing it voids only codes at most 10 minutes old). |
+| `server.caBundle.configMap` | none | Extra CA certificates (PEM) for outbound TLS, e.g. a private issuer's or the database's. |
+| `server.hostAliases` | none | Extra `/etc/hosts` entries (`ip`, `hostnames`) for the server, for an issuer or database the cluster's DNS does not know. |
 | `server.smtp.*` | none | Email sign-in: `addr` (`host:port`), `from` (required with `addr`), `username` with `password.existingSecret`/`key`, `tls` (`starttls` or `tls`), `caBundle.configMap`/`key` (CAs that replace the system roots for the relay), as the `MEDIAVAULT_SMTP_*` variables. With the server's network policy on, `networkPolicy.smtp.cidrs` (holding the relay's port in `.ports`) or `extraEgress` is required. |
 | `server.appleAppIds` | `[]` | `MEDIAVAULT_APPLE_APP_IDS` (`TEAMID.bundle.id`). When set and `ingress.path` is not `/`, the Ingress also routes `/.well-known/apple-app-site-association` (Exact) to the server. |
 | `server.watch.*`, `server.scanInterval`, `server.scanMissingGrace` | server defaults | `mode` (`auto`, `poll`, `off`), `pollInterval` (at least `1s`), `quiet` (`0` to `1h`), `maxDirs` (0 to 10000000), `scanInterval` (`0` or at least `1m`), `scanMissingGrace` (`0` to `720h`): the `MEDIAVAULT_VIDEO_WATCH*`, `MEDIAVAULT_VIDEO_SCAN_INTERVAL` and `MEDIAVAULT_VIDEO_SCAN_MISSING_GRACE` variables. inotify does not see changes other NFS clients make (only `auto`'s slow poll, every 10 x `pollInterval`, does): use `poll` for NFS roots changed elsewhere. inotify watches count against the node's `fs.inotify` limits. |
@@ -429,25 +429,22 @@ and the chart's own checks fail the render with a message naming the value):
 | `worker.gpu.*` | disabled | See [GPU](#gpu). |
 | `media.roots` | required | Named roots, each exactly one of `existingClaim`, `nfs: {server, path}` or `hostPath: {path}` (optional `subPath`), mounted read-only into both pods at `media.mountBase/<name>` (`/media`; never over the chart's own mounts or system directories). For nfs and hostPath the chart creates a static PersistentVolume and a claim bound to it, because restricted pods may mount only claims; that needs cluster-scoped rights at install. Generated claim names get a short hash of the root name when it had to be changed or shortened. |
 | `media.allowHostPath` | false | Required for hostPath roots; see below. |
-| `database.type` | `sqlite` | `MEDIAVAULT_DATABASE`: `sqlite` (a file on the data claim) or `postgres` (an external PostgreSQL 18). With `postgres`, `database.postgres.url.existingSecret`/`key` names the Secret holding the connection URL (mounted as `MEDIAVAULT_POSTGRES_URL_FILE` into the server and the backup job), and `networkPolicy.postgres` must say where the database is. The data claim is still needed: artwork, subtitle caches and keys stay files. |
+| `database.type` | `sqlite` | `MEDIAVAULT_DATABASE`: `sqlite` (a file on the data claim) or `postgres` (an external PostgreSQL 18). With `postgres`, `database.postgres.url.existingSecret`/`key` names the Secret holding the connection URL (mounted as `MEDIAVAULT_POSTGRES_URL_FILE` into the server), and `networkPolicy.postgres` must say where the database is. The data claim is still needed: artwork, subtitle caches and keys stay files. |
 | `database.postgres.pqc` | `prefer` | `MEDIAVAULT_POSTGRES_PQC`: `require` refuses a database link that is not post-quantum (see the variable). |
 | `persistence.data` | 10Gi RWO, kept on uninstall | The data directory's claim, or `existingClaim`. |
-| `backup.*` | disabled | See [Backups](#backups-and-restore). |
 | `rolloutToken` | none | Any new value restarts the server and worker pods; see below. |
 | `networkPolicy.enabled` | true | The server's own policy. The default deny (every pod of the release) and the worker's policy are always rendered; `false` leaves the server out of the default deny, unrestricted. |
 | `networkPolicy.ingressController` | the `ingress-nginx` namespace and pods | Who may reach the server's port; `extraIngressFrom` adds peers. |
 | `networkPolicy.dns` | kube-dns in kube-system | The server's DNS, by pod label; `dns.ipBlocks` adds CIDRs. |
 | `networkPolicy.oidc.cidrs`, `.smtp.cidrs` | none | Where the server may connect outside the cluster (ports 443 / 587); `extraEgress` adds rules. With an issuer set, one of `oidc.cidrs` or `extraEgress` is required; with `server.smtp.addr`, one of `smtp.cidrs` or `extraEgress`. |
-| `networkPolicy.postgres` | none, port 5432 | With `database.type=postgres`: the database by `cidrs` and/or `peers` (NetworkPolicyPeer entries, e.g. a namespace and pod selector for an in-cluster database), on `ports`, for the server and the backup job. One of the two is required (`extraEgress` covers the server only). |
+| `networkPolicy.postgres` | none, port 5432 | With `database.type=postgres`: the database by `cidrs` and/or `peers` (NetworkPolicyPeer entries, e.g. a namespace and pod selector for an in-cluster database), on `ports`, for the server. One of the two, or `extraEgress`, is required. |
 | `ingress.*` | disabled | `className`, `host` (a lower-case DNS name, no scheme or port), `path`, `tlsSecret`, `annotations`. |
 
 Network policy, as rendered and as the cluster test checks it: the server
 accepts its port from the ingress controller and the extra peers only, and
 may reach the worker's port, DNS, and the issuer and SMTP CIDRs (or
 `extraEgress`); the worker accepts only the server's pods on its port and
-has no egress rule at all, so it reaches nothing, not even DNS; the backup
-job has no network, except, with `database.type=postgres`, DNS and the
-database. DNS is allowed to the kube-dns pods by label: with
+has no egress rule at all, so it reaches nothing, not even DNS. DNS is allowed to the kube-dns pods by label: with
 NodeLocal DNSCache, or any resolver outside the pod network, the pods ask a
 link-local or node address no selector matches, so list it in
 `networkPolicy.dns.ipBlocks` (e.g. `169.254.20.10/32`). Traffic through a
@@ -544,61 +541,15 @@ libx264 (Homebrew's `ffmpeg` has both) and `MEDIAVAULT_MEDIA_HWACCEL=videotoolbo
 has no authentication of its own: keep it on a network only the server
 reaches (on the same Mac, listen on `127.0.0.1`).
 
-### Backups and restore
+### Backups
 
-`mediavault-video backup --out DIR [--keep N]` writes `mediavault-<UTC time>.db` into
-an existing directory with `VACUUM INTO` (a consistent snapshot; safe while
-the server runs and writes; with Postgres, a SQLite file copied from one
-read-only snapshot transaction, so a backup is the same kind of file
-whichever database the server uses), checks it with `PRAGMA integrity_check`, copies
-the URL-signing key beside it when the key lives in the data directory, and
-keeps the newest N backups (default 7). A run is all or nothing: on
-failure (exit 1) no file with a backup's name is left, and a name already
-taken (the same second, a key copy left by a crash) or an unreadable key
-refuses the run. Retention goes by the time in the name and never removes
-the backup just written; if existing backups carry later times (a clock
-that stepped back) they are kept too, with a warning on stderr. The
-command's own hidden `.mediavault-*.tmp` leftovers older than a day are
-removed. Only the operator should be able to write the output directory's
-parent: a directory that is already a symlink is followed. It needs only `MEDIAVAULT_DATA_DIR`
-(and `MEDIAVAULT_URL_SIGNING_KEY_FILE` if set; `MEDIAVAULT_DATABASE` and
-`MEDIAVAULT_POSTGRES_URL_FILE` with Postgres). Output:
-`backup: /backup/mediavault-....db (N bytes, schema version V, integrity ok); ...`.
-
-In the chart, `backup.enabled=true` adds a CronJob (`backup.schedule`, five
-cron fields or a macro such as `@daily`, daily at 03:17 by default;
-`backup.timeZone`, an IANA name; `backup.keep`) writing to its own claim
-(`backup.claim`). It mounts the data claim and is pinned to the server
-pod's node, since the data claim is ReadWriteOnce; a `ReadWriteOncePod`
-data claim makes the backup job impossible (it can never mount it beside
-the server). The server pod carries the backup claim as an unused
-read-only volume, so the claim binds at install (`helm install --wait`
-works on storage that binds on first consumer) on the server's node. Run
-one now with `kubectl create job --from=cronjob/<release>-mediavault-backup
-backup-now`. A backup that stops succeeding is silent: alert on the
-CronJob's last successful time (`status.lastSuccessfulTime`,
-kube-state-metrics' `kube_cronjob_status_last_successful_time`).
-
-Artwork and subtitle caches are not backed up; a scan rebuilds them. Nor
-is the auth key (`auth.key`, the HMAC key of email and pairing codes):
-those codes live at most 10 minutes, so a restored server simply generates
-a new key and only codes still in flight stop working.
-
-Restore: stop the server (`kubectl scale deploy/<release>-mediavault
---replicas=0`) and run `mediavault-video restore --from FILE` with the server's
-configuration. It checks the backup, loads it into the configured database
-(SQLite or Postgres, whichever the backup came from), migrates it to the
-binary's schema, and copies the URL-signing key from beside the backup into
-the data directory when there is none there and none is configured. The
-target must be empty: a SQLite `mediavault.db` that does not exist yet (move
-the old one and its `-wal` and `-shm` files aside first), or a Postgres
-database (schema) without MediaVault's tables; nothing is ever overwritten,
-and a failed restore leaves only empty tables, which a second run accepts.
-Then start the server again. The same command moves an installation
-between the two databases: back up, change `MEDIAVAULT_DATABASE`, restore.
-For SQLite the old way works too: copy the backup into the data directory
-as `mediavault.db` (no `-wal` or `-shm` beside it) and the key as
-`url-signing.key`, 0600 and owned by 65532.
+Back up Postgres your usual way; MediaVault has no backup command.
+Losing the URL-signing key (`url-signing.key` in the data directory, or
+the Secret named by `server.urlSigningKey`) stops outstanding play and
+download URLs working. Artwork and subtitle caches need no backup; a scan rebuilds them.
+Nor does the auth key (`auth.key`, the HMAC key of email and pairing
+codes): those codes live at most 10 minutes, so a server without it
+generates a new one and only codes still in flight stop working.
 
 ### Upgrades
 
@@ -643,8 +594,7 @@ nothing is installed on the host. It:
 5. probes isolation from pods carrying the worker's labels (no DNS, API
    server, server or internet), the server's labels (the worker and DNS
    only), an allowed peer and pods without the release's labels (no worker),
-   and checks the worker pod has no token and a read-only root;
-6. triggers the backup CronJob and checks the verified backup on its claim.
+   and checks the worker pod has no token and a read-only root.
 
 On failure it prints the pods' logs, descriptions and the events, and it
 always deletes the cluster (`KEEP_CLUSTER=1` keeps it). It takes about 6
@@ -706,7 +656,7 @@ Sign-in besides OIDC:
 | `MEDIAVAULT_SMTP_PASSWORD_FILE` | none | File holding the SMTP password. Setting `MEDIAVAULT_SMTP_PASSWORD` itself is an error. |
 | `MEDIAVAULT_SMTP_TLS` | `starttls` | `starttls` (refused if the relay does not offer it) or `tls` (implicit, port 465). Plain text is not offered; the certificate is always verified. |
 | `MEDIAVAULT_SMTP_CA_FILE` | system roots | Absolute path of a PEM file of CA certificates that verify the relay instead of the system roots (a private relay). |
-| `MEDIAVAULT_AUTH_KEY_FILE` | generated | File holding the key (at least 32 bytes) of the HMACs under which email and pairing codes are stored. Unset: generated once into `<data dir>/auth.key` (0600); `mediavault-video backup` does not copy it (a lost key only voids codes at most 10 minutes old). Setting `MEDIAVAULT_AUTH_KEY` itself is an error. |
+| `MEDIAVAULT_AUTH_KEY_FILE` | generated | File holding the key (at least 32 bytes) of the HMACs under which email and pairing codes are stored. Unset: generated once into `<data dir>/auth.key` (0600); a lost key only voids codes at most 10 minutes old. Setting `MEDIAVAULT_AUTH_KEY` itself is an error. |
 | `MEDIAVAULT_APPLE_APP_IDS` | none | Comma list of `TEAMID.bundle.id` served at `/.well-known/apple-app-site-association` as `webcredentials` apps. |
 
 Watching and scheduled scans:
@@ -905,7 +855,6 @@ internal/ctl              mediavaultctl commands
 tools/fixtures            fixture library generator
 test/e2e                  end-to-end suite over the real binaries
 clients/swift             Swift package generated from the spec (CI build check)
-internal/backup           mediavault-video backup
 deploy/docker             the two images
 ../core/deploy/chart/mediavault     the Helm chart
 deploy/test               render goldens, image smoke, kind cluster test, passkey test, tooling images

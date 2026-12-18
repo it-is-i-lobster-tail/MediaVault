@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"slices"
 )
 
 // TestPostgresEnv names the Postgres database the tests use instead of
@@ -90,4 +91,35 @@ func OpenTestPostgres(ctx context.Context, upTo int) (*sql.DB, error) {
 		return nil, err
 	}
 	return d, nil
+}
+
+// Tables lists MediaVault's tables in d, sorted by name: on SQLite without
+// its own tables, and on both without search_changes, the in-memory search
+// indexes' change feed. Tests walk the schema with it.
+func Tables(ctx context.Context, d *sql.DB) ([]string, error) {
+	q := `SELECT name FROM pragma_table_list WHERE schema = 'main' AND type IN ('table', 'virtual')
+  AND name NOT LIKE 'sqlite\_%' ESCAPE '\' AND name <> 'search_changes' ORDER BY name`
+	if DialectOf(d) == Postgres {
+		q = `SELECT table_name FROM information_schema.tables
+WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'
+  AND table_name <> 'search_changes' ORDER BY table_name`
+	}
+	rows, err := d.QueryContext(ctx, q)
+	if err != nil {
+		return nil, fmt.Errorf("db: list tables: %w", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			return nil, err
+		}
+		out = append(out, n)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	slices.Sort(out) // one order whatever the collation
+	return out, nil
 }

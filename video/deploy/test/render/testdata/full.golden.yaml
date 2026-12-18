@@ -1,9 +1,9 @@
 ---
 # Source: mediavault/templates/networkpolicy.yaml
-# Default deny: every pod of the release (server, worker, backup job) gets
-# no traffic in or out beyond what the policies below allow. With
+# Default deny: every pod of the release (server, worker) gets no traffic
+# in or out beyond what the policies below allow. With
 # networkPolicy.enabled=false the server is left out of it (and has no
-# policy of its own); the worker and the backup job never are.
+# policy of its own); the worker never is.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -378,32 +378,6 @@ spec:
           operator: In
           values:
           - node-1
-
----
-# Source: mediavault/templates/backup.yaml
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: "cm-mediavault-backup"
-  namespace: "media"
-  labels:
-    app.kubernetes.io/name: "mediavault"
-    app.kubernetes.io/instance: "cm"
-    app.kubernetes.io/component: "backup"
-    app.kubernetes.io/part-of: mediavault
-    app.kubernetes.io/version: "0.1.0"
-    app.kubernetes.io/managed-by: "Helm"
-    helm.sh/chart: "mediavault-0.1.0"
-    team: media
-  annotations:
-    helm.sh/resource-policy: keep
-spec:
-  accessModes:
-    - ReadWriteOnce
-  storageClassName: ""
-  resources:
-    requests:
-      storage: "100Gi"
 
 ---
 # Source: mediavault/templates/data-pvc.yaml
@@ -841,10 +815,6 @@ spec:
             items:
               - key: "tls-bundle"
                 path: bundle.pem
-        - name: backup
-          persistentVolumeClaim:
-            claimName: "cm-mediavault-backup"
-            readOnly: true
 ---
 # Source: mediavault/templates/worker-deployment.yaml
 apiVersion: apps/v1
@@ -1000,139 +970,6 @@ spec:
           persistentVolumeClaim:
             claimName: "cm-mediavault-media-clips"
             readOnly: true
----
-# Source: mediavault/templates/backup.yaml
-apiVersion: batch/v1
-kind: CronJob
-metadata:
-  name: "cm-mediavault-backup"
-  namespace: "media"
-  labels:
-    app.kubernetes.io/name: "mediavault"
-    app.kubernetes.io/instance: "cm"
-    app.kubernetes.io/component: "backup"
-    app.kubernetes.io/part-of: mediavault
-    app.kubernetes.io/version: "0.1.0"
-    app.kubernetes.io/managed-by: "Helm"
-    helm.sh/chart: "mediavault-0.1.0"
-    team: media
-spec:
-  schedule: "0 4 * * *"
-  timeZone: "Europe/Berlin"
-  concurrencyPolicy: Forbid
-  startingDeadlineSeconds: 600
-  successfulJobsHistoryLimit: 3
-  failedJobsHistoryLimit: 3
-  jobTemplate:
-    metadata:
-      labels:
-        app.kubernetes.io/name: "mediavault"
-        app.kubernetes.io/instance: "cm"
-        app.kubernetes.io/component: "backup"
-        app.kubernetes.io/part-of: mediavault
-        app.kubernetes.io/version: "0.1.0"
-        app.kubernetes.io/managed-by: "Helm"
-        helm.sh/chart: "mediavault-0.1.0"
-        team: media
-    spec:
-      backoffLimit: 1
-      activeDeadlineSeconds: 3600
-      template:
-        metadata:
-          labels:
-            app.kubernetes.io/name: "mediavault"
-            app.kubernetes.io/instance: "cm"
-            app.kubernetes.io/component: "backup"
-            app.kubernetes.io/part-of: mediavault
-            app.kubernetes.io/version: "0.1.0"
-            app.kubernetes.io/managed-by: "Helm"
-            helm.sh/chart: "mediavault-0.1.0"
-            team: media
-        spec:
-          serviceAccountName: "cm-mediavault"
-          automountServiceAccountToken: false
-          enableServiceLinks: false
-          restartPolicy: "Never"
-          securityContext:
-            runAsNonRoot: true
-            runAsUser: 65532
-            runAsGroup: 65532
-            fsGroup: 65532
-            fsGroupChangePolicy: OnRootMismatch
-            seccompProfile:
-              type: RuntimeDefault
-          imagePullSecrets:
-            - name: ghcr
-          nodeSelector:
-            kubernetes.io/os: linux
-          affinity:
-            podAffinity:
-              requiredDuringSchedulingIgnoredDuringExecution:
-              - labelSelector:
-                  matchLabels:
-                    app.kubernetes.io/component: server
-                    app.kubernetes.io/instance: cm
-                    app.kubernetes.io/name: mediavault
-                topologyKey: kubernetes.io/hostname
-          containers:
-            - name: backup
-              image: "ghcr.io/it-is-i-lobster-tail/mediavault@sha256:1111111111111111111111111111111111111111111111111111111111111111"
-              imagePullPolicy: "IfNotPresent"
-              # The server's ConfigMap gives the data directory, where the URL-signing
-              # key lives and the database. The backup reads no secret but the Postgres
-              # URL (database.type postgres), so no other is mounted.
-              args: ["backup", "--out", "/backup", "--keep", "14"]
-              envFrom:
-                - configMapRef:
-                    name: "cm-mediavault"
-              env:
-                - name: GOMEMLIMIT
-                  value: "241591910"
-              resources:
-                limits:
-                  memory: 256Mi
-                requests:
-                  cpu: 50m
-                  memory: 64Mi
-              securityContext:
-                runAsNonRoot: true
-                runAsUser: 65532
-                runAsGroup: 65532
-                allowPrivilegeEscalation: false
-                readOnlyRootFilesystem: true
-                privileged: false
-                capabilities:
-                  drop:
-                    - ALL
-                seccompProfile:
-                  type: RuntimeDefault
-              volumeMounts:
-                - name: data
-                  mountPath: "/data"
-                - name: backup
-                  mountPath: "/backup"
-                - name: tmp
-                  mountPath: /tmp
-                - name: ca-bundle
-                  mountPath: /etc/mediavault/ca
-                  readOnly: true
-          volumes:
-            - name: data
-              persistentVolumeClaim:
-                claimName: "cm-mediavault-data"
-            - name: backup
-              persistentVolumeClaim:
-                claimName: "cm-mediavault-backup"
-            - name: tmp
-              emptyDir:
-                sizeLimit: 256Mi
-            - name: ca-bundle
-              configMap:
-                name: "corp-ca"
-                defaultMode: 0444
-                items:
-                  - key: "root.pem"
-                    path: ca.crt
 ---
 # Source: mediavault/templates/ingress.yaml
 apiVersion: networking.k8s.io/v1

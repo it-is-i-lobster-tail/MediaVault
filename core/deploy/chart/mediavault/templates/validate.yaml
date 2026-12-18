@@ -148,9 +148,6 @@ line that names the value to fix. This file renders nothing.
 {{- fail "database.postgres.url.existingSecret: required when database.type is postgres (an existing Secret holding the connection URL, mounted as MEDIAVAULT_POSTGRES_URL_FILE)" -}}
 {{- end -}}
 {{- if and (not $pgnp.cidrs) (not $pgnp.peers) -}}
-{{- if $v.backup.enabled -}}
-{{- fail "networkPolicy.postgres: the backup job may reach nothing but what is allowed; list the Postgres server's cidrs or peers when database.type is postgres" -}}
-{{- end -}}
 {{- if and $v.networkPolicy.enabled (not $v.networkPolicy.extraEgress) -}}
 {{- fail "networkPolicy.postgres: the server may reach nothing outside the cluster unless allowed; list the Postgres server's cidrs or peers (or add networkPolicy.extraEgress rules) when database.type is postgres" -}}
 {{- end -}}

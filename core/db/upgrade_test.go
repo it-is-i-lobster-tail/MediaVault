@@ -66,36 +66,6 @@ func TestOpenRefusesForeignSchema(t *testing.T) {
 	}
 }
 
-// TestOpenExistingLeavesDatabaseAlone: the backup's open neither creates a
-// missing database nor migrates an old one.
-func TestOpenExistingLeavesDatabaseAlone(t *testing.T) {
-	ctx := context.Background()
-	dir := t.TempDir()
-	missing := filepath.Join(dir, "missing.db")
-	if d, err := OpenExisting(ctx, missing); err == nil {
-		d.Close()
-		t.Fatal("OpenExisting opened a missing database")
-	}
-	if _, err := os.Stat(missing); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("OpenExisting created %s: %v", missing, err)
-	}
-
-	old := filepath.Join(dir, "old.db")
-	d, err := OpenAt(ctx, old, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	d.Close()
-	d, err = OpenExisting(ctx, old)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer d.Close()
-	if v, err := SchemaVersion(ctx, d); err != nil || v != 1 {
-		t.Fatalf("version = %d, %v; want 1", v, err)
-	}
-}
-
 // newerDatabase returns a database at head plus one unknown migration, as
 // a newer binary would leave it (closed, WAL checkpointed).
 func newerDatabase(t *testing.T) string {

@@ -38,8 +38,7 @@
 #     change on the node starting a scan;
 #  5. isolation probes: pods carrying the worker's and the server's labels,
 #     and pods without them, each reaching only what the policies allow; the
-#     worker pod's token and root filesystem;
-#  6. the backup CronJob triggered once, a verified backup file on its claim.
+#     worker pod's token and root filesystem.
 #
 # Environment:
 #   KIND_PREBUILT=1    use SERVER_IMAGE, WORKER_IMAGE, PREV_SERVER_IMAGE and
@@ -487,10 +486,6 @@ media:
       hostPath: {path: /fixtures}
 persistence:
   data: {size: 1Gi}
-backup:
-  enabled: true
-  keep: 2
-  claim: {size: 1Gi}
 networkPolicy:
   # The test driver stands in for the ingress controller.
   extraIngressFrom:
@@ -653,26 +648,6 @@ sa=$(jq -r '.spec.serviceAccountName' "$TMP/worker.json")
 bound=$(kubectl get rolebindings,clusterrolebindings -A -o json | jq --arg ns "$NS" --arg sa "$sa" '[.items[] | select(any(.subjects[]?; .kind == "ServiceAccount" and .name == $sa and .namespace == $ns))] | length')
 [ "$bound" = 0 ] || fail "worker service account $sa has $bound bindings"
 echo "worker $(worker_pod): service account $sa (no bindings), no token volume, read-only root, all capabilities dropped"
-
-# ================================================================ 6
-step "6. backup"
-kubectl create job -n "$NS" --from="cronjob/$FULL-backup" backup-now >/dev/null
-start=$SECONDS
-while :; do
-	st=$(kubectl get job -n "$NS" backup-now -o jsonpath='{.status.succeeded}/{.status.failed}')
-	[ "$st" = "1/" ] && break
-	case $st in */[1-9]*) fail "backup job failed: $st" ;; esac
-	[ $((SECONDS - start)) -lt 180 ] || fail "backup job did not finish"
-	sleep 2
-done
-kubectl logs -n "$NS" job/backup-now | tee "$TMP/backup.log"
-grep -qE '^backup: /backup/mediavault-[0-9TZ-]+\.db \(.*integrity ok\)' "$TMP/backup.log" || fail "no verified backup line"
-uid=$(kubectl get pod -n "$NS" -l job-name=backup-now -o jsonpath='{.items[0].spec.securityContext.runAsUser}')
-[ "$uid" = 65532 ] || fail "backup pod runs as $uid"
-pod ls-backup '{"app":"ls-backup"}' "$DRIVER" \
-	"[{\"name\":\"b\",\"persistentVolumeClaim\":{\"claimName\":\"$FULL-backup\",\"readOnly\":true}}]" \
-	'[{"name":"b","mountPath":"/backup","readOnly":true}]' -- ls /backup | run_pod "$NS" ls-backup 120
-grep -qE '^-rw------- [1-9][0-9]* mediavault-[0-9TZ-]+\.db$' "$TMP/ls-backup.log" || fail "no backup file (0600, non-empty) on the backup claim"
 
 step "done"
 kubectl get pods -n "$NS" -o wide

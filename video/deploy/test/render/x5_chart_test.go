@@ -117,15 +117,15 @@ func x5Dup(r render) []string {
 
 // x5Scenarios are value sets that together switch on every optional part.
 var x5Scenarios = map[string][]string{
-	"default": nil,
-	"gpu":     {"json:worker.gpu.enabled=true", "json:worker.replicas=3", "json:worker.gpu.count=2", "json:worker.gpu.allowMultipleReplicas=true"},
-	"backup":  {"json:backup.enabled=true", "persistence.data.existingClaim=mydata", "backup.claim.existingClaim=mybackup"},
+	"default":    nil,
+	"gpu":        {"json:worker.gpu.enabled=true", "json:worker.replicas=3", "json:worker.gpu.count=2", "json:worker.gpu.allowMultipleReplicas=true"},
+	"data claim": {"persistence.data.existingClaim=mydata"},
 	"secrets": {"server.oidc.issuer=https://id.example.com", "server.oidc.clientID=c", "server.publicURL=https://m.example.com",
 		"json:networkPolicy.oidc.cidrs=[\"203.0.113.0/24\"]", "server.oidc.clientSecret.existingSecret=oidc", "server.urlSigningKey.existingSecret=urlkey",
 		"server.caBundle.configMap=ca"},
 	"pv roots": {`json:media.roots=[{"name":"a","nfs":{"server":"nas","path":"/a"}},{"name":"b","hostPath":{"path":"/b"},"subPath":"x"},{"name":"c","existingClaim":"cc"}]`, "json:media.allowHostPath=true"},
 	"ingress":  {"json:ingress.enabled=true", "ingress.host=m.example.com", "ingress.tlsSecret=tls"},
-	"everything": {"json:worker.gpu.enabled=true", "json:backup.enabled=true", "json:ingress.enabled=true", "ingress.host=h.example.com",
+	"everything": {"json:worker.gpu.enabled=true", "json:ingress.enabled=true", "ingress.host=h.example.com",
 		"server.oidc.issuer=https://id.example.com", "server.oidc.clientID=c", "server.publicURL=https://m.example.com",
 		"json:networkPolicy.oidc.cidrs=[\"203.0.113.0/24\"]", "server.urlSigningKey.existingSecret=k", "server.caBundle.configMap=ca",
 		`json:media.roots=[{"name":"a","nfs":{"server":"nas","path":"/a"}},{"name":"films","existingClaim":"f"}]`,
@@ -237,13 +237,13 @@ func TestX5NullValues(t *testing.T) {
 		"server.oidc.groupsClaim", "server.oidc.autoProvision", "server.oidc.clientSecret", "server.urlSigningKey", "server.caBundle",
 		"worker.scratch.medium", "worker.scratch.sizeLimit", "worker.resources", "server.resources", "worker.gpu", "worker.nodeSelector",
 		"server.tolerations", "networkPolicy.extraEgress", "networkPolicy.extraIngressFrom", "networkPolicy.oidc.cidrs", "networkPolicy.smtp",
-		"networkPolicy.dns", "networkPolicy.ingressController", "ingress.annotations", "ingress.className", "backup.timeZone",
+		"networkPolicy.dns", "networkPolicy.ingressController", "ingress.annotations", "ingress.className",
 		"persistence.data.storageClass", "imagePullSecrets", "commonLabels", "server.service.annotations", "server.image.tag", "worker.image.tag",
 		"server.podLabels", "server.priorityClassName", "worker.replicas", "worker.port", "server.port", "media.mountBase",
 	}
 	for _, p := range paths {
 		t.Run(p, func(t *testing.T) {
-			r := x5Run(t, tb, "cm", "json:"+p+"=null", "json:backup.enabled=true", "json:ingress.enabled=true", "ingress.host=h.example.com")
+			r := x5Run(t, tb, "cm", "json:"+p+"=null", "json:ingress.enabled=true", "ingress.host=h.example.com")
 			if r.err != "" {
 				if strings.Contains(r.err, "nil pointer") || strings.Contains(r.err, "<nil>") || strings.Contains(r.err, "interface conversion") {
 					t.Errorf("template crash: %.300s", r.err)
@@ -504,7 +504,7 @@ func TestX5RestrictedPSSEveryCombination(t *testing.T) {
 	for i := range 40 {
 		roots = append(roots, fmt.Sprintf(`{"name":"r%d","existingClaim":"c%d"}`, i, i))
 	}
-	combos["many roots"] = []string{"json:media.roots=[" + strings.Join(roots, ",") + "]", "json:backup.enabled=true"}
+	combos["many roots"] = []string{"json:media.roots=[" + strings.Join(roots, ",") + "]"}
 	for name, set := range combos {
 		t.Run(name, func(t *testing.T) {
 			r := x5Run(t, tb, "cm", set...)
@@ -589,15 +589,6 @@ func TestX5WorkerStaysIsolated(t *testing.T) {
 					}
 				}
 			}
-			// The backup job has no network either.
-			if r.find("CronJob", "cm-mediavault-backup") != nil {
-				bl := x5Labels(mapOf(r.find("CronJob", "cm-mediavault-backup"), "spec", "jobTemplate", "spec", "template"), "metadata", "labels")
-				for _, np := range x5Policies(r.render, bl) {
-					if len(list(np, "spec", "egress")) > 0 || len(list(np, "spec", "ingress")) > 0 {
-						t.Errorf("backup job is allowed traffic by %s", str(np, "metadata", "name"))
-					}
-				}
-			}
 		})
 	}
 }
@@ -610,21 +601,19 @@ func TestX5SelectorsConsistent(t *testing.T) {
 		full string
 	}{
 		{"cm", x5Scenarios["everything"], "cm-mediavault"},
-		{"media-server", []string{"json:backup.enabled=true"}, "media-server-mediavault"},
-		{"x", []string{"nameOverride=foo", "json:backup.enabled=true"}, "x-foo"},
-		{"cm", []string{"fullnameOverride=custom", "json:backup.enabled=true", "json:ingress.enabled=true", "ingress.host=a.b"}, "custom"},
-		{"a-very-long-release-name-for-testing-truncation", []string{"json:backup.enabled=true", "json:ingress.enabled=true", "ingress.host=a.b"}, ""},
+		{"media-server", nil, "media-server-mediavault"},
+		{"x", []string{"nameOverride=foo"}, "x-foo"},
+		{"cm", []string{"fullnameOverride=custom", "json:ingress.enabled=true", "ingress.host=a.b"}, "custom"},
+		{"a-very-long-release-name-for-testing-truncation", []string{"json:ingress.enabled=true", "ingress.host=a.b"}, ""},
 	} {
 		t.Run(vars.rel+"/"+strings.Join(vars.set[:min(1, len(vars.set))], ""), func(t *testing.T) {
 			r := x5Run(t, tb, vars.rel, vars.set...)
 			if r.err != "" {
 				t.Fatal(r.err)
 			}
-			var serverPod, workerPod, backupPod obj
+			var serverPod, workerPod obj
 			for n, p := range x5PodSpecs(r.render) {
 				switch {
-				case strings.HasSuffix(n, "-backup"):
-					backupPod = p
 				case strings.HasSuffix(n, "-media"):
 					workerPod = p
 				default:
@@ -682,16 +671,6 @@ func TestX5SelectorsConsistent(t *testing.T) {
 					}
 				}
 			}
-			if backupPod != nil {
-				terms := list(backupPod, "spec", "affinity", "podAffinity", "requiredDuringSchedulingIgnoredDuringExecution")
-				if len(terms) != 1 {
-					t.Fatalf("backup affinity terms: %d", len(terms))
-				}
-				sel := x5Labels(terms[0], "labelSelector", "matchLabels")
-				if !x5Subset(sel, sl) || x5Subset(sel, wl) {
-					t.Errorf("backup affinity %v does not pick the server pod alone", sel)
-				}
-			}
 			for _, ing := range r.all("Ingress") {
 				svc := str(ing, "spec", "rules", "0", "http", "paths", "0", "backend", "service", "name")
 				if r.find("Service", svc) == nil {
@@ -743,14 +722,6 @@ func TestX5NoSecretMaterial(t *testing.T) {
 				}
 				if secretish.MatchString(str(e, "name")) && !strings.HasSuffix(str(e, "name"), "_FILE") && !strings.HasPrefix(str(e, "name"), "NVIDIA") {
 					t.Errorf("%s: env %s=%s", n, str(e, "name"), str(e, "value"))
-				}
-			}
-		}
-		// The backup job mounts no secret.
-		if strings.HasSuffix(n, "-backup") {
-			for _, v := range list(pod, "spec", "volumes") {
-				if mapOf(v, "secret") != nil {
-					t.Errorf("backup job mounts a secret")
 				}
 			}
 		}
@@ -987,12 +958,6 @@ func TestX5Digests(t *testing.T) {
 			t.Errorf("image %q has two digests", img)
 		}
 	}
-	// With neither, the chart's appVersion; the backup job uses the server's image.
-	r = x5Run(t, tb, "cm", "json:backup.enabled=true", "server.image.digest="+dig)
-	b := str(get(r.find("CronJob", "cm-mediavault-backup"), "spec", "jobTemplate", "spec", "template", "spec", "containers", "0"), "image")
-	if !strings.HasSuffix(b, "@"+dig) {
-		t.Errorf("backup image %q", b)
-	}
 }
 
 func TestX5Ingress(t *testing.T) {
@@ -1107,70 +1072,6 @@ func TestX5StringsStayStrings(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func TestX5BackupJob(t *testing.T) {
-	tb := newToolbox(t)
-	r := x5Run(t, tb, "cm", "json:backup.enabled=true")
-	if r.err != "" {
-		t.Fatal(r.err)
-	}
-	if len(r.all("PersistentVolumeClaim")) != 2 {
-		t.Errorf("claims: %d (data and backup)", len(r.all("PersistentVolumeClaim")))
-	}
-	cj := r.find("CronJob", "cm-mediavault-backup")
-	c := get(cj, "spec", "jobTemplate", "spec", "template", "spec", "containers", "0")
-	args := anyStrings(list(c, "args"))
-	if !slices.Equal(args, []string{"backup", "--out", "/backup", "--keep", "7"}) {
-		t.Errorf("args %v", args)
-	}
-	// An existing backup claim creates none; the data claim existing too.
-	r = x5Run(t, tb, "cm", "json:backup.enabled=true", "backup.claim.existingClaim=bk", "persistence.data.existingClaim=dd", "json:backup.keep=30")
-	if n := len(r.all("PersistentVolumeClaim")); n != 0 {
-		t.Errorf("%d claims created for existing ones", n)
-	}
-	pod := x5PodSpecs(r.render)["cm-mediavault-backup"]
-	claims := map[string]bool{}
-	for _, v := range list(pod, "spec", "volumes") {
-		claims[str(v, "persistentVolumeClaim", "claimName")] = true
-	}
-	if !claims["bk"] || !claims["dd"] {
-		t.Errorf("claims %v", claims)
-	}
-	// And the server uses the same data claim the backup does.
-	sp := x5PodSpecs(r.render)["cm-mediavault"]
-	if str(get(sp, "spec", "volumes", "0"), "persistentVolumeClaim", "claimName") != "dd" {
-		t.Error("server and backup disagree on the data claim")
-	}
-	// The data directory the backup reads is the one the server writes.
-	d := x5Config(r.render, "cm-mediavault")
-	var mount string
-	for _, m := range list(get(sp, "spec", "containers", "0"), "volumeMounts") {
-		if str(m, "name") == "data" {
-			mount = str(m, "mountPath")
-		}
-	}
-	for _, m := range list(get(pod, "spec", "containers", "0"), "volumeMounts") {
-		if str(m, "name") == "data" && str(m, "mountPath") != mount {
-			t.Errorf("backup mounts data at %s, server at %s", str(m, "mountPath"), mount)
-		}
-	}
-	if dd, _ := d["MEDIAVAULT_DATA_DIR"].(string); !strings.HasPrefix(dd, mount+"/") && dd != mount {
-		t.Errorf("data dir %s outside the data mount %s", dd, mount)
-	}
-	for _, bad := range []string{"0", "-1", "abc", "7.5", ""} {
-		if r := x5Run(t, tb, "cm", "json:backup.enabled=true", "backup.keep="+bad); r.err == "" && bad != "7.5" {
-			t.Errorf("keep %q accepted", bad)
-		}
-	}
-	if r := x5Run(t, tb, "cm", "json:backup.enabled=true", "backup.schedule=not a schedule"); r.err == "" {
-		t.Log("a nonsense schedule is accepted at render (the apiserver refuses it at install)")
-	}
-	// Disabled: nothing of the backup.
-	r = x5Run(t, tb, "cm", "json:backup.keep=5")
-	if len(r.all("CronJob")) != 0 || len(r.all("PersistentVolumeClaim")) != 1 {
-		t.Errorf("backup objects while disabled")
 	}
 }
 
@@ -1413,18 +1314,16 @@ func TestWorkerScratchClaim(t *testing.T) {
 	}
 }
 
-// A private CA and extra host names reach the backup job as well as the
-// server: both open the same database and read the same SSL_CERT_DIR.
-func TestBackupSharesServerTrustAndHosts(t *testing.T) {
+// A private CA and extra host names reach the server.
+func TestServerTrustAndHosts(t *testing.T) {
 	tb := newToolbox(t)
-	r := x5Run(t, tb, "cm", "json:backup.enabled=true", "server.caBundle.configMap=private-ca",
+	r := x5Run(t, tb, "cm", "server.caBundle.configMap=private-ca",
 		`json:server.hostAliases=[{"ip":"192.0.2.10","hostnames":["sso.home.arpa"]}]`)
 	if r.err != "" {
 		t.Fatal(r.err)
 	}
 	pods := map[string]map[string]any{
 		"server": mapOf(r.find("Deployment", "cm-mediavault"), "spec", "template", "spec"),
-		"backup": mapOf(r.find("CronJob", "cm-mediavault-backup"), "spec", "jobTemplate", "spec", "template", "spec"),
 	}
 	for name, pod := range pods {
 		if pod == nil {

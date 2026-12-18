@@ -1,7 +1,6 @@
 package config
 
 import (
-	"errors"
 	"log/slog"
 	"strings"
 )
@@ -46,19 +45,8 @@ func (d Database) LogValue() slog.Value {
 	)
 }
 
-// LoadDatabase reads MEDIAVAULT_DATABASE, MEDIAVAULT_POSTGRES_URL_FILE and
-// MEDIAVAULT_POSTGRES_PQC. The
-// server and `mediavault-video backup` both use it.
-func LoadDatabase(getenv func(string) string) (Database, error) {
-	var errs []error
-	d := loadDatabase(func(k string) string { return strings.TrimSpace(getenv(k)) }, getenv, func(err error) {
-		if err != nil {
-			errs = append(errs, err)
-		}
-	})
-	return d, errors.Join(errs...)
-}
-
+// loadDatabase reads MEDIAVAULT_DATABASE, MEDIAVAULT_POSTGRES_URL_FILE and
+// MEDIAVAULT_POSTGRES_PQC, reporting each problem to add.
 func loadDatabase(get, getenv func(string) string, add func(error)) Database {
 	var d Database
 	switch k := strings.ToLower(get("MEDIAVAULT_DATABASE")); k {

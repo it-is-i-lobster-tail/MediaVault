@@ -263,7 +263,7 @@ func TestX5GateIsFIFO(t *testing.T) {
 
 func x5History(t *testing.T, path string) []string {
 	t.Helper()
-	d, err := OpenExisting(context.Background(), path)
+	d, err := sql.Open("sqlite", uriPath(path)+"?mode=rw")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -412,132 +412,8 @@ func TestX5ConcurrentOpenTwoProcesses(t *testing.T) {
 	}
 }
 
-func TestX5OpenExistingNeverCreatesOrMigrates(t *testing.T) {
-	ctx := context.Background()
-	dir := t.TempDir()
-	for name, open := range map[string]func(context.Context, string) (*sql.DB, error){"OpenExisting": OpenExisting, "OpenReadOnly": OpenReadOnly} {
-		missing := filepath.Join(dir, name+"-missing.db")
-		if d, err := open(ctx, missing); err == nil {
-			d.Close()
-			t.Errorf("%s: missing file opened", name)
-		}
-		if _, err := os.Stat(missing); err == nil {
-			t.Errorf("%s created the file", name)
-		}
-		// A directory that does not exist at all.
-		if d, err := open(ctx, filepath.Join(dir, "nodir", "x.db")); err == nil {
-			d.Close()
-			t.Errorf("%s: opened a file in a missing directory", name)
-		}
-		if _, err := os.Stat(filepath.Join(dir, "nodir")); err == nil {
-			t.Errorf("%s created a directory", name)
-		}
-		// An empty file is left empty.
-		empty := filepath.Join(dir, name+"-empty.db")
-		os.WriteFile(empty, nil, 0o600)
-		if d, err := open(ctx, empty); err == nil {
-			d.Close()
-		}
-		if st, _ := os.Stat(empty); st.Size() != 0 {
-			t.Errorf("%s wrote %d bytes into an empty file", name, st.Size())
-		}
-		// An older schema stays older.
-		old := filepath.Join(dir, name+"-old.db")
-		od, err := OpenAt(ctx, old, 1)
-		if err != nil {
-			t.Fatal(err)
-		}
-		od.Close()
-		d, err := open(ctx, old)
-		if err != nil {
-			t.Fatalf("%s older schema: %v", name, err)
-		}
-		d.Close()
-		if h := x5History(t, old); len(h) != 1 {
-			t.Errorf("%s migrated an older database: %v", name, h)
-		}
-		// Garbage is refused.
-		junk := filepath.Join(dir, name+"-junk.db")
-		os.WriteFile(junk, []byte(strings.Repeat("not a database ", 100)), 0o600)
-		if d, err := open(ctx, junk); err == nil {
-			d.Close()
-			t.Errorf("%s opened garbage", name)
-		}
-	}
-}
-
-func TestX5ReadOnlyLeavesNoSidecars(t *testing.T) {
-	ctx := context.Background()
-	dir := t.TempDir()
-	path := filepath.Join(dir, "mediavault.db")
-	d, err := Open(ctx, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	d.Close()
-	list := func() []string {
-		es, _ := os.ReadDir(dir)
-		var n []string
-		for _, e := range es {
-			n = append(n, e.Name())
-		}
-		return n
-	}
-	before := list()
-	r, err := OpenReadOnly(ctx, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var c int
-	if err := r.QueryRow(`SELECT count(*) FROM schema_migrations`).Scan(&c); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.Exec(`CREATE TABLE zz (a)`); err == nil {
-		t.Error("write on a read-only handle succeeded")
-	}
-	r.Close()
-	if after := list(); !slices.Equal(before, after) {
-		t.Fatalf("directory changed: %v -> %v", before, after)
-	}
-	// A read-only directory: OpenReadOnly must still work.
-	if err := os.Chmod(dir, 0o500); err != nil {
-		t.Fatal(err)
-	}
-	defer os.Chmod(dir, 0o700)
-	if os.Getuid() != 0 {
-		r, err := OpenReadOnly(ctx, path)
-		if err != nil {
-			t.Fatalf("read-only directory: %v", err)
-		}
-		r.Close()
-	}
-}
-
-func TestX5OpenExistingKeepsJournalMode(t *testing.T) {
-	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "plain.db")
-	p, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p.Exec(`CREATE TABLE t (a)`)
-	p.Close()
-	d, err := OpenExisting(ctx, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	d.Close()
-	p, _ = sql.Open("sqlite", path)
-	defer p.Close()
-	var mode string
-	p.QueryRow(`PRAGMA journal_mode`).Scan(&mode)
-	if mode != "delete" {
-		t.Fatalf("journal mode became %q", mode)
-	}
-}
-
-// A data directory with URI syntax characters in its name: the server's
-// database and the backup's reads must name the same file.
+// A data directory with URI syntax characters in its name: every open
+// names the same file, and nothing lands next to the directory.
 func TestX5PathsWithURICharacters(t *testing.T) {
 	ctx := context.Background()
 	for _, name := range []string{"a b", "a#b", "a%41b", "a?b", "a&b=c", "café"} {
@@ -559,14 +435,14 @@ func TestX5PathsWithURICharacters(t *testing.T) {
 			if len(parent) != 1 {
 				t.Errorf("stray files next to the data directory: %v", parent)
 			}
-			r, err := OpenExisting(ctx, path)
+			r, err := Open(ctx, path)
 			if err != nil {
-				t.Fatalf("OpenExisting: %v", err)
+				t.Fatalf("reopen: %v", err)
 			}
 			defer r.Close()
 			var n int
 			if err := r.QueryRow(`SELECT count(*) FROM libraries`).Scan(&n); err != nil || n != 1 {
-				t.Fatalf("the server's database is not the one a backup reads: n=%d err=%v", n, err)
+				t.Fatalf("a reopen reads another database: n=%d err=%v", n, err)
 			}
 		})
 	}

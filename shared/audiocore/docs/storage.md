@@ -22,8 +22,8 @@ thing exists, records a change (`db.RecordSearchChange`) in the same
 transaction. `core/db`'s `TestSearchWritesRecordChanges` reads the source
 and fails when a function writes a table the indexes are built from
 without recording one (or a listed reason why it need not).
-`search_changes` is no state: a backup leaves it out and the indexes are
-rebuilt from the data.
+`search_changes` is no state: the indexes are rebuilt from the data at
+start-up.
 
 Write queries both databases read the same way (`video/CLAUDE.md` has the
 list): no integer used as a condition (`x=1`, not `x`), `count(CASE WHEN
@@ -53,8 +53,5 @@ directories belong on fast storage is in `core/docs/storage-layout.md`.
 
 ## Not built yet
 
-- A backup of the podcast store (`mediavault-video backup` copies the database,
-  audio tables included, from either database; the search indexes are
-  rebuilt at start-up).
 - A command to approve a manifest that removes most of a library
   (`(*core.App).ApproveRemoval` exists; nothing calls it outside tests).

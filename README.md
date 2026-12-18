@@ -89,7 +89,7 @@ its `README.md`.
 
 `core/deploy/chart/mediavault` is the Helm chart, for one node: the same
 server image, the worker, a data claim with its own storage class, the
-media roots as separate claims, backups, network policies and, with
+media roots as separate claims, network policies and, with
 `frontdoor.enabled`, the front door in the server's pod with its own
 Service. Its values are in `video/README.md`. It still carries the video
 server's name.

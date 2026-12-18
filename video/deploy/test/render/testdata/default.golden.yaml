@@ -1,9 +1,9 @@
 ---
 # Source: mediavault/templates/networkpolicy.yaml
-# Default deny: every pod of the release (server, worker, backup job) gets
-# no traffic in or out beyond what the policies below allow. With
+# Default deny: every pod of the release (server, worker) gets no traffic
+# in or out beyond what the policies below allow. With
 # networkPolicy.enabled=false the server is left out of it (and has no
-# policy of its own); the worker and the backup job never are.
+# policy of its own); the worker never is.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

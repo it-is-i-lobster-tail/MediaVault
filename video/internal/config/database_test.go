@@ -1,11 +1,23 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+// loadDB is loadDatabase as the server's Load calls it, its errors joined.
+func loadDB(getenv func(string) string) (Database, error) {
+	var errs []error
+	d := loadDatabase(func(k string) string { return strings.TrimSpace(getenv(k)) }, getenv, func(err error) {
+		if err != nil {
+			errs = append(errs, err)
+		}
+	})
+	return d, errors.Join(errs...)
+}
 
 func TestLoadDatabase(t *testing.T) {
 	url := filepath.Join(t.TempDir(), "pg-url")
@@ -44,7 +56,7 @@ func TestLoadDatabase(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got, err := LoadDatabase(func(k string) string { return c.env[k] })
+			got, err := loadDB(func(k string) string { return c.env[k] })
 			if c.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), c.wantErr) {
 					t.Fatalf("err = %v, want one naming %s", err, c.wantErr)
