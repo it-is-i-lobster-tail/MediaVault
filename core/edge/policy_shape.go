@@ -55,6 +55,10 @@ func joinPath(path, member string) string {
 
 // walkShape checks the value that starts with tok against t. It returns
 // an error only for broken JSON; shape misses go to ps.
+//
+// A problem's field is built from the specs' names and list indexes only,
+// never from the document: an unknown member is reported at its parent
+// (once per parent), so no text of the document reaches a problem.
 func walkShape(dec *json.Decoder, tok json.Token, t reflect.Type, path string, ps *[]Problem) error {
 	field := path
 	if field == "" {
@@ -76,6 +80,7 @@ func walkShape(dec *json.Decoder, tok json.Token, t reflect.Type, path string, p
 			return bad("must be an object")
 		}
 		seen := map[string]bool{}
+		unknown := false
 		for dec.More() {
 			kt, err := dec.Token()
 			if err != nil {
@@ -90,7 +95,10 @@ func walkShape(dec *json.Decoder, tok json.Token, t reflect.Type, path string, p
 			f, ok := fieldOf(t, name)
 			switch {
 			case !ok:
-				*ps = append(*ps, Problem{Field: mp, Message: "is not a member (names are exact and lower case)"})
+				if !unknown {
+					*ps = append(*ps, Problem{Field: field, Message: "has an unknown member (names are exact and lower case)"})
+					unknown = true
+				}
 				if err := skipValue(dec, vt); err != nil {
 					return err
 				}

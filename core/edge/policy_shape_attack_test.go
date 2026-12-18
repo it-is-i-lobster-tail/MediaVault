@@ -35,8 +35,8 @@ func TestPolicyShapeNestedAndEscaped(t *testing.T) {
 		"escaped dup":              {`{"revision":1,"\u0073ervices":{},"services":{},` + tail, "services"},
 		"escaped name twice":       {`{"revision":1,"\u0073ervices":{},"\u0073ervices":{},` + tail, "services"},
 		"escaped in nested":        {`{"revision":1,"services":{"video":{"mod\u0065":"off","mode":"off"}},` + tail, "services.video.mode"},
-		"case differs":             {`{"revision":1,"services":{"video":{"Mode":"off"}},` + tail, "services.video.Mode"},
-		"case differs nested name": {`{"revision":1,"services":{"VIDEO":{"mode":"off"}},` + tail, "services.VIDEO"},
+		"case differs":             {`{"revision":1,"services":{"video":{"Mode":"off"}},` + tail, "services.video"},
+		"case differs nested name": {`{"revision":1,"services":{"VIDEO":{"mode":"off"}},` + tail, "services"},
 		"unicode lookalike":        {`{"revision":1,"s\u0435rvices":{},` + tail, ""},
 		"fullwidth":                {`{"revision":1,"ｓervices":{},` + tail, ""},
 		"null block":               {`{"revision":1,"services":null,` + tail, "services"},
@@ -50,7 +50,7 @@ func TestPolicyShapeNestedAndEscaped(t *testing.T) {
 		"exponent":                 {`{"revision":1e2,"services":{},` + tail, "revision"},
 		"overflow":                 {`{"revision":9223372036854775808,"services":{},` + tail, "revision"},
 		"null placement element":   {`{"revision":1,"services":{},"hot":{"max_bytes":0},"cold":{"max_bytes":0},"placements":[null],"purge_seq":0}`, "placements[0]"},
-		"unknown member nested":    {`{"revision":1,"services":{"video":{"mode":"off","x":1}},` + tail, "services.video.x"},
+		"unknown member nested":    {`{"revision":1,"services":{"video":{"mode":"off","x":1}},` + tail, "services.video"},
 	} {
 		got := problemFields(t, tc.doc)
 		if tc.field == "" {

@@ -16,6 +16,9 @@ numbers within int64, no `null`), and nothing may follow the document;
 the document is then refused whole. Those misses and `Validate`'s are
 reported at once, each naming its field by JSON path
 (`services.video.on_miss`, `placements[3].tier`, `$` for the document).
+A problem never quotes the document: an unknown member is reported once
+at its parent (`services: has an unknown member`), since its name is the
+document's text.
 
 Rules beyond the enumerations:
 - A missing service, and the default policy (`Default`: what a newly
