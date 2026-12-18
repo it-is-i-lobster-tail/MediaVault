@@ -2,20 +2,18 @@ package vault
 
 import (
 	"bytes"
-	"encoding/base64"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"go/parser"
 	"go/token"
 	"io"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/it-is-i-lobster-tail/mediavault/core/secrettest"
 )
 
 // pattern is the vectors' "mv1" plaintext: byte i is (i*31 + 7) mod 256.
@@ -95,78 +93,31 @@ func open(obj []byte, plen int64, dek Key, c Context) ([]byte, error) {
 	return p, nil
 }
 
-// keyNeedles are the forms a leaked testKey(0xa0) would take: hex either
-// case, spaced hex, decimal, octal, binary, raw bytes and base64 of the
-// first bytes or the whole key.
-func keyNeedles(k Key) []string {
-	b := k.raw()[:]
-	n := []string{
-		hex.EncodeToString(b[:3]), strings.ToUpper(hex.EncodeToString(b[:3])),
-		fmt.Sprintf("% x", b[:3]), fmt.Sprintf("%#x", b[:3]), fmt.Sprintf("%#x, %#x", b[0], b[1]),
-		fmt.Sprintf("%d %d %d", b[0], b[1], b[2]), fmt.Sprintf("%d, %d, %d", b[0], b[1], b[2]),
-		fmt.Sprintf("%o %o %o", b[0], b[1], b[2]), fmt.Sprintf("%b %b", b[0], b[1]), string(b[:3]), `\xa0\xa1`,
-	}
-	for _, e := range []*base64.Encoding{base64.StdEncoding, base64.URLEncoding, base64.RawStdEncoding} {
-		n = append(n, e.EncodeToString(b), e.EncodeToString(b[:3]), e.EncodeToString(b[1:4]), e.EncodeToString(b[2:5]))
-	}
-	return n
-}
-
-type exportedHolder struct{ K Key }
-
 type unexportedHolder struct{ k Key }
 
+// TestKeyNeverPrinted prints a key, a writer holding a pending chunk and
+// a window key, and a reader holding a cached chunk and a window key, in
+// every shape and verb secrettest knows.
 func TestKeyNeverPrinted(t *testing.T) {
 	k := testKey(0xa0)
-	needles := keyNeedles(k)
-	check := func(what, out string) {
-		t.Helper()
-		for _, n := range needles {
-			if strings.Contains(out, n) {
-				t.Errorf("%s = %q contains %q", what, out, n)
-			}
-		}
-	}
-	// Control: the needles do find bytes printed the ways a leak would be.
-	for _, leak := range []string{fmt.Sprint(*k.raw()), fmt.Sprintf("%x", *k.raw()), fmt.Sprintf("%#v", *k.raw()),
-		base64.StdEncoding.EncodeToString(k.raw()[:]), fmt.Sprintf("%q", string(k.raw()[:]))} {
-		found := false
-		for _, n := range needles {
-			found = found || strings.Contains(leak, n)
-		}
-		if !found {
-			t.Fatalf("no needle matches %q", leak)
-		}
-	}
+	marker := []byte("PLAINTEXT\xe1\xe2\xe3\xe4\xe5\xe6\xe7\xe8QZXJKVWQ")
 	w, _ := writerWithDEK(io.Discard, k, testCtx, testKB)
 	w.Write(make([]byte, ChunkSize+1)) // so the writer holds a window key too
-	obj := seal(t, k, testCtx, pattern(0, 10), 0)
-	r, err := NewReader(bytes.NewReader(obj), int64(len(obj)), 10, k, testCtx)
+	w.Write(marker)                    // pending
+	obj := seal(t, k, testCtx, marker, 0)
+	r, err := NewReader(bytes.NewReader(obj), int64(len(obj)), int64(len(marker)), k, testCtx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.ReadAt(make([]byte, 10), 0) // and the reader a cached window key
-	eh, uh := exportedHolder{k}, unexportedHolder{k}
-	values := map[string]any{
-		"Key": k, "*Key": &k, "*Writer": w, "Writer": *w, "*Reader": r,
-		"exported field": eh, "*exported field": &eh, "unexported field": uh, "*unexported field": &uh,
-		"slice": []Key{k}, "map": map[string]Key{"a": k}, "any field": struct{ K any }{k},
-	}
-	verbs := []string{"%v", "%+v", "%#v", "%s", "%q", "%x", "%X", "% x", "%#x", "%d", "%o", "%b", "%c", "%U", "%e", "%t", "%p", "%T", "%10v"}
-	for name, v := range values {
-		for _, verb := range verbs {
-			check(name+" "+verb, fmt.Sprintf(verb, v))
-		}
-		check(name+" Sprint", fmt.Sprint(v))
-		var text, js bytes.Buffer
-		slog.New(slog.NewTextHandler(&text, nil)).Info("m", "v", v, slog.Any("a", v))
-		slog.New(slog.NewJSONHandler(&js, nil)).Info("m", "v", v, slog.Any("a", v))
-		check(name+" slog text", text.String())
-		check(name+" slog json", js.String())
-		if j, err := json.Marshal(v); err == nil {
-			check(name+" json", string(j))
-		}
-	}
+	r.ReadAt(make([]byte, 4), 0) // and the reader a cached chunk and window key
+	needles := [][]byte{bytes.Clone(k.raw()[:]), marker}
+	secrettest.NeverPrinted(t, "Key", k, needles...)
+	secrettest.NeverPrinted(t, "*Key", &k, needles...)
+	secrettest.NeverPrinted(t, "Key in a field", unexportedHolder{k}, needles...)
+	secrettest.NeverPrinted(t, "Writer", *w, needles...)
+	secrettest.NeverPrinted(t, "*Writer", w, needles...)
+	secrettest.NeverPrinted(t, "Reader", *r, needles...)
+	secrettest.NeverPrinted(t, "*Reader", r, needles...)
 	w.Close()
 }
 
@@ -768,6 +719,10 @@ func TestStandardLibraryOnly(t *testing.T) {
 		}
 		for _, imp := range f.Imports {
 			p, _ := strconv.Unquote(imp.Path.Value)
+			// Tests may also use the printing checks.
+			if strings.HasSuffix(name, "_test.go") && p == "github.com/it-is-i-lobster-tail/mediavault/core/secrettest" {
+				continue
+			}
 			if first, _, _ := strings.Cut(p, "/"); strings.Contains(first, ".") {
 				t.Errorf("%s imports %s", name, p)
 			}
@@ -837,5 +792,16 @@ func TestReaderErrorClasses(t *testing.T) {
 	}
 	if _, err := NewReader(brokenSource{}, size, 10, dek, testCtx); !errors.Is(err, errOutage) || errors.Is(err, ErrAuth) {
 		t.Errorf("source outage: %v, want it passed through", err)
+	}
+}
+
+func TestZeroWriterRefused(t *testing.T) {
+	for name, w := range map[string]*Writer{"zero": {}, "nil": nil} {
+		if n, err := w.Write([]byte("x")); n != 0 || !errors.Is(err, errNoWriter) {
+			t.Errorf("%s Write: %d %v", name, n, err)
+		}
+		if err := w.Close(); !errors.Is(err, errNoWriter) {
+			t.Errorf("%s Close: %v", name, err)
+		}
 	}
 }

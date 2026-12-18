@@ -60,3 +60,6 @@ WHERE u.disabled = 0
   AND (u.all_libraries = 1
     OR EXISTS (SELECT 1 FROM user_library_access a WHERE a.user_id = u.id AND a.library_id = sqlc.arg(library_id)))
 ORDER BY u.id;
+
+-- name: CountOwnedLibraries :one
+SELECT COUNT(*) FROM libraries WHERE owner_id = ?;

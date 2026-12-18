@@ -179,7 +179,7 @@ WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'
 }
 
 // seeded are the tables a fresh schema already has rows in.
-var seeded = []string{"schema_migrations", "book_changes_feed", "podcast_changes_feed", "music_feed"}
+var seeded = []string{"schema_migrations", "access_state", "book_changes_feed", "podcast_changes_feed", "music_feed"}
 
 // tableColumns lists t's columns in d, in table order.
 func tableColumns(ctx context.Context, d Querier, dialect Dialect, t string) ([]string, error) {

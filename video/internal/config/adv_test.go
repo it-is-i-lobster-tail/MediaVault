@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/it-is-i-lobster-tail/mediavault/core/secrettest"
 )
 
 // allErrors flattens a joined error.
@@ -152,7 +154,7 @@ func TestSecretFiles(t *testing.T) {
 		s, err := LoadServer(envOf(base(c.path)))
 		if c.want == "" {
 			if err == nil {
-				t.Errorf("%s: no error, secret length %d", c.name, len(s.OIDC.ClientSecret))
+				t.Errorf("%s: no error, secret length %d", c.name, len(s.OIDC.ClientSecret.Reveal()))
 			} else if !strings.Contains(err.Error(), "MEDIAVAULT_OIDC_CLIENT_SECRET_FILE") {
 				t.Errorf("%s: %v does not name the variable", c.name, err)
 			}
@@ -198,9 +200,14 @@ func TestSecretNeverPrintedAnyWay(t *testing.T) {
 		t.Fatal(err)
 	}
 	outs := map[string]string{
-		"%v": fmt.Sprintf("%v", c), "%+v": fmt.Sprintf("%+v", c), "%s": fmt.Sprintf("%s", c), "%#v": fmt.Sprintf("%#v", c),
+		"%v": fmt.Sprintf("%v", c), "%+v": fmt.Sprintf("%+v", c), "%#v": fmt.Sprintf("%#v", c),
 		"%v ptr": fmt.Sprintf("%v", &c), "%+v oidc": fmt.Sprintf("%+v", c.OIDC), "%#v oidc": fmt.Sprintf("%#v", c.OIDC), "%v oidc ptr": fmt.Sprintf("%v", &c.OIDC),
-		"%q": fmt.Sprintf("%q", c), "%x": fmt.Sprintf("%x", c.OIDC),
+	}
+	// Verbs wrong for the type are the point here, so they come from a
+	// list rather than a constant format the linters would refuse.
+	for _, verb := range []string{"%s", "%q", "%x"} {
+		outs[verb] = fmt.Sprintf(verb, c)
+		outs[verb+" oidc"] = fmt.Sprintf(verb, c.OIDC)
 	}
 	var jb bytes.Buffer
 	slog.New(slog.NewJSONHandler(&jb, nil)).Info("cfg", "config", c, "oidc", c.OIDC, "ptr", &c)
@@ -224,8 +231,8 @@ func TestSecretNeverPrintedAnyWay(t *testing.T) {
 			})
 		}
 	}
-	if r := c.Redacted(); strings.Contains(fmt.Sprintf("%#v|%+v", r, r), secret) {
-		t.Errorf("Redacted still holds the secret")
+	for name, v := range map[string]any{"Server": c, "OIDC": c.OIDC, "SignIn": c.SignIn, "Database": c.Database} {
+		secrettest.NeverPrinted(t, name, v, []byte(secret))
 	}
 }
 

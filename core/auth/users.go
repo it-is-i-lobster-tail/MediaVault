@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth/authdb"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/core/mail"
@@ -260,6 +261,12 @@ func (s *Service) UpdateUser(ctx context.Context, id string, p UserPatch) (User,
 			}
 			return err
 		}
+		if u.Disabled != next.Disabled {
+			// A disabled user's access set is empty: cached sets must go.
+			if _, err := access.Bump(ctx, tx); err != nil {
+				return err
+			}
+		}
 		if u.Disabled == 0 && next.Disabled != 0 {
 			revoked, after, err = s.endUserSessions(ctx, q, tx, id)
 			return err
@@ -277,7 +284,8 @@ func (s *Service) UpdateUser(ctx context.Context, id string, p UserPatch) (User,
 }
 
 // DeleteUser deletes a user, their devices, sessions, links and grants.
-// Deleting the last enabled admin is ErrLastAdmin.
+// Deleting the last enabled admin is ErrLastAdmin, and a user who owns a
+// library ErrOwnsLibraries (ownership moves first).
 func (s *Service) DeleteUser(ctx context.Context, id string) error {
 	var (
 		revoked []ended
@@ -296,10 +304,23 @@ func (s *Service) DeleteUser(ctx context.Context, id string) error {
 				return err
 			}
 		}
+		// Checked first: the schema refuses it too, but each database
+		// names that refusal differently.
+		owned, err := q.CountOwnedLibraries(ctx, sql.NullString{String: id, Valid: true})
+		if err != nil {
+			return err
+		}
+		if owned > 0 {
+			return ErrOwnsLibraries
+		}
 		if revoked, after, err = s.endUserSessions(ctx, q, tx, id); err != nil {
 			return err
 		}
-		_, err = q.DeleteUser(ctx, id)
+		if _, err = q.DeleteUser(ctx, id); err != nil {
+			return err
+		}
+		// The user's shares went with them.
+		_, err = access.Bump(ctx, tx)
 		return err
 	})
 	if err != nil {

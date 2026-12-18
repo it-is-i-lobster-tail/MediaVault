@@ -38,7 +38,14 @@ keyring derives.
 
 Keys are `vault.Key`. Its bytes sit two pointers deep, so fmt (any verb,
 `%p` included), slog and encoding/json show at most an address for a Key
-or for any struct holding one. The zero Key and a zeroed one are refused
+or for any struct holding one. The rule holds for every type here that
+holds a secret or plaintext (`Key`, `Keyring`, `Writer`, `Reader`): the
+bytes sit at least two pointers from the value, because fmt's bad-verb
+path (a verb wrong for a pointer, such as `%s`) prints a pointer's target
+again with methods off, following one pointer, and a value in an
+unexported field has no methods called at all; a `[redacted]` method
+alone is not enough. `core/secrettest` checks every shape and verb. The
+zero Key and a zeroed one are refused
 by every function that takes a key, with an error that is not `ErrAuth`.
 
 ## Object layout
@@ -133,11 +140,13 @@ a wrong key, context or tag is refused for empty objects too.
 `vault.ErrAuth`, one error value, is returned for: a size other than
 `Z(L)`; a header a v1 reader refuses; a source that ends before the size
 it was opened with (a short read); a chunk or a wrapped key that does
-not open; a wrapped key that is not 60 bytes. Caller errors (an invalid
-context, `L` outside 0..2^40, a zero or zeroed key, a negative offset)
-are errors of their own, reported before any I/O. Any other error from
-the source's `ReadAt` is passed through, wrapped, so an outage is not
-mistaken for tampering. A read that fails returns the bytes of the
+not open; a wrapped key that is not 60 bytes. Caller errors are errors
+of their own, never `ErrAuth`, reported before any I/O: a blob id or kind
+that is not 1..255 bytes of printable ASCII without spaces, `L` outside
+0..2^40, a zero or zeroed key, a negative offset. An I/O error from the
+source's `ReadAt` other than a short read is returned as it is (wrapped
+with context; `errors.Is` finds it), never as `ErrAuth`, so an outage is
+not mistaken for tampering. A read that fails returns the bytes of the
 chunks before the failing one, all authenticated.
 
 ## Key wraps (MVWK v1)
@@ -154,6 +163,47 @@ they are reproducible.
 
 `blob_id` follows the context rule; `library_id` is the UUID's 16 raw
 bytes; `root_key_id` is the 16-byte id the keyring gives the root key.
+
+## Key file and keyring
+
+`MEDIAVAULT_KEY_FILE` names the key file, which only `mediavault keys init
+--out PATH` creates (mode 0600, never over an existing file). It is text,
+LF line ends (the last line too), at most 64 KiB:
+
+```
+mediavault-keyfile v1
+root <base64url without padding, 32 bytes>
+root <an older root, kept so its wraps still open>
+server <base64url without padding, 32 bytes>
+```
+
+At least one `root` line, the first current; exactly one `server` line; no
+other line type, no empty line, one space after the type. The server
+refuses the file unless it is a regular file owned by the server's user
+or root, with no permission bit outside 0640 (so 0600, 0400, 0640 or
+0440: a Kubernetes Secret is mounted 0440 root:fsGroup), outside the
+data directory and every media root once symbolic links are resolved.
+The place check is by path, so it cannot see a hard link from outside the
+data directory to a file inside it. A FIFO or device is refused without
+blocking. A key of 32 zero bytes is refused. No error repeats a line.
+
+Every derivation is `HKDF(secret, salt = empty, info, length)`:
+
+| From | Info | Length | Use |
+| --- | --- | --- | --- |
+| root `R` | `"MV root v1 id"` | 16 | root key id, bound into KEK wraps |
+| root `R` | `"MV root v1 library-wrap"` | 32 | wraps library KEKs |
+| server `V` | `"MV server v1 auth-codes"` | 32 | email and pairing code HMAC |
+| server `V` | `"MV server v1 url-signing"` | 32 | play and download URLs |
+| server `V` | `"MV server v1 sync-cursor"` | 32 | sync cursors |
+| server `V` | `"MV server v1 ticket-core"` | 32 | the core-only MAC every ticket has |
+| server `V` | `"MV server v1 ticket-core-audience"` | 32 | a core-audience ticket's other MAC (core only) |
+| server `V` | `"MV server v1 ticket-edge" || 00 || lp(edge_id)` | 32 | an edge-audience ticket's other MAC, shared with that edge |
+
+The labels live in `keyring.go` alone, with a test that no two are equal.
+Derived keys are `Key` values; `Key.MAC(hash, msg)` returns an HMAC tag
+under one, and no keyed object (an `hmac` hash, whose pads give the key
+away when printed) leaves the package.
 
 ## Test vectors
 
@@ -178,7 +228,13 @@ the test fails if any byte would change. Plaintexts are either `{"hex":
   object if needed), then a reader opened with the overrides
   (`plaintext_length`, `blob_id`, `kind`, `dek`) reading `read_n` bytes
   at `read_off`. `expect` is `auth` (the open or the read fails) or `ok`
-  (the bytes are the base plaintext's).
+  (the bytes are the base plaintext's). An empty object's one chunk is
+  opened when the reader is opened, so its `auth` cases fail at the
+  open, before any read.
+- `keyfile.json` (Go only): key file `text` that must parse (`ok`, with
+  the roots' `root_key_ids`, the current first) or be `refused`.
+- `derive.json`: every derivation above for fixed roots and a fixed server
+  secret.
 - `wrap.json`: `ok` cases wrap `key` under `wrapping_key` with `nonce`
   to `ad` and `wrapped`; `auth` cases unwrap `wrapped` with the given
   fields and must fail.

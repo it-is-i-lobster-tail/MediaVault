@@ -69,7 +69,7 @@ func loadSignIn(get, getenv func(string) string, add func(error)) SignIn {
 		case len(sec) < MinAuthKey:
 			add(errf("MEDIAVAULT_AUTH_KEY_FILE", "the key must be at least %d bytes", MinAuthKey))
 		default:
-			s.AuthKey = Secret(sec)
+			s.AuthKey = NewSecret(sec)
 		}
 	}
 
@@ -87,7 +87,7 @@ func loadSignIn(get, getenv func(string) string, add func(error)) SignIn {
 		if err != nil {
 			add(errf("MEDIAVAULT_SMTP_PASSWORD_FILE", "%v", err))
 		}
-		m.Password = Secret(sec)
+		m.Password = NewSecret(sec)
 	}
 	switch m.TLS {
 	case "":
@@ -109,7 +109,7 @@ func loadSignIn(get, getenv func(string) string, add func(error)) SignIn {
 		if err := checkFrom(m.From); err != nil {
 			add(err)
 		}
-		if (m.Username == "") != (m.Password == "") {
+		if (m.Username == "") != !m.Password.IsSet() {
 			add(errf("MEDIAVAULT_SMTP_USERNAME", "MEDIAVAULT_SMTP_USERNAME and MEDIAVAULT_SMTP_PASSWORD_FILE go together"))
 		}
 		if m.CAFile != "" && !filepath.IsAbs(m.CAFile) {
@@ -170,11 +170,11 @@ func (c Server) PasskeyRP() (rpID, origin string, ok bool, reason string) {
 // LogValue prints the sign-in settings; secrets only as set/unset.
 func (s SignIn) LogValue() slog.Value {
 	return slog.GroupValue(
-		slog.Bool("auth_key_set", s.AuthKey != ""),
+		slog.Bool("auth_key_set", s.AuthKey.IsSet()),
 		slog.String("smtp_addr", s.SMTP.Addr),
 		slog.String("smtp_from", s.SMTP.From),
 		slog.String("smtp_username", s.SMTP.Username),
-		slog.Bool("smtp_password_set", s.SMTP.Password != ""),
+		slog.Bool("smtp_password_set", s.SMTP.Password.IsSet()),
 		slog.String("smtp_tls", s.SMTP.TLS),
 		slog.String("smtp_ca_file", s.SMTP.CAFile),
 		slog.Any("apple_app_ids", s.AppleAppIDs),

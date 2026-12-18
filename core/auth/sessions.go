@@ -73,12 +73,13 @@ func (s *Service) Authenticate(ctx context.Context, accessToken string) (Princip
 		}
 	}
 	return Principal{
-		UserID:       row.UserID,
-		DeviceID:     row.DeviceID,
-		SessionID:    row.ID,
-		IsAdmin:      row.IsAdmin != 0,
-		AllLibraries: row.AllLibraries != 0,
-		SignInMethod: row.SignInMethod,
+		UserID:         row.UserID,
+		DeviceID:       row.DeviceID,
+		SessionID:      row.ID,
+		IsAdmin:        row.IsAdmin != 0,
+		AllLibraries:   row.AllLibraries != 0,
+		SignInMethod:   row.SignInMethod,
+		AccessRevision: row.AccessRevision,
 	}, nil
 }
 

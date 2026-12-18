@@ -76,7 +76,7 @@ func TestLoadServer(t *testing.T) {
 		{name: "unclean root", env: base(map[string]string{"MEDIAVAULT_MEDIA_ROOTS": "films=/media/../etc"}), wantVar: []string{"MEDIAVAULT_MEDIA_ROOTS"}},
 		{name: "duplicate root", env: base(map[string]string{"MEDIAVAULT_MEDIA_ROOTS": "a=/m,a=/n"}), wantVar: []string{"MEDIAVAULT_MEDIA_ROOTS"}},
 		{name: "oidc", env: oidc(nil), check: func(t *testing.T, c Server) {
-			if c.OIDC.ClientSecret != "s3cret-value" || c.CallbackURL() != "https://media.example/core/v1/auth/oidc/callback" {
+			if c.OIDC.ClientSecret.Reveal() != "s3cret-value" || c.CallbackURL() != "https://media.example/core/v1/auth/oidc/callback" {
 				t.Fatalf("%+v %s", c.OIDC, c.CallbackURL())
 			}
 		}},
@@ -176,16 +176,18 @@ func TestSecretNeverPrinted(t *testing.T) {
 	var buf bytes.Buffer
 	slog.New(slog.NewJSONHandler(&buf, nil)).Info("config", "config", c, "oidc", c.OIDC)
 	slog.New(slog.NewTextHandler(&buf, nil)).Info("config", "config", c)
-	fmt.Fprintf(&buf, "%v %+v %s", c.OIDC, c.OIDC, c.OIDC)
-	fmt.Fprintf(&buf, "%+v", c.Redacted())
+	for _, verb := range []string{"%v", "%+v", "%s"} {
+		fmt.Fprintf(&buf, verb, c.OIDC)
+	}
+	fmt.Fprintf(&buf, "%+v", c)
 	if strings.Contains(buf.String(), "s3cret-value") {
 		t.Fatalf("secret printed: %s", buf.String())
 	}
 	if !strings.Contains(buf.String(), "client_secret_set") {
 		t.Fatalf("log lacks client_secret_set: %s", buf.String())
 	}
-	if c.OIDC.ClientSecret != "s3cret-value" {
-		t.Fatal("Redacted changed the original")
+	if c.OIDC.ClientSecret.Reveal() != "s3cret-value" {
+		t.Fatal("printing changed the secret")
 	}
 }
 

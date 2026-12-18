@@ -6,6 +6,7 @@
 package config
 
 import (
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"io"
@@ -22,18 +23,51 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/warmcache"
 )
 
 // Secret holds a secret read from a <VAR>_FILE. Every way of printing or
-// encoding it (fmt verbs including %#v, encoding/json, encoding.TextMarshaler,
-// slog) yields "[redacted]"; only Reveal returns the value.
-type Secret string
+// encoding it (fmt verbs including %#v and %p, encoding/json,
+// encoding.TextMarshaler, slog) yields "[redacted]" or an address; only
+// Reveal returns the value. The zero Secret is unset.
+//
+// The value sits two pointers from the Secret: %p on a non-pointer, and
+// any verb wrong for a pointer, print the operand again with methods
+// off, following one pointer, and a Secret in an unexported field gets
+// no methods at all, so a String method alone is not enough.
+type Secret struct {
+	p **string
+}
 
 const redacted = "[redacted]"
 
-// Reveal returns the secret itself, for handing to the code that uses it.
-func (s Secret) Reveal() string { return string(s) }
+// NewSecret holds s; an empty s is the unset Secret.
+func NewSecret(s string) Secret {
+	if s == "" {
+		return Secret{}
+	}
+	p := &s
+	return Secret{&p}
+}
+
+// Reveal returns the secret itself, for handing to the code that uses it;
+// "" when unset.
+func (s Secret) Reveal() string {
+	if s.p == nil || *s.p == nil {
+		return ""
+	}
+	return **s.p
+}
+
+// IsSet reports whether the secret was given.
+func (s Secret) IsSet() bool { return s.Reveal() != "" }
+
+// Equal compares two secrets' values in constant time: == on Secrets
+// compares where they are held, not what they hold.
+func (s Secret) Equal(o Secret) bool {
+	return subtle.ConstantTimeCompare([]byte(s.Reveal()), []byte(o.Reveal())) == 1
+}
 
 // String implements fmt.Stringer.
 func (Secret) String() string { return redacted }
@@ -98,6 +132,11 @@ type Server struct {
 	// alter. The trimmed text must be at least MinURLSigningKey bytes. Empty
 	// means the server generates one and keeps it in the data directory.
 	URLSigningKey Secret
+
+	// KeyFile is MEDIAVAULT_KEY_FILE, made by `mediavault keys init`;
+	// Keyring holds its keys, nil while the setting is empty.
+	KeyFile string
+	Keyring *vault.Keyring
 
 	// Watch configures the file watcher and scheduled scans
 	// (MEDIAVAULT_VIDEO_WATCH*, MEDIAVAULT_VIDEO_SCAN_INTERVAL).
@@ -204,6 +243,15 @@ func LoadServer(getenv func(string) string) (Server, error) {
 		c.Roots = roots
 	}
 
+	if f := get("MEDIAVAULT_KEY_FILE"); f != "" {
+		c.KeyFile = f
+		if err := CheckKeyFilePlace(f, c.DataDir, c.Roots); err != nil {
+			add(errf("MEDIAVAULT_KEY_FILE", "%v", err))
+		} else if c.Keyring, err = vault.LoadKeyFile(f); err != nil {
+			add(errf("MEDIAVAULT_KEY_FILE", "%v", err))
+		}
+	}
+
 	publicURLSet := false
 	if v := get("MEDIAVAULT_PUBLIC_URL"); v != "" {
 		publicURLSet = true
@@ -232,7 +280,7 @@ func LoadServer(getenv func(string) string) (Server, error) {
 		if err != nil {
 			add(errf("MEDIAVAULT_OIDC_CLIENT_SECRET_FILE", "%v", err))
 		}
-		o.ClientSecret = Secret(sec)
+		o.ClientSecret = NewSecret(sec)
 	}
 	o.AutoProvision = true
 	if v := get("MEDIAVAULT_OIDC_AUTO_PROVISION"); v != "" {
@@ -291,7 +339,7 @@ func LoadServer(getenv func(string) string) (Server, error) {
 		case len(sec) < MinURLSigningKey:
 			add(errf("MEDIAVAULT_URL_SIGNING_KEY_FILE", "the key must be at least %d bytes", MinURLSigningKey))
 		default:
-			c.URLSigningKey = Secret(sec)
+			c.URLSigningKey = NewSecret(sec)
 		}
 	}
 
@@ -345,7 +393,8 @@ func (c Server) LogValue() slog.Value {
 		slog.Any("trusted_proxies", proxies),
 		slog.String("log_level", c.LogLevel.String()),
 		slog.String("log_format", c.LogFormat),
-		slog.Bool("url_signing_key_set", c.URLSigningKey != ""),
+		slog.Bool("url_signing_key_set", c.URLSigningKey.IsSet()),
+		slog.String("key_file", c.KeyFile),
 		slog.Any("watch", c.Watch),
 		slog.Any("database", c.Database),
 		slog.Any("downloads", c.Downloads),
@@ -353,45 +402,18 @@ func (c Server) LogValue() slog.Value {
 	)
 }
 
-// Redacted returns a copy safe to print with %v or %+v.
-func (c Server) Redacted() Server {
-	if c.OIDC.ClientSecret != "" {
-		c.OIDC.ClientSecret = redacted
-	}
-	if c.URLSigningKey != "" {
-		c.URLSigningKey = redacted
-	}
-	if c.Database.PostgresURL != "" {
-		c.Database.PostgresURL = redacted
-	}
-	if c.SignIn.AuthKey != "" {
-		c.SignIn.AuthKey = redacted
-	}
-	if c.SignIn.SMTP.Password != "" {
-		c.SignIn.SMTP.Password = redacted
-	}
-	return c
-}
-
 // LogValue prints the OIDC settings; the client secret only as set/unset.
 func (o OIDC) LogValue() slog.Value {
 	return slog.GroupValue(
 		slog.String("issuer", o.Issuer),
 		slog.String("client_id", o.ClientID),
-		slog.Bool("client_secret_set", o.ClientSecret != ""),
+		slog.Bool("client_secret_set", o.ClientSecret.IsSet()),
 		slog.Any("scopes", o.Scopes),
 		slog.Any("redirects", o.Redirects),
 		slog.String("admin_group", o.AdminGroup),
 		slog.String("groups_claim", o.GroupsClaim),
 		slog.Bool("auto_provision", o.AutoProvision),
 	)
-}
-
-// String keeps the secret out of fmt output.
-func (o OIDC) String() string {
-	o.ClientSecret = ""
-	type plain OIDC // no String method: no recursion
-	return fmt.Sprintf("%+v", plain(o))
 }
 
 // Worker is the configuration of mediavault-media.
@@ -885,6 +907,52 @@ func CheckRoots(variable string, roots []Root) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// CheckKeyFilePlace refuses a key file path that is not absolute or
+// that lies, once symbolic links are resolved, inside the data directory
+// or a media root: those are backed up, copied or readable by the
+// worker, and the key file must travel apart from the data it opens.
+func CheckKeyFilePlace(path, dataDir string, roots []Root) error {
+	if !filepath.IsAbs(path) {
+		return fmt.Errorf("%q is not an absolute path", path)
+	}
+	type place struct{ dir, what string }
+	places := []place{{dataDir, "the data directory (MEDIAVAULT_DATA_DIR)"}}
+	for _, r := range roots {
+		places = append(places, place{r.Path, fmt.Sprintf("media root %q (MEDIAVAULT_MEDIA_ROOTS)", r.Name)})
+	}
+	raw, real := filepath.Clean(path), resolvePath(path)
+	for _, pl := range places {
+		if pl.dir == "" {
+			continue
+		}
+		if within(raw, filepath.Clean(pl.dir)) || within(real, resolvePath(pl.dir)) {
+			return fmt.Errorf("%s lies inside %s; keep the key file apart from the data", path, pl.what)
+		}
+	}
+	return nil
+}
+
+// resolvePath resolves symbolic links in p as far as p exists, so that a
+// file not created yet, or in a directory not created yet, is still
+// compared by where it would land.
+func resolvePath(p string) string {
+	p = filepath.Clean(p)
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	parent := filepath.Dir(p)
+	if parent == p {
+		return p
+	}
+	return filepath.Join(resolvePath(parent), filepath.Base(p))
+}
+
+// within reports whether p is dir or below it.
+func within(p, dir string) bool {
+	rel, err := filepath.Rel(dir, p)
+	return err == nil && (rel == "." || filepath.IsLocal(rel))
 }
 
 func unwrapPathErr(err error) error {

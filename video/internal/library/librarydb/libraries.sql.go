@@ -128,9 +128,17 @@ const getLibraryByID = `-- name: GetLibraryByID :one
 SELECT id, name, kind, created_at, updated_at FROM libraries WHERE id = ?
 `
 
-func (q *Queries) GetLibraryByID(ctx context.Context, id string) (Library, error) {
+type GetLibraryByIDRow struct {
+	ID        string
+	Name      string
+	Kind      string
+	CreatedAt int64
+	UpdatedAt int64
+}
+
+func (q *Queries) GetLibraryByID(ctx context.Context, id string) (GetLibraryByIDRow, error) {
 	row := q.db.QueryRowContext(ctx, getLibraryByID, id)
-	var i Library
+	var i GetLibraryByIDRow
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
@@ -154,9 +162,17 @@ type GetVisibleLibraryParams struct {
 	UserID       string
 }
 
-func (q *Queries) GetVisibleLibrary(ctx context.Context, arg GetVisibleLibraryParams) (Library, error) {
+type GetVisibleLibraryRow struct {
+	ID        string
+	Name      string
+	Kind      string
+	CreatedAt int64
+	UpdatedAt int64
+}
+
+func (q *Queries) GetVisibleLibrary(ctx context.Context, arg GetVisibleLibraryParams) (GetVisibleLibraryRow, error) {
 	row := q.db.QueryRowContext(ctx, getVisibleLibrary, arg.ID, arg.AllLibraries, arg.UserID)
-	var i Library
+	var i GetVisibleLibraryRow
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
@@ -364,15 +380,23 @@ type ListVisibleLibrariesParams struct {
 	UserID       string
 }
 
-func (q *Queries) ListVisibleLibraries(ctx context.Context, arg ListVisibleLibrariesParams) ([]Library, error) {
+type ListVisibleLibrariesRow struct {
+	ID        string
+	Name      string
+	Kind      string
+	CreatedAt int64
+	UpdatedAt int64
+}
+
+func (q *Queries) ListVisibleLibraries(ctx context.Context, arg ListVisibleLibrariesParams) ([]ListVisibleLibrariesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listVisibleLibraries, arg.AllLibraries, arg.UserID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Library{}
+	items := []ListVisibleLibrariesRow{}
 	for rows.Next() {
-		var i Library
+		var i ListVisibleLibrariesRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,

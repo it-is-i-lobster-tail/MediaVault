@@ -30,10 +30,10 @@ func TestLoadDatabase(t *testing.T) {
 		wantErr string // a variable the error must name; "" for none
 	}{
 		{"default sqlite", nil, Database{Kind: DatabaseSQLite, PQC: PQCPrefer}, ""},
-		{"postgres", pg, Database{Kind: DatabasePostgres, PostgresURL: "postgres://u:pw9f3x@db.example.com/cm?sslmode=verify-full", PQC: PQCPrefer}, ""},
-		{"postgres upper case", with(pg, "MEDIAVAULT_DATABASE", "Postgres"), Database{Kind: DatabasePostgres, PostgresURL: "postgres://u:pw9f3x@db.example.com/cm?sslmode=verify-full", PQC: PQCPrefer}, ""},
-		{"pqc prefer", with(pg, "MEDIAVAULT_POSTGRES_PQC", "prefer"), Database{Kind: DatabasePostgres, PostgresURL: "postgres://u:pw9f3x@db.example.com/cm?sslmode=verify-full", PQC: PQCPrefer}, ""},
-		{"pqc require", with(pg, "MEDIAVAULT_POSTGRES_PQC", "require"), Database{Kind: DatabasePostgres, PostgresURL: "postgres://u:pw9f3x@db.example.com/cm?sslmode=verify-full", PQC: PQCRequire}, ""},
+		{"postgres", pg, Database{Kind: DatabasePostgres, PostgresURL: NewSecret("postgres://u:pw9f3x@db.example.com/cm?sslmode=verify-full"), PQC: PQCPrefer}, ""},
+		{"postgres upper case", with(pg, "MEDIAVAULT_DATABASE", "Postgres"), Database{Kind: DatabasePostgres, PostgresURL: NewSecret("postgres://u:pw9f3x@db.example.com/cm?sslmode=verify-full"), PQC: PQCPrefer}, ""},
+		{"pqc prefer", with(pg, "MEDIAVAULT_POSTGRES_PQC", "prefer"), Database{Kind: DatabasePostgres, PostgresURL: NewSecret("postgres://u:pw9f3x@db.example.com/cm?sslmode=verify-full"), PQC: PQCPrefer}, ""},
+		{"pqc require", with(pg, "MEDIAVAULT_POSTGRES_PQC", "require"), Database{Kind: DatabasePostgres, PostgresURL: NewSecret("postgres://u:pw9f3x@db.example.com/cm?sslmode=verify-full"), PQC: PQCRequire}, ""},
 		{"pqc unknown", with(pg, "MEDIAVAULT_POSTGRES_PQC", "always"), Database{}, "MEDIAVAULT_POSTGRES_PQC"},
 		{"pqc require with sqlite", map[string]string{"MEDIAVAULT_POSTGRES_PQC": "require"}, Database{}, "MEDIAVAULT_POSTGRES_PQC"},
 		{"unknown kind", map[string]string{"MEDIAVAULT_DATABASE": "mysql"}, Database{}, "MEDIAVAULT_DATABASE"},
@@ -57,7 +57,7 @@ func TestLoadDatabase(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got != c.want {
+			if got.Kind != c.want.Kind || got.PQC != c.want.PQC || !got.PostgresURL.Equal(c.want.PostgresURL) {
 				t.Errorf("got %+v, want %+v", got, c.want)
 			}
 		})

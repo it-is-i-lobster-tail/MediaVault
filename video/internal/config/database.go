@@ -41,7 +41,7 @@ func (d Database) RequirePQC() bool { return d.PQC == PQCRequire }
 func (d Database) LogValue() slog.Value {
 	return slog.GroupValue(
 		slog.String("kind", d.Kind),
-		slog.Bool("postgres_url_set", d.PostgresURL != ""),
+		slog.Bool("postgres_url_set", d.PostgresURL.IsSet()),
 		slog.String("postgres_pqc", d.PQC),
 	)
 }
@@ -84,7 +84,7 @@ func loadDatabase(get, getenv func(string) string, add func(error)) Database {
 			add(errf("MEDIAVAULT_POSTGRES_URL_FILE", "%v", err))
 			break
 		}
-		d.PostgresURL = Secret(s)
+		d.PostgresURL = NewSecret(s)
 	}
 	switch p := strings.ToLower(get("MEDIAVAULT_POSTGRES_PQC")); {
 	case p == "" || p == PQCPrefer:

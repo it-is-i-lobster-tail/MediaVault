@@ -1,0 +1,37 @@
+{
+  "format": "mediavault-keyfile v1",
+  "about": "HKDF-SHA384, empty salt. From a root key: root_key_id (16 bytes, \"MV root v1 id\") and library_wrap_key (\"MV root v1 library-wrap\"). From the server secret: \"MV server v1 \" + auth-codes, url-signing, sync-cursor, ticket-core, ticket-core-audience; ticket_edge is \"MV server v1 ticket-edge\" || 00 || lp(edge_id).",
+  "cases": [
+    {
+      "name": "root 1",
+      "root": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "root_key_id": "d6c04c18ff4e5cbd892837c2e293f2a9",
+      "library_wrap_key": "a7f0f430f7ed1d4e652fb94318ca5144cd19f99b6f341ec6251cb58da190c743"
+    },
+    {
+      "name": "root 2",
+      "root": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+      "root_key_id": "8a2e1e335d1fca87114fd617a25ef9ed",
+      "library_wrap_key": "57e6cc433bacc208563c309834df722e950e953a83bc82867e43f98298732a70"
+    },
+    {
+      "name": "server secret",
+      "server": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+      "auth_codes": "9b24abf82e37a707e2d23cfd317b16b918448560ff073b037c306670444bbbe0",
+      "url_signing": "909c5128ca0bb080fcd3137f00056e0731a098c93054807c3771622d88938a6f",
+      "sync_cursor": "50e089fa3e5a43a55f2c6e8d70be42864bdbc59b2ad5d8c81d8418b1e27c0bc7",
+      "ticket_core": "0235188ed580558cfea0e31076f16eac22213d3b12c48d5388f59c1fca305014",
+      "ticket_core_audience": "32253d0427327a804888918b760538d04ff2b710c835154789249b5be053f49a",
+      "ticket_edge": [
+        {
+          "edge_id": "0b7e2a52-3c1d-4e8f-9a6b-5c4d3e2f1a00",
+          "key": "05c873e506405b56eff9c75602f9c30481e557babf5c9994c08aa110421e8d3e"
+        },
+        {
+          "edge_id": "0b7e2a52-3c1d-4e8f-9a6b-5c4d3e2f1a01",
+          "key": "8bc0bb679e295caf39716f2fbbe14b80c2f718fde67f9a765e310ee4d233383c"
+        }
+      ]
+    }
+  ]
+}

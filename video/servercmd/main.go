@@ -102,6 +102,9 @@ commands:
   user create (--display-name NAME | --email E) [--admin] [--oidc-subject SUB] [--all-libraries]
   user list
   user set-admin ID true|false
+  keys init --out PATH       write a new key file (for MEDIAVAULT_KEY_FILE) at PATH,
+                            mode 0600, never over an existing file; prints the
+                            path and the root key id
   backup --out DIR [--keep N]
                             copy the database (SQLite or Postgres, safe beside a
                             running server) into DIR as the SQLite file
@@ -133,6 +136,8 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 		err = serveCmd(args, getenv, stderr)
 	case "user":
 		err = userCmd(args, getenv, stdout, stderr)
+	case "keys":
+		err = keysCmd(args, getenv, stdout, stderr)
 	case "backup":
 		err = backupCmd(args, getenv, stdout, stderr)
 	case "restore":

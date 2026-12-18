@@ -50,8 +50,8 @@ func TestXSigningKeyFile(t *testing.T) {
 		p := xWrite(t, dir, "key", []byte(c.body))
 		s, err := LoadServer(xKeyEnv(dir, p))
 		if c.ok {
-			if err != nil || string(s.URLSigningKey) != c.want {
-				t.Errorf("%s: err=%v key len %d", c.name, err, len(s.URLSigningKey))
+			if err != nil || s.URLSigningKey.Reveal() != c.want {
+				t.Errorf("%s: err=%v key len %d", c.name, err, len(s.URLSigningKey.Reveal()))
 			}
 			continue
 		}
@@ -79,8 +79,8 @@ func TestXSigningKeyFile(t *testing.T) {
 		t.Errorf("inline key: %v", err)
 	}
 	// No key configured: allowed (the server then keeps one in the data dir).
-	if s, err := LoadServer(envOf(map[string]string{"MEDIAVAULT_DATA_DIR": dir})); err != nil || s.URLSigningKey != "" {
-		t.Errorf("no key: %v %q", err, s.URLSigningKey)
+	if s, err := LoadServer(envOf(map[string]string{"MEDIAVAULT_DATA_DIR": dir})); err != nil || s.URLSigningKey.IsSet() {
+		t.Errorf("no key: %v %v", err, s.URLSigningKey.IsSet())
 	}
 }
 
@@ -107,7 +107,7 @@ func TestXSigningKeyNeverPrinted(t *testing.T) {
 		buf.String(), fmt.Sprintf("%v", s), fmt.Sprintf("%+v", s), fmt.Sprintf("%#v", s), fmt.Sprint(s.URLSigningKey),
 		fmt.Sprintf("%v", s.URLSigningKey), fmt.Sprintf("%+v", s.URLSigningKey), fmt.Sprintf("%#v", s.URLSigningKey), fmt.Sprintf("%s", s.URLSigningKey),
 		fmt.Sprintf("%q", s.URLSigningKey), fmt.Sprintf("%x", s.URLSigningKey),
-		fmt.Sprintf("%v", &s), fmt.Sprintf("%+v", s.OIDC), fmt.Sprintf("%v", s.Redacted()), fmt.Sprintf("%+v", s.Redacted()),
+		fmt.Sprintf("%v", &s), fmt.Sprintf("%+v", s.OIDC), fmt.Sprintf("%#v", &s), fmt.Sprintf("%+v", s.SignIn),
 	}
 	for i, o := range outs {
 		if strings.Contains(o, "KEYMATERIAL") || strings.Contains(o, "OIDC-SECRET") {
