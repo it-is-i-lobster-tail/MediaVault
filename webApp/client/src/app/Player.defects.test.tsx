@@ -88,7 +88,7 @@ describe('closing the tab', () => {
   it('stops the video play session on pagehide, and only once', async () => {
     const m = mockApi({
       'GET /api/v1/items/film-1': { body: { id: 'film-1', library_id: 'lib-1', kind: 'movie', title: 'Night Train', child_count: 0, artwork: {}, user_data: { played: false, play_count: 0, favourite: false, position_ms: 0 } } },
-      'POST /api/v1/playback/sessions': { status: 201, body: { id: 's1', mode: 'direct', url: '/api/v1/play/s1/tok/file', resume_position_ms: 0 } },
+      'POST /api/v1/playback/sessions': { status: 201, body: { id: 's1', mode: 'direct', url: '/api/v1/play/s1/tok/file', audio_tracks: [], subtitle_tracks: [], resume_position_ms: 0 } },
       'DELETE /api/v1/playback/sessions/s1': { status: 204 },
     });
     const page = open('/video/items/film-1');

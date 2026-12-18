@@ -133,7 +133,7 @@ describe('the media pages', () => {
     const m = mockApi({
       'GET /api/v1/items/film-1': { body: film },
       'GET /api/v1/items/film-1/children': { body: { items: [], next_cursor: null } },
-      'POST /api/v1/playback/sessions': { status: 201, body: { id: 's1', mode: 'direct', url: '/api/v1/play/s1/tok/file' } },
+      'POST /api/v1/playback/sessions': { status: 201, body: { id: 's1', mode: 'direct', url: '/api/v1/play/s1/tok/file', audio_tracks: [], subtitle_tracks: [] } },
     });
     open('/video/items/film-1');
     await userEvent.click(await screen.findByRole('button', { name: 'Play' }));
@@ -148,7 +148,7 @@ describe('the media pages', () => {
     mockApi({
       'GET /api/v1/items/film-1': { body: { id: 'film-1', library_id: 'lib-1', kind: 'movie', title: 'Night Train', child_count: 0, artwork: {}, user_data: { played: false } } },
       'GET /api/v1/items/film-1/children': { body: { items: [], next_cursor: null } },
-      'POST /api/v1/playback/sessions': { status: 201, body: { id: 's1', mode: 'hls', url: '/api/v1/play/s1/tok/master.m3u8' } },
+      'POST /api/v1/playback/sessions': { status: 201, body: { id: 's1', mode: 'hls', url: '/api/v1/play/s1/tok/master.m3u8', audio_tracks: [], subtitle_tracks: [] } },
     });
     open('/video/items/film-1');
     await userEvent.click(await screen.findByRole('button', { name: 'Play' }));

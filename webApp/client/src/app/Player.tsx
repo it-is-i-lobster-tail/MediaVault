@@ -356,28 +356,113 @@ function hlsBuiltIn(): boolean {
   return document.createElement('video').canPlayType('application/vnd.apple.mpegurl') !== '';
 }
 
-function stopSession(id: string, ms?: number) {
-  void video.DELETE('/playback/sessions/{play_session_id}', { params: { path: { play_session_id: id } }, body: ms === undefined ? {} : { position_ms: ms }, keepalive: true }).catch(() => {});
+type Session = Video['PlaySession'];
+
+/** Sessions already stopped: an audio switch stops one before its element goes away, which would stop it again. */
+const stopped = new WeakSet<Session>();
+
+function stopSession(s: Session, ms?: number) {
+  if (stopped.has(s)) return;
+  stopped.add(s);
+  void video.DELETE('/playback/sessions/{play_session_id}', { params: { path: { play_session_id: s.id } }, body: ms === undefined ? {} : { position_ms: ms }, keepalive: true }).catch(() => {});
+}
+
+/** How often, and how far apart, a WebVTT that is still being converted (503) is asked for. */
+const subtitleTries = 6;
+const subtitleWait = 5_000;
+
+/**
+ * A text track. A track element loads once, so a load that failed is
+ * retried by replacing the element; the replacement keeps the mode the
+ * viewer chose.
+ */
+function SubtitleTrack({ track, on }: { track: Video['PlaybackSubtitleTrack'] & { url: string }; on: boolean }) {
+  const ref = useRef<HTMLTrackElement>(null);
+  const [attempt, setAttempt] = useState(0);
+  const mode = useRef<TextTrackMode>(undefined);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (mode.current && el.track) el.track.mode = mode.current;
+    let wait: ReturnType<typeof setTimeout> | undefined;
+    const failed = () => {
+      if (attempt + 1 >= subtitleTries) return;
+      mode.current = el.track?.mode;
+      wait = setTimeout(() => setAttempt(attempt + 1), subtitleWait);
+    };
+    el.addEventListener('error', failed);
+    return () => {
+      clearTimeout(wait);
+      el.removeEventListener('error', failed);
+    };
+  }, [attempt]);
+  return <track key={attempt} ref={ref} kind="subtitles" src={track.url} label={track.name} srcLang={track.language} default={on} />;
 }
 
 /**
  * Plays a session's file. Positions in a session are within its file, so
  * they go to the server as the element has them; the session ends when the
- * element goes away (another item, another page).
+ * element goes away (another item, another page). In HLS the browser shows
+ * the playlist's subtitle and audio renditions itself, so only a direct
+ * session gets track elements and the audio choice.
  */
-function SessionVideo({ session }: { session: Video['PlaySession'] }) {
+function SessionVideo({ session, onAudio }: { session: Session; onAudio: (stream: number, ms: number | undefined) => void }) {
   const ref = useRef<HTMLVideoElement>(null);
   const report = useCallback<Report>(
     (state, ms) => {
-      if (state === 'stopped') return stopSession(session.id, ms);
-      if (ms === undefined) return;
+      if (state === 'stopped') return stopSession(session, ms);
+      if (ms === undefined || stopped.has(session)) return;
       const body: Video['ProgressReport'] = { position_ms: ms, state: state === 'playing' ? 'playing' : 'paused' };
       void video.POST('/playback/sessions/{play_session_id}/progress', { params: { path: { play_session_id: session.id } }, body, keepalive: true }).catch(() => {});
     },
-    [session.id],
+    [session],
   );
   usePosition(ref, session.resume_position_ms, report);
-  return <video ref={ref} className="video" src={session.url} controls autoPlay />;
+  const direct = session.mode === 'direct';
+  const texts = direct ? session.subtitle_tracks.filter((t): t is typeof t & { url: string } => t.deliverable && !!t.url) : [];
+  const on = texts.find((t) => t.default);
+  const images = session.subtitle_tracks.filter((t) => t.image);
+  const switchTo = (stream: number) => {
+    const el = ref.current;
+    const ms = el && el.currentTime > 0 ? Math.round(el.currentTime * 1000) : undefined;
+    el?.pause();
+    onAudio(stream, ms);
+  };
+  return (
+    <>
+      <video ref={ref} className="video" src={session.url} controls autoPlay>
+        {texts.map((t) => (
+          <SubtitleTrack key={t.key} track={t} on={t === on} />
+        ))}
+      </video>
+      {direct && session.audio_tracks.length > 1 && (
+        <p>
+          <label>
+            Audio{' '}
+            <select value={session.audio_tracks.find((t) => t.selected)?.stream ?? ''} onChange={(e) => switchTo(Number(e.target.value))}>
+              {session.audio_tracks.map((t) => (
+                <option key={t.stream} value={t.stream}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </p>
+      )}
+      {images.length > 0 && (
+        <p className="hint">
+          Not shown in the browser:{' '}
+          {images.map((t, i) => (
+            <span key={t.key}>
+              {i > 0 && ', '}
+              <Name>{t.name}</Name>
+            </span>
+          ))}
+          . The CueMark app shows these subtitles.
+        </p>
+      )}
+    </>
+  );
 }
 
 type Item = Video['ItemDetail'];
@@ -402,18 +487,26 @@ function PlayedState({ item }: { item: Item }) {
 
 /** A video item's player: a play session, started from the item's resume position. */
 export function VideoPlayer({ item }: { item: Item }) {
-  const start = useAction(async () => {
-    const s = unwrap(await video.POST('/playback/sessions', { body: { item_id: item.id, capabilities: browserPlays } }));
-    if (s.mode !== 'direct' && !hlsBuiltIn()) stopSession(s.id);
+  const [session, setSession] = useState<Session>();
+  const start = useAction(async (pick?: Pick<Video['PlaySessionRequest'], 'media_file_id' | 'audio_stream' | 'start_position_ms'>) => {
+    const s = unwrap(await video.POST('/playback/sessions', { body: { item_id: item.id, capabilities: browserPlays, ...pick } }));
+    if (s.mode !== 'direct' && !hlsBuiltIn()) stopSession(s);
     return s;
   });
-  const [session, setSession] = useState<Video['PlaySession']>();
+  const play = (pick?: Parameters<typeof start.run>[0]) => void start.run(pick).then(setSession);
+  // The old session is stopped first, with its position: creating the new
+  // one ends it on the server, which would lose that position. If the new
+  // one fails, the page is back at Play, which resumes from there.
+  const switchAudio = (old: Session, stream: number, ms: number | undefined) => {
+    stopSession(old, ms);
+    play({ media_file_id: old.media_file_id, audio_stream: stream, start_position_ms: ms });
+  };
   let player;
   if (!session) {
     player = (
       <>
         <ErrorNote error={start.error} />
-        <button type="button" className="secondary" disabled={start.busy} onClick={() => void start.run().then((s) => s && setSession(s))}>
+        <button type="button" className="secondary" disabled={start.busy} onClick={() => play()}>
           Play
         </button>
       </>
@@ -425,7 +518,7 @@ export function VideoPlayer({ item }: { item: Item }) {
       </p>
     );
   } else {
-    player = <SessionVideo session={session} />;
+    player = <SessionVideo key={session.id} session={session} onAudio={(stream, ms) => switchAudio(session, stream, ms)} />;
   }
   return (
     <>
