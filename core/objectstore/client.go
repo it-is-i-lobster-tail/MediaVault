@@ -26,6 +26,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode"
@@ -280,12 +281,17 @@ type exchange struct {
 	ctx    context.Context
 	cancel context.CancelCauseFunc
 	dog    *watchdog
+	bodies *sync.WaitGroup // the request bodies handed to the transport
 }
 
+// close ends the attempt and returns only once the transport has closed
+// every request body it was given (see attempt), so the caller may reuse
+// the bytes.
 func (x *exchange) close() {
-	x.dog.stop()
 	x.resp.Body.Close()
 	x.cancel(nil)
+	x.bodies.Wait()
+	x.dog.stop()
 }
 
 // wrap names a timeout as such when the attempt's own deadline or
@@ -310,28 +316,47 @@ func (c *Client) attempt(ctx context.Context, r request) (*exchange, error) {
 	actx, cancel := context.WithCancelCause(ctx)
 	timer := time.AfterFunc(limit, func() { cancel(errTimeout) })
 	dog := &watchdog{d: c.idleTO, fire: func() { cancel(errTimeout) }, deadline: timer}
+	// http.RoundTripper's contract: the transport closes the request body,
+	// on every path, but may do so in its own goroutine after RoundTrip
+	// returns, and a caller reusing the body must wait for that Close. The
+	// body's bytes are the caller's part buffer, refilled as soon as this
+	// call returns (a store may answer before it has read the whole body),
+	// so the attempt waits for every body it handed over, whatever the
+	// outcome. The wait ends: the transport always closes, and cancelling
+	// the attempt first makes a blocked write fail.
+	bodies := &sync.WaitGroup{}
+	handed := false
 	fail := func(err error) (*exchange, error) {
-		dog.stop()
 		cancel(nil)
+		if handed {
+			bodies.Wait()
+		}
+		dog.stop()
 		return nil, err
 	}
 	u := c.objectURL(r.bucket, r.key, r.query)
 	var body io.Reader
+	newBody := func() *uploadBody {
+		bodies.Add(1)
+		return &uploadBody{r: bytes.NewReader(r.body), dog: dog, closed: bodies.Done}
+	}
 	if r.body != nil {
-		body = &uploadBody{r: bytes.NewReader(r.body), dog: dog}
+		body = newBody()
 		// Wrote the request: from here ResponseHeaderTimeout governs.
 		actx = httptrace.WithClientTrace(actx, &httptrace.ClientTrace{WroteRequest: func(httptrace.WroteRequestInfo) { dog.idle() }})
 		dog.arm()
 	}
 	req, err := http.NewRequestWithContext(actx, r.method, u.String(), body)
 	if err != nil {
+		if r.body != nil {
+			bodies.Done() // never handed over
+		}
 		return fail(fmt.Errorf("objectstore: %s: %w", r.method, err))
 	}
 	if r.body != nil {
+		handed = true
 		req.ContentLength = int64(len(r.body))
-		req.GetBody = func() (io.ReadCloser, error) {
-			return io.NopCloser(&uploadBody{r: bytes.NewReader(r.body), dog: dog}), nil
-		}
+		req.GetBody = func() (io.ReadCloser, error) { return newBody(), nil }
 	}
 	for k, v := range r.header {
 		req.Header[k] = v
@@ -341,11 +366,15 @@ func (c *Client) attempt(ctx context.Context, r request) (*exchange, error) {
 		payload = hashOf(r.body)
 	}
 	c.sig.signHeaders(req, payload, c.now())
-	resp, err := c.hc.Do(req)
+	// The transport, not http.Client: the client copies a body through
+	// GetBody to follow a 307 or 308 before asking CheckRedirect, and
+	// that copy is never sent or closed, so the wait for every body below
+	// would never end. Redirects are refused anyway: a 3xx is an *Error.
+	resp, err := c.hc.Transport.RoundTrip(req)
 	if err != nil {
 		return fail(timedOut(actx, fmt.Errorf("objectstore: %s %s: %w", r.method, u.Path, err)))
 	}
-	x := &exchange{resp: resp, ctx: actx, cancel: cancel, dog: dog}
+	x := &exchange{resp: resp, ctx: actx, cancel: cancel, dog: dog, bodies: bodies}
 	if resp.StatusCode/100 != 2 {
 		err := c.readError(resp, r)
 		x.close()
@@ -403,14 +432,22 @@ func (w *watchdog) stop() {
 // store that stops taking bytes leaves the transport blocked in a write,
 // no read comes, and the attempt ends.
 type uploadBody struct {
-	r   *bytes.Reader
-	dog *watchdog
+	r      *bytes.Reader
+	dog    *watchdog
+	once   sync.Once
+	closed func()
 }
 
 func (b *uploadBody) Read(p []byte) (int, error) {
 	n, err := b.r.Read(p)
 	b.dog.arm()
 	return n, err
+}
+
+// Close tells the attempt that the transport is done with the bytes.
+func (b *uploadBody) Close() error {
+	b.once.Do(b.closed)
+	return nil
 }
 
 // downloadBody arms the watchdog only while a read waits for the store,
@@ -553,12 +590,14 @@ func nonNil(b []byte) []byte {
 // under key. At most one part is held in memory, and a source of unknown
 // size costs only what it holds, up to a part.
 //
-// When the store drops the upload before confirming it (the answer to
-// Complete was lost and the retry meets NoSuchUpload, or another put of
-// the key completed first), PutStream reads the key back: it succeeds if
-// the key holds this put's size and, when sha384 is given, its bytes, and
-// otherwise fails with an error saying the outcome is unknown. It never
-// returns an error matching ErrNotFound.
+// Every PutStream hashes what it reads with SHA-384, whether or not
+// sha384 is given. When the store drops the upload before confirming it
+// (the answer to Complete was lost and the retry meets NoSuchUpload, or
+// another put of the key completed first), PutStream reads the key back
+// and succeeds only if the key holds exactly the bytes this put read
+// (same size, same SHA-384); otherwise it fails with an error saying the
+// outcome is unknown. It never succeeds on a guess, and never returns an
+// error matching ErrNotFound.
 func (c *Client) PutStream(ctx context.Context, bucket, key string, r io.Reader, size int64, sha384 []byte) error {
 	err := c.putStream(ctx, bucket, key, r, size, sha384)
 	if errors.Is(err, ErrNotFound) {
@@ -757,14 +796,11 @@ func (c *Client) settle(ctx context.Context, bucket, key string, size int64, dig
 	if got != size {
 		return errOutcomeUnknown
 	}
-	if dig == nil {
-		return nil
-	}
 	h := sha512.New384()
 	if _, err := io.Copy(h, rc); err != nil {
 		return fmt.Errorf("%w (reading the key back: %v)", errOutcomeUnknown, err)
 	}
-	if subtle.ConstantTimeCompare(h.Sum(nil), dig.want) != 1 {
+	if subtle.ConstantTimeCompare(h.Sum(nil), dig.read()) != 1 {
 		return errOutcomeUnknown
 	}
 	return nil

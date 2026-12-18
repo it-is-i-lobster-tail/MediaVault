@@ -28,7 +28,10 @@ type Store interface {
 	// visible object). The object becomes visible only once complete: a
 	// reader that ends early, runs long or fails, or a mismatch, leaves key
 	// as it was and no partial write behind. Put never returns an error
-	// matching ErrNotFound.
+	// matching ErrNotFound. When an S3 store drops the upload before
+	// confirming it (a lost answer, a competing put), the key is read back
+	// and the put succeeds only if the key holds exactly the bytes this
+	// put read; otherwise it fails as an unknown outcome.
 	Put(ctx context.Context, key string, r io.Reader, size int64, sha384 []byte) error
 	// Get reads n bytes from off (n == -1: to the end); a range past the
 	// end is cut at the end. Only Get(key, 0, -1) may read an empty object:
@@ -119,32 +122,32 @@ func checkList(prefix, after string, limit int) (int, error) {
 	return limit, nil
 }
 
-// digester hashes a Put's source as it is read, when the caller gave a
-// digest to check against.
+// digester hashes a Put's source with SHA-384 as it is read. want, the
+// caller's digest, may be nil: the hash is still what identifies the
+// bytes this put read (S3 settles a dropped upload with it).
 type digester struct {
 	want []byte
 	h    hash.Hash
 }
 
 func newDigester(r io.Reader, sha384 []byte) (io.Reader, *digester, error) {
-	if sha384 == nil {
-		return r, nil, nil
-	}
-	if len(sha384) != sha512.Size384 {
+	if sha384 != nil && len(sha384) != sha512.Size384 {
 		return nil, nil, errors.New("objectstore: the expected digest is not a SHA-384")
 	}
 	d := &digester{want: sha384, h: sha512.New384()}
 	return io.TeeReader(r, d.h), d, nil
 }
 
-// check compares what was read with the expected digest; a nil digester
-// checks nothing.
+// check compares what was read with the caller's digest, if any.
 func (d *digester) check() error {
-	if d == nil || subtle.ConstantTimeCompare(d.h.Sum(nil), d.want) == 1 {
+	if d.want == nil || subtle.ConstantTimeCompare(d.h.Sum(nil), d.want) == 1 {
 		return nil
 	}
 	return ErrDigestMismatch
 }
+
+// read returns the SHA-384 of what was read so far.
+func (d *digester) read() []byte { return d.h.Sum(nil) }
 
 func checkRange(off, n int64) error {
 	if off < 0 || n < -1 || n == 0 {

@@ -206,8 +206,9 @@ func TestCompleteLostAnswer(t *testing.T) {
 
 // The store drops a put's upload while another put of the key completed
 // (Garage drops the other uploads of a key then). With the same bytes the
-// put succeeds; with other bytes it fails as an unknown outcome, never as
-// "not found" and never retryable.
+// put succeeds, digest given or not; with other bytes, even of the same
+// size, it fails as an unknown outcome, never as "not found" and never
+// retryable.
 func TestDroppedUploadSettles(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -216,7 +217,9 @@ func TestDroppedUploadSettles(t *testing.T) {
 		ok     bool
 	}{
 		{"same bytes", bytes.Repeat([]byte("s"), 3000), true, true},
-		{"same size, no digest", bytes.Repeat([]byte("t"), 3000), false, true},
+		{"same bytes, no digest", bytes.Repeat([]byte("s"), 3000), false, true},
+		// A put never succeeds on the size alone.
+		{"other bytes of the same size, no digest", bytes.Repeat([]byte("t"), 3000), false, false},
 		{"other bytes", bytes.Repeat([]byte("t"), 3000), true, false},
 		{"other size", bytes.Repeat([]byte("s"), 2000), false, false},
 		{"nothing there", nil, false, false},
@@ -405,6 +408,50 @@ func TestFSKeyConflictTyped(t *testing.T) {
 		}
 		if err := s.Put(ctx, kv[1], strings.NewReader("y"), 1, nil); !errors.Is(err, ErrInvalidKey) {
 			t.Errorf("Put %s while %s exists: %v, want ErrInvalidKey", kv[1], kv[0], err)
+		}
+	}
+}
+
+// A store may answer a part before it has read the body (here a 404 for
+// an upload it dropped). The put then refills its part buffer at once;
+// the transport, which may still be writing the old body, must be done
+// with it first. Run under -race: without the wait for the body's Close
+// the detector reports the transport's read and the refill.
+func TestEarlyAnswerDoesNotRaceThePartBuffer(t *testing.T) {
+	for _, holds := range []bool{true, false} {
+		b := newBackend(t, false)
+		b.early = true
+		b.front.minPart, b.front.unknownPart = 4*mib, 4*mib
+		body := bytes.Repeat([]byte("e"), 3*4*mib+17)
+		ctx := t.Context()
+		var once sync.Once
+		b.setHook(func(w http.ResponseWriter, r *http.Request, fwd func(http.ResponseWriter)) bool {
+			if !isPart(r, "2") {
+				if !b.early || r.Body == nil {
+					return false
+				}
+				// Other requests reach the store with their bodies read.
+				data, _ := io.ReadAll(r.Body)
+				r.Body = io.NopCloser(bytes.NewReader(data))
+				return false
+			}
+			once.Do(func() {
+				if holds {
+					// A competing put of the same bytes won.
+					if err := b.direct.PutStream(ctx, b.bucket, "k", bytes.NewReader(body), int64(len(body)), nil); err != nil {
+						t.Error(err)
+					}
+				}
+			})
+			s3Error(w, http.StatusNotFound, "NoSuchUpload", "dropped") // before reading the body
+			return true
+		})
+		err := b.front.PutStream(ctx, b.bucket, "k", bytes.NewReader(body), -1, nil)
+		if holds && err != nil {
+			t.Errorf("the key holds this put's bytes, but Put = %v", err)
+		}
+		if !holds && (err == nil || errors.Is(err, ErrNotFound) || !errors.Is(err, errOutcomeUnknown)) {
+			t.Errorf("dropped with nothing at the key: Put = %v", err)
 		}
 	}
 }

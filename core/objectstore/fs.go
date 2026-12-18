@@ -119,9 +119,13 @@ func (f *FS) Put(ctx context.Context, key string, r io.Reader, size int64, sha38
 	if size < -1 {
 		return errors.New("objectstore: size must be -1 (unknown) or at least 0")
 	}
-	r, dig, err := newDigester(r, sha384)
-	if err != nil {
-		return err
+	// FS never loses a write it made, so it hashes only to check the
+	// caller's digest.
+	var dig *digester
+	if sha384 != nil {
+		if r, dig, err = newDigester(r, sha384); err != nil {
+			return err
+		}
 	}
 	tmp := tmpDir + "/" + rand.Text()
 	file, err := f.root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
@@ -152,8 +156,10 @@ func (f *FS) Put(ctx context.Context, key string, r io.Reader, size int64, sha38
 	} else if _, err := io.Copy(file, src); err != nil {
 		return fmt.Errorf("objectstore: writing %s: %w", key, err)
 	}
-	if err := dig.check(); err != nil {
-		return err
+	if dig != nil {
+		if err := dig.check(); err != nil {
+			return err
+		}
 	}
 	if err := file.Sync(); err != nil {
 		return fmt.Errorf("objectstore: %w", err)
