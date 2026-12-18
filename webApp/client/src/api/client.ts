@@ -59,16 +59,60 @@ function withSession(req: Request): Request {
 }
 
 let refreshing: Promise<boolean> | undefined;
+/** When the access token expires by this browser's clock; 0 when unknown. */
+let accessExpiresAt = 0;
 
 /** Rotates the tokens once, however many calls found theirs expired. */
 function refresh(): Promise<boolean> {
   refreshing ??= doFetch(withSession(new Request(new URL('/core/v1/auth/refresh', window.location.origin), { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' })))
-    .then((r) => r.ok)
+    .then(async (r) => {
+      if (!r.ok) return false;
+      // The server's clock may differ from ours: keep only the lifetime.
+      const t = (await r.json().catch(() => ({}))) as Partial<Core['TokenSet']>;
+      accessExpiresAt = t.access_expires_at && t.server_time ? Date.now() + t.access_expires_at - t.server_time : 0;
+      return true;
+    })
     .catch(() => false)
     .finally(() => {
       refreshing = undefined;
     });
   return refreshing;
+}
+
+/**
+ * Refreshes the session for a request the page cannot repeat itself (a
+ * media element's), signing the page out when the refresh is refused.
+ */
+export async function refreshSession(): Promise<boolean> {
+  if (await refresh()) return true;
+  if (state.status === 'signed-in') setSession({ status: 'signed-out', user: undefined, reason: 'expired' });
+  return false;
+}
+
+/** How long before the access token expires a playing element refreshes it. */
+const refreshAhead = 60_000;
+
+/**
+ * Keeps the access cookie valid while a media element plays: nothing else
+ * refreshes it while only the element fetches. Without a known expiry (the
+ * page was loaded with a session) it refreshes at once to learn one.
+ * Returns the function that stops it.
+ */
+export function keepSessionFresh(): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let stopped = false;
+  const schedule = () => {
+    if (stopped) return;
+    const wait = accessExpiresAt ? Math.max(0, accessExpiresAt - refreshAhead - Date.now()) : 0;
+    timer = setTimeout(() => {
+      void refreshSession().then((ok) => ok && schedule());
+    }, wait);
+  };
+  schedule();
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+  };
 }
 
 const signInPath = /\/core\/v1\/auth\/(oidc|email|passkey|refresh|pair\/(start|poll))/;
@@ -82,8 +126,7 @@ export async function sessionFetch(input: Request): Promise<Response> {
   const again = input.clone();
   const res = await doFetch(withSession(input));
   if (res.status !== 401 || signInPath.test(new URL(input.url).pathname)) return res;
-  if (await refresh()) return doFetch(withSession(again));
-  if (state.status === 'signed-in') setSession({ status: 'signed-out', user: undefined, reason: 'expired' });
+  if (await refreshSession()) return doFetch(withSession(again));
   return res;
 }
 
