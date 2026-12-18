@@ -193,6 +193,15 @@ CREATE TABLE libraries (
 );
 CREATE INDEX libraries_owner ON libraries(owner_id);
 
+CREATE TABLE library_keys (
+    library_id  TEXT COLLATE "C" NOT NULL REFERENCES libraries(id) ON DELETE CASCADE DEFERRABLE,
+    generation  BIGINT NOT NULL CHECK (generation >= 1),
+    wrapped_kek BYTEA NOT NULL CHECK (length(wrapped_kek) = 60),
+    root_key_id TEXT COLLATE "C" NOT NULL CHECK (length(root_key_id) = 32),
+    created_at  BIGINT NOT NULL,
+    PRIMARY KEY (library_id, generation)
+);
+
 CREATE TABLE library_folders (
     id         TEXT COLLATE "C" PRIMARY KEY,
     library_id TEXT COLLATE "C" NOT NULL REFERENCES libraries(id) ON DELETE CASCADE DEFERRABLE,

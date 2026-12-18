@@ -110,6 +110,19 @@ CREATE TABLE libraries (
 ) STRICT;
 CREATE INDEX libraries_owner ON libraries(owner_id);
 
+-- Each library's KEK, only ever wrapped under a root key of the key file
+-- (MEDIAVAULT_KEY_FILE): 60 bytes, the "MVWK v1" wrap. The same bytes are
+-- in the object store as k/<library>/<generation>, so the bucket and the
+-- key file are readable without the database.
+CREATE TABLE library_keys (
+    library_id  TEXT NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
+    generation  INTEGER NOT NULL CHECK (generation >= 1),
+    wrapped_kek BLOB NOT NULL CHECK (length(wrapped_kek) = 60),
+    root_key_id TEXT NOT NULL CHECK (length(root_key_id) = 32), -- hex
+    created_at  INTEGER NOT NULL,
+    PRIMARY KEY (library_id, generation)
+) STRICT;
+
 -- root names a media root configured on both MediaVault and the worker
 -- (MEDIAVAULT_MEDIA_ROOTS); path is relative to it ('.' for the whole root).
 CREATE TABLE library_folders (
