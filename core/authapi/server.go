@@ -31,14 +31,15 @@ const BaseURL = "/core/v1"
 // outside BaseURL because Apple fetches it at that exact path.
 const AASAPattern = "GET /.well-known/apple-app-site-association"
 
-// Limits are the per-IP limiters of the sign-in routes (a nil limiter does
-// not limit). The per-address and per-user limits of codes are in
-// auth.CodeLimits.
+// Limits are the per-IP limiters of the sign-in routes, and refresh's
+// budget of all callers together (a nil limiter does not limit). The
+// per-address and per-user limits of codes are in auth.CodeLimits.
 type Limits struct {
 	Start         *auth.Limiter // startOidcSignIn
 	Callback      *auth.Limiter // oidcCallback
 	Exchange      *auth.Limiter // exchangeOidcCode
 	Refresh       *auth.Limiter // refreshTokens
+	RefreshAll    *auth.Limiter // refreshTokens, all callers together
 	SetupClaim    *auth.Limiter // claimSetup
 	EmailStart    *auth.Limiter // startEmailSignIn
 	EmailVerify   *auth.Limiter // verifyEmailSignIn
@@ -57,6 +58,7 @@ func DefaultLimits(now func() time.Time) Limits {
 		Callback:   auth.NewLimiter(6*time.Second, 20, 0, now),
 		Exchange:   auth.NewLimiter(6*time.Second, 20, 0, now),
 		Refresh:    auth.NewLimiter(2*time.Second, 30, 0, now),
+		RefreshAll: auth.NewLimiter(5*time.Millisecond, 2000, 1, now),
 		SetupClaim: auth.NewLimiter(time.Minute, 5, 0, now),
 		// Email: a person asks for a code or two and types it once or
 		// twice; a script spraying addresses from one IP is slowed hard.
@@ -144,7 +146,6 @@ func Mount(h *httpapi.Host, d Deps) (*Server, error) {
 		"POST " + BaseURL + "/auth/oidc/start":     l.Start,
 		"GET " + BaseURL + "/auth/oidc/callback":   l.Callback,
 		"POST " + BaseURL + "/auth/oidc/exchange":  l.Exchange,
-		"POST " + BaseURL + "/auth/refresh":        l.Refresh,
 		"POST " + BaseURL + "/setup/claim":         l.SetupClaim,
 		"POST " + BaseURL + "/auth/email/start":    l.EmailStart,
 		"POST " + BaseURL + "/auth/email/verify":   l.EmailVerify,
@@ -156,6 +157,17 @@ func Mount(h *httpapi.Host, d Deps) (*Server, error) {
 		if err := h.Limit(pat, lim, true); err != nil {
 			return nil, fmt.Errorf("authapi: rate-limited route: %w", err)
 		}
+	}
+	// Refresh is not an auth route: anonymous sign-in starts spend the
+	// host's AuthAll, and a flood of them must not stop signed-in apps from
+	// refreshing. Every refresh takes a write transaction, so it keeps a
+	// budget of all callers together, its own.
+	refresh := "POST " + BaseURL + "/auth/refresh"
+	if err := h.Limit(refresh, l.Refresh, false); err != nil {
+		return nil, fmt.Errorf("authapi: rate-limited route: %w", err)
+	}
+	if err := h.LimitAll(refresh, l.RefreshAll); err != nil {
+		return nil, fmt.Errorf("authapi: rate-limited route: %w", err)
 	}
 	if len(d.AppleAppIDs) > 0 {
 		apps := append([]string(nil), d.AppleAppIDs...)

@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"fmt"
 	"net/url"
 	"strings"
 	"sync/atomic"
@@ -289,6 +290,45 @@ func TestRateLimitRecovery(t *testing.T) {
 	// 429 must not be cacheable.
 	if cc := last.header.Get("Cache-Control"); cc != "" && !strings.Contains(cc, "no-store") {
 		t.Errorf("429 Cache-Control %q", cc)
+	}
+}
+
+// TestRefreshNotStarvedBySignInFlood: anonymous sign-in starts from many
+// networks spend the shared sign-in budget (AuthAll), and a signed-in app's
+// refresh from another address still succeeds: refresh has its own.
+func TestRefreshNotStarvedBySignInFlood(t *testing.T) {
+	clk := &fakeClock{}
+	clk.ns.Store(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).UnixNano())
+	lim := api.DefaultLimits(clk.now)
+	e := newAdvEnv(t, advOpts{limits: &lim, trustedProxies: []string{"127.0.0.0/8"}})
+	tok := e.signIn("sub-flood", "Flood", "")
+	from := func(ip string) map[string]string { return map[string]string{"X-Forwarded-For": ip} }
+	limited := 0
+	for i := range 200 {
+		for range 3 {
+			if e.doHeaders("POST", "/core/v1/auth/passkey/start", "", map[string]any{}, from(fmt.Sprintf("2001:db8:%x::1", i))).status == 429 {
+				limited++
+			}
+		}
+	}
+	if limited == 0 {
+		t.Fatal("600 passkey starts from 200 networks never drained the sign-in budget")
+	}
+	if r := e.doHeaders("POST", "/core/v1/auth/passkey/start", "", map[string]any{}, from("2001:db8:ffff::1")); r.status != 429 {
+		t.Fatalf("a start from a fresh network after the flood: %d, want 429 (the shared budget is spent)", r.status)
+	}
+	r := e.doHeaders("POST", "/core/v1/auth/refresh", "", map[string]any{"refresh_token": tok.RefreshToken}, from("198.51.100.7"))
+	if r.status != 200 {
+		t.Fatalf("refresh during a sign-in flood: %d %s, want 200", r.status, r.body)
+	}
+
+	// Refresh's own budget bounds all callers together.
+	lim = api.Limits{RefreshAll: auth.NewLimiter(time.Hour, 2, 1, clk.now)}
+	e = newAdvEnv(t, advOpts{limits: &lim, trustedProxies: []string{"127.0.0.0/8"}})
+	for i, want := range []int{401, 401, 429} {
+		if r := e.doHeaders("POST", "/core/v1/auth/refresh", "", map[string]any{"refresh_token": tok.RefreshToken}, from(fmt.Sprintf("203.0.113.%d", i+1))); r.status != want {
+			t.Errorf("refresh %d from its own address: %d, want %d", i+1, r.status, want)
+		}
 	}
 }
 

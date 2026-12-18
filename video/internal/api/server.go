@@ -35,8 +35,8 @@ type WorkerHealth interface {
 	Health(ctx context.Context) (*worker.HealthInfo, error)
 }
 
-// Limits are the rate limiters. All but the last two are keyed by client IP
-// (IPv6 grouped by /64); AllCallers and AuthAll use one constant key so that
+// Limits are the rate limiters. All but RefreshAll and the last two are keyed
+// by client IP (IPv6 grouped by /64); those use one constant key so that
 // spraying many addresses is still bounded overall. A nil limiter does not
 // limit. Every setting is a field here rather than a constant so that tests
 // and the server can tune them.
@@ -50,6 +50,7 @@ type Limits struct {
 	Callback   *auth.Limiter // oidcCallback
 	Exchange   *auth.Limiter // exchangeOidcCode
 	Refresh    *auth.Limiter // refreshTokens
+	RefreshAll *auth.Limiter // refreshTokens, all callers together
 	SetupClaim *auth.Limiter // claimSetup
 	Search     *auth.Limiter // search
 	// Sign-in without OIDC, per IP (authapi.Limits). The per-address and
@@ -63,7 +64,7 @@ type Limits struct {
 	// household's TVs share an address.
 	PairPoll   *auth.Limiter // pollPairing
 	AllCallers *auth.Limiter // every request, all callers together
-	AuthAll    *auth.Limiter // sign-in, refresh and setup claim, all callers together
+	AuthAll    *auth.Limiter // sign-in and setup claim, all callers together
 }
 
 // DefaultLimits are generous for people and apps, tight for the setup code.
@@ -76,6 +77,7 @@ func DefaultLimits(now func() time.Time) Limits {
 		Callback:      a.Callback,
 		Exchange:      a.Exchange,
 		Refresh:       a.Refresh,
+		RefreshAll:    a.RefreshAll,
 		SetupClaim:    a.SetupClaim,
 		Search:        auth.NewLimiter(100*time.Millisecond, 60, 0, now),
 		EmailStart:    a.EmailStart,
@@ -91,7 +93,7 @@ func DefaultLimits(now func() time.Time) Limits {
 
 func (l Limits) authLimits() authapi.Limits {
 	return authapi.Limits{
-		Start: l.Start, Callback: l.Callback, Exchange: l.Exchange, Refresh: l.Refresh, SetupClaim: l.SetupClaim,
+		Start: l.Start, Callback: l.Callback, Exchange: l.Exchange, Refresh: l.Refresh, RefreshAll: l.RefreshAll, SetupClaim: l.SetupClaim,
 		EmailStart: l.EmailStart, EmailVerify: l.EmailVerify, PasskeyStart: l.PasskeyStart, PasskeyFinish: l.PasskeyFinish,
 		PairStart: l.PairStart, PairPoll: l.PairPoll,
 	}
