@@ -68,7 +68,7 @@ func newRotation(t *testing.T) *rotation {
 	// A second generation, wrapped as the keyring does, so rotation is
 	// seen to keep each wrap bound to its own generation.
 	kek := vault.NewKey()
-	lid, _ := libraryID(r.libs[0])
+	lid, _ := RawID(r.libs[0])
 	w, root, err := a.WrapLibraryKey(kek, lid, 2)
 	if err != nil {
 		t.Fatal(err)

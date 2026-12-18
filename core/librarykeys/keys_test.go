@@ -196,7 +196,7 @@ func TestKEKRoundTripAndCache(t *testing.T) {
 	}
 	// The KEK is the one under the wrap: a DEK it wraps opens with a
 	// fresh Keys' unwrap of the same row.
-	lib, _ := libraryID(id)
+	lib, _ := RawID(id)
 	var buf bytes.Buffer
 	w, kb, err := vault.NewWriter(&buf, kek, lib, 1, vault.Context{BlobID: "b", Kind: "media"})
 	if err != nil {

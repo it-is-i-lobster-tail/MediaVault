@@ -27,6 +27,7 @@ func secretName(col string) bool {
 // the size the schema's CHECK enforces.
 var wrappedColumns = map[string]int{
 	"library_keys.wrapped_kek": vault.WrappedKeySize,
+	"blobs.wrapped_dek":        vault.WrappedKeySize,
 }
 
 // notSecretColumns hold no secret despite their names.

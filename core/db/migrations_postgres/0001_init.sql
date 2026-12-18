@@ -202,6 +202,34 @@ CREATE TABLE library_keys (
     PRIMARY KEY (library_id, generation)
 );
 
+CREATE TABLE blobs (
+    id             TEXT COLLATE "C" PRIMARY KEY,
+    library_id     TEXT COLLATE "C" NOT NULL REFERENCES libraries(id) ON DELETE RESTRICT DEFERRABLE,
+    kind           TEXT COLLATE "C" NOT NULL CHECK (kind IN ('original', 'artwork', 'subtitle', 'sidecar', 'podcast', 'rendition')),
+    state          TEXT COLLATE "C" NOT NULL CHECK (state IN ('staging', 'committed', 'retired')),
+    plain_size     BIGINT NOT NULL CHECK (plain_size >= 0),
+    plain_sha384   BYTEA CHECK (length(plain_sha384) = 48),
+    cipher_size    BIGINT NOT NULL CHECK (cipher_size > plain_size),
+    cipher_sha384  BYTEA CHECK (length(cipher_sha384) = 48),
+    kek_generation BIGINT NOT NULL CHECK (kek_generation >= 1),
+    wrapped_dek    BYTEA NOT NULL CHECK (length(wrapped_dek) = 60),
+    created_at     BIGINT NOT NULL,
+    expires_at     BIGINT,
+    damaged_at     BIGINT,
+    UNIQUE (id, library_id),
+    CHECK ((state = 'committed') = (expires_at IS NULL)),
+    CHECK (state = 'staging' OR (plain_sha384 IS NOT NULL AND cipher_sha384 IS NOT NULL))
+);
+CREATE INDEX blobs_library ON blobs(library_id);
+CREATE INDEX blobs_expires ON blobs(expires_at) WHERE expires_at IS NOT NULL;
+
+CREATE TABLE blob_holds (
+    blob_id TEXT COLLATE "C" NOT NULL REFERENCES blobs(id) ON DELETE CASCADE DEFERRABLE,
+    holder  TEXT COLLATE "C" NOT NULL CHECK (length(holder) BETWEEN 1 AND 255),
+    until   BIGINT NOT NULL,
+    PRIMARY KEY (blob_id, holder)
+);
+
 CREATE TABLE library_folders (
     id         TEXT COLLATE "C" PRIMARY KEY,
     library_id TEXT COLLATE "C" NOT NULL REFERENCES libraries(id) ON DELETE CASCADE DEFERRABLE,

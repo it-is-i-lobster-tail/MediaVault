@@ -58,7 +58,7 @@ func TestRotateRootThreeRootsBatchOneAndDEKStillOpens(t *testing.T) {
 	for range 3 {
 		libs = append(libs, f.createLibrary(t, "vault"))
 	}
-	lid, _ := libraryID(libs[0])
+	lid, _ := RawID(libs[0])
 	kek, err := f.k.KEK(ctx, libs[0], 1)
 	if err != nil {
 		t.Fatal(err)

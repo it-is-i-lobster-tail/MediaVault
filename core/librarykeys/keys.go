@@ -53,9 +53,9 @@ func New(d *sql.DB, kr *vault.Keyring, store objectstore.Store) *Keys {
 // ErrNoKey is a library, or a generation of it, without a key row.
 var ErrNoKey = errors.New("librarykeys: the library has no such key")
 
-// libraryID turns a library id (a UUID as db.NewID writes it) into the
+// RawID turns a library id (a UUID as db.NewID writes it) into the
 // 16 bytes vault binds into a wrap.
-func libraryID(id string) ([16]byte, error) {
+func RawID(id string) ([16]byte, error) {
 	var out [16]byte
 	if !db.ValidID(id) {
 		return out, errors.New("librarykeys: malformed library id")
@@ -77,7 +77,7 @@ func objectKey(libraryID string, generation int64) string {
 // PutObject writes the object after the commit, and Sync repairs a crash
 // in between.
 func (k *Keys) Ensure(ctx context.Context, tx *sql.Tx, library string) error {
-	id, err := libraryID(library)
+	id, err := RawID(library)
 	if err != nil {
 		return err
 	}
@@ -111,7 +111,7 @@ func (k *Keys) Ensure(ctx context.Context, tx *sql.Tx, library string) error {
 // PutObject writes the library's current wrapped KEK to the store. Call it
 // after the transaction that ran Ensure has committed, never inside one.
 func (k *Keys) PutObject(ctx context.Context, library string) error {
-	if _, err := libraryID(library); err != nil {
+	if _, err := RawID(library); err != nil {
 		return err
 	}
 	row, err := k.q.CurrentKey(ctx, library)
@@ -236,7 +236,7 @@ func (k *Keys) RotateRoot(ctx context.Context, batch int) (remaining map[string]
 // rewrap opens a KEK under the root key named in its row and wraps it
 // again under the primary root key.
 func (k *Keys) rewrap(r librarykeysdb.KeysNotUnderRootRow) ([]byte, error) {
-	id, err := libraryID(r.LibraryID)
+	id, err := RawID(r.LibraryID)
 	if err != nil {
 		return nil, err
 	}
@@ -300,7 +300,7 @@ func (k *Keys) objectEquals(ctx context.Context, key string, want []byte) (bool,
 // KEK returns the library's KEK of a generation, unwrapped: the caller's
 // own copy, which it may zero; the cache keeps its own.
 func (k *Keys) KEK(ctx context.Context, library string, generation uint32) (vault.Key, error) {
-	id, err := libraryID(library)
+	id, err := RawID(library)
 	if err != nil {
 		return vault.Key{}, err
 	}
@@ -336,6 +336,31 @@ func (k *Keys) KEK(ctx context.Context, library string, generation uint32) (vaul
 	k.cache[ck] = kek
 	k.mu.Unlock()
 	return kek.Clone()
+}
+
+// Current returns the library's newest KEK, unwrapped (the caller's own
+// copy, which it zeroes), with its generation: the key new objects are
+// sealed under.
+func (k *Keys) Current(ctx context.Context, library string) (vault.Key, uint32, error) {
+	if _, err := RawID(library); err != nil {
+		return vault.Key{}, 0, err
+	}
+	row, err := k.q.CurrentKey(ctx, library)
+	if errors.Is(err, sql.ErrNoRows) {
+		return vault.Key{}, 0, ErrNoKey
+	}
+	if err != nil {
+		return vault.Key{}, 0, fmt.Errorf("librarykeys: read key: %w", err)
+	}
+	if row.Generation < 1 || row.Generation > math.MaxUint32 {
+		return vault.Key{}, 0, errors.New("librarykeys: generation out of range")
+	}
+	gen := uint32(row.Generation)
+	kek, err := k.KEK(ctx, library, gen)
+	if err != nil {
+		return vault.Key{}, 0, err
+	}
+	return kek, gen, nil
 }
 
 // String returns "[redacted]": Keys holds unwrapped KEKs.
