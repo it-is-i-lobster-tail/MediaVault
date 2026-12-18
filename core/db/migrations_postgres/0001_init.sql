@@ -731,6 +731,31 @@ CREATE TABLE download_files(id TEXT COLLATE "C" PRIMARY KEY,download_id TEXT COL
 CREATE INDEX download_files_by_key ON download_files(cache_key);
 CREATE TABLE transcode_policy(id BIGINT PRIMARY KEY CHECK(id=1),revision TEXT COLLATE "C" NOT NULL,body TEXT COLLATE "C" NOT NULL);
 
+-- ----------------------------------------------------- edge node
+
+-- See the SQLite schema.
+CREATE TABLE edges (
+    id                   TEXT COLLATE "C" PRIMARY KEY,
+    name                 TEXT COLLATE "C" NOT NULL,
+    object_url           TEXT COLLATE "C" NOT NULL,
+    state                TEXT COLLATE "C" NOT NULL CHECK (state IN ('pending', 'active', 'revoked')),
+    code_hash            BYTEA UNIQUE,
+    code_expires_at      BIGINT,
+    key_generation       BIGINT NOT NULL,
+    credential_hash      BYTEA UNIQUE,
+    prev_credential_hash BYTEA UNIQUE,
+    policy               TEXT COLLATE "C" NOT NULL,
+    policy_revision      BIGINT NOT NULL,
+    applied_revision     BIGINT,
+    report               TEXT COLLATE "C",
+    reported_at          BIGINT,
+    version              TEXT COLLATE "C",
+    created_at           BIGINT NOT NULL,
+    enrolled_at          BIGINT,
+    last_seen_at         BIGINT
+);
+CREATE UNIQUE INDEX edges_one_live ON edges((state <> 'revoked')) WHERE state <> 'revoked';
+
 -- ----------------------------------------------------- search change feed
 
 -- See the SQLite schema. seq comes from an identity sequence, which hands
