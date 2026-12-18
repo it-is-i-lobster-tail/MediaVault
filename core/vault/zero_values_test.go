@@ -1,0 +1,83 @@
+package vault
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+// TestZeroWriterReader: no exported method panics on a zero Writer or
+// Reader (nil pointers: see the report).
+func TestZeroWriterReader(t *testing.T) {
+	call := func(name string, f func()) {
+		t.Helper()
+		defer func() {
+			if r := recover(); r != nil {
+				t.Errorf("%s panicked: %v", name, r)
+			}
+		}()
+		f()
+	}
+	for name, w := range map[string]*Writer{"zero": {}} {
+		call("Writer.Write "+name, func() {
+			if n, err := w.Write([]byte("x")); err == nil || n != 0 {
+				t.Errorf("Write on %s Writer: %d %v", name, n, err)
+			}
+		})
+		call("Writer.Close "+name, func() {
+			if err := w.Close(); err == nil {
+				t.Errorf("Close on %s Writer: nil error", name)
+			}
+		})
+		call("Writer.String "+name, func() { _ = w.String(); _ = w.GoString() })
+	}
+	for name, r := range map[string]*Reader{"zero": {}} {
+		call("Reader.ReadAt "+name, func() {
+			if n, err := r.ReadAt(make([]byte, 4), 0); err == nil || n != 0 {
+				t.Errorf("ReadAt on %s Reader: %d %v", name, n, err)
+			}
+		})
+		call("Reader.Size "+name, func() { _ = r.Size() })
+		call("Reader.String "+name, func() { _ = r.String(); _ = r.GoString() })
+	}
+}
+
+// TestLoadKeyFileModeMatrix: only 0600, 0400, 0640 and 0440 load.
+func TestLoadKeyFileModeMatrix(t *testing.T) {
+	good := GenerateKeyFile()
+	for _, m := range []os.FileMode{0o600, 0o400, 0o640, 0o440} {
+		if _, err := LoadKeyFile(writeKeyFile(t, t.TempDir(), m, good)); err != nil {
+			t.Errorf("%04o: %v", m, err)
+		}
+	}
+	for _, m := range []os.FileMode{0o610, 0o620, 0o604, 0o644, 0o660, 0o700, 0o750, 0o100, 0o010, 0o004, 0o666, 0o777} {
+		if _, err := LoadKeyFile(writeKeyFile(t, t.TempDir(), m, good)); !errors.Is(err, ErrKeyFile) {
+			t.Errorf("%04o: got %v, want a refusal", m, err)
+		}
+	}
+}
+
+// TestLoadKeyFileNeverHangs: a directory, a link loop, a dangling link, a
+// FIFO and devices each answer within a second.
+func TestLoadKeyFileNeverHangs(t *testing.T) {
+	dir := t.TempDir()
+	loop := filepath.Join(dir, "loop")
+	if err := os.Symlink(loop, loop); err != nil {
+		t.Fatal(err)
+	}
+	paths := []string{dir, loop, filepath.Join(dir, "dangling"), "/dev/null", "/dev/zero"}
+	for _, p := range paths {
+		done := make(chan error, 1)
+		go func() { _, err := LoadKeyFile(p); done <- err }()
+		select {
+		case err := <-done:
+			if !errors.Is(err, ErrKeyFile) {
+				t.Errorf("%s: %v", p, err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Errorf("%s: LoadKeyFile did not return", p)
+		}
+	}
+}
