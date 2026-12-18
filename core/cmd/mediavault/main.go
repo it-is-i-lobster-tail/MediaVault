@@ -29,6 +29,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edge"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore"
+	"github.com/it-is-i-lobster-tail/mediavault/core/edgenode"
 	"github.com/it-is-i-lobster-tail/mediavault/core/websession"
 	audiocore "github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audioserver"
@@ -40,9 +41,17 @@ import (
 
 // The command line is the video server's (video/servercmd): the same
 // database and settings, so `mediavault user` and `healthcheck` are its
-// subcommands unchanged; only serve differs.
+// subcommands unchanged; only serve differs. `mediavault edge` is the edge node: the same binary in its own mode,
+// reading only its own settings (core/edgenode).
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "edge" {
+		os.Exit(runEdge(os.Args[2:], os.Environ(), os.Stderr))
+	}
 	os.Exit(servercmd.RunAs("mediavault", run, os.Args[1:], os.Getenv, os.Stdout, os.Stderr))
+}
+
+func runEdge(args, environ []string, stderr io.Writer) int {
+	return edgenode.Main(args, environ, servercmd.BuildVersion(), stderr)
 }
 
 func run(args []string, getenv func(string) string, stderr io.Writer) error {
