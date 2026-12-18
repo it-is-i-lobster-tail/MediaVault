@@ -676,6 +676,9 @@ export interface paths {
          *       one of the user's download grants changed (on any of the user's
          *       devices; `device_id` says whose), except a change to `expired`,
          *       which is not announced. Deleting a grant sends nothing.
+         *     - `access.changed`: `EventAccessChanged`, when what the user may
+         *       see or download changed (a share made, changed or revoked, a
+         *       library given another owner or deleted). Refetch what is shown.
          *     - `session.revoked`: `EventSessionRevoked`; the device was signed
          *       out or revoked, or the user was disabled or deleted. The server
          *       then closes the stream; do not reconnect without signing in again.
@@ -1352,6 +1355,8 @@ export interface components {
             id: string;
             name: string;
             kind: components["schemas"]["LibraryKind"];
+            /** @description The caller may download from the whole library (it owns it or holds a download share). */
+            can_download?: boolean;
             /** Format: int64 */
             created_at: number;
             /** Format: int64 */
@@ -1522,6 +1527,8 @@ export interface components {
          *     `previous_episode_id` and `next_episode_id` on an episode.
          */
         ItemDetail: {
+            /** @description The caller may download this item (a download share on it or its library, or ownership). */
+            can_download?: boolean;
             /** Format: uuid */
             id: string;
             /** Format: uuid */
@@ -3008,7 +3015,7 @@ export interface components {
          * @description The `event:` field of a server-sent event; see `streamEvents`.
          * @enum {string}
          */
-        EventType: "hello" | "user_data.changed" | "playback.started" | "playback.progress" | "playback.stopped" | "library.changed" | "download.changed" | "session.revoked" | "error";
+        EventType: "hello" | "user_data.changed" | "playback.started" | "playback.progress" | "playback.stopped" | "library.changed" | "download.changed" | "access.changed" | "session.revoked" | "error";
         /** @description First event of every stream. Refetch whatever is on screen. */
         EventHello: {
             /**
@@ -3053,6 +3060,11 @@ export interface components {
         EventLibraryChanged: {
             /** Format: uuid */
             library_id: string;
+        };
+        /** @description The user's access changed; `revision` is the server's access revision after it. */
+        EventAccessChanged: {
+            /** Format: int64 */
+            revision: number;
         };
         /** @description The state of one of the user's download grants changed. */
         EventDownloadChanged: {

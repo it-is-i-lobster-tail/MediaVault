@@ -126,7 +126,7 @@ func TestAccessMatrix(t *testing.T) {
 		"{item_id}": e.f.MatrixID, "{library_id}": e.f.Films.ID, "{person_id}": e.f.KeanuID,
 		"{artwork_id}": e.f.MatrixPosterID, "{size}": "small", "{device_id}": missingID,
 		"{play_session_id}": missingID, "{token}": strings.Repeat("A", 54), "{resource...}": "file",
-		"{passkey_id}": missingID, "{download_id}": missingID,
+		"{passkey_id}": missingID, "{download_id}": missingID, "{share_id}": missingID,
 		"{publication_id}": missingID, "{ticket}": strings.Repeat("A", 40),
 	}
 	adminIDs := map[string]string{
@@ -224,8 +224,8 @@ func TestAccessMatrix(t *testing.T) {
 					}
 				}
 				// Library content is invisible without access: 404, not 403.
-				if strings.Contains(pat, "{item_id}") || strings.Contains(pat, "{library_id}") ||
-					strings.Contains(pat, "{person_id}") || strings.Contains(pat, "{artwork_id}") {
+				if (strings.Contains(pat, "{item_id}") || strings.Contains(pat, "{library_id}") ||
+					strings.Contains(pat, "{person_id}") || strings.Contains(pat, "{artwork_id}")) && !notBuilt(bobR) {
 					e.problem(bobR, http.StatusNotFound, "not_found")
 					if strings.HasPrefix(pat, "GET") && !strings.Contains(pat, "{artwork_id}") && aliceR.status != http.StatusOK {
 						t.Errorf("alice: %d %s", aliceR.status, aliceR.body)

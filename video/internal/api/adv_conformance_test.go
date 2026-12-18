@@ -398,6 +398,31 @@ func TestSpecConformance(t *testing.T) {
 	if r := e.do("GET", "/core/v1/streams/"+strings.Repeat("A", 40), "", nil); r.status != 404 || len(r.body) != 0 || r.header.Get("Cache-Control") != "no-store" {
 		t.Errorf("getCoreStream: %d %q %q", r.status, r.header.Get("Cache-Control"), r.body)
 	}
+	// So are the library and sharing operations (MV-116).
+	libPath, sharePath := "/core/v1/libraries/"+missingID, "/core/v1/shares/"+missingID
+	for _, s := range []struct {
+		id, method, path string
+		body             any
+	}{
+		{"core.listLibraries", "GET", "/core/v1/libraries", nil},
+		{"createLibrary", "POST", "/core/v1/libraries", map[string]any{"name": "Films", "kind": "movies"}},
+		{"core.getLibrary", "GET", libPath, nil},
+		{"updateLibrary", "PATCH", libPath, map[string]any{"name": "Films"}},
+		{"deleteLibrary", "DELETE", libPath, nil},
+		{"listShares", "GET", "/core/v1/shares", nil},
+		{"createShare", "POST", "/core/v1/shares", map[string]any{"resource": map[string]any{"kind": "library", "id": missingID}, "grantee": map[string]any{"kind": "everyone"}, "action": "view"}},
+		{"getShare", "GET", sharePath, nil},
+		{"updateShare", "PATCH", sharePath, map[string]any{"revision": 1}},
+		{"revokeShare", "DELETE", sharePath, nil},
+		{"listSharedWithMe", "GET", "/core/v1/me/shared-with-me", nil},
+		{"getMyAccess", "GET", "/core/v1/me/access", nil},
+		{"listShareRecipients", "GET", "/core/v1/share-recipients", nil},
+	} {
+		covered[s.id] = true
+		if r := e.do(s.method, s.path, adminTok, s.body); !notBuilt(r) {
+			t.Errorf("%s: %d %s", s.id, r.status, r.body)
+		}
+	}
 	covered["putEdgePolicy"] = true
 	if r := e.doHeaders("PUT", edgePath+"/policy", adminTok, map[string]any{"revision": 0, "services": map[string]any{}, "hot": map[string]any{"max_bytes": 0}, "cold": map[string]any{"max_bytes": 0}, "placements": []any{}, "purge_seq": 0}, map[string]string{"If-Match": `"0"`}); r.status != 501 {
 		t.Errorf("putEdgePolicy: %d %s", r.status, r.body)
