@@ -1,0 +1,462 @@
+{
+  "format": "MVOB v1",
+  "about": "Each case: the object named by base in object.json, edits applied in order, then a reader opened with the case's overrides (plaintext_length, blob_id, kind, dek) reading read_n bytes at read_off. expect auth: the open or the read fails with the authentication error; ok: it returns the base plaintext's bytes.",
+  "cases": [
+    {
+      "name": "flipped body byte in chunk 0",
+      "base": "3C+5",
+      "edits": [
+        {
+          "op": "flip",
+          "offset": 135,
+          "mask": 1
+        }
+      ],
+      "read_off": 0,
+      "read_n": 1,
+      "expect": "auth"
+    },
+    {
+      "name": "flipped tag of the final chunk",
+      "base": "3C+5",
+      "edits": [
+        {
+          "op": "flip",
+          "offset": 196804,
+          "mask": 128
+        }
+      ],
+      "read_off": 196608,
+      "read_n": 5,
+      "expect": "auth"
+    },
+    {
+      "name": "chunks 0 and 1 swapped",
+      "base": "3C+5",
+      "edits": [
+        {
+          "op": "swap",
+          "a": 128,
+          "b": 65680,
+          "len": 65552
+        }
+      ],
+      "read_off": 0,
+      "read_n": 1,
+      "expect": "auth"
+    },
+    {
+      "name": "chunk 1 from another object under the same DEK",
+      "base": "3C+5",
+      "edits": [
+        {
+          "op": "splice",
+          "offset": 65680,
+          "len": 65552,
+          "from": "2C",
+          "src": 128
+        }
+      ],
+      "read_off": 65536,
+      "read_n": 1,
+      "expect": "auth"
+    },
+    {
+      "name": "truncated at a chunk boundary, length claimed to match",
+      "base": "2C",
+      "edits": [
+        {
+          "op": "truncate",
+          "size": 65680
+        }
+      ],
+      "plaintext_length": 65536,
+      "read_off": 0,
+      "read_n": 65536,
+      "expect": "auth"
+    },
+    {
+      "name": "truncated mid-chunk",
+      "base": "2C",
+      "edits": [
+        {
+          "op": "truncate",
+          "size": 65780
+        }
+      ],
+      "read_off": 0,
+      "read_n": 1,
+      "expect": "auth"
+    },
+    {
+      "name": "extra chunk after the final",
+      "base": "C",
+      "edits": [
+        {
+          "op": "splice",
+          "offset": 65680,
+          "len": 65552,
+          "from": "2C",
+          "src": 65680
+        }
+      ],
+      "plaintext_length": 131072,
+      "read_off": 0,
+      "read_n": 1,
+      "expect": "auth"
+    },
+    {
+      "name": "empty final chunk appended",
+      "base": "C+1",
+      "edits": [
+        {
+          "op": "truncate",
+          "size": 65680
+        },
+        {
+          "op": "append",
+          "hex": "7ad03e5dd07dd5f04165de8a3adff0cc"
+        }
+      ],
+      "plaintext_length": 65536,
+      "read_off": 0,
+      "read_n": 65536,
+      "expect": "auth"
+    },
+    {
+      "name": "another blob id",
+      "base": "100 bytes",
+      "blob_id": "11111111-1111-4111-8111-111111111101",
+      "read_off": 0,
+      "read_n": 100,
+      "expect": "auth"
+    },
+    {
+      "name": "another kind",
+      "base": "100 bytes",
+      "kind": "original",
+      "read_off": 0,
+      "read_n": 100,
+      "expect": "auth"
+    },
+    {
+      "name": "another DEK",
+      "base": "100 bytes",
+      "dek": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+      "read_off": 0,
+      "read_n": 100,
+      "expect": "auth"
+    },
+    {
+      "name": "flipped salt byte",
+      "base": "100 bytes",
+      "edits": [
+        {
+          "op": "flip",
+          "offset": 40,
+          "mask": 1
+        }
+      ],
+      "read_off": 0,
+      "read_n": 100,
+      "expect": "auth"
+    },
+    {
+      "name": "length -1",
+      "base": "2C",
+      "plaintext_length": 131071,
+      "read_off": 0,
+      "read_n": 1,
+      "expect": "auth"
+    },
+    {
+      "name": "length +1",
+      "base": "2C",
+      "plaintext_length": 131073,
+      "read_off": 0,
+      "read_n": 1,
+      "expect": "auth"
+    },
+    {
+      "name": "length -C",
+      "base": "2C",
+      "plaintext_length": 65536,
+      "read_off": 0,
+      "read_n": 1,
+      "expect": "auth"
+    },
+    {
+      "name": "length +C",
+      "base": "2C",
+      "plaintext_length": 196608,
+      "read_off": 0,
+      "read_n": 1,
+      "expect": "auth"
+    },
+    {
+      "name": "flipped chunk 1, read within chunk 0",
+      "base": "3C+5",
+      "edits": [
+        {
+          "op": "flip",
+          "offset": 65689,
+          "mask": 4
+        }
+      ],
+      "read_off": 65526,
+      "read_n": 10,
+      "expect": "ok"
+    },
+    {
+      "name": "flipped chunk 1, read into chunk 1",
+      "base": "3C+5",
+      "edits": [
+        {
+          "op": "flip",
+          "offset": 65689,
+          "mask": 4
+        }
+      ],
+      "read_off": 65526,
+      "read_n": 11,
+      "expect": "auth"
+    },
+    {
+      "name": "flipped key block byte (normal reads skip it)",
+      "base": "100 bytes",
+      "edits": [
+        {
+          "op": "flip",
+          "offset": 78,
+          "mask": 1
+        }
+      ],
+      "read_off": 0,
+      "read_n": 100,
+      "expect": "ok"
+    },
+    {
+      "name": "header byte 0 flipped",
+      "base": "100 bytes",
+      "edits": [
+        {
+          "op": "flip",
+          "mask": 1
+        }
+      ],
+      "read_off": 0,
+      "read_n": 100,
+      "expect": "auth"
+    },
+    {
+      "name": "header byte 1 flipped",
+      "base": "100 bytes",
+      "edits": [
+        {
+          "op": "flip",
+          "offset": 1,
+          "mask": 1
+        }
+      ],
+      "read_off": 0,
+      "read_n": 100,
+      "expect": "auth"
+    },
+    {
+      "name": "header byte 2 flipped",
+      "base": "100 bytes",
+      "edits": [
+        {
+          "op": "flip",
+          "offset": 2,
+          "mask": 1
+        }
+      ],
+      "read_off": 0,
+      "read_n": 100,
+      "expect": "auth"
+    },
+    {
+      "name": "header byte 3 flipped",
+      "base": "100 bytes",
+      "edits": [
+        {
+          "op": "flip",
+          "offset": 3,
+          "mask": 1
+        }
+      ],
+      "read_off": 0,
+      "read_n": 100,
+      "expect": "auth"
+    },
+    {
+      "name": "header byte 4 flipped",
+      "base": "100 bytes",
+      "edits": [
+        {
+          "op": "flip",
+          "offset": 4,
+          "mask": 1
+        }
+      ],
+      "read_off": 0,
+      "read_n": 100,
+      "expect": "auth"
+    },
+    {
+      "name": "header byte 5 flipped",
+      "base": "100 bytes",
+      "edits": [
+        {
+          "op": "flip",
+          "offset": 5,
+          "mask": 1
+        }
+      ],
+      "read_off": 0,
+      "read_n": 100,
+      "expect": "auth"
+    },
+    {
+      "name": "header byte 6 flipped",
+      "base": "100 bytes",
+      "edits": [
+        {
+          "op": "flip",
+          "offset": 6,
+          "mask": 1
+        }
+      ],
+      "read_off": 0,
+      "read_n": 100,
+      "expect": "auth"
+    },
+    {
+      "name": "header byte 7 flipped",
+      "base": "100 bytes",
+      "edits": [
+        {
+          "op": "flip",
+          "offset": 7,
+          "mask": 1
+        }
+      ],
+      "read_off": 0,
+      "read_n": 100,
+      "expect": "auth"
+    },
+    {
+      "name": "header byte 8 flipped",
+      "base": "100 bytes",
+      "edits": [
+        {
+          "op": "flip",
+          "offset": 8,
+          "mask": 1
+        }
+      ],
+      "read_off": 0,
+      "read_n": 100,
+      "expect": "auth"
+    },
+    {
+      "name": "header byte 9 flipped",
+      "base": "100 bytes",
+      "edits": [
+        {
+          "op": "flip",
+          "offset": 9,
+          "mask": 1
+        }
+      ],
+      "read_off": 0,
+      "read_n": 100,
+      "expect": "auth"
+    },
+    {
+      "name": "header byte 10 flipped",
+      "base": "100 bytes",
+      "edits": [
+        {
+          "op": "flip",
+          "offset": 10,
+          "mask": 1
+        }
+      ],
+      "read_off": 0,
+      "read_n": 100,
+      "expect": "auth"
+    },
+    {
+      "name": "header byte 11 flipped",
+      "base": "100 bytes",
+      "edits": [
+        {
+          "op": "flip",
+          "offset": 11,
+          "mask": 1
+        }
+      ],
+      "read_off": 0,
+      "read_n": 100,
+      "expect": "auth"
+    },
+    {
+      "name": "header byte 12 flipped",
+      "base": "100 bytes",
+      "edits": [
+        {
+          "op": "flip",
+          "offset": 12,
+          "mask": 1
+        }
+      ],
+      "read_off": 0,
+      "read_n": 100,
+      "expect": "auth"
+    },
+    {
+      "name": "header byte 13 flipped",
+      "base": "100 bytes",
+      "edits": [
+        {
+          "op": "flip",
+          "offset": 13,
+          "mask": 1
+        }
+      ],
+      "read_off": 0,
+      "read_n": 100,
+      "expect": "auth"
+    },
+    {
+      "name": "header byte 14 flipped",
+      "base": "100 bytes",
+      "edits": [
+        {
+          "op": "flip",
+          "offset": 14,
+          "mask": 1
+        }
+      ],
+      "read_off": 0,
+      "read_n": 100,
+      "expect": "auth"
+    },
+    {
+      "name": "header byte 15 flipped",
+      "base": "100 bytes",
+      "edits": [
+        {
+          "op": "flip",
+          "offset": 15,
+          "mask": 1
+        }
+      ],
+      "read_off": 0,
+      "read_n": 100,
+      "expect": "auth"
+    }
+  ]
+}

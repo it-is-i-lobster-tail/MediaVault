@@ -1,0 +1,132 @@
+{
+  "format": "MVWK v1",
+  "about": "ok: wrap key under wrapping_key with nonce gives ad and wrapped, and unwrap returns key. auth: unwrap of wrapped with these fields fails.",
+  "cases": [
+    {
+      "name": "DEK under a library KEK",
+      "use": "dek",
+      "wrapping_key": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+      "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "nonce": "c0c1c2c3c4c5c6c7c8c9cacb",
+      "blob_id": "11111111-1111-4111-8111-111111111103",
+      "library_id": "5a0b6f1e2d3c4b8a99a8b7c6d5e4f302",
+      "kek_generation": 1,
+      "ad": "4d56574b2076312064656b002431313131313131312d313131312d343131312d383131312d3131313131313131313130335a0b6f1e2d3c4b8a99a8b7c6d5e4f30200000001",
+      "wrapped": "c0c1c2c3c4c5c6c7c8c9cacb5f4532cd7e9f3bec7cb02e3da7aeacc28fe44c42ca3b381fe4aa297734676459d6cd2724cea7758f08a0c89469a4ba63",
+      "expect": "ok"
+    },
+    {
+      "name": "library KEK under the root wrapping key",
+      "use": "kek",
+      "wrapping_key": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+      "key": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+      "nonce": "c0c1c2c3c4c5c6c7c8c9cacb",
+      "library_id": "5a0b6f1e2d3c4b8a99a8b7c6d5e4f302",
+      "kek_generation": 1,
+      "root_key_id": "e0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+      "ad": "4d56574b207631206c696272617279005a0b6f1e2d3c4b8a99a8b7c6d5e4f30200000001e0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+      "wrapped": "c0c1c2c3c4c5c6c7c8c9cacba161d29451569da427a55249c394565ad66c50008ce49fa1712b1132bde583e9a8ccbd02a7be8103a8803c9e0cb5bd38",
+      "expect": "ok"
+    },
+    {
+      "name": "DEK: another blob id",
+      "use": "dek",
+      "wrapping_key": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+      "blob_id": "11111111-1111-4111-8111-111111111104",
+      "library_id": "5a0b6f1e2d3c4b8a99a8b7c6d5e4f302",
+      "kek_generation": 1,
+      "wrapped": "c0c1c2c3c4c5c6c7c8c9cacb5f4532cd7e9f3bec7cb02e3da7aeacc28fe44c42ca3b381fe4aa297734676459d6cd2724cea7758f08a0c89469a4ba63",
+      "expect": "auth"
+    },
+    {
+      "name": "DEK: another library",
+      "use": "dek",
+      "wrapping_key": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+      "blob_id": "11111111-1111-4111-8111-111111111103",
+      "library_id": "0102030405060708090a0b0c0d0e0f10",
+      "kek_generation": 1,
+      "wrapped": "c0c1c2c3c4c5c6c7c8c9cacb5f4532cd7e9f3bec7cb02e3da7aeacc28fe44c42ca3b381fe4aa297734676459d6cd2724cea7758f08a0c89469a4ba63",
+      "expect": "auth"
+    },
+    {
+      "name": "DEK: another KEK generation",
+      "use": "dek",
+      "wrapping_key": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+      "blob_id": "11111111-1111-4111-8111-111111111103",
+      "library_id": "5a0b6f1e2d3c4b8a99a8b7c6d5e4f302",
+      "kek_generation": 2,
+      "wrapped": "c0c1c2c3c4c5c6c7c8c9cacb5f4532cd7e9f3bec7cb02e3da7aeacc28fe44c42ca3b381fe4aa297734676459d6cd2724cea7758f08a0c89469a4ba63",
+      "expect": "auth"
+    },
+    {
+      "name": "DEK: another KEK",
+      "use": "dek",
+      "wrapping_key": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+      "blob_id": "11111111-1111-4111-8111-111111111103",
+      "library_id": "5a0b6f1e2d3c4b8a99a8b7c6d5e4f302",
+      "kek_generation": 1,
+      "wrapped": "c0c1c2c3c4c5c6c7c8c9cacb5f4532cd7e9f3bec7cb02e3da7aeacc28fe44c42ca3b381fe4aa297734676459d6cd2724cea7758f08a0c89469a4ba63",
+      "expect": "auth"
+    },
+    {
+      "name": "DEK: flipped ciphertext byte",
+      "use": "dek",
+      "wrapping_key": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+      "blob_id": "11111111-1111-4111-8111-111111111103",
+      "library_id": "5a0b6f1e2d3c4b8a99a8b7c6d5e4f302",
+      "kek_generation": 1,
+      "wrapped": "c0c1c2c3c4c5c6c7c8c9cacb5f4532cd7e9f3bec7db02e3da7aeacc28fe44c42ca3b381fe4aa297734676459d6cd2724cea7758f08a0c89469a4ba63",
+      "expect": "auth"
+    },
+    {
+      "name": "DEK: 59 bytes",
+      "use": "dek",
+      "wrapping_key": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+      "blob_id": "11111111-1111-4111-8111-111111111103",
+      "library_id": "5a0b6f1e2d3c4b8a99a8b7c6d5e4f302",
+      "kek_generation": 1,
+      "wrapped": "c0c1c2c3c4c5c6c7c8c9cacb5f4532cd7e9f3bec7cb02e3da7aeacc28fe44c42ca3b381fe4aa297734676459d6cd2724cea7758f08a0c89469a4ba",
+      "expect": "auth"
+    },
+    {
+      "name": "KEK: another library",
+      "use": "kek",
+      "wrapping_key": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+      "library_id": "0102030405060708090a0b0c0d0e0f10",
+      "kek_generation": 1,
+      "root_key_id": "e0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+      "wrapped": "c0c1c2c3c4c5c6c7c8c9cacba161d29451569da427a55249c394565ad66c50008ce49fa1712b1132bde583e9a8ccbd02a7be8103a8803c9e0cb5bd38",
+      "expect": "auth"
+    },
+    {
+      "name": "KEK: another generation",
+      "use": "kek",
+      "wrapping_key": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+      "library_id": "5a0b6f1e2d3c4b8a99a8b7c6d5e4f302",
+      "kek_generation": 2,
+      "root_key_id": "e0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+      "wrapped": "c0c1c2c3c4c5c6c7c8c9cacba161d29451569da427a55249c394565ad66c50008ce49fa1712b1132bde583e9a8ccbd02a7be8103a8803c9e0cb5bd38",
+      "expect": "auth"
+    },
+    {
+      "name": "KEK: another root key id",
+      "use": "kek",
+      "wrapping_key": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+      "library_id": "5a0b6f1e2d3c4b8a99a8b7c6d5e4f302",
+      "kek_generation": 1,
+      "root_key_id": "0102030405060708090a0b0c0d0e0f10",
+      "wrapped": "c0c1c2c3c4c5c6c7c8c9cacba161d29451569da427a55249c394565ad66c50008ce49fa1712b1132bde583e9a8ccbd02a7be8103a8803c9e0cb5bd38",
+      "expect": "auth"
+    },
+    {
+      "name": "KEK: another wrapping key",
+      "use": "kek",
+      "wrapping_key": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+      "library_id": "5a0b6f1e2d3c4b8a99a8b7c6d5e4f302",
+      "kek_generation": 1,
+      "root_key_id": "e0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+      "wrapped": "c0c1c2c3c4c5c6c7c8c9cacba161d29451569da427a55249c394565ad66c50008ce49fa1712b1132bde583e9a8ccbd02a7be8103a8803c9e0cb5bd38",
+      "expect": "auth"
+    }
+  ]
+}
