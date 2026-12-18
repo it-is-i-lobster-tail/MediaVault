@@ -1,8 +1,11 @@
 package db
 
 import (
+	"bytes"
 	"context"
+	"database/sql"
 	"database/sql/driver"
+	"fmt"
 	"io/fs"
 	"path"
 	"slices"
@@ -31,6 +34,16 @@ func TestRewrite(t *testing.T) {
 		{`UPDATE t SET b = CAST('' AS BLOB), blob_col = ?`, `UPDATE t SET b = CAST('' AS BYTEA), blob_col = $1`, bindPlan{{pos: 1}}},
 		{`SELECT x'', X'0aFF', max(x'01', ?), 'x''y', tax`, `SELECT '\x'::bytea, '\x0aFF'::bytea, max('\x01'::bytea, $1), 'x''y', tax`, bindPlan{{pos: 1}}},
 		{`SELECT x::text`, `SELECT x::text`, bindPlan{}},
+		// INTEGER and BLOB change only where they are types.
+		{`SELECT blob, integer, t.blob FROM t WHERE integer > 0`, `SELECT blob, integer, t.blob FROM t WHERE integer > 0`, bindPlan{}},
+		{`SELECT CAST(integer AS integer) AS integer, CAST(b AS BLOB) blob, x AS blob`, `SELECT CAST(integer AS BIGINT) AS integer, CAST(b AS BYTEA) blob, x AS blob`, bindPlan{}},
+		{`SELECT coalesce(CAST(max(a) AS INTEGER), 0) AS integer`, `SELECT coalesce(CAST(max(a) AS BIGINT), 0) AS integer`, bindPlan{}},
+		{`INSERT INTO t (integer, blob) VALUES (?, ?)`, `INSERT INTO t (integer, blob) VALUES ($1, $2)`, bindPlan{{pos: 1}, {pos: 2}}},
+		{`CREATE TABLE IF NOT EXISTS t (integer INTEGER NOT NULL CHECK (integer > 0), blob BLOB, "x" integer, PRIMARY KEY (integer))`,
+			`CREATE TABLE IF NOT EXISTS t (integer BIGINT NOT NULL CHECK (integer > 0), blob BYTEA, "x" BIGINT, PRIMARY KEY (integer))`, bindPlan{}},
+		{`ALTER TABLE t ADD COLUMN integer INTEGER; ALTER TABLE t ADD blob BLOB; SELECT integer FROM t`,
+			`ALTER TABLE t ADD COLUMN integer BIGINT; ALTER TABLE t ADD blob BYTEA; SELECT integer FROM t`, bindPlan{}},
+		{`CREATE TABLE u AS SELECT integer, blob FROM t`, `CREATE TABLE u AS SELECT integer, blob FROM t`, bindPlan{}},
 	}
 	for _, c := range cases {
 		got, plan, err := rewrite(c.in)
@@ -47,6 +60,77 @@ func TestRewrite(t *testing.T) {
 	}
 	if _, _, err := rewrite(`SELECT ?2`); err == nil {
 		t.Error("a gap in the parameters was accepted")
+	}
+}
+
+// TestRewriteCache: a statement is rewritten once, and the cache stays
+// within its bound.
+func TestRewriteCache(t *testing.T) {
+	q := `SELECT CAST(? AS INTEGER) AS cache_test`
+	a, planA, err := rewrite(q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rewritten.RLock()
+	_, cached := rewritten.m[q]
+	rewritten.RUnlock()
+	if !cached {
+		t.Error("a rewritten statement was not cached")
+	}
+	b, planB, err := rewrite(q)
+	if err != nil || a != b || !slices.Equal(planA, planB) {
+		t.Errorf("cached rewrite = %q %v %v, first = %q %v", b, planB, err, a, planA)
+	}
+	for i := range rewriteCacheSize + 10 {
+		if _, _, err := rewrite(fmt.Sprintf("SELECT %d", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rewritten.RLock()
+	size := len(rewritten.m)
+	rewritten.RUnlock()
+	if size > rewriteCacheSize {
+		t.Errorf("the cache holds %d statements, more than its %d", size, rewriteCacheSize)
+	}
+	long := "SELECT 1 -- " + strings.Repeat("x", rewriteCacheText)
+	if _, _, err := rewrite(long); err != nil {
+		t.Fatal(err)
+	}
+	rewritten.RLock()
+	_, cached = rewritten.m[long]
+	rewritten.RUnlock()
+	if cached {
+		t.Error("a statement longer than the cache's text bound was cached")
+	}
+}
+
+// TestColumnsNamedLikeTypes: a column and an alias named integer or blob
+// read the same on both databases.
+func TestColumnsNamedLikeTypes(t *testing.T) {
+	ctx := context.Background()
+	d, err := OpenMemory(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if err := Tx(ctx, d, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `CREATE TABLE typed_names (integer INTEGER NOT NULL, blob BLOB NOT NULL)`); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `INSERT INTO typed_names (integer, blob) VALUES (?, ?)`, int64(1)<<40, []byte{0, 1, 2})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var (
+		n, sum, wide int64
+		b            []byte
+	)
+	if err := d.QueryRowContext(ctx, `SELECT integer, blob, integer + 1 AS integer, CAST(integer AS INTEGER) * 2 AS blob FROM typed_names WHERE integer > 0`).Scan(&n, &b, &sum, &wide); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1<<40 || !bytes.Equal(b, []byte{0, 1, 2}) || sum != 1<<40+1 || wide != 1<<41 {
+		t.Errorf("read %d %x %d %d, want %d 000102 %d %d", n, b, sum, wide, int64(1)<<40, int64(1)<<40+1, int64(1)<<41)
 	}
 }
 

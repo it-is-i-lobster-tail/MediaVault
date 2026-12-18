@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -25,9 +26,11 @@ import (
 //     bound by name, as the SQLite driver does);
 //   - json_each(x) over a JSON array of strings becomes the schema's
 //     cm_json_each(x) (Postgres's own json_each reads objects);
-//   - the type INTEGER (in a CAST) becomes BIGINT: SQLite's INTEGER is 64
-//     bits wide, Postgres's 32; BLOB becomes BYTEA, and a blob literal
-//     x'0A1B' becomes '\x0A1B'::bytea;
+//   - the type INTEGER becomes BIGINT (SQLite's INTEGER is 64 bits wide,
+//     Postgres's 32) and BLOB becomes BYTEA, where they are types: after
+//     AS in a CAST, and as a column's type in CREATE TABLE or ALTER TABLE
+//     ADD; elsewhere (a column or alias named blob) the words stay. A
+//     blob literal x'0A1B' becomes '\x0A1B'::bytea;
 //   - a boolean in a result row is returned as the integer 0 or 1, and a
 //     boolean argument is sent as one, because the schema keeps booleans as
 //     integers in both databases;
@@ -330,22 +333,76 @@ func (p bindPlan) bind(args []driver.NamedValue) ([]driver.NamedValue, error) {
 	return out, nil
 }
 
-// rewrite turns a statement written for SQLite into Postgres's spelling
-// (see the package comment above). It reads the text as tokens: nothing
-// inside a string, a quoted identifier, a dollar-quoted body or a comment
-// is changed.
+// rewritten caches rewrite's results by query text: the queries are a
+// fixed set (sqlc's, plus fixed fragments put together), and every
+// statement is otherwise re-read on every Prepare, Exec and Query. It is
+// bounded: when full it starts again, and a statement longer than
+// rewriteCacheText (a migration) is not kept.
+var rewritten struct {
+	sync.RWMutex
+	m map[string]rewriteResult
+}
+
+type rewriteResult struct {
+	query string
+	plan  bindPlan
+}
+
+const (
+	rewriteCacheSize = 4096
+	rewriteCacheText = 16 << 10
+)
+
+// rewrite is rewriteText through the cache. The plan it returns is shared:
+// callers only read it.
+func rewrite(query string) (string, bindPlan, error) {
+	rewritten.RLock()
+	r, ok := rewritten.m[query]
+	rewritten.RUnlock()
+	if ok {
+		return r.query, r.plan, nil
+	}
+	q, plan, err := rewriteText(query)
+	if err != nil || len(query) > rewriteCacheText {
+		return q, plan, err
+	}
+	rewritten.Lock()
+	if rewritten.m == nil || len(rewritten.m) >= rewriteCacheSize {
+		rewritten.m = make(map[string]rewriteResult)
+	}
+	rewritten.m[query] = rewriteResult{q, plan}
+	rewritten.Unlock()
+	return q, plan, nil
+}
+
+// rewriteText turns a statement written for SQLite into Postgres's
+// spelling (see the package comment above). It reads the text as tokens:
+// nothing inside a string, a quoted identifier, a dollar-quoted body or a
+// comment is changed.
 //
 // Parameters are numbered as SQLite numbers them: ?NNN is NNN; a plain ?
 // or a new @name is one more than the largest number so far; a repeated
 // @name keeps its number.
-func rewrite(query string) (string, bindPlan, error) {
+//
+// INTEGER and BLOB are types only after AS in a CAST, and after a column's
+// name in a CREATE TABLE's column list (first in an element) or in an
+// ALTER TABLE's ADD [COLUMN]; to tell, it keeps the open parentheses, the
+// statement's first word and the last two tokens.
+func rewriteText(query string) (string, bindPlan, error) {
 	var (
 		b       strings.Builder
 		refs    = map[int]bindRef{}
 		names   = map[string]int{}
 		largest int
 		posNext = 1 // next positional argument for a plain ?
+
+		parens       []byte // per open parenthesis: castParen, columnsParen or 0
+		first        string // the statement's first word, upper case
+		createTable  bool   // in CREATE TABLE before its column list
+		last, before string // the last two tokens: words in upper case, `"` for a quoted name
 	)
+	tok := func(t string) { before, last = last, t }
+	isName := func(t string) bool { return t == `"` || (t != "" && isIdentStart(t[0])) }
 	b.Grow(len(query) + 16)
 	n := len(query)
 	for i := 0; i < n; {
@@ -355,6 +412,7 @@ func rewrite(query string) (string, bindPlan, error) {
 			j := skipQuoted(query, i, ch)
 			b.WriteString(query[i:j])
 			i = j
+			tok(string(ch))
 		case ch == '-' && i+1 < n && query[i+1] == '-':
 			j := strings.IndexByte(query[i:], '\n')
 			if j < 0 {
@@ -388,10 +446,12 @@ func rewrite(query string) (string, bindPlan, error) {
 					b.WriteString(query[i:stop])
 					i = stop
 				}
+				tok("$")
 				continue
 			}
 			b.WriteByte(ch)
 			i++
+			tok("$")
 		case ch == '?':
 			j := i + 1
 			for j < n && query[j] >= '0' && query[j] <= '9' {
@@ -421,6 +481,7 @@ func rewrite(query string) (string, bindPlan, error) {
 			largest = max(largest, num)
 			b.WriteString("$" + strconv.Itoa(num))
 			i = j
+			tok("?")
 		case ch == '@' && i+1 < n && isIdentStart(query[i+1]):
 			j := i + 1
 			for j < n && isIdent(query[j]) {
@@ -436,6 +497,7 @@ func rewrite(query string) (string, bindPlan, error) {
 			}
 			b.WriteString("$" + strconv.Itoa(num))
 			i = j
+			tok("?")
 		case (ch == 'x' || ch == 'X') && i+1 < n && query[i+1] == '\'' && (i == 0 || !isIdent(query[i-1])):
 			// A blob literal, x'0A1B': SQLite's spelling of what Postgres
 			// writes '\x0A1B'::bytea (its x'..' is a bit string).
@@ -451,25 +513,62 @@ func rewrite(query string) (string, bindPlan, error) {
 			}
 			b.WriteString(`'\x` + hex + `'::bytea`)
 			i += 2 + end + 1
+			tok("'")
 		case isIdentStart(ch) && (i == 0 || !isIdent(query[i-1])):
 			j := i
 			for j < n && isIdent(query[j]) {
 				j++
 			}
 			word := query[i:j]
+			upper := strings.ToUpper(word)
+			top := byte(0)
+			if len(parens) > 0 {
+				top = parens[len(parens)-1]
+			}
+			isType := (top == castParen && last == "AS") ||
+				(top == columnsParen && isName(last) && (before == "(" || before == ",")) ||
+				(first == "ALTER" && len(parens) == 0 && isName(last) && (before == "COLUMN" || (before == "ADD" && last != "COLUMN")))
 			switch {
-			case strings.EqualFold(word, "json_each") && j < n && query[j] == '(':
+			case upper == "JSON_EACH" && j < n && query[j] == '(':
 				word = "cm_json_each"
-			case strings.EqualFold(word, "integer"):
+			case upper == "INTEGER" && isType:
 				word = "BIGINT"
-			case strings.EqualFold(word, "blob"):
+			case upper == "BLOB" && isType:
 				word = "BYTEA"
+			}
+			switch {
+			case first == "":
+				first = upper
+			case upper == "TABLE" && first == "CREATE" && len(parens) == 0:
+				createTable = true
+			case upper == "AS" && len(parens) == 0:
+				createTable = false // CREATE TABLE ... AS SELECT has no column list
 			}
 			b.WriteString(word)
 			i = j
+			tok(upper)
 		default:
 			b.WriteByte(ch)
 			i++
+			switch ch {
+			case ' ', '\t', '\n', '\r', '\f':
+				continue
+			case '(':
+				kind := byte(0)
+				if last == "CAST" {
+					kind = castParen
+				} else if createTable && len(parens) == 0 {
+					kind, createTable = columnsParen, false
+				}
+				parens = append(parens, kind)
+			case ')':
+				if len(parens) > 0 {
+					parens = parens[:len(parens)-1]
+				}
+			case ';':
+				parens, first, createTable = parens[:0], "", false
+			}
+			tok(string(ch))
 		}
 	}
 	plan := make(bindPlan, largest)
@@ -482,6 +581,12 @@ func rewrite(query string) (string, bindPlan, error) {
 	}
 	return b.String(), plan, nil
 }
+
+// Kinds of open parenthesis rewriteText tells apart.
+const (
+	castParen    byte = 'c' // CAST(
+	columnsParen byte = 't' // a CREATE TABLE's column list
+)
 
 // skipQuoted returns the index just past the quoted run starting at i
 // (a doubled quote stays inside it).

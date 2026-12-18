@@ -93,8 +93,11 @@ Build tools are `tool` lines in go.mod and run as `go tool sqlc`,
   a Postgres migration.
 - There is one query set, written in SQLite's dialect for sqlc. On Postgres
   the connector in `core/db/postgres.go` rewrites only spelling (`?`,
-  `?NNN`, `@name` to `$N`; `INTEGER` to `BIGINT`; `BLOB` to `BYTEA`;
-  `x'..'` blob literals; `json_each` to `cm_json_each`) and maps booleans
+  `?NNN`, `@name` to `$N`; the types `INTEGER` to `BIGINT` and `BLOB`
+  to `BYTEA`, only where they are types: in a `CAST`, a column's type in
+  `CREATE TABLE` or `ALTER TABLE ... ADD`, so a column or alias named
+  `integer` or `blob` stays; `x'..'` blob literals; `json_each` to
+  `cm_json_each`; each statement's rewrite is cached, bounded) and maps booleans
   in results to 0/1; parameters are numbered as SQLite numbers them (a
   plain `?` after `?1` is argument 2) and a pointer argument is its value
   or NULL. Write queries both databases read the same way:
