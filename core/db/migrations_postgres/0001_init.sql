@@ -188,7 +188,8 @@ CREATE TABLE libraries (
     kind       TEXT COLLATE "C" NOT NULL CHECK (kind IN ('movies', 'shows', 'youtube', 'music', 'audiobooks', 'podcasts')),
     created_at BIGINT NOT NULL,
     updated_at BIGINT NOT NULL,
-    owner_id   TEXT COLLATE "C" REFERENCES users(id) ON DELETE RESTRICT DEFERRABLE
+    owner_id   TEXT COLLATE "C" REFERENCES users(id) ON DELETE RESTRICT DEFERRABLE,
+    source_mode TEXT COLLATE "C" NOT NULL DEFAULT 'vault' CHECK (source_mode IN ('vault', 'native'))
 );
 CREATE INDEX libraries_owner ON libraries(owner_id);
 

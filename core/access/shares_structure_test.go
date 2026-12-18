@@ -13,14 +13,16 @@ import (
 	"testing"
 )
 
-// namesShares matches SQL that reads or writes the shares table.
-var namesShares = regexp.MustCompile(`(?i)\b(from|join|into|update|table|exists)\s+"?shares\b`)
+// namesShares matches the shares table's name as a bare word, in any
+// position and any case: a comma join, a quoted or schema-qualified name
+// or a subquery all name it so, and SQL text has no other use for it.
+var namesShares = regexp.MustCompile(`(?i)\bshares\b`)
 
 // TestOnlyAccessNamesShares: products bind a user's access set and never
 // read the shares table themselves, so this package's evaluation is the
-// only one and "every read is filtered by it" can be checked. Read from
-// the source of every Go package and query file outside core/access and
-// the schema (tests excluded).
+// only one and "every read is filtered by it" can be checked. Outside
+// core/access and the two schema files, no .sql file and no string
+// literal of non-test Go code holds the word.
 func TestOnlyAccessNamesShares(t *testing.T) {
 	root, err := filepath.Abs("../..")
 	if err != nil {
@@ -36,13 +38,13 @@ func TestOnlyAccessNamesShares(t *testing.T) {
 		if d.IsDir() {
 			switch {
 			case path == root:
-			case strings.HasPrefix(d.Name(), "."), d.Name() == "node_modules", d.Name() == "testdata",
-				rel == "core/access", rel == "core/db/migrations", rel == "core/db/migrations_postgres", rel == "webApp":
+			case strings.HasPrefix(d.Name(), "."), d.Name() == "node_modules", rel == "core/access":
 				return filepath.SkipDir
 			}
 			return nil
 		}
 		switch {
+		case rel == "core/db/migrations/0001_init.sql", rel == "core/db/migrations_postgres/0001_init.sql":
 		case strings.HasSuffix(path, ".sql"):
 			b, err := os.ReadFile(path)
 			if err != nil {
@@ -79,8 +81,8 @@ func TestOnlyAccessNamesShares(t *testing.T) {
 	}
 }
 
-// TestNamesSharesCatches: the pattern finds the ways SQL names the table
-// and leaves prose and other tables alone.
+// TestNamesSharesCatches: the pattern finds every way SQL can name the
+// table and leaves other identifiers alone.
 func TestNamesSharesCatches(t *testing.T) {
 	for _, s := range []string{
 		"SELECT * FROM shares WHERE id = ?",
@@ -90,12 +92,16 @@ func TestNamesSharesCatches(t *testing.T) {
 		"UPDATE shares SET action = 'view'",
 		"JOIN shares g ON g.library_id = l.id",
 		"WHERE EXISTS (SELECT 1 FROM shares)",
+		"SELECT * FROM libraries l, shares s",
+		"SELECT * FROM `shares`",
+		"SELECT * FROM main.shares",
+		"WITH x AS (SELECT * FROM SHARES) SELECT 1",
 	} {
 		if !namesShares.MatchString(s) {
 			t.Errorf("missed %q", s)
 		}
 	}
-	for _, s := range []string{"FROM share_links", "the shares of a library", "FROM libraries"} {
+	for _, s := range []string{"FROM share_links", "FROM user_shares", "shared", "FROM libraries"} {
 		if namesShares.MatchString(s) {
 			t.Errorf("flagged %q", s)
 		}

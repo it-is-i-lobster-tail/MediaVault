@@ -101,6 +101,9 @@ func (s *Service) Share(ctx context.Context, actor Actor, in ShareInput) (Share,
 	var rev int64
 	err := db.Tx(ctx, s.db, func(tx *sql.Tx) error {
 		q := s.q.WithTx(tx)
+		if err := activeActor(ctx, q, actor); err != nil {
+			return err
+		}
 		lib, err := q.GetLibrary(ctx, ref.LibraryID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
@@ -118,6 +121,13 @@ func (s *Service) Share(ctx context.Context, actor Actor, in ShareInput) (Share,
 			if err := enabledUser(ctx, q, in.GranteeID); err != nil {
 				return err
 			}
+		}
+		// An expired share still holds its slot; it gives way here, so
+		// sharing again needs no revoke first.
+		if _, err := q.DeleteExpiredShare(ctx, accessdb.DeleteExpiredShareParams{
+			ResourceKind: string(sh.Kind), ResourceID: sh.ResourceID, GranteeID: sh.GranteeID, Now: now,
+		}); err != nil {
+			return err
 		}
 		err = q.InsertShare(ctx, accessdb.InsertShareParams{
 			ID: sh.ID, LibraryID: sh.LibraryID, ResourceKind: string(sh.Kind), ResourceID: sh.ResourceID,
@@ -188,6 +198,9 @@ func (s *Service) UpdateShare(ctx context.Context, actor Actor, id string, revis
 	)
 	err := db.Tx(ctx, s.db, func(tx *sql.Tx) error {
 		q := s.q.WithTx(tx)
+		if err := activeActor(ctx, q, actor); err != nil {
+			return err
+		}
 		row, err := q.GetShare(ctx, id)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
@@ -240,6 +253,9 @@ func (s *Service) Revoke(ctx context.Context, actor Actor, id string) error {
 	)
 	err := db.Tx(ctx, s.db, func(tx *sql.Tx) error {
 		q := s.q.WithTx(tx)
+		if err := activeActor(ctx, q, actor); err != nil {
+			return err
+		}
 		row, err := q.GetShare(ctx, id)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
@@ -286,6 +302,9 @@ func (s *Service) TransferLibrary(ctx context.Context, actor Actor, libraryID, n
 	)
 	err := db.Tx(ctx, s.db, func(tx *sql.Tx) error {
 		q := s.q.WithTx(tx)
+		if err := activeActor(ctx, q, actor); err != nil {
+			return err
+		}
 		lib, err := q.GetLibrary(ctx, libraryID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
@@ -344,6 +363,17 @@ func refuseOnShare(actor Actor, row accessdb.GetShareRow) error {
 		return ErrNotOwner
 	}
 	return ErrNotFound
+}
+
+// activeActor checks, in the change's transaction, that the acting user
+// still exists and is enabled: a request authenticated just before the
+// user was disabled or deleted must not change access afterwards.
+func activeActor(ctx context.Context, q *accessdb.Queries, actor Actor) error {
+	disabled, err := q.GetUserDisabled(ctx, actor.UserID)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && disabled != 0 {
+		return fmt.Errorf("%w: the acting user is disabled or gone", ErrForbidden)
+	}
+	return err
 }
 
 // enabledUser checks that a grantee or new owner is a user who may sign in.

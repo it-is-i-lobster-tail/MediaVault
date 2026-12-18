@@ -3,7 +3,16 @@ package db
 import (
 	"context"
 	"database/sql"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -108,5 +117,108 @@ func TestSharesSchema(t *testing.T) {
 	var n int64
 	if err := d.QueryRowContext(ctx, `SELECT COUNT(*) FROM shares`).Scan(&n); err != nil || n != 1 {
 		t.Errorf("%d shares left after deleting the grantee, %v; want 1", n, err)
+	}
+}
+
+// TestLibrarySourceMode: a library is vault unless created native, and
+// nothing else is accepted, on whichever database the tests use.
+func TestLibrarySourceMode(t *testing.T) {
+	ctx := context.Background()
+	d, err := OpenTest(ctx, t.TempDir()+"/t.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	insert := func(id, mode string) error {
+		return Tx(ctx, d, func(tx *sql.Tx) error {
+			if mode == "" {
+				_, err := tx.ExecContext(ctx, `INSERT INTO libraries (id, name, kind, created_at, updated_at) VALUES (?, ?, 'movies', 1, 1)`, id, id)
+				return err
+			}
+			_, err := tx.ExecContext(ctx, `INSERT INTO libraries (id, name, kind, created_at, updated_at, source_mode) VALUES (?, ?, 'movies', 1, 1, ?)`, id, id, mode)
+			return err
+		})
+	}
+	if err := insert("l1", ""); err != nil {
+		t.Fatal(err)
+	}
+	var mode string
+	if err := d.QueryRowContext(ctx, `SELECT source_mode FROM libraries WHERE id = 'l1'`).Scan(&mode); err != nil || mode != "vault" {
+		t.Errorf("default source_mode %q, %v; want vault", mode, err)
+	}
+	for _, m := range []string{"Vault", "linked", " "} {
+		if err := insert("l-"+m, m); err == nil {
+			t.Errorf("source_mode %q was accepted", m)
+		}
+	}
+}
+
+// updatesSourceMode matches one SQL statement that writes source_mode by
+// an UPDATE (an upsert's DO UPDATE included).
+var updatesSourceMode = regexp.MustCompile(`(?is)\bupdate\b[^;]*\bsource_mode\b`)
+
+// TestSourceModeIsNeverUpdated: a library's mode is fixed at create; there
+// is no conversion, so no non-test source holds SQL that updates it.
+func TestSourceModeIsNeverUpdated(t *testing.T) {
+	for s, want := range map[string]bool{
+		"UPDATE libraries SET source_mode = ? WHERE id = ?":                                                                       true,
+		"update libraries\n set name = ?, source_mode = 'native'":                                                                 true,
+		"INSERT INTO libraries (id, source_mode) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET source_mode = excluded.source_mode": true,
+		"INSERT INTO libraries (id, source_mode) VALUES (?, ?)":                                                                   false,
+		"UPDATE libraries SET name = ?; SELECT source_mode FROM libraries":                                                        false,
+	} {
+		if updatesSourceMode.MatchString(s) != want {
+			t.Errorf("pattern on %q: want %v", s, want)
+		}
+	}
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fset := token.NewFileSet()
+	files := 0
+	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if path != root && (strings.HasPrefix(d.Name(), ".") || d.Name() == "node_modules") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		rel, _ := filepath.Rel(root, path)
+		switch {
+		case strings.HasSuffix(path, ".sql"):
+			b, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			files++
+			if updatesSourceMode.Match(b) {
+				t.Errorf("%s updates source_mode", rel)
+			}
+		case strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go"):
+			f, err := parser.ParseFile(fset, path, nil, 0)
+			if err != nil {
+				return err
+			}
+			files++
+			ast.Inspect(f, func(n ast.Node) bool {
+				if lit, ok := n.(*ast.BasicLit); ok && lit.Kind == token.STRING {
+					if s, err := strconv.Unquote(lit.Value); err == nil && updatesSourceMode.MatchString(s) {
+						t.Errorf("%s:%d updates source_mode", rel, fset.Position(lit.Pos()).Line)
+					}
+				}
+				return true
+			})
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if files < 200 {
+		t.Fatalf("read only %d files", files)
 	}
 }

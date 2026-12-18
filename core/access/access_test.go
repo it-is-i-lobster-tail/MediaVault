@@ -407,3 +407,55 @@ func TestSystemSeesEverything(t *testing.T) {
 		t.Error("the zero set allows something")
 	}
 }
+
+// An expired share gives way to a new one for the same resource and
+// grantee (everyone included) in one change; a live one still blocks.
+func TestExpiredShareIsReplaced(t *testing.T) {
+	f := newFixture(t)
+	owner, u := f.user("owner"), f.user("u")
+	lib := f.library(owner, "movies")
+	for _, grantee := range []string{u, ""} {
+		in := ShareInput{Kind: KindLibrary, ResourceID: lib, GranteeID: grantee, Action: View, ExpiresAt: f.clock.Load() + 100}
+		old := f.share(Actor{UserID: owner}, in)
+		in.ExpiresAt = 0
+		if _, err := f.s.Share(f.ctx, Actor{UserID: owner}, in); !errors.Is(err, ErrShareExists) {
+			t.Errorf("grantee %q: a live duplicate: %v", grantee, err)
+		}
+		f.clock.Add(100)
+		before, err := f.s.Revision(f.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		in.Action = Download
+		repl := f.share(Actor{UserID: owner}, in)
+		after, err := f.s.Revision(f.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if after != before+1 || repl.ID == old.ID {
+			t.Errorf("grantee %q: replacement %s of %s moved the revision %d -> %d", grantee, repl.ID, old.ID, before, after)
+		}
+		var ids []string
+		rows, err := f.db.QueryContext(f.ctx, `SELECT id FROM shares WHERE library_id = ? AND COALESCE(grantee_id, '') = ?`, lib, grantee)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				t.Fatal(err)
+			}
+			ids = append(ids, id)
+		}
+		rows.Close()
+		if !slices.Equal(ids, []string{repl.ID}) {
+			t.Errorf("grantee %q: shares %v, want only %s", grantee, ids, repl.ID)
+		}
+		if !f.set(u).Can(Download, Ref{LibraryID: lib}) {
+			t.Errorf("grantee %q: the replacement is not in effect", grantee)
+		}
+		if err := f.s.Revoke(f.ctx, Actor{UserID: owner}, repl.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

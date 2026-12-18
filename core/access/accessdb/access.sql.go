@@ -84,6 +84,35 @@ func (q *Queries) BumpRevision(ctx context.Context) error {
 	return err
 }
 
+const deleteExpiredShare = `-- name: DeleteExpiredShare :execrows
+DELETE FROM shares
+WHERE resource_kind = ?1 AND resource_id = ?2
+  AND COALESCE(grantee_id, '') = CAST(?3 AS TEXT)
+  AND expires_at IS NOT NULL AND expires_at <= CAST(?4 AS INTEGER)
+`
+
+type DeleteExpiredShareParams struct {
+	ResourceKind string
+	ResourceID   string
+	GranteeID    string
+	Now          int64
+}
+
+// A dead share gives way to a new one for the same resource and grantee:
+// COALESCE matches shares_one's expression, so everyone (”) is one grantee.
+func (q *Queries) DeleteExpiredShare(ctx context.Context, arg DeleteExpiredShareParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteExpiredShare,
+		arg.ResourceKind,
+		arg.ResourceID,
+		arg.GranteeID,
+		arg.Now,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteGranteeShares = `-- name: DeleteGranteeShares :exec
 DELETE FROM shares WHERE library_id = ? AND grantee_id = ?
 `

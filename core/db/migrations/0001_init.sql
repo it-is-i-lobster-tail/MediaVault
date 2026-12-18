@@ -96,13 +96,17 @@ CREATE TABLE setup_codes (
 -- is its owner's; others see it only through a share. owner_id is NULL
 -- only while library creation does not name an owner yet (MV-116); an
 -- owner is never deleted from under a library: ownership moves first.
+-- source_mode is fixed at create, since there is no conversion: vault
+-- (imports become encrypted objects) or native (the owner's files are
+-- read in place, behind a verified reader).
 CREATE TABLE libraries (
     id         TEXT PRIMARY KEY,
     name       TEXT NOT NULL UNIQUE,
     kind       TEXT NOT NULL CHECK (kind IN ('movies', 'shows', 'youtube', 'music', 'audiobooks', 'podcasts')),
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
-    owner_id   TEXT REFERENCES users(id) ON DELETE RESTRICT
+    owner_id   TEXT REFERENCES users(id) ON DELETE RESTRICT,
+    source_mode TEXT NOT NULL DEFAULT 'vault' CHECK (source_mode IN ('vault', 'native'))
 ) STRICT;
 CREATE INDEX libraries_owner ON libraries(owner_id);
 

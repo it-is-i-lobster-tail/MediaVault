@@ -68,7 +68,7 @@ var (
 	// ErrReshareNotAllowed: the caller sees the resource through a share
 	// and may not pass it on.
 	ErrReshareNotAllowed = errors.New("access: resharing is not allowed")
-	// ErrForbidden: the caller is not an admin.
+	// ErrForbidden: the caller is not an admin, or is disabled or gone.
 	ErrForbidden = errors.New("access: forbidden")
 	// ErrShareExists: the resource is already shared with that grantee.
 	ErrShareExists = errors.New("access: share exists")

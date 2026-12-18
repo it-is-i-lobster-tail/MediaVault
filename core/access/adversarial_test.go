@@ -602,19 +602,41 @@ func TestAdvUnionOfShares(t *testing.T) {
 	}
 }
 
-// TestAdvDisabledOwnerCanStillShare documents what a disabled
-// owner can still do through the service (auth stops the request first,
-// so this is defence in depth only). It asserts the current behaviour so
-// a change is noticed.
-func TestAdvDisabledOwnerCanStillShare(t *testing.T) {
+// TestAdvDisabledOwnerCannotShare: a disabled (or deleted) user changes
+// no access, whatever a token checked a moment earlier said: share,
+// update, revoke and transfer check the actor in their transaction.
+func TestAdvDisabledOwnerCannotShare(t *testing.T) {
 	f := newFixture(t)
-	owner, u := f.user("owner"), f.user("u")
+	owner, u, admin := f.user("owner"), f.user("u"), f.user("admin")
 	lib := f.library(owner, "movies")
+	sh := f.share(Actor{UserID: owner}, ShareInput{Kind: KindLibrary, ResourceID: lib, GranteeID: u, Action: View})
 	f.setDisabled(owner, true)
-	_, err := f.s.Share(f.ctx, Actor{UserID: owner}, ShareInput{Kind: KindLibrary, ResourceID: lib, GranteeID: u, Action: View})
-	t.Logf("share by a disabled owner: err=%v (nil means the service does not check the actor's own state)", err)
-	if err == nil && !f.set(u).Can(View, Ref{LibraryID: lib}) {
-		t.Error("share made but not effective")
+	f.setDisabled(admin, true)
+	rev, err := f.s.Revision(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.Share(f.ctx, Actor{UserID: owner}, ShareInput{Kind: KindLibrary, ResourceID: lib, Action: View}); !errors.Is(err, ErrForbidden) {
+		t.Errorf("share by a disabled owner: %v", err)
+	}
+	dl := Download
+	if _, err := f.s.UpdateShare(f.ctx, Actor{UserID: owner}, sh.ID, sh.Revision, SharePatch{Action: &dl}); !errors.Is(err, ErrForbidden) {
+		t.Errorf("update by a disabled owner: %v", err)
+	}
+	for _, a := range []Actor{{UserID: owner}, {UserID: admin, IsAdmin: true}, {UserID: db.NewID(), IsAdmin: true}} {
+		if err := f.s.Revoke(f.ctx, a, sh.ID); !errors.Is(err, ErrForbidden) {
+			t.Errorf("revoke by disabled or unknown %+v: %v", a, err)
+		}
+	}
+	if err := f.s.TransferLibrary(f.ctx, Actor{UserID: admin, IsAdmin: true}, lib, u); !errors.Is(err, ErrForbidden) {
+		t.Errorf("transfer by a disabled admin: %v", err)
+	}
+	if now, _ := f.s.Revision(f.ctx); now != rev {
+		t.Errorf("refused changes moved the revision %d -> %d", rev, now)
+	}
+	var n int
+	if err := f.db.QueryRowContext(f.ctx, `SELECT COUNT(*) FROM shares`).Scan(&n); err != nil || n != 1 {
+		t.Errorf("%d shares after the refusals, %v; want the one", n, err)
 	}
 }
 
@@ -681,10 +703,9 @@ func TestAdvNoLoggingInPackage(t *testing.T) {
 	}
 }
 
-// TestAdvNamesSharesBlindSpots logs shapes of SQL naming the shares table
-// that the structural test's pattern does not see (a comma join, backtick
-// or schema-qualified names). Reported as a low-severity gap; it asserts
-// nothing so the suite stays green.
+// TestAdvNamesSharesBlindSpots: the structural test's pattern sees the
+// shapes of SQL that once slipped past it (a comma join, backtick or
+// schema-qualified names).
 func TestAdvNamesSharesBlindSpots(t *testing.T) {
 	for _, s := range []string{
 		"SELECT * FROM libraries l, shares s WHERE s.library_id = l.id", // comma join
@@ -692,6 +713,8 @@ func TestAdvNamesSharesBlindSpots(t *testing.T) {
 		"SELECT * FROM main.shares",                      // schema qualified
 		"SELECT * FROM libraries l CROSS JOIN\nshares s", // matched by \s+, control
 	} {
-		t.Logf("namesShares(%q) = %v", s, namesShares.MatchString(s))
+		if !namesShares.MatchString(s) {
+			t.Errorf("namesShares missed %q", s)
+		}
 	}
 }

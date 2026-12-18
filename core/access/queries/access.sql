@@ -55,3 +55,11 @@ DELETE FROM shares WHERE library_id = ? AND grantee_id = ?;
 
 -- name: InsertAudit :exec
 INSERT INTO audit (id, actor, operation, target, created) VALUES (?, ?, ?, ?, ?);
+
+-- A dead share gives way to a new one for the same resource and grantee:
+-- COALESCE matches shares_one's expression, so everyone ('') is one grantee.
+-- name: DeleteExpiredShare :execrows
+DELETE FROM shares
+WHERE resource_kind = sqlc.arg(resource_kind) AND resource_id = sqlc.arg(resource_id)
+  AND COALESCE(grantee_id, '') = CAST(sqlc.arg(grantee_id) AS TEXT)
+  AND expires_at IS NOT NULL AND expires_at <= CAST(sqlc.arg(now) AS INTEGER);
