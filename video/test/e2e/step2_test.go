@@ -88,6 +88,19 @@ func stepLibraries(t *testing.T, st *stack) {
 		t.Errorf("admin status: %+v", status)
 	}
 	t.Logf("status counts: %+v", status.Counts)
+
+	// The search index rebuilt on demand holds the scanned items.
+	st.mustCtl("a", "admin", "search", "rebuild", "--wait", "--interval", "100ms")
+	var search struct {
+		Indexes []struct {
+			Index, State string
+			Documents    int64
+		}
+	}
+	st.ctlJSON("a", &search, "admin", "search", "status")
+	if len(search.Indexes) != 1 || search.Indexes[0].Index != "video" || search.Indexes[0].State != "ready" || search.Indexes[0].Documents == 0 {
+		t.Errorf("admin search status: %+v", search)
+	}
 	b, _ := json.Marshal(status.Counts)
 	st.ids["counts"] = string(b)
 }

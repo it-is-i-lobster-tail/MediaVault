@@ -112,6 +112,7 @@ func (f *fixture) seedAudiobook(t *testing.T) {
 	must(t, e)
 	must(t, os.WriteFile(filepath.Join(f.cfg.ExchangeDir, "demo.json"), raw, 0600))
 	must(t, f.app.Import(context.Background(), "demo"))
+	must(t, f.app.CatchUpSearch(context.Background()))
 }
 
 // musicFile is one seeded music file.

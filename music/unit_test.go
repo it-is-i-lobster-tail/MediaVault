@@ -309,7 +309,7 @@ func TestImportWhileServing(t *testing.T) {
 			// Keep the workload below the 600 requests per device per minute limit
 			// even when publishing the eight imports takes longer than usual.
 			for range 16 {
-				for _, p := range []string{"/v1/albums", "/v1/artists", "/v1/music/tracks?sort=random&seed=3", "/v1/music/tracks/" + id, "/v1/search?q=band", "/v1/sync"} {
+				for _, p := range []string{"/v1/albums", "/v1/artists", "/v1/music/tracks?sort=random&seed=3", "/v1/music/tracks/" + id, "/v1/search?scope=music&q=band", "/v1/sync"} {
 					if c := l.do(l.alice, "GET", p, "", nil).Code; c != 200 {
 						report(fmt.Sprintf("%s %d", p, c))
 					}

@@ -88,6 +88,9 @@ func TestCatalogAndRanges(t *testing.T) {
 	if w := f.req(h, "PUT", "/v1/admin/accounts/admin/grants", `{"libraries":["demo"]}`, nil); w.Code != 200 {
 		t.Fatalf("grant: %d %s", w.Code, w.Body)
 	}
+	if e := f.a.CatchUpSearch(context.Background()); e != nil {
+		t.Fatal(e)
+	}
 	if w := f.req(h, "GET", "/v1/books?q=ete", "", nil); w.Code != 200 || !strings.Contains(w.Body.String(), book) {
 		t.Fatalf("Unicode search %d %s", w.Code, w.Body)
 	}

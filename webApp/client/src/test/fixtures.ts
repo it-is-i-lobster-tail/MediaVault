@@ -46,6 +46,18 @@ export const metrics: Schemas['AdminMetrics'] = {
     'GET /v1/admin/status': { count: 5, status: { '2xx': 4, '5xx': 1 }, latency_ms: { sum: 5, max: 2, buckets: {} }, last_unix: now },
   },
   counters: { handler_panics: 0 },
+  gauges: { search_music_documents: 4321, search_music_ready: 1 },
+};
+
+export const videoSearchIndexes: Video['SearchIndexList'] = {
+  indexes: [{ index: 'video', state: 'ready', ready: true, documents: 1500, bytes: 3 * 2 ** 20, applied_seq: 90, newest_seq: 90, lag: 0, gaps: 0, built_at: nowMs - 3600 * 1000, build_duration_ms: 850 }],
+};
+
+export const audioSearchIndexes: Schemas['SearchIndexList'] = {
+  indexes: [
+    { index: 'music', state: 'ready', ready: true, documents: 4321, bytes: 9 * 2 ** 20, applied_seq: 88, newest_seq: 90, lag: 2, gaps: 0, built_at: '2026-12-01T10:00:00Z', build_duration_ms: 4200, last_error: null, last_error_at: null },
+    { index: 'audiobooks', state: 'building', ready: false, documents: 0, bytes: 0, applied_seq: 0, newest_seq: 90, lag: 90, gaps: 0, built_at: null, build_duration_ms: 0, last_error: 'search/feed: load audiobooks: database is locked', last_error_at: '2026-12-01T10:05:00Z' },
+  ],
 };
 
 export const scans: Schemas['AdminScanList'] = {

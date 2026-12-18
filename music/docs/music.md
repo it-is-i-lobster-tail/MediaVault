@@ -193,7 +193,7 @@ Catalog responses carry a strong `ETag` and answer `If-None-Match` with 304.
 | `GET|PUT /me/ratings/{kind}/{id}` | `{kind, id, rating, rated_at}`; kinds `album`, `music_track`; `rating` 1–5, `null` clears |
 | `GET|PUT /me/music-queue` | `MusicQueue {track_ids ≤1000, current_index, position_ms, shuffle, repeat off|one|all, context {kind, id}, revision, updated_at, updated_by_device_id}`; create with `If-None-Match: *` |
 | `POST /me/plays` `{plays ≤500}` | `{accepted, duplicates, rejected: [{play_id, code}]}`; `play_id` deduplicates; only `music_track` here; any age is accepted (a device may be offline indefinitely); a start more than an hour in the future is `invalid_request` |
-| `GET /search?q=&kinds=&limit=` | `{results: [CatalogItem], next_cursor: ""}`; music contributes artists, albums and tracks (FTS prefix), genres and the caller's own playlists (substring) |
+| `GET /search?scope=music&q=&kinds=&limit=` | `{results: [CatalogItem with score], next_cursor: ""}`; kinds `artist`, `album`, `music_track`, `genre`, `playlist`, never another product's; artists, albums, tracks and genres from the in-memory index `music` (see [Search](#search)), the caller's own playlists from the database (substring); best first by score, artists before albums before tracks before genres on equal score |
 | `GET /sync?cursor=&kinds=&limit=` | `SyncPage {changes, next_cursor, has_more, full_snapshot}` |
 | `GET /me/home` | `{recently_added, recently_played, continue_listening}`; music continue-listening is the queue's current track at its position, else the latest unfinished play |
 | `GET /artwork/{hash}?size=1200|600|300|96` | JPEG, always whole (`Range` ignored) |
@@ -252,6 +252,50 @@ every changed track and album and the artists and genres linked to them;
 entries are kept 180 days, and an older or malformed cursor is `410
 cursor_expired` (resync from scratch).
 
+## Search
+
+Music search is the in-memory index `music` (`shared/search`), built at
+start-up and kept current by the search change feed; until its first build
+a search answers `503 preparing`. Fields: the name or title (weight 1.0)
+and an extra text (0.5): an album's artist, a track's artists and album
+title. Equal scores order artists, albums, tracks, then genres.
+
+- **Documents.** An available track or album is one document whose scope
+  is its library. Artists and genres are not per library, so each has one
+  document per library it has visible music in (a `music_artist_stats` or
+  `music_genre_stats` row), id `<artist or genre id>@<library>`: the
+  index filters them by the caller's grants like tracks, and an artist
+  known only in an ungranted library never takes a place among the top
+  hits. A search passes the caller's granted libraries, asks for four
+  times the limit, folds the per-library copies of an artist or genre
+  into one hit, then loads the hits under the grants as before, best
+  first and a limit's worth at a time until the limit is reached (a hit
+  no longer visible is dropped), and keeps the index's score. Loading
+  costs far more per hit than the index (about 50 µs a track and 75 µs an
+  album at 375k tracks on SQLite, against 0.5 ms at the median and 3.9 ms
+  at p95 for the index's whole answer), so loading all four times the
+  limit had been most of a search's time. Measured at five times the
+  expected library: `core/docs/storage-layout.md`.
+- **Writes.** An import records, in its transaction, each track whose
+  fingerprint changed and each album, artist and genre of the library
+  whose search text or presence changed (compared before and after the
+  write); a renamed artist or genre also records its documents in other
+  libraries and the albums and tracks whose text names it, and a renamed
+  album its tracks. Each document is recorded once per transaction. A
+  link records both tracks and compares the library the same way. This
+  is the change-feed rule every product keeps (a write that changes
+  searchable text records a change in the same transaction); search runs
+  no SQL, so it is the same on SQLite and PostgreSQL.
+- **Playlists** belong to one account, which a library scope cannot
+  express, so they stay a database lookup (case-insensitive substring of
+  the name). Their score follows the index's rule for a one-field
+  document of weight 1: per query word 1.0 for a word of the name, 0.8
+  for a prefix of one (the last word only), 0.5 otherwise (a substring
+  inside or across words), times the index's length factor
+  (0.9 + 0.1 / words in the name), averaged over the query words; so
+  every matched playlist scores in (0.45, 1] and merges by score with the
+  index's hits (index hits first among equals).
+
 ## Scale
 
 `make test-scale` (`SCALE=50000` by default) imports a generated manifest,
@@ -262,10 +306,14 @@ under 60 s and re-import under 30 s at 50k (scaled linearly), page p95 under
 150 ms. Measured in the toolbox at 50k: first import 11.8 s, re-import
 11.1 s; p95 tracks first page 10 ms, `-added` 4 ms, by artist 8 ms,
 `random` 30 ms, albums 18–21 ms, artists 3 ms, genres 1 ms, search `a`
-97 ms, sync first page 13 ms; favourite PUT 74 µs. List pages take ids from covering sort indexes
+97 ms (the database search the index replaced; with the index, on a
+shared host: `a` 60 ms, `track 001` 78 ms, the index applying the first
+import's 56,008 changes in 0.45 s), sync first page 13 ms; favourite PUT 74 µs. List pages take ids from covering sort indexes
 (no grants join when one library is granted) and then load rows;
-`music_genre_stats` and `music_artist_stats` are refreshed per import; the
-FTS table is updated by rowid through `music_search_rows`.
+`music_genre_stats` and `music_artist_stats` are refreshed per import; an
+import writes one `search_changes` row per search document it changed
+(nothing else for search), and the test logs, apart from the import time,
+how long the in-memory index takes to apply them.
 
 ## Schema (music migrations 1–3)
 
@@ -273,8 +321,7 @@ FTS table is updated by rowid through `music_search_rows`.
 `music_albums`, `music_tracks` (logical tracks with the default version's file
 attributes, availability, `unmatched`, a change fingerprint and a per-row
 random `shuffle` key), `music_files` (every audio version by library and path),
-`music_track_artists`, `music_genres`, `music_track_genres`, `music_search`
-(FTS5 over artists, albums and tracks), `music_changes` and `music_feed`
+`music_track_artists`, `music_genres`, `music_track_genres`, `music_changes` and `music_feed`
 (change log and prune point), `music_playlists`, `music_playlist_entries`,
 `music_favourites`, `music_ratings`, `music_queues`, `music_plays`.
 ## Deviations from the contract

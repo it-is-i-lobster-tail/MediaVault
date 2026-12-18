@@ -1,8 +1,8 @@
-import { Fragment } from 'react';
-import { api, unwrap, type Schemas } from '../api/client';
+import { Fragment, useEffect, useState } from 'react';
+import { ApiError, api, unwrap, video, type Schemas, type Video } from '../api/client';
 import { Badge, ErrorNote, Loading, NotAvailable, Page, Section, Stat, Table } from '../components/ui';
-import { bytes, count, isoToUnix, relative, span } from '../format';
-import { useLoad, useNow } from '../hooks';
+import { bytes, count, dateTime, isoToUnix, relative, span } from '../format';
+import { useAction, useLoad, useNow } from '../hooks';
 
 /** "8.0" from "ffmpeg version 8.0 Copyright …"; the whole line otherwise. */
 export function ffmpegShort(line: string): string {
@@ -41,10 +41,122 @@ export function serverErrors(r: Schemas['RouteMetrics']): number {
   return Object.entries(r.status).reduce((n, [code, c]) => (code.startsWith('5') ? n + c : n), 0);
 }
 
+/** Which API serves an index: video's or the music, audiobook and podcast one. */
+export type IndexApi = 'video' | 'audio';
+
+/** One search index, from either API, with its times in unix seconds (0: never). */
+export interface IndexRow {
+  api: IndexApi;
+  status: Video['SearchIndexStatus'] | Schemas['SearchIndexStatus'];
+  builtAt: number;
+  lastErrorAt: number;
+}
+
+/** The two APIs' status objects share their members; only the time format differs. */
+export function indexRows(videoIndexes: Video['SearchIndexStatus'][], audioIndexes: Schemas['SearchIndexStatus'][]): IndexRow[] {
+  return [
+    ...videoIndexes.map((s) => ({ api: 'video' as const, status: s, builtAt: s.built_at ? Math.floor(s.built_at / 1000) : 0, lastErrorAt: s.last_error_at ? Math.floor(s.last_error_at / 1000) : 0 })),
+    ...audioIndexes.map((s) => ({ api: 'audio' as const, status: s, builtAt: isoToUnix(s.built_at), lastErrorAt: isoToUnix(s.last_error_at) })),
+  ];
+}
+
+/** "850 ms", "4.2 s". */
+export function millis(ms: number): string {
+  return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
+}
+
+/** The video API is always there; the audio one answers 404 when it is off. */
+async function audioIndexes(): Promise<Schemas['SearchIndexStatus'][]> {
+  try {
+    return unwrap(await api.GET('/admin/system/search-indexes')).indexes;
+  } catch (e) {
+    if (e instanceof ApiError && e.notAvailable) return [];
+    throw e;
+  }
+}
+
+function SearchIndexes() {
+  const list = useLoad(async () => {
+    const [v, a] = await Promise.all([video.GET('/admin/search-indexes').then(unwrap), audioIndexes()]);
+    return indexRows(v.indexes, a);
+  });
+  const now = useNow(30000);
+  const [asked, setAsked] = useState('');
+  const rebuild = useAction(async (row: IndexRow) => {
+    const index = row.status.index;
+    if (row.api === 'video') unwrap(await video.POST('/admin/search-indexes/{index}/rebuild', { params: { path: { index } } }));
+    else unwrap(await api.POST('/admin/system/search-indexes/{index}/rebuild', { params: { path: { index } } }));
+    setAsked(index);
+    list.reload();
+  });
+  const building = list.data?.some((r) => r.status.state === 'building') ?? false;
+  const { reload } = list;
+  // Follow a build until it is in; a finished table is not polled.
+  useEffect(() => {
+    if (!building) return;
+    const id = setTimeout(reload, 2000);
+    return () => clearTimeout(id);
+  }, [building, reload, list.data]);
+  return (
+    <Section
+      title="Search indexes"
+      actions={
+        <button type="button" className="secondary" onClick={list.reload} disabled={list.loading}>
+          Refresh
+        </button>
+      }
+    >
+      <ErrorNote error={list.error ?? rebuild.error} onRetry={list.error ? list.reload : undefined} />
+      {list.loading && !list.data && <Loading />}
+      {asked && (
+        <p className="notice notice-info" role="status">
+          Rebuilding the {asked} index. Searches keep answering from the current content until the new one is ready.
+        </p>
+      )}
+      {list.data && (
+        <Table caption="Search indexes" head={['Index', 'State', 'Documents', 'Memory', 'Last build', 'Changes', 'Last error', '']} empty="No search index is running.">
+          {list.data.map((r) => {
+            const s = r.status;
+            return (
+              <tr key={`${r.api}:${s.index}`}>
+                <td>{s.index}</td>
+                <td>{s.state === 'ready' ? <Badge tone="ok">ready</Badge> : s.ready ? <Badge tone="info">rebuilding</Badge> : <Badge tone="warn">building</Badge>}</td>
+                <td className="num">{count(s.documents)}</td>
+                <td className="num">{bytes(s.bytes)}</td>
+                <td>{r.builtAt ? `${dateTime(r.builtAt)} (${relative(r.builtAt, now)}), took ${millis(s.build_duration_ms)}` : 'not yet'}</td>
+                <td>
+                  #{count(s.applied_seq)} applied, {s.lag === 0 ? 'up to date' : <Badge tone="warn">{count(s.lag)} behind</Badge>}
+                  {s.gaps > 0 && <span className="muted small"> ({count(s.gaps)} awaited)</span>}
+                </td>
+                <td>
+                  {s.last_error ? (
+                    <>
+                      <Badge tone="bad">error</Badge> <span className="small">{s.last_error}</span>
+                      {r.lastErrorAt > 0 && <span className="muted small"> ({relative(r.lastErrorAt, now)})</span>}
+                    </>
+                  ) : (
+                    '—'
+                  )}
+                </td>
+                <td>
+                  <button type="button" className="secondary" aria-label={`Rebuild ${s.index}`} onClick={() => void rebuild.run(r)} disabled={rebuild.busy}>
+                    Rebuild
+                  </button>
+                </td>
+              </tr>
+            );
+          })}
+        </Table>
+      )}
+    </Section>
+  );
+}
+
 function Metrics() {
   const m = useLoad(async () => unwrap(await api.GET('/admin/metrics')));
   const routes = Object.entries(m.data?.routes ?? {}).sort((a, b) => b[1].count - a[1].count);
   const counters = Object.entries(m.data?.counters ?? {}).sort((a, b) => a[0].localeCompare(b[0]));
+  const gauges = Object.entries(m.data?.gauges ?? {}).sort((a, b) => a[0].localeCompare(b[0]));
   return (
     <Section
       title="Requests since start"
@@ -68,6 +180,19 @@ function Metrics() {
               </tr>
             ))}
           </Table>
+          {gauges.length > 0 && (
+            <>
+              <h3>Gauges</h3>
+              <dl className="facts">
+                {gauges.map(([k, v]) => (
+                  <Fragment key={k}>
+                    <dt className="mono small">{k}</dt>
+                    <dd>{count(v)}</dd>
+                  </Fragment>
+                ))}
+              </dl>
+            </>
+          )}
           {counters.length > 0 && (
             <>
               <h3>Counters</h3>
@@ -95,8 +220,9 @@ export function System() {
   if (sys.notAvailable) {
     return (
       <Page title="System">
-        <NotAvailable what="This page" />
+        <NotAvailable what="Most of this page" />
         <p className="muted">The video side’s version, worker and counts are on the overview.</p>
+        <SearchIndexes />
       </Page>
     );
   }
@@ -174,6 +300,7 @@ export function System() {
               </>
             )}
           </Section>
+          <SearchIndexes />
           <Metrics />
         </>
       )}

@@ -9,12 +9,14 @@ import (
 	"errors"
 
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/search"
 )
 
 // Module implements audiocore.Module and its audiobook providers.
 type Module struct {
 	app *audiocore.App
 	log *audiocore.ChangeLog
+	ix  *search.Index // book search, fed by the host (search.go)
 }
 
 func New() *Module {
@@ -25,7 +27,7 @@ func New() *Module {
 
 func (m *Module) Name() string { return "audiobook" }
 
-func (m *Module) Open(app *audiocore.App) error { m.app = app; return nil }
+func (m *Module) Open(app *audiocore.App) error { m.app = app; return m.openSearch() }
 
 func (m *Module) Register(r *audiocore.Router) {
 	r.Handle("GET", "/books", audiocore.Listener, m.books)

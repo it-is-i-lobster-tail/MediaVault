@@ -271,3 +271,32 @@ func TestVideoOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestLayoutDirs: the start-up layout covers both products, so a fast
+// directory of one on the other's media device is warned about.
+func TestLayoutDirs(t *testing.T) {
+	vcfg, err := video.LoadConfig(func(k string) string {
+		return map[string]string{"MEDIAVAULT_DATA_DIR": t.TempDir(), "MEDIAVAULT_MEDIA_ROOTS": "films=" + t.TempDir()}[k]
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	acfg := audioConfig(t)
+	tiers := map[string]string{}
+	media := map[string]bool{}
+	for _, d := range layoutDirs(vcfg, acfg) {
+		tiers[d.Setting] = string(d.Tier)
+		media[d.Setting] = d.Media
+	}
+	for k, want := range map[string]string{"MEDIAVAULT_DATA_DIR": "fast", "MEDIAVAULT_MEDIA_ROOTS films": "cold", "state_dir": "fast", "scratch_dir": "fast", "libraries demo": "cold"} {
+		if tiers[k] != want {
+			t.Errorf("%s: tier %q, want %q (%v)", k, tiers[k], want, tiers)
+		}
+	}
+	if !media["MEDIAVAULT_MEDIA_ROOTS films"] || !media["libraries demo"] || media["MEDIAVAULT_DATA_DIR"] {
+		t.Errorf("media flags %v", media)
+	}
+	if n := len(layoutDirs(vcfg, nil)); n != 2 {
+		t.Errorf("video alone: %d directories", n)
+	}
+}

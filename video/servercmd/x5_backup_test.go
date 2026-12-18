@@ -173,7 +173,7 @@ func TestX5BackupSIGTERM(t *testing.T) {
 	}
 	for range 6 {
 		db.Tx(ctx, d, func(tx *sql.Tx) error {
-			_, err := tx.ExecContext(ctx, `INSERT INTO search_index (title, ref_id, ref_kind, library_id) SELECT hex(randomblob(64)), 'x', 'movie', '' FROM (WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 20000) SELECT x FROM c)`)
+			_, err := tx.ExecContext(ctx, `INSERT INTO people (id, name, name_key, sort_name) SELECT hex(randomblob(16)), hex(randomblob(64)), hex(randomblob(16)), '' FROM (WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 20000) SELECT x FROM c)`)
 			return err
 		})
 	}

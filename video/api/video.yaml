@@ -811,6 +811,22 @@ paths:
       operationId: search
       tags: [search]
       summary: Search items and people.
+      description: |
+        Matches movies, series, episodes, videos and channels by their
+        title, original title, the names credited on them and their
+        overview, and people by name. Text is split into words of letters
+        and digits, compared without case or Latin diacritics. Every word
+        must match (only the first 8 count, each up to 64 characters): the
+        last as the start of a word, the others whole, and a word of five
+        or more letters also with one typo (a letter added, missing,
+        changed or two swapped). A run of CJK characters is one word.
+        Results are ranked by where the words match (title over original
+        title over credited names over overview; a whole word over a
+        prefix over a typo; short fields a little higher), equally ranked
+        items newest first. Only items of libraries the caller can see are returned,
+        and a person only when credited on such an item (in `library_id`,
+        when given). Results reflect changes within moments of their
+        commit.
       parameters:
         - name: q
           in: query
@@ -842,6 +858,20 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          description: |
+            The server is still building its search index after start-up
+            (`preparing`); retry after `Retry-After` seconds.
+          headers:
+            Retry-After:
+              description: Seconds to wait before repeating the request.
+              schema:
+                type: integer
+                format: int32
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
 
   # ------------------------------------------------------------------ artwork
   /artwork/{artwork_id}/{size}:
@@ -1361,6 +1391,61 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+
+  /admin/search-indexes:
+    get:
+      operationId: adminListSearchIndexes
+      tags: [admin]
+      x-mediavault-admin: true
+      security:
+        - adminAuth: []
+      summary: The in-memory search index and how current it is.
+      description: |
+        Lists the server's search index (`video`), or nothing while none
+        runs. Its documents are every searchable item and person; it is
+        built at start-up and then follows every committed change.
+      responses:
+        '200':
+          description: The running search indexes.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchIndexList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /admin/search-indexes/{index}/rebuild:
+    parameters:
+      - $ref: '#/components/parameters/SearchIndexPath'
+    post:
+      operationId: adminRebuildSearchIndex
+      tags: [admin]
+      x-mediavault-admin: true
+      security:
+        - adminAuth: []
+      summary: Rebuild a search index in the background.
+      description: |
+        Returns at once. The index is rebuilt from the database while
+        searches keep answering from its current content, which is replaced
+        when the new build is ready (`built_at` moves on). A rebuild asked
+        for while one runs is folded into it.
+      responses:
+        '202':
+          description: |
+            Accepted. The body is the index's status when the request was
+            taken: `state` turns `building` once the build starts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchIndexStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
 
   # ------------------------------------------------------------------ admin users
   /admin/users:
@@ -1971,6 +2056,14 @@ components:
       schema:
         type: string
         format: uuid
+    SearchIndexPath:
+      name: index
+      in: path
+      required: true
+      description: The index's name, `video`.
+      schema:
+        type: string
+        maxLength: 64
     ScanIdPath:
       name: scan_id
       in: path
@@ -3022,6 +3115,80 @@ components:
             $ref: '#/components/schemas/Scan'
         downloads:
           $ref: '#/components/schemas/DownloadStatus'
+
+    SearchIndexList:
+      type: object
+      required: [indexes]
+      properties:
+        indexes:
+          type: array
+          items:
+            $ref: '#/components/schemas/SearchIndexStatus'
+
+    SearchIndexState:
+      type: string
+      enum: [building, ready]
+      description: |
+        `building` while a build runs (the first one, or a rebuild: a
+        rebuilt index keeps answering from its current content), else
+        `ready`.
+
+    SearchIndexStatus:
+      type: object
+      description: |
+        One in-memory search index. The audio API's status object has the
+        same members, with its own time format.
+      required: [index, state, ready, documents, bytes, applied_seq, newest_seq, lag, gaps, build_duration_ms]
+      properties:
+        index:
+          type: string
+          description: The index's name.
+        state:
+          $ref: '#/components/schemas/SearchIndexState'
+        ready:
+          type: boolean
+          description: The first build has finished, so searches are answered.
+        documents:
+          type: integer
+          format: int64
+          description: Documents the index holds.
+        bytes:
+          type: integer
+          format: int64
+          description: An estimate of the memory the index holds.
+        applied_seq:
+          type: integer
+          format: int64
+          description: Every change up to this number is applied (save `gaps`).
+        newest_seq:
+          type: integer
+          format: int64
+          description: The newest change number seen in the database.
+        lag:
+          type: integer
+          format: int64
+          description: |
+            `newest_seq - applied_seq`: changes not yet applied, counted over
+            every index of the database.
+        gaps:
+          type: integer
+          format: int32
+          description: Missing change numbers below `applied_seq` still waited for.
+        built_at:
+          type: integer
+          format: int64
+          description: When the last build finished; absent before the first.
+        build_duration_ms:
+          type: integer
+          format: int64
+          description: How long the last build took; 0 before the first.
+        last_error:
+          type: string
+          description: The last error building or following the index; absent when the last attempt succeeded.
+        last_error_at:
+          type: integer
+          format: int64
+          description: When `last_error` happened.
 
     WorkerStatus:
       type: object

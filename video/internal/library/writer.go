@@ -453,8 +453,8 @@ func (w *Writer) UpsertItem(ctx context.Context, in ItemInput) (id string, creat
 		return "", false, dbErr(fmt.Sprintf("upsert item %q", in.ScanKey), err)
 	}
 	w.changed(1)
-	if reindex {
-		if err := w.indexItem(ctx, id); err != nil {
+	if reindex && slices.Contains(searchableKinds, in.Kind) {
+		if err := w.recordSearchChange(ctx, in.Kind, id); err != nil {
 			return "", false, err
 		}
 	}
@@ -470,106 +470,6 @@ func sameItem(cur librarydb.GetItemByScanKeyRow, want librarydb.UpdateItemParams
 		cur.CommunityRating == want.CommunityRating && cur.SeasonNumber == want.SeasonNumber &&
 		cur.IndexNumber == want.IndexNumber && cur.IndexNumberEnd == want.IndexNumberEnd &&
 		cur.ExtraKind == want.ExtraKind && cur.ExternalIds == want.ExternalIds
-}
-
-// searchableKinds are the item kinds kept in search_index.
-var searchableKinds = []string{ItemMovie, ItemSeries, ItemEpisode, ItemVideo, ItemChannel}
-
-// indexItem rewrites an item's search_index row.
-func (w *Writer) indexItem(ctx context.Context, id string) error {
-	if err := w.unindex(ctx, id); err != nil {
-		return err
-	}
-	it, err := w.q.GetItemForSearch(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("library: index item: %w", ErrNotFound)
-	}
-	if err != nil {
-		return fmt.Errorf("library: read item for search: %w", err)
-	}
-	if !slices.Contains(searchableKinds, it.Kind) {
-		return nil
-	}
-	names, err := w.q.ItemPeopleNames(ctx, id)
-	if err != nil {
-		return fmt.Errorf("library: read item people: %w", err)
-	}
-	return w.index(ctx, searchRow{
-		Title: it.Title, OriginalTitle: it.OriginalTitle.String, Overview: it.Overview.String,
-		People: names, RefID: id, RefKind: it.Kind, LibraryID: it.LibraryID,
-	})
-}
-
-// index adds a search_index row and its search_refs entry.
-func (w *Writer) index(ctx context.Context, row searchRow) error {
-	doc, err := w.q.NextSearchDoc(ctx)
-	if err != nil {
-		return fmt.Errorf("library: allocate search row: %w", err)
-	}
-	if w.s.pg {
-		_, err = w.tx.ExecContext(ctx, db.InsertSearchRowPostgres, doc, row.Title, row.OriginalTitle, row.Overview,
-			row.People, row.RefID, row.RefKind, row.LibraryID,
-			db.SearchTerms(row.Title+" "+row.OriginalTitle), db.SearchTerms(row.People), db.SearchTerms(row.Overview))
-	} else {
-		_, err = w.tx.ExecContext(ctx, insertSearchRowSQL, doc, row.Title, row.OriginalTitle, row.Overview,
-			row.People, row.RefID, row.RefKind, row.LibraryID)
-	}
-	if err != nil {
-		return fmt.Errorf("library: insert search row: %w", err)
-	}
-	if err := w.q.InsertSearchRef(ctx, librarydb.InsertSearchRefParams{RefID: row.RefID, DocID: doc}); err != nil {
-		return fmt.Errorf("library: insert search ref: %w", err)
-	}
-	return nil
-}
-
-// searchRow is one search_index row.
-type searchRow struct {
-	Title, OriginalTitle, Overview, People string
-	RefID, RefKind, LibraryID              string
-}
-
-// The statements that address search_index by rowid are hand-written:
-// sqlc does not know the FTS5 table's rowid. Their text is constant. On
-// Postgres the table has a rowid column, so only the insert differs
-// (db.InsertSearchRowPostgres).
-const (
-	insertSearchRowSQL = `INSERT INTO search_index (rowid, title, original_title, overview, people, ref_id, ref_kind, library_id)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-	deleteSearchRowSQL        = `DELETE FROM search_index WHERE rowid = ?`
-	deleteOrphanSearchRowsSQL = `DELETE FROM search_index WHERE rowid IN (
-    SELECT r.doc_id FROM search_refs r
-    WHERE r.ref_id NOT IN (SELECT id FROM items) AND r.ref_id NOT IN (SELECT id FROM people))`
-)
-
-// unindex removes the search_index row of an item or person, if any.
-func (w *Writer) unindex(ctx context.Context, refID string) error {
-	doc, err := w.q.GetSearchDoc(ctx, refID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("library: find search row: %w", err)
-	}
-	if _, err := w.tx.ExecContext(ctx, deleteSearchRowSQL, doc); err != nil {
-		return fmt.Errorf("library: delete search row: %w", err)
-	}
-	if err := w.q.DeleteSearchRef(ctx, refID); err != nil {
-		return fmt.Errorf("library: delete search ref: %w", err)
-	}
-	return nil
-}
-
-// dropOrphanSearchRows removes search rows whose item or person is gone,
-// including descendants removed by ON DELETE CASCADE.
-func dropOrphanSearchRows(ctx context.Context, q *librarydb.Queries, tx *sql.Tx) error {
-	if _, err := tx.ExecContext(ctx, deleteOrphanSearchRowsSQL); err != nil {
-		return fmt.Errorf("library: delete orphan search rows: %w", err)
-	}
-	if err := q.DeleteOrphanSearchRefs(ctx); err != nil {
-		return fmt.Errorf("library: delete orphan search refs: %w", err)
-	}
-	return nil
 }
 
 // CreditInput is one credit for SetItemPeople.
@@ -634,7 +534,7 @@ func (w *Writer) SetItemPeople(ctx context.Context, itemID string, credits []Cre
 		}
 	}
 	w.changed(int64(len(cur) + len(want)))
-	if err := w.indexItem(ctx, itemID); err != nil {
+	if err := w.reindexItem(ctx, itemID); err != nil {
 		return nil, err
 	}
 	return ids, nil
@@ -654,7 +554,7 @@ func (w *Writer) findOrCreatePerson(ctx context.Context, name string) (string, e
 		return "", dbErr("insert person", err)
 	}
 	w.changed(1)
-	if err := w.index(ctx, searchRow{Title: name, RefID: id, RefKind: "person"}); err != nil {
+	if err := w.recordSearchChange(ctx, KindPerson, id); err != nil {
 		return "", err
 	}
 	return id, nil
@@ -927,8 +827,8 @@ type PruneResult struct {
 // below them: playable leaves without files first, then empty seasons, then
 // empty series and channels. Children of a removed item go with it and are
 // counted. Then people, genres and studios left without any credit or item
-// are deleted (their photos are in ArtworkIDs). Search rows of everything
-// removed go too.
+// are deleted (their photos are in ArtworkIDs). The search documents of
+// everything removed go too.
 func (w *Writer) PruneItems(ctx context.Context, libraryID string) (PruneResult, error) {
 	var res PruneResult
 	leaves, err := w.q.OrphanLeafIDs(ctx, libraryID)
@@ -947,16 +847,11 @@ func (w *Writer) PruneItems(ctx context.Context, libraryID string) (PruneResult,
 			return res, err
 		}
 	}
-	art, removed, err := w.collectGarbage(ctx)
+	art, err := w.collectGarbage(ctx)
 	if err != nil {
 		return res, err
 	}
 	res.ArtworkIDs = append(res.ArtworkIDs, art...)
-	if res.ItemsRemoved > 0 || removed {
-		if err := dropOrphanSearchRows(ctx, w.q, w.tx); err != nil {
-			return res, err
-		}
-	}
 	return res, nil
 }
 
@@ -976,6 +871,13 @@ func (w *Writer) deleteItems(ctx context.Context, ids []string, res *PruneResult
 		return fmt.Errorf("library: list artwork of removed items: %w", err)
 	}
 	res.ArtworkIDs = append(res.ArtworkIDs, art...)
+	kinds, err := w.q.ItemKindsByIDs(ctx, j)
+	if err != nil {
+		return fmt.Errorf("library: list kinds of removed items: %w", err)
+	}
+	if err := w.unindexItems(ctx, kinds); err != nil {
+		return err
+	}
 	if _, err := w.q.DeleteItemsByIDs(ctx, j); err != nil {
 		return fmt.Errorf("library: delete items: %w", err)
 	}
@@ -989,12 +891,15 @@ func (w *Writer) deleteItems(ctx context.Context, ids []string, res *PruneResult
 }
 
 // collectGarbage deletes people without credits and genres and studios
-// without items. It returns the ids of the people's photo rows and whether
-// anything was deleted. The caller drops the orphaned search rows.
-func (w *Writer) collectGarbage(ctx context.Context) ([]string, bool, error) {
+// without items. It returns the ids of the people's photo rows. The
+// people's search documents go with them.
+func (w *Writer) collectGarbage(ctx context.Context) ([]string, error) {
+	if err := w.unindexOrphanPeople(ctx); err != nil {
+		return nil, err
+	}
 	art, err := w.q.OrphanPersonArtworkIDs(ctx)
 	if err != nil {
-		return nil, false, fmt.Errorf("library: list orphan photos: %w", err)
+		return nil, fmt.Errorf("library: list orphan photos: %w", err)
 	}
 	var total int64
 	for _, del := range []struct {
@@ -1003,12 +908,12 @@ func (w *Writer) collectGarbage(ctx context.Context) ([]string, bool, error) {
 	}{{"people", w.q.DeleteOrphanPeople}, {"genres", w.q.DeleteOrphanGenres}, {"studios", w.q.DeleteOrphanStudios}} {
 		n, err := del.fn(ctx)
 		if err != nil {
-			return nil, false, fmt.Errorf("library: delete orphan %s: %w", del.what, err)
+			return nil, fmt.Errorf("library: delete orphan %s: %w", del.what, err)
 		}
 		total += n
 	}
 	w.changed(total)
-	return art, total > 0, nil
+	return art, nil
 }
 
 // RecomputeLibrary refreshes runtime_ms of every leaf (from its default

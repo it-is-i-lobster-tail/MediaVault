@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -16,11 +17,12 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/search/feed"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 )
 
 // seedForCopy writes a little of everything a copy must carry: items with
-// parents, credits and their search rows, a keyframe index measured
+// parents and credits, a keyframe index measured
 // without bytes (an empty blob, not NULL) and one stored before bytes were
 // recorded (NULL), scan entries, and text with diacritics.
 func seedForCopy(t *testing.T, d *sql.DB) {
@@ -78,14 +80,12 @@ VALUES (?, 0, 10, 20, ?, 1000, 1, ?)`, mf, []byte{1, 2, 3}, gop); err != nil {
 	}
 }
 
-// dumpTables renders every MediaVault table's rows as sorted text (the
-// search table by its text columns), for comparing a database with its
-// copies across the two dialects.
+// dumpTables renders every MediaVault table's rows as sorted text, for
+// comparing a database with its copies across the two dialects.
 func dumpTables(t *testing.T, d *sql.DB) map[string]string {
 	t.Helper()
 	ctx := context.Background()
-	// db.Tables leaves out SQLite's FTS5 shadow tables and the search tables
-	// triggers fill.
+	// db.Tables leaves out SQLite's own tables and the search change feed.
 	names, err := db.Tables(ctx, d)
 	if err != nil {
 		t.Fatal(err)
@@ -93,14 +93,7 @@ func dumpTables(t *testing.T, d *sql.DB) map[string]string {
 	names = slices.DeleteFunc(names, func(n string) bool { return n == "schema_migrations" })
 	out := map[string]string{}
 	for _, n := range names {
-		cols := "*"
-		switch n {
-		case "search_index":
-			cols = "rowid, title, original_title, overview, people, ref_id, ref_kind, library_id"
-		case "music_search":
-			cols = "kind, id, name, extra"
-		}
-		r, err := d.QueryContext(ctx, `SELECT `+cols+` FROM "`+n+`"`)
+		r, err := d.QueryContext(ctx, `SELECT * FROM "`+n+`"`)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -197,8 +190,10 @@ func TestPostgresBackupAndRestore(t *testing.T) {
 	if got := dumpTables(t, pg); !equalDumps(t, "postgres restore", want, got) {
 		t.FailNow()
 	}
-	// The copy works as a database, not only as rows.
+	// The copy works as a database, not only as rows: its search index
+	// builds from what was restored.
 	s := library.New(pg, nil)
+	defer searchOn(t, s).Close()
 	for _, q := range []string{"amelie", "AMÉL", "tautou", "montmartre"} {
 		res, err := s.Search(ctx, library.SystemAccess, q, "", 10)
 		if err != nil || len(res.Items)+len(res.People) == 0 {
@@ -268,10 +263,6 @@ func TestPostgresBackupAndRestore(t *testing.T) {
 	if err := b.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM libraries), (SELECT COUNT(*) FROM library_folders)`).Scan(&libs, &folders); err != nil || libs != folders {
 		t.Errorf("backup of postgres: %d libraries, %d folders (%v): not one snapshot", libs, folders, err)
 	}
-	var hit string
-	if err := b.QueryRowContext(ctx, `SELECT ref_id FROM search_index WHERE search_index MATCH 'amel*' LIMIT 1`).Scan(&hit); err != nil {
-		t.Errorf("the backup's FTS5 table does not search: %v", err)
-	}
 	b.Close()
 
 	// Restore the Postgres backup into a new SQLite file: the rows of the
@@ -286,6 +277,11 @@ func TestPostgresBackupAndRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer back.Close()
+	bs := library.New(back, nil)
+	defer searchOn(t, bs).Close()
+	if res, err := bs.Search(ctx, library.SystemAccess, "amel", "", 10); err != nil || len(res.Items) != 1 {
+		t.Errorf("search on the sqlite restore of the postgres backup: %+v, %v", res, err)
+	}
 	got := dumpTables(t, back)
 	for _, k := range []string{"libraries", "library_folders", "scan_entries"} {
 		delete(got, k)
@@ -296,6 +292,23 @@ func TestPostgresBackupAndRestore(t *testing.T) {
 	if so, se, code := runCmd(map[string]string{"MEDIAVAULT_DATA_DIR": liteData}, "restore", "--from", fromPG); code == 0 {
 		t.Errorf("restore over an existing file: code %d\n%s%s", code, so, se)
 	}
+}
+
+// searchOn starts s's search index and waits for its build; the caller
+// closes it before the database.
+func searchOn(t *testing.T, s *library.Store) *library.SearchIndex {
+	t.Helper()
+	x, err := s.StartSearch(feed.Options{Logger: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if err := x.CatchUp(ctx); err != nil {
+		_ = x.Close()
+		t.Fatal(err)
+	}
+	return x
 }
 
 func equalDumps(t *testing.T, what string, want, got map[string]string) bool {

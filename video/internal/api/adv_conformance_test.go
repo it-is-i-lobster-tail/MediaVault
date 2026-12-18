@@ -278,6 +278,9 @@ func TestSpecConformance(t *testing.T) {
 	step("adminListScanEntries", "GET", "/api/v1/admin/scans/"+scanID+"/entries", adminTok, nil, 200)
 	step("adminCancelScan", "POST", "/api/v1/admin/scans/"+scanID+"/cancel", adminTok, nil, 200)
 	step("adminDeleteLibrary", "DELETE", "/api/v1/admin/libraries/"+libID, adminTok, nil, 204)
+	step("adminListSearchIndexes", "GET", "/api/v1/admin/search-indexes", adminTok, nil, 200)
+	step("adminRebuildSearchIndex", "POST", "/api/v1/admin/search-indexes/video/rebuild", adminTok, nil, 202)
+	step("adminRebuildSearchIndex", "POST", "/api/v1/admin/search-indexes/music/rebuild", adminTok, nil, 404)
 
 	// --- playback and events.
 	e.makePlayable()

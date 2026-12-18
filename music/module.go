@@ -11,18 +11,23 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/search"
 )
 
 // Module implements audiocore.Module for music.
 type Module struct {
 	app *audiocore.App
+	ix  *search.Index // handed to the host in Open, which closes it
 }
 
 func New() *Module { return &Module{} }
 
 func (m *Module) Name() string { return "music" }
 
-func (m *Module) Open(app *audiocore.App) error { m.app = app; return nil }
+func (m *Module) Open(app *audiocore.App) error {
+	m.app = app
+	return m.openSearch(app)
+}
 
 func (m *Module) Register(r *audiocore.Router) {
 	idem := m.app.Idempotent

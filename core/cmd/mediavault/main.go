@@ -28,6 +28,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/websession"
 	audiocore "github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audioserver"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/storagelayout"
 	video "github.com/it-is-i-lobster-tail/mediavault/video/server"
 	"github.com/it-is-i-lobster-tail/mediavault/video/servercmd"
 	webhost "github.com/it-is-i-lobster-tail/mediavault/webApp/host"
@@ -70,6 +71,7 @@ func run(args []string, getenv func(string) string, stderr io.Writer) error {
 	}
 	log := slog.New(slog.NewJSONHandler(stderr, nil))
 	slog.SetDefault(log)
+	storagelayout.Log(log, layoutDirs(vcfg, acfg))
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
@@ -192,6 +194,17 @@ func apiPath(p string) bool {
 		}
 	}
 	return false
+}
+
+// layoutDirs are every directory the server is configured with, video's
+// and audio's together, so that a fast directory of either product on the
+// device of either product's media is warned about.
+func layoutDirs(vcfg video.Config, acfg *audioserver.Config) []storagelayout.Dir {
+	dirs := video.LayoutDirs(vcfg)
+	if acfg != nil {
+		dirs = append(dirs, acfg.LayoutDirs()...)
+	}
+	return dirs
 }
 
 // tokenCheck is the audio API's view of the account directory.

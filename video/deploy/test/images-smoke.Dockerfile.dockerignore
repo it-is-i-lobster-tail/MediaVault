@@ -1,4 +1,4 @@
-# Build context is the MediaVault repository root; only video/ and the module files matter.
+# Build context is the MediaVault repository root; only the module files, video/, core/, media/ and shared/ matter.
 **
 !go.mod
 !go.sum
@@ -8,6 +8,8 @@
 !core/**
 !media/
 !media/**
+!shared/
+!shared/**
 core/frontdoor
 video/.git
 video/.github
@@ -16,6 +18,6 @@ video/clients
 video/docs
 video/fixtures
 video/dist
-video/deploy/chart
+core/deploy/chart
 **/*.test
 **/.DS_Store

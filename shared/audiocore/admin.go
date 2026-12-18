@@ -165,7 +165,9 @@ func (a *App) libraries(w http.ResponseWriter, r *http.Request, p Principal) err
 	return nil
 }
 func (a *App) metrics(w http.ResponseWriter, r *http.Request, p Principal) error {
-	JSON(w, 200, a.Metrics.Snapshot())
+	snap := a.Metrics.Snapshot()
+	snap["gauges"] = a.searchGauges()
+	JSON(w, 200, snap)
 	return nil
 }
 func (a *App) registerCore(rt *Router) {
@@ -184,6 +186,8 @@ func (a *App) registerCore(rt *Router) {
 	rt.Handle("GET", "/admin/status", AdminOnly, a.status)
 	rt.Handle("GET", "/admin/metrics", AdminOnly, a.metrics)
 	rt.Handle("GET", "/admin/system", AdminOnly, a.system)
+	rt.Handle("GET", "/admin/system/search-indexes", AdminOnly, a.searchIndexes)
+	rt.Handle("POST", "/admin/system/search-indexes/{index}/rebuild", AdminOnly, a.rebuildSearchIndex)
 	rt.Handle("PUT", "/admin/accounts/{id}/grants", AdminOnly, a.setGrants)
 	rt.Handle("GET", "/admin/audit", AdminOnly, a.audit)
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/search/feed"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/events"
@@ -49,6 +50,7 @@ type Server struct {
 	hub     *events.Hub
 	scans   *scan.Service
 	pb      *playback.Service
+	search  *library.SearchIndex
 	waitBg  func()
 	log     *slog.Logger
 }
@@ -76,6 +78,17 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger) (s
 	} else if n > 0 {
 		log.Warn("marked scans interrupted by the last shutdown as failed", "count", n)
 	}
+	// Search answers 503 preparing until the index's first build, which
+	// runs in the background, has finished.
+	searchIx, err := store.StartSearch(feed.Options{Logger: log})
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			_ = searchIx.Close()
+		}
+	}()
 	ac := AuthConfig(cfg)
 	if err := setupSignIn(ctx, cfg, &ac, log); err != nil {
 		return nil, err
@@ -152,6 +165,10 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger) (s
 		return nil, err
 	}
 
+	// Started last, after everything a request needs: it waits out its
+	// delay before reading anything.
+	waitWarm := startArtworkWarm(ctx, cfg, log)
+
 	bg := make(chan struct{}, 2)
 	go func() {
 		defer func() { bg <- struct{}{} }()
@@ -192,8 +209,8 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger) (s
 		}
 	}()
 
-	return &Server{db: d, auth: authSvc, handler: srv.Handler(), hub: hub, scans: scans, pb: pb, log: log,
-		waitBg: func() { waitWatch(); <-bg; <-bg }}, nil
+	return &Server{db: d, auth: authSvc, handler: srv.Handler(), hub: hub, scans: scans, pb: pb, search: searchIx, log: log,
+		waitBg: func() { waitWatch(); waitWarm(); <-bg; <-bg }}, nil
 }
 
 // Handler serves the video API (/api/v1/...), its signed media routes and
@@ -225,6 +242,9 @@ func (s *Server) Close(ctx context.Context) {
 	// on demand.
 	if err := s.pb.Close(ctx); err != nil {
 		s.log.Warn("stop playback background work", "err", err)
+	}
+	if err := s.search.Close(); err != nil {
+		s.log.Warn("stop the search index", "err", err)
 	}
 	s.db.Close()
 }

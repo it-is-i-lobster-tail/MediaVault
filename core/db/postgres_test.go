@@ -30,7 +30,6 @@ func TestRewrite(t *testing.T) {
 		{`SELECT CAST(? AS INTEGER), integer_col`, `SELECT CAST($1 AS BIGINT), integer_col`, bindPlan{{pos: 1}}},
 		{`UPDATE t SET b = CAST('' AS BLOB), blob_col = ?`, `UPDATE t SET b = CAST('' AS BYTEA), blob_col = $1`, bindPlan{{pos: 1}}},
 		{`SELECT x'', X'0aFF', max(x'01', ?), 'x''y', tax`, `SELECT '\x'::bytea, '\x0aFF'::bytea, max('\x01'::bytea, $1), 'x''y', tax`, bindPlan{{pos: 1}}},
-		{`SELECT a @@ b, ? FROM t`, `SELECT a @@ b, $1 FROM t`, bindPlan{{pos: 1}}},
 		{`SELECT x::text`, `SELECT x::text`, bindPlan{}},
 	}
 	for _, c := range cases {
@@ -109,14 +108,6 @@ func TestPostgresMigrationsMirrorSQLite(t *testing.T) {
 		if _, plan, err := rewrite(string(b)); err != nil || len(plan) != 0 {
 			t.Errorf("%s: has parameters as the connector reads it (%v, %v)", path.Base(f), plan, err)
 		}
-	}
-}
-
-func TestSearchTerms(t *testing.T) {
-	got := SearchTerms("Amélie — the CAFÉ's Œuvre, part2 (Ærø) éte")
-	want := []string{"amelie", "the", "cafe", "s", "œuvre", "part2", "æro", "ete"}
-	if !slices.Equal(got, want) {
-		t.Errorf("SearchTerms = %q, want %q", got, want)
 	}
 }
 

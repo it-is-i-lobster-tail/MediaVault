@@ -130,7 +130,7 @@ func TestAccessMatrix(t *testing.T) {
 	}
 	adminIDs := map[string]string{
 		"{user_id}": missingID, "{library_id}": missingID, "{device_id}": missingID,
-		"{scan_id}": missingID, "{root}": "films",
+		"{scan_id}": missingID, "{root}": "films", "{index}": "video",
 	}
 	fill := func(pat string, ids map[string]string) (string, string) {
 		method, p, _ := strings.Cut(pat, " ")

@@ -205,6 +205,20 @@ func (s *Store) DeleteLibrary(ctx context.Context, id string) ([]string, error) 
 		if artwork, err = q.ListLibraryArtworkIDs(ctx, id); err != nil {
 			return fmt.Errorf("library: list artwork: %w", err)
 		}
+		w := &Writer{s: s, q: q, tx: tx}
+		// ON DELETE CASCADE takes the items with no statement of their
+		// own, so their search documents are listed first.
+		items, err := q.LibraryItemKinds(ctx, id)
+		if err != nil {
+			return fmt.Errorf("library: list items: %w", err)
+		}
+		kinds := make([]librarydb.ItemKindsByIDsRow, len(items))
+		for i, it := range items {
+			kinds[i] = librarydb.ItemKindsByIDsRow(it)
+		}
+		if err := w.unindexItems(ctx, kinds); err != nil {
+			return err
+		}
 		n, err := q.DeleteLibrary(ctx, id)
 		if err != nil {
 			return fmt.Errorf("library: delete library: %w", err)
@@ -212,13 +226,12 @@ func (s *Store) DeleteLibrary(ctx context.Context, id string) ([]string, error) 
 		if n == 0 {
 			return ErrNotFound
 		}
-		w := &Writer{s: s, q: q, tx: tx}
-		photos, _, err := w.collectGarbage(ctx)
+		photos, err := w.collectGarbage(ctx)
 		if err != nil {
 			return err
 		}
 		artwork = append(artwork, photos...)
-		return dropOrphanSearchRows(ctx, q, tx)
+		return nil
 	})
 	if err == nil {
 		s.fireLibrariesChanged()

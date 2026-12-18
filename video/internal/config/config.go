@@ -21,6 +21,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/it-is-i-lobster-tail/mediavault/shared/warmcache"
 )
 
 // Secret holds a secret read from a <VAR>_FILE. Every way of printing or
@@ -112,7 +114,25 @@ type Server struct {
 
 	// Downloads configures download grants (MEDIAVAULT_VIDEO_DOWNLOADS*).
 	Downloads Downloads
+
+	// ArtworkWarm configures the artwork warm-up after start-up
+	// (MEDIAVAULT_VIDEO_ARTWORK_WARM_BYTES).
+	ArtworkWarm ArtworkWarm
 }
+
+// ArtworkWarm configures the warm-up that reads the small and medium
+// artwork sizes once after start-up, so the page cache holds them.
+type ArtworkWarm struct {
+	// Bytes is its budget (MEDIAVAULT_VIDEO_ARTWORK_WARM_BYTES); 0 turns it off.
+	Bytes int64
+}
+
+// String prints the warm-up settings on one line.
+func (w ArtworkWarm) String() string { return "bytes=" + strconv.FormatInt(w.Bytes, 10) }
+
+// MaxArtworkWarmBytes bounds MEDIAVAULT_VIDEO_ARTWORK_WARM_BYTES: more than any
+// server's RAM, so a typo with too many digits is caught.
+const MaxArtworkWarmBytes = 1 << 40
 
 // MinURLSigningKey is the shortest accepted URL signing key, in bytes.
 const MinURLSigningKey = 32
@@ -290,6 +310,16 @@ func LoadServer(getenv func(string) string) (Server, error) {
 	c.Database = loadDatabase(get, getenv, add)
 	c.Downloads = loadDownloads(get, add)
 
+	c.ArtworkWarm.Bytes = warmcache.DefaultBudget
+	if v := get("MEDIAVAULT_VIDEO_ARTWORK_WARM_BYTES"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 0 || n > MaxArtworkWarmBytes {
+			add(errf("MEDIAVAULT_VIDEO_ARTWORK_WARM_BYTES", "want a byte count from 0 (off) to %d, got %q", int64(MaxArtworkWarmBytes), v))
+		} else {
+			c.ArtworkWarm.Bytes = n
+		}
+	}
+
 	return c, errors.Join(errs...)
 }
 
@@ -319,6 +349,7 @@ func (c Server) LogValue() slog.Value {
 		slog.Any("watch", c.Watch),
 		slog.Any("database", c.Database),
 		slog.Any("downloads", c.Downloads),
+		slog.Int64("artwork_warm_bytes", c.ArtworkWarm.Bytes),
 	)
 }
 

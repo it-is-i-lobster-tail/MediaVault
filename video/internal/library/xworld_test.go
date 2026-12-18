@@ -76,7 +76,11 @@ func xOpenFile(t testing.TB) (*sql.DB, *library.Store, *librarytest.Clock) {
 	}
 	t.Cleanup(func() { d.Close() })
 	clock := librarytest.NewClock(testEpoch)
-	return d, library.New(d, clock.Now), clock
+	s := library.New(d, clock.Now)
+	librarytest.StartSearch(t, s)
+	stores.Store(d, s)
+	t.Cleanup(func() { stores.Delete(d) })
+	return d, s, clock
 }
 
 func xCount(t testing.TB, d *sql.DB, query string, args ...any) int64 {
@@ -251,6 +255,9 @@ func buildWorld(t testing.TB, d *sql.DB, s *library.Store, clock *librarytest.Cl
 	librarytest.Grant(t, d, w.UA, w.A.Lib.ID)
 	librarytest.Grant(t, d, w.UB, w.B.Lib.ID)
 
+	librarytest.CatchUpSearch(t, s)
+	stores.Store(d, s)
+	t.Cleanup(func() { stores.Delete(d) })
 	return w
 }
 
@@ -412,5 +419,8 @@ func (w *world) seedUserData(t testing.TB) {
 
 func newStore(t testing.TB) (*sql.DB, *library.Store, *librarytest.Clock) {
 	t.Helper()
-	return librarytest.Open(t)
+	d, s, clock := librarytest.Open(t)
+	stores.Store(d, s)
+	t.Cleanup(func() { stores.Delete(d) })
+	return d, s, clock
 }

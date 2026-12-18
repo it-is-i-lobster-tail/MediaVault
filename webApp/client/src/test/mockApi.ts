@@ -63,6 +63,7 @@ function defaults(): Record<string, Reply> {
     'GET /api/v1/admin/libraries': page([fx.films]),
     'GET /api/v1/admin/media-roots': { body: { items: [{ name: 'films' }] } },
     'GET /api/v1/admin/scans': page([]),
+    'GET /api/v1/admin/search-indexes': { body: fx.videoSearchIndexes },
     'GET /v1/admin/status': { body: fx.status },
     'GET /v1/admin/metrics': { body: fx.metrics },
     'GET /v1/admin/scans': { body: fx.scans },
@@ -70,6 +71,7 @@ function defaults(): Record<string, Reply> {
     'GET /v1/admin/podcast-sources': { body: fx.podcastStatus },
     'GET /v1/admin/podcast-runs': { body: fx.podcastRuns },
     'GET /v1/admin/system': { body: fx.system },
+    'GET /v1/admin/system/search-indexes': { body: fx.audioSearchIndexes },
     'GET /v1/admin/transcodes': { body: fx.transcodes },
     'GET /v1/admin/downloads': { body: fx.downloads },
   };

@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
@@ -44,8 +45,9 @@ type Store struct {
 	db  *sql.DB
 	q   *librarydb.Queries
 	now func() time.Time
-	// pg is set on Postgres, whose search statements differ (search.go).
-	pg bool
+	// search is the running in-memory search index (StartSearch), nil
+	// before it starts and after it closes.
+	search atomic.Pointer[SearchIndex]
 
 	hookMu    sync.RWMutex
 	scanHooks []func(Scan)
@@ -57,7 +59,7 @@ func New(d *sql.DB, now func() time.Time) *Store {
 	if now == nil {
 		now = time.Now
 	}
-	return &Store{db: d, q: librarydb.New(d), now: now, pg: db.DialectOf(d) == db.Postgres}
+	return &Store{db: d, q: librarydb.New(d), now: now}
 }
 
 func (s *Store) nowMs() int64 { return s.now().UnixMilli() }

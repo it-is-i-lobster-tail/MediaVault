@@ -246,7 +246,22 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Search granted libraries across all media kinds */
+        /**
+         * Search one product's granted libraries
+         * @description A search is for one product, named by `scope`: a `music` search
+         *     returns only music kinds, never a book, show or episode.
+         *
+         *     Matching: the text is cut into words (lower-cased, Latin diacritics
+         *     removed, split at anything that is not a letter or a digit). Every
+         *     word must match the item: as a whole word, the last word also as
+         *     the start of a word, and a word of five letters or more also with
+         *     one typo (a letter added, missing, changed, or two neighbours
+         *     swapped). Exact matches rank above prefix matches, which rank above
+         *     typo matches. Results come best first, each with its `score`.
+         *
+         *     While the product's search index is being built (after a start or
+         *     a rebuild) the answer is `503 preparing` with `Retry-After`.
+         */
         get: operations["search"];
         put?: never;
         post?: never;
@@ -321,7 +336,12 @@ export interface paths {
         };
         /**
          * List authorized books
-         * @description Ordered by id. `q` is a Unicode-folded prefix full-text search over title, author, narrator and series.
+         * @description Ordered by id. `q` filters by the audiobooks search (title, author,
+         *     series and narrator), matched as `GET /search` matches. With `q`
+         *     only available books are listed, and only the 1000 best matches
+         *     are paged: when more books match, a more precise `q` finds the
+         *     rest. While the audiobooks search index is being built a request
+         *     with `q` is `503 preparing` with `Retry-After`.
          */
         get: operations["listBooks"];
         put?: never;
@@ -1193,6 +1213,56 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/system/search-indexes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The in-memory search index of each product and how current it is
+         * @description One entry per product whose search index runs (`music`, `audiobooks`,
+         *     `podcasts`), in that order; a product that is not served is not
+         *     listed. The video API reports its own index the same way. Takes no
+         *     query parameters.
+         */
+        get: operations["listSearchIndexes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/system/search-indexes/{index}/rebuild": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The index's name, its product's search scope */
+                index: components["parameters"]["SearchIndexPath"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rebuild a product's search index in the background
+         * @description Returns at once. The index is rebuilt from the database while
+         *     searches keep answering from its current content, which is replaced
+         *     when the new build is ready (`built_at` moves on). A rebuild asked
+         *     for while one runs is folded into it. Takes no body and no query
+         *     parameters. An index that does not run is `404 not_found`.
+         */
+        post: operations["rebuildSearchIndex"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/scans": {
         parameters: {
             query?: never;
@@ -1492,7 +1562,7 @@ export interface components {
          * @description Every error code defined by this contract (decode `Problem.code` into this with a fallback)
          * @enum {string}
          */
-        ProblemCode: "invalid_request" | "token_expired" | "auth_unavailable" | "not_found" | "request_limit" | "stream_limit" | "transcode_limit" | "internal_error" | "single_range_only" | "range_not_satisfiable" | "stream_ended" | "media_unavailable" | "media_revision_changed" | "precondition_required" | "stale_revision" | "bookmark_limit" | "pin_limit" | "episode_audio_unavailable" | "edition_confirmation_required" | "episode_edition_unavailable" | "idempotency_key_reused" | "idempotency_in_progress" | "creation_deleted" | "cursor_expired" | "profile_unavailable" | "representation_not_ready" | "t_requires_transcode" | "start_out_of_range" | "encode_failed" | "output_verification_failed" | "download_too_large" | "favourite_limit" | "playlist_limit" | "playlist_item_limit" | "playlist_order_mismatch" | "playlist_entry_missing" | "download_limit" | "download_not_ready" | "digest_mismatch" | "link_conflict" | "settings_changed" | "unauthenticated" | "forbidden";
+        ProblemCode: "invalid_request" | "token_expired" | "auth_unavailable" | "not_found" | "request_limit" | "stream_limit" | "transcode_limit" | "internal_error" | "single_range_only" | "range_not_satisfiable" | "stream_ended" | "media_unavailable" | "media_revision_changed" | "precondition_required" | "stale_revision" | "bookmark_limit" | "pin_limit" | "episode_audio_unavailable" | "edition_confirmation_required" | "episode_edition_unavailable" | "idempotency_key_reused" | "idempotency_in_progress" | "creation_deleted" | "cursor_expired" | "profile_unavailable" | "representation_not_ready" | "t_requires_transcode" | "start_out_of_range" | "encode_failed" | "output_verification_failed" | "download_too_large" | "favourite_limit" | "playlist_limit" | "playlist_item_limit" | "playlist_order_mismatch" | "playlist_entry_missing" | "download_limit" | "download_not_ready" | "digest_mismatch" | "link_conflict" | "settings_changed" | "unauthenticated" | "forbidden" | "preparing";
         /**
          * @description Server-generated opaque id (32 lowercase hex characters)
          * @example 9f2c4e1a7b3d5f60a1b2c3d4e5f60718
@@ -1568,8 +1638,18 @@ export interface components {
         Codec: string;
         /** @enum {string} */
         MediaKind: "audiobook" | "podcast" | "music";
+        /**
+         * @description The product a search is for. Its kinds: `music` artist, album, music_track, genre, playlist; `audiobooks` book; `podcasts` show, episode.
+         * @enum {string}
+         */
+        SearchScope: "music" | "audiobooks" | "podcasts";
         /** @enum {string} */
         SearchKind: "artist" | "album" | "music_track" | "genre" | "book" | "show" | "episode" | "playlist";
+        /**
+         * Format: double
+         * @description How well the item matched a search, higher is better; set only in `GET /search` results. Scores of different products compare, so their lists can be merged.
+         */
+        SearchScore: number;
         /**
          * @description Catalog kinds (`library`, `artist`, `album`, `music_track`, `genre`,
          *     `book`, `show`, `episode`, `playlist`) and the caller's own state:
@@ -1689,6 +1769,7 @@ export interface components {
              */
             kind: "artist";
             artist: components["schemas"]["Artist"];
+            score?: components["schemas"]["SearchScore"];
         };
         AlbumItem: {
             /**
@@ -1697,6 +1778,7 @@ export interface components {
              */
             kind: "album";
             album: components["schemas"]["Album"];
+            score?: components["schemas"]["SearchScore"];
         };
         MusicTrackItem: {
             /**
@@ -1705,6 +1787,7 @@ export interface components {
              */
             kind: "music_track";
             track: components["schemas"]["MusicTrack"];
+            score?: components["schemas"]["SearchScore"];
         };
         GenreItem: {
             /**
@@ -1713,6 +1796,7 @@ export interface components {
              */
             kind: "genre";
             genre: components["schemas"]["Genre"];
+            score?: components["schemas"]["SearchScore"];
         };
         BookItem: {
             /**
@@ -1721,6 +1805,7 @@ export interface components {
              */
             kind: "book";
             book: components["schemas"]["Book"];
+            score?: components["schemas"]["SearchScore"];
         };
         ShowItem: {
             /**
@@ -1729,6 +1814,7 @@ export interface components {
              */
             kind: "show";
             show: components["schemas"]["Show"];
+            score?: components["schemas"]["SearchScore"];
         };
         EpisodeItem: {
             /**
@@ -1737,6 +1823,7 @@ export interface components {
              */
             kind: "episode";
             episode: components["schemas"]["Episode"];
+            score?: components["schemas"]["SearchScore"];
         };
         PlaylistItem: {
             /**
@@ -1745,6 +1832,7 @@ export interface components {
              */
             kind: "playlist";
             playlist: components["schemas"]["PlaylistSummary"];
+            score?: components["schemas"]["SearchScore"];
         };
         /** @description The object of a sync upsert, discriminated by `kind`; a catalog item or one of the caller's spoken-word state objects */
         SyncItem: components["schemas"]["ArtistItem"] | components["schemas"]["AlbumItem"] | components["schemas"]["MusicTrackItem"] | components["schemas"]["GenreItem"] | components["schemas"]["BookItem"] | components["schemas"]["ShowItem"] | components["schemas"]["EpisodeItem"] | components["schemas"]["PlaylistItem"] | components["schemas"]["BookProgressItem"] | components["schemas"]["BookBookmarkItem"] | components["schemas"]["EpisodeProgressItem"] | components["schemas"]["EpisodeBookmarkItem"] | components["schemas"]["EpisodeQueueItem"];
@@ -2657,6 +2745,62 @@ export interface components {
                 } | null;
             };
         };
+        SearchIndexList: {
+            indexes: components["schemas"]["SearchIndexStatus"][];
+        };
+        /** @description One in-memory search index. The video API's status object has the same members, with its own time format (unix milliseconds). */
+        SearchIndexStatus: {
+            /** @description The index's name: its search scope */
+            index: string;
+            /**
+             * @description `building` while a build runs (the first one, or a rebuild, during which the current content keeps answering), else `ready`
+             * @enum {string}
+             */
+            state: "building" | "ready";
+            /** @description The first build has finished, so searches are answered */
+            ready: boolean;
+            /** Format: int64 */
+            documents: number;
+            /**
+             * Format: int64
+             * @description An estimate of the memory the index holds
+             */
+            bytes: number;
+            /**
+             * Format: int64
+             * @description Every change up to this number is applied (save `gaps`)
+             */
+            applied_seq: number;
+            /**
+             * Format: int64
+             * @description The newest change number seen in the database
+             */
+            newest_seq: number;
+            /**
+             * Format: int64
+             * @description `newest_seq - applied_seq`: changes not yet applied, counted over every index of the database
+             */
+            lag: number;
+            /** @description Missing change numbers below `applied_seq` still waited for */
+            gaps: number;
+            /**
+             * Format: date-time
+             * @description When the last build finished; null before the first
+             */
+            built_at: string | null;
+            /**
+             * Format: int64
+             * @description How long the last build took; 0 before the first
+             */
+            build_duration_ms: number;
+            /** @description The last error building or following the index; null when the last attempt succeeded */
+            last_error: string | null;
+            /**
+             * Format: date-time
+             * @description When `last_error` happened; null with it
+             */
+            last_error_at: string | null;
+        };
         AdminMetrics: {
             /** Format: int64 */
             uptime_seconds: number;
@@ -2666,6 +2810,10 @@ export interface components {
             };
             /** @description Core counters (`denied_requests`, `progress_conflicts`, `stream_write_failures`, `handler_panics`) plus module counters named `<module>_<event>` */
             counters: {
+                [key: string]: number;
+            };
+            /** @description Current values, not totals. Per running search index `<scope>` (`music`, `audiobooks`, `podcasts`): `search_<scope>_ready` (1 once the first build has finished, else 0), `search_<scope>_building` (1 while a build runs), `search_<scope>_documents`, `search_<scope>_bytes` (estimated memory), `search_<scope>_lag` (changes not yet applied), `search_<scope>_gaps`, `search_<scope>_build_ms` (the last build's duration) */
+            gauges: {
                 [key: string]: number;
             };
         };
@@ -3087,6 +3235,16 @@ export interface components {
                 "application/json": components["schemas"]["Problem"];
             };
         };
+        /** @description The product's search index is being built; retry after `Retry-After` seconds */
+        SearchPreparing: {
+            headers: {
+                "Retry-After": components["headers"]["RetryAfter"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Problem"];
+            };
+        };
         /** @description Unexpected server failure */
         InternalError: {
             headers: {
@@ -3407,6 +3565,8 @@ export interface components {
     parameters: {
         IdPath: components["schemas"]["OpaqueId"];
         AccountIdPath: components["schemas"]["AccountId"];
+        /** @description The index's name, its product's search scope */
+        SearchIndexPath: string;
         LibraryIdPath: components["schemas"]["LibraryId"];
         /** @description Id of the last item of the previous page (`next_cursor`). Omit for the first page. */
         LegacyCursor: components["schemas"]["OpaqueId"];
@@ -4011,7 +4171,9 @@ export interface operations {
         parameters: {
             query: {
                 q: string;
-                /** @description Comma-separated kinds to include; all when omitted. */
+                /** @description The product to search; one value. A product the server does not run is `404`. */
+                scope: components["schemas"]["SearchScope"];
+                /** @description Comma-separated kinds to include, all of the scope's when omitted. Each must be a kind of the scope (`music`: `artist`, `album`, `music_track`, `genre`, `playlist`; `audiobooks`: `book`; `podcasts`: `show`, `episode`), else `400`. */
                 kinds?: components["schemas"]["SearchKind"][];
                 /** @description Opaque `next_cursor` from the previous page. Omit for the first page. */
                 cursor?: components["parameters"]["Cursor"];
@@ -4023,7 +4185,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Ranked results; each carries a `kind` discriminator */
+            /** @description Ranked results, best first; each carries a `kind` discriminator and a `score` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4034,8 +4196,10 @@ export interface operations {
             };
             400: components["responses"]["InvalidRequest"];
             401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
+            503: components["responses"]["SearchPreparing"];
         };
     };
     syncChanges: {
@@ -4149,6 +4313,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
+            503: components["responses"]["SearchPreparing"];
         };
     };
     getBook: {
@@ -6305,6 +6470,60 @@ export interface operations {
             400: components["responses"]["InvalidRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["ForbiddenAdmin"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listSearchIndexes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The running search indexes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchIndexList"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["ForbiddenAdmin"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    rebuildSearchIndex: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The index's name, its product's search scope */
+                index: components["parameters"]["SearchIndexPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted; the index's status when the request was taken (`state` turns `building` once the build starts) */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchIndexStatus"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["ForbiddenAdmin"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };

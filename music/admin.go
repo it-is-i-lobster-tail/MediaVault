@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 )
 
@@ -147,6 +146,10 @@ func (m *Module) link(w http.ResponseWriter, r *http.Request, p audiocore.Princi
 			return audiocore.Problem{Status: 409, Code: "link_conflict"}
 		}
 		_ = tx.QueryRowContext(ctx, "SELECT generation FROM music_scans WHERE library_id=?", lib).Scan(&gen)
+		before, e := takeSearchSnapshot(ctx, tx, lib)
+		if e != nil {
+			return e
+		}
 		if e := mergeTrack(ctx, tx, b.TrackID, b.Replaces); e != nil {
 			return e
 		}
@@ -159,15 +162,20 @@ func (m *Module) link(w http.ResponseWriter, r *http.Request, p audiocore.Princi
 				return e
 			}
 		}
-		if e := m.reindex(ctx, tx, []string{b.Replaces}); e != nil {
-			return e
+		// The merged-away track leaves the index and the survivor joins it;
+		// the merge refreshes the library's albums and statistics, so their
+		// documents are compared too.
+		rec := newSearchRecorder(tx)
+		for _, id := range []string{b.TrackID, b.Replaces} {
+			if e := rec.add(ctx, "music_track", id); e != nil {
+				return e
+			}
 		}
-		ix, e := newSearchIndex(ctx, tx, db.DialectOf(m.app.Read()))
+		after, e := takeSearchSnapshot(ctx, tx, lib)
 		if e != nil {
 			return e
 		}
-		defer ix.Close()
-		if e := ix.set(ctx, "music_track", b.TrackID, false, "", ""); e != nil {
+		if e := rec.recordSnapshotChanges(ctx, lib, before, after); e != nil {
 			return e
 		}
 		return audiocore.Audit(ctx, tx, aid, p.AccountID, "music-link", lib+":"+b.TrackID+">"+b.Replaces)

@@ -355,15 +355,8 @@ func (f *folderState) workerPath(rel string) string {
 // size is "small", "medium" or "large"; ok is false for anything else or
 // for an id that is not a plain UUID.
 func ArtworkRelPath(artworkID, size string) (rel string, ok bool) {
-	var suffix string
-	switch size {
-	case "small":
-		suffix = "s"
-	case "medium":
-		suffix = "m"
-	case "large":
-		suffix = "l"
-	default:
+	suffix, ok := ArtworkFileSuffix(size)
+	if !ok {
 		return "", false
 	}
 	if len(artworkID) != 36 {
@@ -375,5 +368,20 @@ func ArtworkRelPath(artworkID, size string) (rel string, ok bool) {
 			return "", false
 		}
 	}
-	return "artwork/" + artworkID[:2] + "/" + artworkID + "-" + suffix + ".jpg", true
+	return "artwork/" + artworkID[:2] + "/" + artworkID + suffix, true
+}
+
+// ArtworkFileSuffix is how the file name of an artwork size ends ("-s.jpg"
+// for "small"); ok is false for an unknown size. The warm-up selects the
+// grid sizes by it.
+func ArtworkFileSuffix(size string) (suffix string, ok bool) {
+	switch size {
+	case "small":
+		return "-s.jpg", true
+	case "medium":
+		return "-m.jpg", true
+	case "large":
+		return "-l.jpg", true
+	}
+	return "", false
 }

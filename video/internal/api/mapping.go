@@ -9,6 +9,7 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/search/feed"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api/apigen"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 )
@@ -344,4 +345,28 @@ func toItemCounts(m map[string]int64) apigen.ItemCounts {
 		Movie: m[library.ItemMovie], Series: m[library.ItemSeries], Season: m[library.ItemSeason],
 		Episode: m[library.ItemEpisode], Video: m[library.ItemVideo], Channel: m[library.ItemChannel], Extra: m[library.ItemExtra],
 	}
+}
+
+// toSearchIndexStatus maps a feeder's status; times are unix milliseconds,
+// absent while they have not happened.
+func toSearchIndexStatus(name string, st feed.Status) apigen.SearchIndexStatus {
+	out := apigen.SearchIndexStatus{
+		Index: name, State: apigen.SearchIndexStateBuilding, Ready: st.Ready,
+		Documents: int64(st.Documents), Bytes: st.Bytes,
+		AppliedSeq: st.AppliedSeq, NewestSeq: st.NewestSeq, Lag: st.Lag, Gaps: int32(st.Gaps),
+		BuildDurationMs: st.BuildDuration.Milliseconds(),
+	}
+	if st.State == "ready" {
+		out.State = apigen.SearchIndexStateReady
+	}
+	if !st.BuiltAt.IsZero() {
+		out.BuiltAt = optPosI64(st.BuiltAt.UnixMilli())
+	}
+	if st.LastError != "" {
+		out.LastError = &st.LastError
+		if !st.LastErrorAt.IsZero() {
+			out.LastErrorAt = optPosI64(st.LastErrorAt.UnixMilli())
+		}
+	}
+	return out
 }

@@ -475,13 +475,19 @@ func runGated(ctx context.Context, d *sql.DB, g *gate, fn func(tx *sql.Tx) error
 			return fmt.Errorf("db: take the writer lock: %w", err)
 		}
 	}
+	st := beginTxState(d, tx)
+	defer endTxState(tx)
 	if err := fn(tx); err != nil {
 		done = true
 		_ = tx.Rollback()
 		return err
 	}
 	done = true
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	st.committed()
+	return nil
 }
 
 // writerLockClass is the first half of the Postgres advisory lock every
