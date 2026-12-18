@@ -43,6 +43,7 @@ spec:
             "nodeSelector" $s.nodeSelector
             "tolerations" $s.tolerations
             "affinity" $s.affinity
+            "hostAliases" $s.hostAliases
             "priorityClassName" $s.priorityClassName
             "terminationGracePeriodSeconds" $s.terminationGracePeriodSeconds)) | nindent 6 }}
 {{- define "mediavault.serverContainers" -}}

@@ -1412,3 +1412,68 @@ func TestWorkerScratchClaim(t *testing.T) {
 		t.Errorf("claim with a Memory medium: want a refusal, got %.200q", r.err)
 	}
 }
+
+// A private CA and extra host names reach the backup job as well as the
+// server: both open the same database and read the same SSL_CERT_DIR.
+func TestBackupSharesServerTrustAndHosts(t *testing.T) {
+	tb := newToolbox(t)
+	r := x5Run(t, tb, "cm", "json:backup.enabled=true", "server.caBundle.configMap=private-ca",
+		`json:server.hostAliases=[{"ip":"192.0.2.10","hostnames":["sso.home.arpa"]}]`)
+	if r.err != "" {
+		t.Fatal(r.err)
+	}
+	pods := map[string]map[string]any{
+		"server": mapOf(r.find("Deployment", "cm-mediavault"), "spec", "template", "spec"),
+		"backup": mapOf(r.find("CronJob", "cm-mediavault-backup"), "spec", "jobTemplate", "spec", "template", "spec"),
+	}
+	for name, pod := range pods {
+		if pod == nil {
+			t.Fatalf("no %s pod", name)
+		}
+		if got := str(get(pod, "hostAliases", "0"), "ip"); got != "192.0.2.10" {
+			t.Errorf("%s: host alias ip %q", name, got)
+		}
+		vol := false
+		for _, v := range list(pod, "volumes") {
+			if str(v, "name") == "ca-bundle" && str(get(v, "configMap"), "name") == "private-ca" {
+				vol = true
+			}
+		}
+		mounted := false
+		for _, m := range list(get(pod, "containers", "0"), "volumeMounts") {
+			if str(m, "name") == "ca-bundle" && str(m, "mountPath") == "/etc/mediavault/ca" {
+				mounted = true
+			}
+		}
+		if !vol || !mounted {
+			t.Errorf("%s: CA bundle volume %v, mounted %v", name, vol, mounted)
+		}
+	}
+	if w := mapOf(r.find("Deployment", "cm-mediavault-media"), "spec", "template", "spec"); w["hostAliases"] != nil {
+		t.Error("the worker has host aliases; it makes no outbound connection")
+	}
+	if r := x5Run(t, tb, "cm", `json:server.hostAliases=[{"ip":"192.0.2.10"}]`); r.err == "" {
+		t.Error("a host alias without names: want a schema refusal")
+	}
+}
+
+func TestFrontDoorNodePort(t *testing.T) {
+	tb := newToolbox(t)
+	base := []string{"json:frontdoor.enabled=true", "frontdoor.tls.existingSecret=fd-tls"}
+	port := func(set ...string) any {
+		r := x5Run(t, tb, "cm", append(base, set...)...)
+		if r.err != "" {
+			t.Fatal(r.err)
+		}
+		return get(r.find("Service", "cm-mediavault-frontdoor"), "spec", "ports", "0", "nodePort")
+	}
+	if got := port(); got != nil {
+		t.Errorf("default node port %v, want none", got)
+	}
+	if got := port("frontdoor.service.type=NodePort", "json:frontdoor.service.nodePort=30443"); fmt.Sprint(got) != "30443" {
+		t.Errorf("node port %v, want 30443", got)
+	}
+	if got := port("frontdoor.service.type=ClusterIP", "json:frontdoor.service.nodePort=30443"); got != nil {
+		t.Errorf("ClusterIP service has node port %v", got)
+	}
+}

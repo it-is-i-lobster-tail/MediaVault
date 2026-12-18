@@ -1113,6 +1113,9 @@ spec:
                   mountPath: "/backup"
                 - name: tmp
                   mountPath: /tmp
+                - name: ca-bundle
+                  mountPath: /etc/mediavault/ca
+                  readOnly: true
           volumes:
             - name: data
               persistentVolumeClaim:
@@ -1123,6 +1126,13 @@ spec:
             - name: tmp
               emptyDir:
                 sizeLimit: 256Mi
+            - name: ca-bundle
+              configMap:
+                name: "corp-ca"
+                defaultMode: 0444
+                items:
+                  - key: "root.pem"
+                    path: ca.crt
 ---
 # Source: mediavault/templates/ingress.yaml
 apiVersion: networking.k8s.io/v1

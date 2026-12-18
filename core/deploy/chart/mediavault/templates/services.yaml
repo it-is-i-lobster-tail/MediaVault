@@ -45,6 +45,9 @@ spec:
       port: {{ int .service.port }}
       targetPort: https
       protocol: TCP
+      {{- if and (ne .service.type "ClusterIP") .service.nodePort }}
+      nodePort: {{ int .service.nodePort }}
+      {{- end }}
 {{- end }}
 {{- end }}
 ---

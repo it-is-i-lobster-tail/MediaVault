@@ -3,3 +3,10 @@
 **/node_modules
 webApp/client/dist
 **/bin
+# What a running Compose stack leaves beside its files: secrets and keys
+# never enter a build context (and are unreadable to the builder anyway).
+core/deploy/compose/.env
+core/deploy/compose/mediavault.env
+core/deploy/compose/secrets
+core/deploy/compose/tls
+core/deploy/compose/backups
