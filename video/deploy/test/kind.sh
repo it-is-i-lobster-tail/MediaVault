@@ -516,6 +516,14 @@ server:
   watch: {mode: auto, pollInterval: 30s, quiet: 2s, maxDirs: 5000}
   scanInterval: "0"
 EOF
+# The key file: the current chart requires it, and so does a previous chart
+# that knows it (one from this branch: the previous release is HEAD until a
+# tag exists); an older one refuses it as an unknown key.
+prev_values=(-f "$TMP/values-base.yaml")
+if grep -q '"keyFile"' "$PREV_CHART/values.schema.json"; then
+	echo 'server: {keyFile: {existingSecret: mediavault-keys, key: key-file}}' >"$TMP/values-prev-keyfile.yaml"
+	prev_values+=(-f "$TMP/values-prev-keyfile.yaml")
+fi
 images() {
 	echo --set "server.image.repository=$(repo_of "$1")" --set "server.image.tag=$(tag_of "$1")" \
 		--set "worker.image.repository=$(repo_of "$2")" --set "worker.image.tag=$(tag_of "$2")"
@@ -524,7 +532,7 @@ images() {
 # anything is installed, so a value one chart lacks fails here, naming the
 # file to change, rather than as a failed install or upgrade.
 # shellcheck disable=SC2046
-if ! out=$(helm template "$REL" "$PREV_CHART" -n "$NS" -f "$TMP/values-base.yaml" $(images "$PREV_SERVER_IMAGE" "$PREV_WORKER_IMAGE") 2>&1 >/dev/null); then
+if ! out=$(helm template "$REL" "$PREV_CHART" -n "$NS" "${prev_values[@]}" $(images "$PREV_SERVER_IMAGE" "$PREV_WORKER_IMAGE") 2>&1 >/dev/null); then
 	fail "the previous release's chart ($PREV_WHAT) refuses values-base.yaml: move the values it lacks from the values-base.yaml heredoc to the values-current.yaml heredoc in deploy/test/kind.sh: $out"
 fi
 # shellcheck disable=SC2046
@@ -532,7 +540,7 @@ if ! out=$(helm template "$REL" ../core/deploy/chart/mediavault -n "$NS" -f "$TM
 	fail "the current chart refuses values-base.yaml plus values-current.yaml (heredocs in deploy/test/kind.sh): $out"
 fi
 # shellcheck disable=SC2046
-helm install "$REL" "$PREV_CHART" -n "$NS" -f "$TMP/values-base.yaml" $(images "$PREV_SERVER_IMAGE" "$PREV_WORKER_IMAGE") --timeout 5m
+helm install "$REL" "$PREV_CHART" -n "$NS" "${prev_values[@]}" $(images "$PREV_SERVER_IMAGE" "$PREV_WORKER_IMAGE") --timeout 5m
 wait_rollout
 kubectl get pods -n "$NS" -o wide
 
