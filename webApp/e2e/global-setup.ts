@@ -42,16 +42,9 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   if (!dir) throw new Error('MV_E2E_DIR is not set: run the suite through its config (npm run e2e)');
   const children: ChildProcess[] = [];
   // Interrupted, Playwright may not get to the teardown: stop what this
-  // started and remove the directory before the process goes.
-  const interrupted = (signal: NodeJS.Signals) => {
-    for (const c of children) c.kill('SIGKILL');
-    rmSync(dir, { recursive: true, force: true });
-    if (process.listenerCount(signal) === 0) process.kill(process.pid, signal);
-  };
-  const signals: NodeJS.Signals[] = ['SIGINT', 'SIGTERM'];
-  for (const s of signals) process.once(s, interrupted);
+  // started. The config removes the directory and re-raises the signal.
+  for (const s of ['SIGINT', 'SIGTERM'] as const) process.once(s, () => children.forEach((c) => c.kill('SIGKILL')));
   const teardown = async () => {
-    for (const s of signals) process.off(s, interrupted);
     await Promise.all(
       children.map(
         (c) =>
