@@ -2,6 +2,7 @@ package mediaworker
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -85,6 +86,26 @@ func TestScratchCapsForMemory(t *testing.T) {
 		e := newEnv(t, mod)
 		if c := e.srv.cfg; c.DownloadCacheBytes != c.HLSTotalScratchBytes {
 			t.Errorf("cache %d equal to the total %d not kept", c.DownloadCacheBytes, c.HLSTotalScratchBytes)
+		}
+	}
+}
+
+// TestScratchSubdirSymlinkRefused: the worker's own subdirectory is where
+// files go, so a symlink in its place (to a disk, say) is refused whatever
+// the file system check says, with or without the override.
+func TestScratchSubdirSymlinkRefused(t *testing.T) {
+	for _, onDisk := range []bool{false, true} {
+		scratch, elsewhere := t.TempDir(), t.TempDir()
+		if err := os.Symlink(elsewhere, filepath.Join(scratch, scratchSubdir)); err != nil {
+			t.Fatal(err)
+		}
+		var asked string
+		_, err := New(t.Context(), Config{Roots: map[string]string{"a": t.TempDir()}, ScratchDir: scratch, ScratchOnDisk: onDisk, onTmpfs: fsAnswer(true, nil, &asked)})
+		if err == nil {
+			t.Errorf("override %v: started on a scratch subdirectory that is a symlink", onDisk)
+		}
+		if ents, _ := os.ReadDir(elsewhere); len(ents) != 0 {
+			t.Errorf("override %v: the worker wrote %d entries through the symlink", onDisk, len(ents))
 		}
 	}
 }
