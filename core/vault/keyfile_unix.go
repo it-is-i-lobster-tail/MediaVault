@@ -19,3 +19,9 @@ func checkKeyFileOwner(st os.FileInfo) error {
 	}
 	return nil
 }
+
+// openKeyFile opens without blocking, so a FIFO with no writer is refused
+// by the regular-file check on the handle instead of hanging start-up.
+func openKeyFile(path string) (*os.File, error) {
+	return os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+}

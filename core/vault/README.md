@@ -133,11 +133,13 @@ a wrong key, context or tag is refused for empty objects too.
 `vault.ErrAuth`, one error value, is returned for: a size other than
 `Z(L)`; a header a v1 reader refuses; a source that ends before the size
 it was opened with (a short read); a chunk or a wrapped key that does
-not open; a wrapped key that is not 60 bytes. Caller errors (an invalid
-context, `L` outside 0..2^40, a zero or zeroed key, a negative offset)
-are errors of their own, reported before any I/O. Any other error from
-the source's `ReadAt` is passed through, wrapped, so an outage is not
-mistaken for tampering. A read that fails returns the bytes of the
+not open; a wrapped key that is not 60 bytes. Caller errors are errors
+of their own, never `ErrAuth`, reported before any I/O: a blob id or kind
+that is not 1..255 bytes of printable ASCII without spaces, `L` outside
+0..2^40, a zero or zeroed key, a negative offset. An I/O error from the
+source's `ReadAt` other than a short read is returned as it is (wrapped
+with context; `errors.Is` finds it), never as `ErrAuth`, so an outage is
+not mistaken for tampering. A read that fails returns the bytes of the
 chunks before the failing one, all authenticated.
 
 ## Key wraps (MVWK v1)
@@ -171,10 +173,12 @@ server <base64url without padding, 32 bytes>
 At least one `root` line, the first current; exactly one `server` line; no
 other line type, no empty line, one space after the type. The server
 refuses the file unless it is a regular file owned by the server's user
-or root, with no group write bit and no bit for others (0600, 0400, 0640
-or 0440: a Kubernetes Secret is mounted 0440 root:fsGroup), outside the
+or root, with no permission bit outside 0640 (so 0600, 0400, 0640 or
+0440: a Kubernetes Secret is mounted 0440 root:fsGroup), outside the
 data directory and every media root once symbolic links are resolved.
-A key of 32 zero bytes is refused. No error repeats a line.
+The place check is by path, so it cannot see a hard link from outside the
+data directory to a file inside it. A FIFO or device is refused without
+blocking. A key of 32 zero bytes is refused. No error repeats a line.
 
 Every derivation is `HKDF(secret, salt = empty, info, length)`:
 
@@ -190,6 +194,9 @@ Every derivation is `HKDF(secret, salt = empty, info, length)`:
 | server `V` | `"MV server v1 ticket-edge" || 00 || lp(edge_id)` | 32 | an edge-audience ticket's other MAC, shared with that edge |
 
 The labels live in `keyring.go` alone, with a test that no two are equal.
+Derived keys are `Key` values; `Key.MAC(hash, msg)` returns an HMAC tag
+under one, and no keyed object (an `hmac` hash, whose pads give the key
+away when printed) leaves the package.
 
 ## Test vectors
 
@@ -214,7 +221,9 @@ the test fails if any byte would change. Plaintexts are either `{"hex":
   object if needed), then a reader opened with the overrides
   (`plaintext_length`, `blob_id`, `kind`, `dek`) reading `read_n` bytes
   at `read_off`. `expect` is `auth` (the open or the read fails) or `ok`
-  (the bytes are the base plaintext's).
+  (the bytes are the base plaintext's). An empty object's one chunk is
+  opened when the reader is opened, so its `auth` cases fail at the
+  open, before any read.
 - `keyfile.json` (Go only): key file `text` that must parse (`ok`, with
   the roots' `root_key_ids`, the current first) or be `refused`.
 - `derive.json`: every derivation above for fixed roots and a fixed server

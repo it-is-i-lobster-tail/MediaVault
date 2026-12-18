@@ -133,14 +133,14 @@ func ParseKeyFile(b []byte) (*Keyring, error) {
 }
 
 // LoadKeyFile reads and parses the key file at path. It refuses anything
-// but a regular file, a file its group may write or others may use at
-// all, a file owned by anyone but this process's user or root, and one
+// but a regular file, a file with any permission bit outside 0640 (so
+// group read alone is allowed), a file owned by anyone but this process's user or root, and one
 // over 64 KiB. Group read is allowed: a Kubernetes Secret is mounted
 // 0440 root:fsGroup. A
 // symbolic link is followed (a mounted Secret is one); callers that must
 // keep the file out of some directories check the resolved path first.
 func LoadKeyFile(path string) (*Keyring, error) {
-	f, err := os.Open(path)
+	f, err := openKeyFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrKeyFile, err)
 	}
@@ -164,8 +164,8 @@ func checkKeyFileStat(st os.FileInfo) error {
 	switch {
 	case !st.Mode().IsRegular():
 		return keyFileErr(0, "not a regular file")
-	case st.Mode().Perm()&0o027 != 0:
-		return keyFileErr(0, fmt.Sprintf("mode %04o lets the group write or others in; want 0600, 0400, 0640 or 0440", st.Mode().Perm()))
+	case st.Mode().Perm()&^0o640 != 0:
+		return keyFileErr(0, fmt.Sprintf("mode %04o sets a bit outside 0640; want 0600, 0400, 0640 or 0440", st.Mode().Perm()))
 	case st.Size() > MaxKeyFileSize:
 		return keyFileErr(0, "larger than 64 KiB")
 	}

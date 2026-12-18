@@ -178,11 +178,15 @@ func (Keyring) GoString() string { return "[redacted]" }
 // Format writes "[redacted]" for every verb.
 func (Keyring) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, "[redacted]") }
 
-// HMAC returns an HMAC under the key with the given hash, so code outside
-// this package can MAC with a derived key without holding its bytes.
-func (k Key) HMAC(h func() hash.Hash) (hash.Hash, error) {
+// MAC returns the HMAC of msg under the key with the given hash. Only
+// the tag leaves the package: an hmac hash.Hash holds the key's pads,
+// which fmt prints and the key follows from. An unset or zeroed key is an
+// error and no tag.
+func (k Key) MAC(h func() hash.Hash, msg []byte) ([]byte, error) {
 	if !k.valid() {
 		return nil, errNoKey
 	}
-	return hmac.New(h, k.raw()[:]), nil
+	m := hmac.New(h, k.raw()[:])
+	m.Write(msg)
+	return m.Sum(nil), nil
 }

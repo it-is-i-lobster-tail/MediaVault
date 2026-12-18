@@ -848,3 +848,14 @@ func TestReaderErrorClasses(t *testing.T) {
 		t.Errorf("source outage: %v, want it passed through", err)
 	}
 }
+
+func TestZeroWriterRefused(t *testing.T) {
+	for name, w := range map[string]*Writer{"zero": {}, "nil": nil} {
+		if n, err := w.Write([]byte("x")); n != 0 || !errors.Is(err, errNoWriter) {
+			t.Errorf("%s Write: %d %v", name, n, err)
+		}
+		if err := w.Close(); !errors.Is(err, errNoWriter) {
+			t.Errorf("%s Close: %v", name, err)
+		}
+	}
+}

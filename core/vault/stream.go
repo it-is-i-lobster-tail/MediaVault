@@ -13,6 +13,13 @@ import (
 // be known in advance: a chunk is sealed only once the next byte (or
 // Close) shows whether it is the last.
 type Writer struct {
+	// Behind a pointer, with Writer's every-verb redaction, so that fmt
+	// reaches neither the pending plaintext nor the salt even through a
+	// struct field it cannot call methods on.
+	s *writerState
+}
+
+type writerState struct {
 	dst   io.Writer
 	dek   Key
 	salt  [SaltSize]byte
@@ -70,7 +77,7 @@ func newWriter(dst io.Writer, dek Key, c Context, kb KeyBlock, salt [SaltSize]by
 	if err != nil {
 		return nil, err
 	}
-	w := &Writer{dst: dst, dek: own, salt: salt, ctx: c.bytes(), buf: make([]byte, 0, sealedChunkSize)}
+	w := &Writer{&writerState{dst: dst, dek: own, salt: salt, ctx: c.bytes(), buf: make([]byte, 0, sealedChunkSize)}}
 	preamble := append(headerBytes(salt), kb.bytes()...)
 	if _, err := dst.Write(preamble); err != nil {
 		own.Zero()
@@ -79,8 +86,35 @@ func newWriter(dst io.Writer, dek Key, c Context, kb KeyBlock, salt [SaltSize]by
 	return w, nil
 }
 
+var errNoWriter = errors.New("vault: writer not made by NewWriter")
+
 // Write encrypts p. It returns the sticky error of an earlier failure.
 func (w *Writer) Write(p []byte) (int, error) {
+	if w == nil || w.s == nil {
+		return 0, errNoWriter
+	}
+	return w.s.write(p)
+}
+
+// Close seals the final chunk: the pending bytes, which are empty only
+// when the whole object is. It does not close dst.
+func (w *Writer) Close() error {
+	if w == nil || w.s == nil {
+		return errNoWriter
+	}
+	return w.s.close()
+}
+
+// String returns "[redacted]".
+func (Writer) String() string { return "[redacted]" }
+
+// GoString returns "[redacted]".
+func (Writer) GoString() string { return "[redacted]" }
+
+// Format writes "[redacted]" for every verb.
+func (Writer) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, "[redacted]") }
+
+func (w *writerState) write(p []byte) (int, error) {
 	if w.err != nil {
 		return 0, w.err
 	}
@@ -105,9 +139,7 @@ func (w *Writer) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-// Close seals the final chunk: the pending bytes, which are empty only
-// when the whole object is. It does not close dst.
-func (w *Writer) Close() error {
+func (w *writerState) close() error {
 	err := w.err
 	if err == nil {
 		err = w.seal(true)
@@ -120,7 +152,7 @@ func (w *Writer) Close() error {
 	return err
 }
 
-func (w *Writer) seal(final bool) error {
+func (w *writerState) seal(final bool) error {
 	if win := w.index >> windowLog2; w.win == nil || w.win.index != win {
 		aead, err := windowAEAD(w.dek, w.salt, w.ctx, uint64(win))
 		if err != nil {
@@ -209,6 +241,15 @@ func NewReader(src io.ReaderAt, size, plaintextLen int64, dek Key, c Context) (*
 
 // Size is the plaintext length.
 func (r *Reader) Size() int64 { return r.plen }
+
+// String returns "[redacted]": a Reader holds decrypted plaintext.
+func (r *Reader) String() string { return "[redacted]" }
+
+// GoString returns "[redacted]".
+func (r *Reader) GoString() string { return "[redacted]" }
+
+// Format writes "[redacted]" for every verb.
+func (r *Reader) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, "[redacted]") }
 
 // ReadAt reads plaintext. On ErrAuth, n counts only the bytes of the
 // chunks before the failing one, all authenticated; nothing of the

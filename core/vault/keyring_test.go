@@ -418,7 +418,7 @@ func TestLoadKeyFile(t *testing.T) {
 			t.Errorf("mode %04o: %v", mode, err)
 		}
 	}
-	for _, mode := range []os.FileMode{0o620, 0o660, 0o604, 0o644, 0o602, 0o601, 0o606, 0o666, 0o642} {
+	for _, mode := range []os.FileMode{0o620, 0o660, 0o604, 0o644, 0o602, 0o601, 0o606, 0o666, 0o642, 0o610, 0o750, 0o700, 0o650} {
 		_, err := LoadKeyFile(writeKeyFile(t, t.TempDir(), mode, good))
 		if !errors.Is(err, ErrKeyFile) {
 			t.Errorf("mode %04o: got %v, want a refusal", mode, err)

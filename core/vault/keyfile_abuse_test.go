@@ -2,6 +2,7 @@ package vault
 
 import (
 	"bytes"
+	"crypto/sha512"
 	"encoding/hex"
 	"errors"
 	"os"
@@ -435,13 +436,13 @@ func TestEdgeTicketKeyIDs(t *testing.T) {
 	}
 }
 
-func TestKeyHMACUnset(t *testing.T) {
-	if h, err := (Key{}).HMAC(nil); err == nil || h != nil {
-		t.Fatalf("unset key MAC: %v %v", h, err)
+func TestKeyMACUnset(t *testing.T) {
+	if tag, err := (Key{}).MAC(sha512.New384, []byte("m")); err == nil || tag != nil {
+		t.Fatalf("unset key MAC: %x %v", tag, err)
 	}
 	k := NewKey()
 	k.Zero()
-	if _, err := k.HMAC(nil); err == nil {
+	if _, err := k.MAC(sha512.New384, []byte("m")); err == nil {
 		t.Fatal("zeroed key MAC accepted")
 	}
 }
