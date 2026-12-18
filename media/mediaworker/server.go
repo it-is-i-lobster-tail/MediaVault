@@ -24,6 +24,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"math"
 	"net/http"
 	"os"
 	"os/exec"
@@ -224,6 +225,27 @@ var ErrScratchTooSmall = errors.New("mediaworker: scratch smaller than its caps"
 // it; change both together.
 const ScratchMarginBytes = 512 << 20
 
+// scratchFits reports whether size bytes hold total, cache and
+// ScratchMarginBytes. It subtracts instead of adding because caps are
+// operator input: a sum of huge ones would wrap and pass. total and cache
+// are not negative here (New has applied its defaults).
+func scratchFits(size, total, cache int64) bool {
+	left := size - ScratchMarginBytes
+	if left < 0 || total > left {
+		return false
+	}
+	return cache <= left-total
+}
+
+// scratchNeed says how much scratch total, cache and the margin need, in
+// words when the sum is beyond int64 rather than as a wrapped number.
+func scratchNeed(total, cache int64) string {
+	if total > math.MaxInt64-ScratchMarginBytes-cache {
+		return fmt.Sprintf("more than %d", int64(math.MaxInt64))
+	}
+	return strconv.FormatInt(total+cache+ScratchMarginBytes, 10)
+}
+
 // Server is the media worker's http.Handler.
 type Server struct {
 	cfg       Config
@@ -391,8 +413,8 @@ func New(ctx context.Context, cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	if need := cfg.HLSTotalScratchBytes + cfg.DownloadCacheBytes + ScratchMarginBytes; need > size {
-		return nil, fmt.Errorf("%w: %d bytes of scratch, %d needed", ErrScratchTooSmall, size, need)
+	if !scratchFits(size, cfg.HLSTotalScratchBytes, cfg.DownloadCacheBytes) {
+		return nil, fmt.Errorf("%w: %d bytes of scratch, %s needed", ErrScratchTooSmall, size, scratchNeed(cfg.HLSTotalScratchBytes, cfg.DownloadCacheBytes))
 	}
 
 	var toolErrs []error

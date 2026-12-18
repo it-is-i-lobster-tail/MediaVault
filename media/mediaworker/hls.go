@@ -2733,8 +2733,9 @@ func (j *hlsJob) classLocked(i int) int {
 }
 
 // fits reports whether size more bytes stay within the total scratch cap.
+// It subtracts so that a cap near the top of int64 cannot wrap the sum.
 func (m *hlsManager) fits(size int64) bool {
-	return m.total.Load()+size <= m.s.cfg.HLSTotalScratchBytes
+	return size <= m.s.cfg.HLSTotalScratchBytes-m.total.Load()
 }
 
 // makeRoom frees scratch space for size bytes of job self. It drops the

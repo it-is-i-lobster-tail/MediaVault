@@ -26,7 +26,8 @@ encoded downloads: the worst case is in media/mediaworker/hls.go. */ -}}
 {{- if gt $cache $total -}}
 {{- fail (printf "worker.config.downloadCacheBytes: %d bytes exceeds hlsTotalScratchBytes (%d bytes); the worker refuses a cache larger than its HLS total" $cache $total) -}}
 {{- end -}}
-{{- if gt (add $total $cache $inFlight) $scratch -}}
+{{- /* Subtracted, not added: huge totals and caches would wrap int64 and pass. */ -}}
+{{- if or (lt (sub $scratch $inFlight) $total) (gt $cache (sub (sub $scratch $inFlight) $total)) -}}
 {{- fail (printf "worker.config.hlsTotalScratchBytes: %d bytes, with downloadCacheBytes (%d bytes) beside it and 512Mi for segments being written, exceeds worker.scratch.sizeLimit (%d bytes); raise sizeLimit or lower them" $total $cache $scratch) -}}
 {{- end -}}
 {{- $perJob := 0 -}}

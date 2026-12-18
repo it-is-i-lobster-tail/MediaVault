@@ -777,6 +777,10 @@ func TestRequiredValues(t *testing.T) {
 		{"worker with an empty memory limit", "default", []string{`json:worker.resources.limits.memory=""`}, `worker.resources.limits.memory: cannot read "" as a size`},
 		{"download cache over the HLS total", "default", []string{"worker.config.hlsTotalScratchBytes=1Gi", "worker.config.downloadCacheBytes=1100Mi"}, "worker.config.downloadCacheBytes: 1153433600 bytes exceeds hlsTotalScratchBytes (1073741824 bytes)"},
 		{"download cache over scratch", "default", []string{"worker.config.hlsTotalScratchBytes=2Gi", "worker.config.downloadCacheBytes=1Gi"}, "with downloadCacheBytes (1073741824 bytes) beside it and 512Mi for segments being written, exceeds worker.scratch.sizeLimit (3221225472 bytes)"},
+		// Sums of these would wrap int64 and pass; the check subtracts.
+		{"huge HLS total and cache", "default", []string{"worker.config.hlsTotalScratchBytes=4611686018427387904", "worker.config.downloadCacheBytes=4611686018427387904"}, "exceeds worker.scratch.sizeLimit (3221225472 bytes)"},
+		{"int64 maximum HLS total and cache", "default", []string{"worker.config.hlsTotalScratchBytes=9223372036854775807", "worker.config.downloadCacheBytes=9223372036854775807"}, "exceeds worker.scratch.sizeLimit (3221225472 bytes)"},
+		{"huge HLS total alone", "default", []string{"worker.config.hlsTotalScratchBytes=9223372036854775000"}, "exceeds worker.scratch.sizeLimit (3221225472 bytes)"},
 		{"plain http public url", "default", []string{"server.publicURL=http://media.example.com"}, "/server/publicURL"},
 		{"short digest", "default", []string{"worker.image.digest=sha256:abc"}, "/worker/image/digest"},
 		// Phase 6: email sign-in, the auth key, the app list, the watcher.
