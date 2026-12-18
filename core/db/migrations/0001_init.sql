@@ -13,7 +13,8 @@ CREATE TABLE users (
     disabled      INTEGER NOT NULL DEFAULT 0,
     created_at    INTEGER NOT NULL,
     updated_at    INTEGER NOT NULL,
-    may_download  INTEGER NOT NULL DEFAULT 1  -- may create download grants
+    may_download  INTEGER NOT NULL DEFAULT 1, -- may create download grants
+    may_create_libraries INTEGER NOT NULL DEFAULT 0 -- may create a library, of which it becomes the owner
 ) STRICT;
 CREATE UNIQUE INDEX users_email ON users(email) WHERE email IS NOT NULL;
 
@@ -91,13 +92,19 @@ CREATE TABLE setup_codes (
 
 -- ---------------------------------------------------------------- libraries
 
+-- One table for the libraries of every product. Everything in a library
+-- is its owner's; others see it only through a share. owner_id is NULL
+-- only while library creation does not name an owner yet (MV-116); an
+-- owner is never deleted from under a library: ownership moves first.
 CREATE TABLE libraries (
     id         TEXT PRIMARY KEY,
     name       TEXT NOT NULL UNIQUE,
-    kind       TEXT NOT NULL CHECK (kind IN ('movies', 'shows', 'youtube')),
+    kind       TEXT NOT NULL CHECK (kind IN ('movies', 'shows', 'youtube', 'music', 'audiobooks', 'podcasts')),
     created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL
+    updated_at INTEGER NOT NULL,
+    owner_id   TEXT REFERENCES users(id) ON DELETE RESTRICT
 ) STRICT;
+CREATE INDEX libraries_owner ON libraries(owner_id);
 
 -- root names a media root configured on both MediaVault and the worker
 -- (MEDIAVAULT_MEDIA_ROOTS); path is relative to it ('.' for the whole root).
@@ -116,6 +123,43 @@ CREATE TABLE user_library_access (
     PRIMARY KEY (user_id, library_id)
 ) STRICT, WITHOUT ROWID;
 
+-- A share gives a user (grantee_id) or everyone on the server (NULL, users
+-- created later included) a library or one title in it (the top-level
+-- thing an app navigates to: movie, series, channel, album, book, show;
+-- never an episode or a track, whose parent would stay hidden). download
+-- implies view. Only core/access reads or writes this table, and every
+-- change to it bumps access_state.revision in the same transaction.
+-- revision is per share, for optimistic concurrency on edits. created_by
+-- has no foreign key: the record outlives the user.
+CREATE TABLE shares (
+    id            TEXT PRIMARY KEY,
+    library_id    TEXT NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
+    resource_kind TEXT NOT NULL CHECK (resource_kind IN ('library', 'title')),
+    resource_id   TEXT NOT NULL,
+    grantee_id    TEXT REFERENCES users(id) ON DELETE CASCADE,
+    action        TEXT NOT NULL CHECK (action IN ('view', 'download')),
+    expires_at    INTEGER,
+    revision      INTEGER NOT NULL DEFAULT 1,
+    created_by    TEXT NOT NULL,
+    created_at    INTEGER NOT NULL,
+    updated_at    INTEGER NOT NULL,
+    CHECK (resource_kind <> 'library' OR resource_id = library_id)
+) STRICT;
+-- One share per resource and grantee: COALESCE, not ifnull, so the
+-- Postgres twin's index is the same expression.
+CREATE UNIQUE INDEX shares_one ON shares(resource_kind, resource_id, COALESCE(grantee_id, ''));
+CREATE INDEX shares_grantee ON shares(grantee_id, library_id);
+CREATE INDEX shares_library ON shares(library_id, resource_kind, resource_id);
+
+-- One counter for every change to who may see what (shares, library
+-- owners, users enabled or disabled): a cached access set is current while
+-- this has not moved.
+CREATE TABLE access_state (
+    id       INTEGER PRIMARY KEY CHECK (id = 1),
+    revision INTEGER NOT NULL
+) STRICT;
+INSERT INTO access_state (id, revision) VALUES (1, 1);
+
 -- ---------------------------------------------------------------- items
 
 -- kind: movie | series | season | episode | video | channel | extra
@@ -131,6 +175,10 @@ CREATE TABLE items (
     kind             TEXT NOT NULL CHECK (kind IN ('movie','series','season','episode','video','channel','extra')),
     parent_id        TEXT REFERENCES items(id) ON DELETE CASCADE,
     series_id        TEXT REFERENCES items(id) ON DELETE CASCADE,
+    -- The shareable title the item belongs to: itself for a movie, series
+    -- or channel, else the movie, series or channel above it. NULL until
+    -- the scanner fills it.
+    title_id         TEXT REFERENCES items(id) ON DELETE CASCADE,
     -- Stable identity inside the library, derived by the classifier from the
     -- library-relative path (folder for containers, base name for leaves).
     -- Lets a rescan find the same item again; never exposed by the API.
@@ -178,6 +226,9 @@ CREATE INDEX items_library_kind_rating_desc ON items(library_id, kind,
     (CASE WHEN community_rating IS NULL THEN '!' ELSE printf('%08.3f', community_rating) END || '|' || sort_title), id);
 CREATE INDEX items_parent ON items(parent_id, index_number, sort_title);
 CREATE INDEX items_series ON items(series_id, season_number, index_number);
+-- The title branch of an access-filtered list (title_id IN the caller's
+-- shared titles), beside items_library_kind_* for the library branch.
+CREATE INDEX items_title ON items(title_id, kind);
 
 -- A file on disk. file_key is the stable file id (device:inode where
 -- available, else a hash of size+mtime+path) so renames keep their item.

@@ -115,7 +115,8 @@ CREATE TABLE users (
     disabled      BIGINT NOT NULL DEFAULT 0,
     created_at    BIGINT NOT NULL,
     updated_at    BIGINT NOT NULL,
-    may_download  BIGINT NOT NULL DEFAULT 1  -- may create download grants
+    may_download  BIGINT NOT NULL DEFAULT 1, -- may create download grants
+    may_create_libraries BIGINT NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX users_email ON users(email) WHERE email IS NOT NULL;
 
@@ -184,10 +185,12 @@ CREATE TABLE setup_codes (
 CREATE TABLE libraries (
     id         TEXT COLLATE "C" PRIMARY KEY,
     name       TEXT COLLATE "C" NOT NULL UNIQUE,
-    kind       TEXT COLLATE "C" NOT NULL CHECK (kind IN ('movies', 'shows', 'youtube')),
+    kind       TEXT COLLATE "C" NOT NULL CHECK (kind IN ('movies', 'shows', 'youtube', 'music', 'audiobooks', 'podcasts')),
     created_at BIGINT NOT NULL,
-    updated_at BIGINT NOT NULL
+    updated_at BIGINT NOT NULL,
+    owner_id   TEXT COLLATE "C" REFERENCES users(id) ON DELETE RESTRICT DEFERRABLE
 );
+CREATE INDEX libraries_owner ON libraries(owner_id);
 
 CREATE TABLE library_folders (
     id         TEXT COLLATE "C" PRIMARY KEY,
@@ -204,6 +207,30 @@ CREATE TABLE user_library_access (
     PRIMARY KEY (user_id, library_id)
 );
 
+CREATE TABLE shares (
+    id            TEXT COLLATE "C" PRIMARY KEY,
+    library_id    TEXT COLLATE "C" NOT NULL REFERENCES libraries(id) ON DELETE CASCADE DEFERRABLE,
+    resource_kind TEXT COLLATE "C" NOT NULL CHECK (resource_kind IN ('library', 'title')),
+    resource_id   TEXT COLLATE "C" NOT NULL,
+    grantee_id    TEXT COLLATE "C" REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,
+    action        TEXT COLLATE "C" NOT NULL CHECK (action IN ('view', 'download')),
+    expires_at    BIGINT,
+    revision      BIGINT NOT NULL DEFAULT 1,
+    created_by    TEXT COLLATE "C" NOT NULL,
+    created_at    BIGINT NOT NULL,
+    updated_at    BIGINT NOT NULL,
+    CHECK (resource_kind <> 'library' OR resource_id = library_id)
+);
+CREATE UNIQUE INDEX shares_one ON shares(resource_kind, resource_id, COALESCE(grantee_id, ''));
+CREATE INDEX shares_grantee ON shares(grantee_id, library_id);
+CREATE INDEX shares_library ON shares(library_id, resource_kind, resource_id);
+
+CREATE TABLE access_state (
+    id       BIGINT PRIMARY KEY CHECK (id = 1),
+    revision BIGINT NOT NULL
+);
+INSERT INTO access_state (id, revision) VALUES (1, 1);
+
 -- ---------------------------------------------------------------- items
 
 CREATE TABLE items (
@@ -212,6 +239,7 @@ CREATE TABLE items (
     kind             TEXT COLLATE "C" NOT NULL CHECK (kind IN ('movie','series','season','episode','video','channel','extra')),
     parent_id        TEXT COLLATE "C" REFERENCES items(id) ON DELETE CASCADE DEFERRABLE,
     series_id        TEXT COLLATE "C" REFERENCES items(id) ON DELETE CASCADE DEFERRABLE,
+    title_id         TEXT COLLATE "C" REFERENCES items(id) ON DELETE CASCADE DEFERRABLE,
     scan_key         TEXT COLLATE "C" NOT NULL,
     title            TEXT COLLATE "C" NOT NULL,
     sort_title       TEXT COLLATE "C" NOT NULL,
@@ -252,6 +280,7 @@ CREATE INDEX items_library_kind_rating_desc ON items(library_id, kind,
     (CASE WHEN community_rating IS NULL THEN '!' ELSE printf('%08.3f', community_rating) END || '|' || sort_title), id);
 CREATE INDEX items_parent ON items(parent_id, index_number, sort_title);
 CREATE INDEX items_series ON items(series_id, season_number, index_number);
+CREATE INDEX items_title ON items(title_id, kind);
 
 CREATE TABLE media_files (
     id               TEXT COLLATE "C" PRIMARY KEY,

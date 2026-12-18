@@ -81,7 +81,7 @@ func (q *Queries) GetOIDCLink(ctx context.Context, arg GetOIDCLinkParams) (strin
 }
 
 const getUser = `-- name: GetUser :one
-SELECT id, display_name, email, is_admin, all_libraries, disabled, created_at, updated_at, may_download FROM users WHERE id = ?
+SELECT id, display_name, email, is_admin, all_libraries, disabled, created_at, updated_at, may_download, may_create_libraries FROM users WHERE id = ?
 `
 
 func (q *Queries) GetUser(ctx context.Context, id string) (User, error) {
@@ -97,6 +97,7 @@ func (q *Queries) GetUser(ctx context.Context, id string) (User, error) {
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.MayDownload,
+		&i.MayCreateLibraries,
 	)
 	return i, err
 }
@@ -226,7 +227,7 @@ func (q *Queries) ListUserOIDCLinks(ctx context.Context, userID string) ([]ListU
 }
 
 const listUsersAfter = `-- name: ListUsersAfter :many
-SELECT id, display_name, email, is_admin, all_libraries, disabled, created_at, updated_at, may_download FROM users
+SELECT id, display_name, email, is_admin, all_libraries, disabled, created_at, updated_at, may_download, may_create_libraries FROM users
 WHERE display_name > ?1 OR (display_name = ?1 AND id > ?2)
 ORDER BY display_name, id LIMIT ?3
 `
@@ -256,6 +257,7 @@ func (q *Queries) ListUsersAfter(ctx context.Context, arg ListUsersAfterParams) 
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.MayDownload,
+			&i.MayCreateLibraries,
 		); err != nil {
 			return nil, err
 		}
@@ -271,7 +273,7 @@ func (q *Queries) ListUsersAfter(ctx context.Context, arg ListUsersAfterParams) 
 }
 
 const listUsersFirst = `-- name: ListUsersFirst :many
-SELECT id, display_name, email, is_admin, all_libraries, disabled, created_at, updated_at, may_download FROM users ORDER BY display_name, id LIMIT ?
+SELECT id, display_name, email, is_admin, all_libraries, disabled, created_at, updated_at, may_download, may_create_libraries FROM users ORDER BY display_name, id LIMIT ?
 `
 
 func (q *Queries) ListUsersFirst(ctx context.Context, limit int64) ([]User, error) {
@@ -293,6 +295,7 @@ func (q *Queries) ListUsersFirst(ctx context.Context, limit int64) ([]User, erro
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.MayDownload,
+			&i.MayCreateLibraries,
 		); err != nil {
 			return nil, err
 		}
