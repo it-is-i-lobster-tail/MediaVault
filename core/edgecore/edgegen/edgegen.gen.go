@@ -399,7 +399,7 @@ type EdgeReport struct {
 	AppliedRevision int64 `json:"applied_revision"`
 
 	// ClockOffsetMs The edge's clock minus the core's, in milliseconds, measured at
-	// the last policy answer with a body (`core_time`); absent until
+	// the last policy answer (`MediaVault-Core-Time`); absent until
 	// the edge has had one. Positive: the edge is ahead.
 	ClockOffsetMs *int64 `json:"clock_offset_ms,omitempty"`
 
@@ -411,6 +411,12 @@ type EdgeReport struct {
 	// Tiers One entry per service and tier the edge holds objects for.
 	Tiers   []EdgeTierReport `json:"tiers"`
 	Version string           `json:"version"`
+}
+
+// EdgeReportAnswer defines model for EdgeReportAnswer.
+type EdgeReportAnswer struct {
+	// AccessRevision The current global access revision.
+	AccessRevision int64 `json:"access_revision"`
 }
 
 // EdgeSearchAt Where the service's search lives at this entry point: `edge` (the
@@ -2425,7 +2431,14 @@ func (r FetchEdgeMissResponse) ContentType() string {
 
 // GetEdgePolicyResponse200Headers the declared response headers of an HTTP 200 response for GetEdgePolicy
 type GetEdgePolicyResponse200Headers struct {
-	ETag *string
+	ETag               *string
+	MediaVaultCoreTime *int64
+}
+
+// GetEdgePolicyResponse304Headers the declared response headers of an HTTP 304 response for GetEdgePolicy
+type GetEdgePolicyResponse304Headers struct {
+	ETag               *string
+	MediaVaultCoreTime *int64
 }
 
 type GetEdgePolicyResponse struct {
@@ -2439,6 +2452,8 @@ type GetEdgePolicyResponse struct {
 	ApplicationProblemJSON401 *Unauthorized
 	// Headers200 the parsed response headers for an HTTP 200 response
 	Headers200 *GetEdgePolicyResponse200Headers
+	// Headers304 the parsed response headers for an HTTP 304 response
+	Headers304 *GetEdgePolicyResponse304Headers
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -2488,10 +2503,19 @@ func (r GetEdgePolicyResponse) ContentType() string {
 type PostEdgeReportResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *EdgeReportAnswer
 	// ApplicationProblemJSON400 the response for an HTTP 400 `application/problem+json` response
 	ApplicationProblemJSON400 *BadRequest
 	// ApplicationProblemJSON401 the response for an HTTP 401 `application/problem+json` response
 	ApplicationProblemJSON401 *Unauthorized
+	// ApplicationProblemJSON413 the response for an HTTP 413 `application/problem+json` response
+	ApplicationProblemJSON413 *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PostEdgeReportResponse) GetJSON200() *EdgeReportAnswer {
+	return r.JSON200
 }
 
 // GetApplicationProblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
@@ -2502,6 +2526,11 @@ func (r PostEdgeReportResponse) GetApplicationProblemJSON400() *BadRequest {
 // GetApplicationProblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
 func (r PostEdgeReportResponse) GetApplicationProblemJSON401() *Unauthorized {
 	return r.ApplicationProblemJSON401
+}
+
+// GetApplicationProblemJSON413 returns the response for an HTTP 413 `application/problem+json` response
+func (r PostEdgeReportResponse) GetApplicationProblemJSON413() *Problem {
+	return r.ApplicationProblemJSON413
 }
 
 // GetBody returns the raw response body bytes
@@ -3397,7 +3426,31 @@ func ParseGetEdgePolicyResponse(rsp *http.Response) (*GetEdgePolicyResponse, err
 			}
 			headers.ETag = &value
 		}
+		if values := rsp.Header.Values("MediaVault-Core-Time"); len(values) > 0 {
+			var value int64
+			if err := runtime.BindStyledParameterWithOptions("simple", "MediaVault-Core-Time", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int64"}); err != nil {
+				return nil, err
+			}
+			headers.MediaVaultCoreTime = &value
+		}
 		response.Headers200 = &headers
+	case rsp.StatusCode == 304:
+		var headers GetEdgePolicyResponse304Headers
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = &value
+		}
+		if values := rsp.Header.Values("MediaVault-Core-Time"); len(values) > 0 {
+			var value int64
+			if err := runtime.BindStyledParameterWithOptions("simple", "MediaVault-Core-Time", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int64"}); err != nil {
+				return nil, err
+			}
+			headers.MediaVaultCoreTime = &value
+		}
+		response.Headers304 = &headers
 	}
 
 	return response, nil
@@ -3417,8 +3470,12 @@ func ParsePostEdgeReportResponse(rsp *http.Response) (*PostEdgeReportResponse, e
 	}
 
 	switch {
-	case rsp.StatusCode == 204:
-		break // No content-type
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest EdgeReportAnswer
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
 		var dest BadRequest
@@ -3433,6 +3490,13 @@ func ParsePostEdgeReportResponse(rsp *http.Response) (*PostEdgeReportResponse, e
 			return nil, err
 		}
 		response.ApplicationProblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON413 = &dest
 
 	}
 
@@ -4774,7 +4838,8 @@ type GetEdgePolicyResponseObject interface {
 }
 
 type GetEdgePolicy200ResponseHeaders struct {
-	ETag *string
+	ETag               *string
+	MediaVaultCoreTime *int64
 }
 
 type GetEdgePolicy200JSONResponse struct {
@@ -4798,15 +4863,48 @@ func (response GetEdgePolicy200JSONResponse) VisitGetEdgePolicyResponse(w http.R
 			w.Header().Set("ETag", v)
 		}
 	}
+	if response.Headers.MediaVaultCoreTime != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "MediaVault-Core-Time", *response.Headers.MediaVaultCoreTime, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int64"})
+			if err != nil {
+				return fmt.Errorf("error styling response header MediaVault-Core-Time: %w", err)
+			}
+			w.Header().Set("MediaVault-Core-Time", v)
+		}
+	}
 	w.WriteHeader(200)
 	_, err := buf.WriteTo(w)
 	return err
 }
 
+type GetEdgePolicy304ResponseHeaders struct {
+	ETag               *string
+	MediaVaultCoreTime *int64
+}
+
 type GetEdgePolicy304Response struct {
+	Headers GetEdgePolicy304ResponseHeaders
 }
 
 func (response GetEdgePolicy304Response) VisitGetEdgePolicyResponse(w http.ResponseWriter) error {
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	if response.Headers.MediaVaultCoreTime != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "MediaVault-Core-Time", *response.Headers.MediaVaultCoreTime, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int64"})
+			if err != nil {
+				return fmt.Errorf("error styling response header MediaVault-Core-Time: %w", err)
+			}
+			w.Header().Set("MediaVault-Core-Time", v)
+		}
+	}
 	w.WriteHeader(304)
 	return nil
 }
@@ -4851,12 +4949,18 @@ type PostEdgeReportResponseObject interface {
 	VisitPostEdgeReportResponse(w http.ResponseWriter) error
 }
 
-type PostEdgeReport204Response struct {
-}
+type PostEdgeReport200JSONResponse EdgeReportAnswer
 
-func (response PostEdgeReport204Response) VisitPostEdgeReportResponse(w http.ResponseWriter) error {
-	w.WriteHeader(204)
-	return nil
+func (response PostEdgeReport200JSONResponse) VisitPostEdgeReportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type PostEdgeReport400ApplicationProblemPlusJSONResponse struct {
@@ -4887,6 +4991,20 @@ func (response PostEdgeReport401ApplicationProblemPlusJSONResponse) VisitPostEdg
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostEdgeReport413ApplicationProblemPlusJSONResponse Problem
+
+func (response PostEdgeReport413ApplicationProblemPlusJSONResponse) VisitPostEdgeReportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(413)
 	_, err := buf.WriteTo(w)
 	return err
 }

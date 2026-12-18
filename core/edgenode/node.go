@@ -87,15 +87,31 @@ type node struct {
 	root *os.Root // the data directory
 
 	// mu serialises every use of the credential with its rotation, so no
-	// call presents a credential that is being replaced.
-	mu sync.Mutex
+	// call presents a credential that is being replaced: link calls hold
+	// it shared for their whole length, a rotation exclusively.
+	mu sync.RWMutex
 	st state
 
-	tiers tiers
+	tiers   tiers
+	version string
+
+	// pmu guards sy, the policy sync's state.
+	pmu sync.Mutex
+	sy  synced
+	// reportEvery is the report interval (0: reportEvery); reportNow asks
+	// for a report at once.
+	reportEvery time.Duration
+	reportNow   chan struct{}
+	refusedOnce sync.Once
+	// served and indexes add the object server's and the search indexes'
+	// counts to the report once they exist.
+	served  tierCounter
+	indexes indexReporter
 }
 
 // Run starts the edge and serves its health endpoint on MEDIAVAULT_LISTEN
-// until ctx ends, rotating the credential daily.
+// until ctx ends, rotating the credential daily, syncing the policy and
+// reporting every minute.
 func Run(ctx context.Context, s Settings, version string, log *slog.Logger) error {
 	n, err := start(ctx, s, version, log, time.Now)
 	if err != nil {
@@ -123,6 +139,13 @@ func Run(ctx context.Context, s Settings, version string, log *slog.Logger) erro
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- hs.Serve(ln) }()
 	log.Info("edge listening", "addr", ln.Addr().String(), "edge_id", n.st.edgeID)
+
+	bg, stopBg := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	wg.Go(func() { n.syncPolicy(bg) })
+	wg.Go(func() { n.sendReports(bg) })
+	defer wg.Wait() // before the tiers close
+	defer stopBg()
 
 	var result error
 	t := time.NewTicker(checkEvery)
@@ -154,7 +177,8 @@ loop:
 }
 
 // start opens the data directory, enrols on the first start or reads
-// edge.json, and opens the hot cache and the cold store.
+// edge.json, opens the hot cache and the cold store, and applies the last
+// policy (policy.json; every service off without one).
 func start(ctx context.Context, s Settings, version string, log *slog.Logger, now func() time.Time) (*node, error) {
 	if err := os.MkdirAll(s.DataDir, 0o700); err != nil {
 		return nil, &SettingError{Var: envDataDir, Msg: unwrapPath(err).Error()}
@@ -172,7 +196,7 @@ func start(ctx context.Context, s Settings, version string, log *slog.Logger, no
 		root.Close()
 		return nil, err
 	}
-	n := &node{s: s, log: log, now: now, link: link, root: root}
+	n := &node{s: s, log: log, now: now, link: link, root: root, version: version, reportNow: make(chan struct{}, 1)}
 	if err := n.loadOrEnrol(ctx, version); err != nil {
 		root.Close()
 		return nil, err
@@ -184,6 +208,10 @@ func start(ctx context.Context, s Settings, version string, log *slog.Logger, no
 	}
 	if n.tiers, err = openTiers(ctx, s, cold, n.st.purgeSeq); err != nil {
 		root.Close()
+		return nil, err
+	}
+	if err := n.loadPolicy(ctx); err != nil {
+		n.close()
 		return nil, err
 	}
 	return n, nil
