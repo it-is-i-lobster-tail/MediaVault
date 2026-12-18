@@ -212,7 +212,7 @@ func (s *Service) UpdateShare(ctx context.Context, actor Actor, id string, revis
 			return err
 		}
 		if row.OwnerID.String != actor.UserID || !row.OwnerID.Valid {
-			return refuseOnShare(actor, row)
+			return refuseOnShare(actor, row, now)
 		}
 		sh = toShare(row)
 		if p.Action != nil {
@@ -271,7 +271,7 @@ func (s *Service) Revoke(ctx context.Context, actor Actor, id string) error {
 		}
 		owner := row.OwnerID.Valid && row.OwnerID.String == actor.UserID
 		if !owner && !actor.IsAdmin {
-			return refuseOnShare(actor, row)
+			return refuseOnShare(actor, row, s.nowMS())
 		}
 		sh = toShare(row)
 		if _, err := q.DeleteShare(ctx, id); err != nil {
@@ -301,10 +301,10 @@ func (s *Service) audit(ctx context.Context, q *accessdb.Queries, actor Actor, o
 }
 
 // refuseOnShare is why a caller who does not own a share's library may
-// not change it: its grantee learns it is not the owner, anyone else that
-// there is no such share.
-func refuseOnShare(actor Actor, row accessdb.GetShareRow) error {
-	if actor.IsAdmin || row.GranteeID.Valid && row.GranteeID.String == actor.UserID {
+// not change it: one who may see it (seesShare) learns it is not the
+// owner, anyone else that there is no such share.
+func refuseOnShare(actor Actor, row accessdb.GetShareRow, now int64) error {
+	if seesShare(actor, row, now) {
 		return ErrNotOwner
 	}
 	return ErrNotFound

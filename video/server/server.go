@@ -362,8 +362,8 @@ func signingKey(cfg config.Server) ([]byte, error) {
 	return key, nil
 }
 
-// noLibraryKeys makes no library keys. MV-178's core/librarykeys replaces
-// it once that package is on main.
+// noLibraryKeys makes no library keys. librarykeys.New replaces it in
+// MV-150, because that is where the server builds its object store.
 type noLibraryKeys struct{}
 
 func (noLibraryKeys) Ensure(context.Context, *sql.Tx, string) error { return nil }

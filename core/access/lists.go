@@ -70,15 +70,24 @@ func (s *Service) GetShare(ctx context.Context, actor Actor, id string) (Share, 
 	if err != nil {
 		return Share{}, fmt.Errorf("access: read share: %w", err)
 	}
-	sh := toShare(row)
-	live := sh.ExpiresAt == 0 || sh.ExpiresAt > s.nowMS()
-	switch {
-	case actor.IsAdmin, row.OwnerID.Valid && row.OwnerID.String == actor.UserID:
-	case live && (sh.GranteeID == actor.UserID || sh.GranteeID == ""):
-	default:
+	if !seesShare(actor, row, s.nowMS()) {
 		return Share{}, ErrNotFound
 	}
-	return sh, nil
+	return toShare(row), nil
+}
+
+// seesShare is the one decision of who may know a share exists: its
+// library's owner, an admin, and its grantee (one user, or everyone)
+// while it lasts. Get, change and revoke all ask it, so an expired share
+// is the same 404 to its former grantee everywhere.
+func seesShare(actor Actor, row accessdb.GetShareRow, now int64) bool {
+	switch {
+	case actor.IsAdmin, row.OwnerID.Valid && row.OwnerID.String == actor.UserID:
+		return true
+	case row.ExpiresAt.Valid && row.ExpiresAt.Int64 <= now:
+		return false
+	}
+	return !row.GranteeID.Valid || row.GranteeID.String == actor.UserID
 }
 
 // SharedEntry is a live share the user holds, with where it leads.

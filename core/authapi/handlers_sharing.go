@@ -278,6 +278,12 @@ func (s *Server) UpdateShare(ctx context.Context, req coregen.UpdateShareRequest
 		return nil, err
 	}
 	b := req.Body
+	// revision is required, and an absent one decodes as 0; revisions
+	// start at 1. Refused before the share is looked up, so the answer
+	// says nothing about whether it exists.
+	if b.Revision < 1 {
+		return nil, httpapi.BadRequest("revision is required: send the share's revision as read")
+	}
 	var patch access.SharePatch
 	if b.Action != nil {
 		a, err := access.ParseAction(string(*b.Action))
