@@ -402,16 +402,6 @@ func (c Server) LogValue() slog.Value {
 	)
 }
 
-// Redacted returns a copy safe to print with %v or %+v.
-func (c Server) Redacted() Server {
-	for _, sec := range []*Secret{&c.OIDC.ClientSecret, &c.URLSigningKey, &c.Database.PostgresURL, &c.SignIn.AuthKey, &c.SignIn.SMTP.Password} {
-		if sec.IsSet() {
-			*sec = NewSecret(redacted)
-		}
-	}
-	return c
-}
-
 // LogValue prints the OIDC settings; the client secret only as set/unset.
 func (o OIDC) LogValue() slog.Value {
 	return slog.GroupValue(
@@ -424,13 +414,6 @@ func (o OIDC) LogValue() slog.Value {
 		slog.String("groups_claim", o.GroupsClaim),
 		slog.Bool("auto_provision", o.AutoProvision),
 	)
-}
-
-// String keeps the secret out of fmt output.
-func (o OIDC) String() string {
-	o.ClientSecret = Secret{}
-	type plain OIDC // no String method: no recursion
-	return fmt.Sprintf("%+v", plain(o))
 }
 
 // Worker is the configuration of mediavault-media.

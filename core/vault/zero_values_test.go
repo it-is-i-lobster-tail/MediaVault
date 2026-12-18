@@ -33,14 +33,25 @@ func TestZeroWriterReader(t *testing.T) {
 		})
 		call("Writer.String "+name, func() { _ = w.String(); _ = w.GoString() })
 	}
+	// A Reader nobody made fails closed: an error, never io.EOF, which
+	// would read as a valid empty object.
 	for name, r := range map[string]*Reader{"zero": {}} {
 		call("Reader.ReadAt "+name, func() {
-			if n, err := r.ReadAt(make([]byte, 4), 0); err == nil || n != 0 {
+			if n, err := r.ReadAt(make([]byte, 4), 0); !errors.Is(err, errNoReader) || n != 0 {
 				t.Errorf("ReadAt on %s Reader: %d %v", name, n, err)
 			}
 		})
-		call("Reader.Size "+name, func() { _ = r.Size() })
+		call("Reader.Size "+name, func() {
+			if n := r.Size(); n != 0 {
+				t.Errorf("Size of %s Reader: %d", name, n)
+			}
+		})
 		call("Reader.String "+name, func() { _ = r.String(); _ = r.GoString() })
+	}
+	// A nil *Reader too; its value-receiver String panics as Go has it.
+	var nilReader *Reader
+	if n, err := nilReader.ReadAt(make([]byte, 4), 0); !errors.Is(err, errNoReader) || n != 0 || nilReader.Size() != 0 {
+		t.Errorf("nil Reader: %d %v", n, err)
 	}
 }
 

@@ -18,7 +18,6 @@ func TestSecretNeverPrintedAnyShape(t *testing.T) {
 	secrettest.NeverPrinted(t, "*Secret", &s, needles)
 	c := Server{URLSigningKey: s, OIDC: OIDC{ClientSecret: s}, SignIn: SignIn{AuthKey: s, SMTP: SMTP{Password: s}}, Database: Database{PostgresURL: s}}
 	secrettest.NeverPrinted(t, "Server", c, needles)
-	secrettest.NeverPrinted(t, "Server.Redacted", c.Redacted(), needles)
 	secrettest.NeverPrinted(t, "OIDC", c.OIDC, needles)
 	secrettest.NeverPrinted(t, "SignIn", c.SignIn, needles)
 	secrettest.NeverPrinted(t, "Database", c.Database, needles)

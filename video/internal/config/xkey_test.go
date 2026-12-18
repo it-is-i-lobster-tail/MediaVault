@@ -107,7 +107,7 @@ func TestXSigningKeyNeverPrinted(t *testing.T) {
 		buf.String(), fmt.Sprintf("%v", s), fmt.Sprintf("%+v", s), fmt.Sprintf("%#v", s), fmt.Sprint(s.URLSigningKey),
 		fmt.Sprintf("%v", s.URLSigningKey), fmt.Sprintf("%+v", s.URLSigningKey), fmt.Sprintf("%#v", s.URLSigningKey), fmt.Sprintf("%s", s.URLSigningKey),
 		fmt.Sprintf("%q", s.URLSigningKey), fmt.Sprintf("%x", s.URLSigningKey),
-		fmt.Sprintf("%v", &s), fmt.Sprintf("%+v", s.OIDC), fmt.Sprintf("%v", s.Redacted()), fmt.Sprintf("%+v", s.Redacted()),
+		fmt.Sprintf("%v", &s), fmt.Sprintf("%+v", s.OIDC), fmt.Sprintf("%#v", &s), fmt.Sprintf("%+v", s.SignIn),
 	}
 	for i, o := range outs {
 		if strings.Contains(o, "KEYMATERIAL") || strings.Contains(o, "OIDC-SECRET") {

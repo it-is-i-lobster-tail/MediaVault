@@ -41,7 +41,7 @@ func TestSignInConfig(t *testing.T) {
 	}
 	var buf bytes.Buffer
 	slog.New(slog.NewTextHandler(&buf, nil)).Info("cfg", "config", c)
-	out := buf.String() + fmt.Sprintf("%v %+v %#v", c.Redacted(), c.Redacted(), c.Redacted())
+	out := buf.String() + fmt.Sprintf("%v %+v %#v", c, c, c)
 	if strings.Contains(out, "relay-password") || strings.Contains(out, strings.Repeat("k", 40)) {
 		t.Fatal("secret printed")
 	}

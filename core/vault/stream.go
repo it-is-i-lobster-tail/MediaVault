@@ -96,7 +96,10 @@ func newWriter(dst io.Writer, dek Key, c Context, kb KeyBlock, salt [SaltSize]by
 	return w, nil
 }
 
-var errNoWriter = errors.New("vault: writer not made by NewWriter")
+var (
+	errNoWriter = errors.New("vault: writer not made by NewWriter")
+	errNoReader = errors.New("vault: reader not made by NewReader")
+)
 
 // Write encrypts p. It returns the sticky error of an earlier failure.
 func (w *Writer) Write(p []byte) (int, error) {
@@ -291,7 +294,9 @@ func (r *Reader) ReadAt(p []byte, off int64) (int, error) {
 	}
 	st := r.state()
 	if st == nil {
-		return 0, io.EOF
+		// Never io.EOF: an empty read nobody authenticated must not pass
+		// for an empty object.
+		return 0, errNoReader
 	}
 	return st.readAt(p, off)
 }
