@@ -28,3 +28,63 @@ Rules beyond the enumerations:
 - Defaults (`Policy.Service` fills them in): `search: core`, `index: all`
   (with `search: edge`), `upload: pass`, and under `serve`
   `on_miss: fetch`, `artwork: placed`.
+
+## Keys and MACs (`key.go`, `labels.go`)
+
+Every MAC is HMAC-SHA-384 truncated to its first 16 bytes (128 bits),
+over a domain-separation label (ASCII, no length prefix; `labels.go` holds
+them all and a test refuses a repeat or a label that begins another)
+followed by the bytes named below. Comparison is constant-time. Keys are
+32 bytes, derived by the caller (the core's keyring from the key file's
+server secret; the edge receives its ticket key at enrolment) and passed
+in as `edge.Key`, which never prints its bytes. Every verification
+failure is the one error `ErrInvalid`.
+
+## Object ticket (`ticket.go`)
+
+82 bytes, sent as 110 characters of unpadded base64url (RFC 4648 section
+5, strict: no padding, no other alphabet). Integers are big-endian.
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 0 | 1 | format version, `0x01` |
+| 1 | 1 | bit 7: audience (`0` core, `1` edge); bits 0-6: service (`1` video, `2` music, `3` audiobooks, `4` podcasts) |
+| 2 | 16 | blob id (the UUID's 16 bytes) |
+| 18 | 16 | sign-in session id |
+| 34 | 8 | expiry, unix milliseconds (u64) |
+| 42 | 8 | access revision it was minted under (u64) |
+| 50 | 16 | edge MAC |
+| 66 | 16 | core MAC |
+
+- Edge MAC = MAC(edge key, `"MediaVault edge v1 ticket edge-mac"` ||
+  bytes 0-49 || audience id). Core MAC = MAC(core ticket key,
+  `"MediaVault edge v1 ticket core-mac"` || bytes 0-49 || audience id).
+  The audience id is the audience edge's id (16 bytes), or 16 zero bytes
+  for the core; it is not sent: each verifier supplies the id it expects,
+  so a ticket for another edge fails its MAC.
+- The edge key is the audience edge's ticket key. A core-audience ticket
+  uses the core's second ticket key there (derived under another label
+  than the core ticket key), so both MACs of it are core-only.
+- `VerifyEdge` (on the edge) checks the shape, the edge MAC, that the
+  audience is an edge, the expiry and the access revision; it cannot check
+  the core MAC, which only the core can make, so a ticket with a valid
+  edge MAC and a forged core MAC passes at the edge and fails at the
+  core's miss-fetch (`VerifyCore` with the edge's id and key).
+- Refused: an expiry at or before now, an expiry more than 24 hours after
+  now, and an access revision older than the verifier's current one (a
+  revoked share stops working at once: the client asks the core again). A
+  newer access revision than the verifier knows is accepted (an edge that
+  has not synced yet).
+- Minting (the core): the expiry is the earliest of the ticket lifetime
+  setting (at most 24 hours), the end of the sign-in session and the
+  expiry of the share that allowed the access; the access revision is
+  `core/access`'s global revision at the time. `EncodeTicket` refuses an
+  expiry outside (now, now + 24 h].
+- An object URL is `<base>/o/v1/<ticket>`: under 140 characters for a base
+  of up to 23 characters (`https://objects.example`).
+
+Vectors: `testdata/tickets.json` (keys, then each ticket with how it is
+checked and whether it is valid; negative cases change each field, the
+length, the audience, the key, the time and the access revision).
+`go test ./core/edge -run Vectors -update` regenerates both vector files;
+the tests fail when a file differs from what the code makes.
