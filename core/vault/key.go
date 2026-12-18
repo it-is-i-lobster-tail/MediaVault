@@ -78,8 +78,9 @@ func (k Key) valid() bool {
 	return b != nil && subtle.ConstantTimeCompare(b[:], zero[:]) == 0
 }
 
-// clone returns a Key with its own bytes.
-func (k Key) clone() (Key, error) {
+// Clone returns a Key with its own bytes, so a holder that zeroes its
+// copy leaves the original, and every other copy, intact.
+func (k Key) Clone() (Key, error) {
 	if !k.valid() {
 		return Key{}, errNoKey
 	}

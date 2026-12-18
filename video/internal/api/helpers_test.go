@@ -20,6 +20,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth/oidctest"
 	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api/apigen"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
@@ -28,7 +29,6 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/playback"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/playback/playbacktest"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/scan"
 )
 
 // fakeScans records scans without running them, and the options of each
@@ -39,7 +39,7 @@ type fakeScans struct {
 	opts  []scan.StartOptions
 }
 
-func (f *fakeScans) StartWith(ctx context.Context, libraryID string, opts scan.StartOptions) (library.Scan, error) {
+func (f *fakeScans) StartWith(ctx context.Context, libraryID string, opts scan.StartOptions) (scan.Scan, error) {
 	sc, err := f.store.CreateScan(ctx, libraryID)
 	if err == nil {
 		f.mu.Lock()
@@ -57,7 +57,7 @@ func (f *fakeScans) started() []scan.StartOptions {
 }
 
 func (f *fakeScans) Cancel(ctx context.Context, scanID string) error {
-	return f.store.MarkScanFinished(ctx, scanID, library.ScanCancelled, library.ScanCounters{}, "")
+	return f.store.MarkScanFinished(ctx, scanID, scan.Cancelled, scan.Counters{}, "")
 }
 
 type fakeWorker struct{ err error }

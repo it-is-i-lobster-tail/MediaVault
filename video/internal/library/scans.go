@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"slices"
 
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarydb"
@@ -14,18 +15,18 @@ import (
 // CreateScan queues a scan of a library started by an admin. ErrNotFound
 // for an unknown library; ErrConflict if one is already queued or running
 // for it.
-func (s *Store) CreateScan(ctx context.Context, libraryID string) (Scan, error) {
-	return s.CreateScanWith(ctx, libraryID, TriggerManual)
+func (s *Store) CreateScan(ctx context.Context, libraryID string) (scan.Scan, error) {
+	return s.CreateScanWith(ctx, libraryID, scan.TriggerManual)
 }
 
 // CreateScanWith is CreateScan recording what started the scan: one of
-// TriggerManual, TriggerWatch or TriggerSchedule ("" is manual).
-func (s *Store) CreateScanWith(ctx context.Context, libraryID, trigger string) (Scan, error) {
+// scan.TriggerManual, scan.TriggerWatch or scan.TriggerSchedule ("" is manual).
+func (s *Store) CreateScanWith(ctx context.Context, libraryID, trigger string) (scan.Scan, error) {
 	if trigger == "" {
-		trigger = TriggerManual
+		trigger = scan.TriggerManual
 	}
-	if !slices.Contains([]string{TriggerManual, TriggerWatch, TriggerSchedule}, trigger) {
-		return Scan{}, invalid("a scan trigger is manual, watch or schedule")
+	if !slices.Contains([]string{scan.TriggerManual, scan.TriggerWatch, scan.TriggerSchedule}, trigger) {
+		return scan.Scan{}, invalid("a scan trigger is manual, watch or schedule")
 	}
 	id := db.NewID()
 	err := s.tx(ctx, func(q *librarydb.Queries, _ *sql.Tx) error {
@@ -47,7 +48,7 @@ func (s *Store) CreateScanWith(ctx context.Context, libraryID, trigger string) (
 		return nil
 	})
 	if err != nil {
-		return Scan{}, err
+		return scan.Scan{}, err
 	}
 	return s.GetScan(ctx, id)
 }
@@ -72,7 +73,7 @@ func (s *Store) MarkScanRunning(ctx context.Context, id string) error {
 // OnScanFinished registers fn, called synchronously after a scan's finish
 // is recorded (done, failed or cancelled) with the finished scan; its
 // counters say whether the library changed. fn must not block for long.
-func (s *Store) OnScanFinished(fn func(Scan)) {
+func (s *Store) OnScanFinished(fn func(scan.Scan)) {
 	s.hookMu.Lock()
 	s.scanHooks = append(s.scanHooks, fn)
 	s.hookMu.Unlock()
@@ -80,7 +81,7 @@ func (s *Store) OnScanFinished(fn func(Scan)) {
 
 func (s *Store) fireScanFinished(ctx context.Context, id string) {
 	s.hookMu.RLock()
-	hooks := append([]func(Scan){}, s.scanHooks...)
+	hooks := append([]func(scan.Scan){}, s.scanHooks...)
 	s.hookMu.RUnlock()
 	if len(hooks) == 0 {
 		return
@@ -94,15 +95,10 @@ func (s *Store) fireScanFinished(ctx context.Context, id string) {
 	}
 }
 
-// Changed reports whether a scan changed anything users can see.
-func (c ScanCounters) Changed() bool {
-	return c.FilesAdded+c.FilesChanged+c.FilesRemoved+c.ItemsAdded+c.ItemsRemoved > 0
-}
-
 // MarkScanFinished records a scan's end: state is done, failed or
 // cancelled; errMsg is shown to admins. ErrConflict if it already finished.
-func (s *Store) MarkScanFinished(ctx context.Context, id, state string, c ScanCounters, errMsg string) error {
-	if !slices.Contains([]string{ScanDone, ScanFailed, ScanCancelled}, state) {
+func (s *Store) MarkScanFinished(ctx context.Context, id, state string, c scan.Counters, errMsg string) error {
+	if !slices.Contains([]string{scan.Done, scan.Failed, scan.Cancelled}, state) {
 		return invalid("a finished scan is done, failed or cancelled")
 	}
 	var n int64
@@ -149,7 +145,7 @@ var severities = []string{"info", "warning", "error"}
 
 // AddScanEntries appends lines to a scan report in one transaction.
 // ErrNotFound for an unknown scan.
-func (s *Store) AddScanEntries(ctx context.Context, scanID string, entries []ScanEntry) error {
+func (s *Store) AddScanEntries(ctx context.Context, scanID string, entries []scan.Entry) error {
 	for _, e := range entries {
 		if !slices.Contains(severities, e.Severity) {
 			return invalid("severity must be info, warning or error")
@@ -177,13 +173,13 @@ func (s *Store) AddScanEntries(ctx context.Context, scanID string, entries []Sca
 }
 
 // GetScan returns a scan or ErrNotFound.
-func (s *Store) GetScan(ctx context.Context, id string) (Scan, error) {
+func (s *Store) GetScan(ctx context.Context, id string) (scan.Scan, error) {
 	r, err := s.q.GetScan(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return Scan{}, ErrNotFound
+		return scan.Scan{}, ErrNotFound
 	}
 	if err != nil {
-		return Scan{}, fmt.Errorf("library: get scan: %w", err)
+		return scan.Scan{}, fmt.Errorf("library: get scan: %w", err)
 	}
 	return scanFromRow(r), nil
 }
@@ -214,7 +210,7 @@ func (s *Store) ListScans(ctx context.Context, libraryID string, p Page) (ScansP
 	if err != nil {
 		return ScansPage{}, fmt.Errorf("library: list scans: %w", err)
 	}
-	out := ScansPage{Scans: []Scan{}}
+	out := ScansPage{Scans: []scan.Scan{}}
 	for i, r := range rows {
 		if i == limit {
 			last := out.Scans[limit-1]
@@ -255,22 +251,22 @@ func (s *Store) ListScanEntries(ctx context.Context, scanID, severity string, p 
 	if err != nil {
 		return ScanEntriesPage{}, fmt.Errorf("library: list scan entries: %w", err)
 	}
-	out := ScanEntriesPage{Entries: []ScanEntry{}}
+	out := ScanEntriesPage{Entries: []scan.Entry{}}
 	for i, r := range rows {
 		if i == limit {
 			out.NextCursor = encodeCursor(entryCursor{ID: out.Entries[limit-1].ID, Shape: shape})
 			break
 		}
-		out.Entries = append(out.Entries, ScanEntry{ID: r.ID, Severity: r.Severity, Code: r.Code, RelPath: r.RelPath, Message: r.Message})
+		out.Entries = append(out.Entries, scan.Entry{ID: r.ID, Severity: r.Severity, Code: r.Code, RelPath: r.RelPath, Message: r.Message})
 	}
 	return out, nil
 }
 
-func scanFromRow(r librarydb.Scan) Scan {
-	return Scan{
+func scanFromRow(r librarydb.Scan) scan.Scan {
+	return scan.Scan{
 		ID: r.ID, LibraryID: r.LibraryID, State: r.State,
 		StartedAt: int64Ptr(r.StartedAt), FinishedAt: int64Ptr(r.FinishedAt),
-		ScanCounters: ScanCounters{
+		Counters: scan.Counters{
 			FilesSeen: r.FilesSeen, FilesAdded: r.FilesAdded, FilesChanged: r.FilesChanged,
 			FilesRemoved: r.FilesRemoved, ItemsAdded: r.ItemsAdded, ItemsRemoved: r.ItemsRemoved,
 		},
@@ -291,6 +287,27 @@ func (s *Store) LastScanTimes(ctx context.Context) (map[string]int64, error) {
 	out := make(map[string]int64, len(rows))
 	for _, r := range rows {
 		out[r.LibraryID] = r.CreatedAt
+	}
+	return out, nil
+}
+
+// ScanLibrary is a library as the scan framework reads it, its storage
+// mode included; the framework refuses a mode it does not know.
+func (s *Store) ScanLibrary(ctx context.Context, id string) (scan.Library, error) {
+	l, err := s.GetLibrary(ctx, SystemAccess, id)
+	if err != nil {
+		return scan.Library{}, err
+	}
+	mode, err := s.q.LibrarySourceMode(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return scan.Library{}, ErrNotFound
+	}
+	if err != nil {
+		return scan.Library{}, fmt.Errorf("library: get source mode: %w", err)
+	}
+	out := scan.Library{ID: l.ID, Kind: l.Kind, Mode: mode}
+	for _, f := range l.Folders {
+		out.Folders = append(out.Folders, scan.Folder{ID: f.ID, Root: f.Root, Path: f.Path})
 	}
 	return out, nil
 }

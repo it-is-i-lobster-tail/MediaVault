@@ -15,13 +15,6 @@ const (
 	ClassInfoJSON FileClass = "info_json"
 )
 
-// Marker file names. A folder holding either is skipped with everything below
-// it; .nomedia is the Android/Kodi convention, .ignore the MediaVault one.
-const (
-	MarkerIgnore  = ".ignore"
-	MarkerNoMedia = ".nomedia"
-)
-
 var extClass = map[string]FileClass{
 	"mkv": ClassVideo, "mp4": ClassVideo, "m4v": ClassVideo, "mov": ClassVideo,
 	"avi": ClassVideo, "webm": ClassVideo, "ts": ClassVideo, "m2ts": ClassVideo,

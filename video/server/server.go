@@ -16,6 +16,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
+	scanfw "github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/search/feed"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
@@ -48,7 +49,7 @@ type Server struct {
 	auth    *auth.Service
 	handler http.Handler
 	hub     *events.Hub
-	scans   *scan.Service
+	scans   *scanfw.Service
 	pb      *playback.Service
 	search  *library.SearchIndex
 	waitBg  func()

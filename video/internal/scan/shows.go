@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode"
 
+	scanfw "github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/metadata"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/naming"
@@ -35,8 +36,8 @@ import (
 // Identity: a series is keyed by its folder, a season by series and number,
 // an episode by series, season and first episode number (or air date), never
 // by file name, so renaming a file or adding a version keeps the item.
-func ClassifyShows(root *Dir, sc Sidecars, rep reporter) []*Item {
-	for _, f := range root.files(naming.ClassVideo) {
+func ClassifyShows(root *scanfw.Dir, sc scanfw.Sidecars, rep scanfw.Reporter) []*Item {
+	for _, f := range root.Of(classVideo) {
 		rep.Warn(CodeLooseFile, f.Rel, "video in the root of a shows library; put it in a series folder")
 	}
 	var out []*Item
@@ -67,8 +68,8 @@ func ClassifyShows(root *Dir, sc Sidecars, rep reporter) []*Item {
 }
 
 // allVideos lists the videos at or below d.
-func allVideos(d *Dir) []*File {
-	out := d.files(naming.ClassVideo)
+func allVideos(d *scanfw.Dir) []*scanfw.File {
+	out := d.Of(classVideo)
 	for _, c := range d.Dirs {
 		out = append(out, allVideos(c)...)
 	}
@@ -76,7 +77,7 @@ func allVideos(d *Dir) []*File {
 }
 
 // videoList names up to ten videos for a report message.
-func videoList(vids []*File) string {
+func videoList(vids []*scanfw.File) string {
 	var names []string
 	for i, v := range vids {
 		if i == 10 {
@@ -89,25 +90,25 @@ func videoList(vids []*File) string {
 }
 
 type showWalk struct {
-	sc     Sidecars
-	rep    reporter
+	sc     scanfw.Sidecars
+	rep    scanfw.Reporter
 	series *Item
-	sdir   *Dir
+	sdir   *scanfw.Dir
 	names  []string // normalised names of the series (folder, NFO title)
 	cands  []epCandidate
-	nested []*Dir
+	nested []*scanfw.Dir
 	eps    map[string]*Item // by key
 	order  []string
 	extras []*seasonExtra
-	art    map[int][]*File // season art candidates, by season
+	art    map[int][]*scanfw.File // season art candidates, by season
 	dates  int
 	abs    int
 }
 
 // epCandidate is a video below a series that should be an episode.
 type epCandidate struct {
-	d      *Dir
-	f      *File
+	d      *scanfw.Dir
+	f      *scanfw.File
 	season *int
 }
 
@@ -118,10 +119,10 @@ type seasonExtra struct {
 
 // classifySeries plans the series of folder d, followed by any series found
 // nested in it. A series with nothing to add is left out.
-func classifySeries(d *Dir, sc Sidecars, rep reporter) []*Item {
+func classifySeries(d *scanfw.Dir, sc scanfw.Sidecars, rep scanfw.Reporter) []*Item {
 	sf := naming.ParseSeriesFolder(d.Name)
 	it := &Item{Kind: library.ItemSeries, Key: "s:" + keyPath(d.Rel), NameOnly: true}
-	if f := findFile(d, naming.ClassNFO, "tvshow.nfo"); f != nil {
+	if f := findFile(d, classNFO, "tvshow.nfo"); f != nil {
 		if n, ok := readNFO(sc, f, rep); ok {
 			switch n.Kind {
 			case metadata.NFOShow, metadata.NFOURL:
@@ -142,13 +143,13 @@ func classifySeries(d *Dir, sc Sidecars, rep reporter) []*Item {
 	applyMeta(it, metadata.Item{Title: title, Year: sf.Year})
 	applyNameIDs(it, sf.IDs)
 
-	w := &showWalk{sc: sc, rep: rep, series: it, sdir: d, eps: map[string]*Item{}, art: map[int][]*File{}}
+	w := &showWalk{sc: sc, rep: rep, series: it, sdir: d, eps: map[string]*Item{}, art: map[int][]*scanfw.File{}}
 	for _, n := range []string{sf.Title, it.Meta.Title} {
 		if k := nameKey(n); k != "" {
 			w.names = append(w.names, k)
 		}
 	}
-	for _, img := range d.files(naming.ClassImage) {
+	for _, img := range d.Of(classImage) {
 		a, ok := naming.ParseArtwork("", img.Name)
 		if !ok || a.ForBase != "" {
 			continue
@@ -193,15 +194,15 @@ func nameKey(s string) string {
 }
 
 // walk visits a folder below the series with the season context so far.
-func (w *showWalk) walk(d *Dir, season *int, isSeries bool) {
+func (w *showWalk) walk(d *scanfw.Dir, season *int, isSeries bool) {
 	if !isSeries && season != nil {
-		for _, img := range d.files(naming.ClassImage) {
+		for _, img := range d.Of(classImage) {
 			if a, ok := naming.ParseArtwork("", img.Name); ok && a.ForBase == "" && a.Season == nil && a.Kind == naming.ArtPoster {
 				w.art[*season] = append(w.art[*season], img)
 			}
 		}
 	}
-	for _, f := range d.files(naming.ClassVideo) {
+	for _, f := range d.Of(classVideo) {
 		w.cands = append(w.cands, epCandidate{d: d, f: f, season: season})
 	}
 	for _, sub := range d.Dirs {
@@ -229,16 +230,16 @@ func (w *showWalk) walk(d *Dir, season *int, isSeries bool) {
 // isNestedSeries reports whether a plain subfolder of a series is a series
 // of its own: it has a tvshow.nfo, or it has season folders or episodes and
 // every series name its episodes carry differs from this series' name.
-func (w *showWalk) isNestedSeries(d *Dir) bool {
-	if findFile(d, naming.ClassNFO, "tvshow.nfo") != nil {
+func (w *showWalk) isNestedSeries(d *scanfw.Dir) bool {
+	if findFile(d, classNFO, "tvshow.nfo") != nil {
 		return true
 	}
-	vids := d.files(naming.ClassVideo)
+	vids := d.Of(classVideo)
 	seasons := false
 	for _, c := range d.Dirs {
 		if _, ok := naming.ParseSeasonFolder(c.Name); ok {
 			seasons = true
-			vids = append(vids, c.files(naming.ClassVideo)...)
+			vids = append(vids, c.Of(classVideo)...)
 		}
 	}
 	if !seasons && len(vids) == 0 {
@@ -261,8 +262,8 @@ func (w *showWalk) isNestedSeries(d *Dir) bool {
 	return named > 0
 }
 
-func (w *showWalk) extrasDir(d *Dir, season *int, kind naming.ExtraKind) {
-	videos := d.files(naming.ClassVideo)
+func (w *showWalk) extrasDir(d *scanfw.Dir, season *int, kind naming.ExtraKind) {
+	videos := d.Of(classVideo)
 	for _, f := range videos {
 		m := naming.ParseMovieFile(f.Rel)
 		title := strings.TrimSpace(m.Title)
@@ -272,7 +273,7 @@ func (w *showWalk) extrasDir(d *Dir, season *int, kind naming.ExtraKind) {
 		x := &Item{Kind: library.ItemExtra, Key: w.series.Key + "/x:" + keyPath(f.Rel), NameOnly: true}
 		x.Meta.Title = title
 		x.Meta.ExtraKind = extraKind(kind)
-		x.Files = []*PlannedFile{{File: f, Subtitles: subtitlesFor(f, videos, d)}}
+		x.Files = []*PlannedFile{{Original: scanfw.Original{File: f}, Subtitles: subtitlesFor(f, videos, d)}}
 		w.extras = append(w.extras, &seasonExtra{season: season, item: x})
 	}
 	for _, sub := range d.Dirs {
@@ -280,7 +281,7 @@ func (w *showWalk) extrasDir(d *Dir, season *int, kind naming.ExtraKind) {
 	}
 }
 
-func (w *showWalk) rel(f *File) string { return strings.TrimPrefix(f.Rel, w.sdir.Rel+"/") }
+func (w *showWalk) rel(f *scanfw.File) string { return strings.TrimPrefix(f.Rel, w.sdir.Rel+"/") }
 
 // episodes turns the candidates into episodes. A series whose names are
 // mostly air dates is parsed as date-based, so compact dates (20230115)
@@ -302,13 +303,13 @@ func (w *showWalk) episodes() {
 	}
 }
 
-func (w *showWalk) episode(d *Dir, f *File, season *int, dateBased bool) {
+func (w *showWalk) episode(d *scanfw.Dir, f *scanfw.File, season *int, dateBased bool) {
 	ep := naming.ParseEpisode(w.rel(f), naming.EpisodeHints{Season: season, DateBased: dateBased})
 
 	// The episode's own NFO overrides numbering and metadata, and rescues a
 	// name without an episode marker.
 	var nfoItems []metadata.Item
-	if nf := findFile(d, naming.ClassNFO, lowerName(f.Base()+".nfo")); nf != nil {
+	if nf := findFile(d, classNFO, lowerName(fileBase(f)+".nfo")); nf != nil {
 		if n, ok := readNFO(w.sc, nf, w.rep); ok {
 			if n.Kind == metadata.NFOEpisode {
 				nfoItems = n.Items
@@ -436,9 +437,9 @@ func (w *showWalk) episode(d *Dir, f *File, season *int, dateBased bool) {
 			}
 		}
 	}
-	it.Files = append(it.Files, &PlannedFile{File: f, Version: ep.Version, Part: ep.Part, Subtitles: subtitlesFor(f, d.files(naming.ClassVideo), withSubs(d)...)})
-	for _, img := range d.files(naming.ClassImage) {
-		if a, ok := naming.ParseArtwork(f.Base(), img.Name); ok && a.ForBase != "" && a.Kind == naming.ArtThumb {
+	it.Files = append(it.Files, &PlannedFile{Original: scanfw.Original{File: f}, Version: ep.Version, Part: ep.Part, Subtitles: subtitlesFor(f, d.Of(classVideo), withSubs(d)...)})
+	for _, img := range d.Of(classImage) {
+		if a, ok := naming.ParseArtwork(fileBase(f), img.Name); ok && a.ForBase != "" && a.Kind == naming.ArtThumb {
 			it.addArt(string(naming.ArtThumb), img)
 		}
 	}

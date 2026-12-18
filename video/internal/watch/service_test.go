@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/scan"
 )
 
 // fakeLibs is an in-memory Libraries.
@@ -81,15 +81,15 @@ type fakeScans struct {
 	busy      map[string]string        // library -> running scan
 	release   map[string]chan struct{} // scan -> closed when it ends
 	conflicts map[string]int           // library -> refusals still to give
-	starts    chan library.Scan
+	starts    chan scan.Scan
 }
 
 func newFakeScans(libs *fakeLibs, clock Clock) *fakeScans {
 	return &fakeScans{libs: libs, clock: clock, busy: map[string]string{}, release: map[string]chan struct{}{},
-		conflicts: map[string]int{}, starts: make(chan library.Scan, 100)}
+		conflicts: map[string]int{}, starts: make(chan scan.Scan, 100)}
 }
 
-func (f *fakeScans) StartWith(_ context.Context, lib string, opts scan.StartOptions) (library.Scan, error) {
+func (f *fakeScans) StartWith(_ context.Context, lib string, opts scan.StartOptions) (scan.Scan, error) {
 	if opts.Force {
 		panic("the watcher forced a scan")
 	}
@@ -97,13 +97,13 @@ func (f *fakeScans) StartWith(_ context.Context, lib string, opts scan.StartOpti
 	defer f.mu.Unlock()
 	if f.conflicts[lib] > 0 {
 		f.conflicts[lib]--
-		return library.Scan{}, library.ErrConflict
+		return scan.Scan{}, library.ErrConflict
 	}
 	if _, ok := f.busy[lib]; ok {
-		return library.Scan{}, library.ErrConflict
+		return scan.Scan{}, library.ErrConflict
 	}
 	f.n++
-	sc := library.Scan{ID: fmt.Sprintf("scan-%d", f.n), LibraryID: lib, Trigger: opts.Trigger, CreatedAt: f.clock.Now().UnixMilli()}
+	sc := scan.Scan{ID: fmt.Sprintf("scan-%d", f.n), LibraryID: lib, Trigger: opts.Trigger, CreatedAt: f.clock.Now().UnixMilli()}
 	f.busy[lib] = sc.ID
 	f.release[sc.ID] = make(chan struct{})
 	f.libs.setLast(lib, sc.CreatedAt)
@@ -126,7 +126,7 @@ func (f *fakeScans) Wait(ctx context.Context, id string) error {
 	}
 }
 
-func (f *fakeScans) finish(sc library.Scan) {
+func (f *fakeScans) finish(sc scan.Scan) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	delete(f.busy, sc.LibraryID)
@@ -136,14 +136,14 @@ func (f *fakeScans) finish(sc library.Scan) {
 	}
 }
 
-func (f *fakeScans) next(t *testing.T, within time.Duration) library.Scan {
+func (f *fakeScans) next(t *testing.T, within time.Duration) scan.Scan {
 	t.Helper()
 	select {
 	case sc := <-f.starts:
 		return sc
 	case <-time.After(within):
 		t.Fatalf("no scan started within %v", within)
-		return library.Scan{}
+		return scan.Scan{}
 	}
 }
 
@@ -241,7 +241,7 @@ func TestServiceNewFileStartsWatchScan(t *testing.T) {
 	changedAt := time.Now()
 	tr.put("films/New (2020).mkv", "new")
 	sc := e.scans.next(t, 5*time.Second)
-	if sc.LibraryID != "L1" || sc.Trigger != library.TriggerWatch {
+	if sc.LibraryID != "L1" || sc.Trigger != scan.TriggerWatch {
 		t.Fatalf("scan = %+v", sc)
 	}
 	if d := time.Since(changedAt); d < o.Quiet {
@@ -253,7 +253,7 @@ func TestServiceNewFileStartsWatchScan(t *testing.T) {
 	e.scans.none(t, 400*time.Millisecond, "a scan of the library is running")
 	e.scans.finish(sc)
 	sc2 := e.scans.next(t, 5*time.Second)
-	if sc2.Trigger != library.TriggerWatch {
+	if sc2.Trigger != scan.TriggerWatch {
 		t.Fatalf("pending scan = %+v", sc2)
 	}
 	e.scans.finish(sc2)
@@ -295,7 +295,7 @@ func TestServiceRetriesWhenAnotherScanRuns(t *testing.T) {
 	e.scans.mu.Unlock()
 	tr.put("films/New (2020).mkv", "n")
 	sc := e.scans.next(t, 5*time.Second)
-	if sc.Trigger != library.TriggerWatch {
+	if sc.Trigger != scan.TriggerWatch {
 		t.Fatalf("scan = %+v", sc)
 	}
 	e.scans.mu.Lock()
@@ -324,7 +324,7 @@ func TestServiceFollowsLibraryChanges(t *testing.T) {
 	e.waitBaselined("L2")
 	tr.put("tv/Show/Show S01E01.mkv", "e")
 	sc := e.scans.next(t, 5*time.Second)
-	if sc.LibraryID != "L2" || sc.Trigger != library.TriggerWatch {
+	if sc.LibraryID != "L2" || sc.Trigger != scan.TriggerWatch {
 		t.Fatalf("scan = %+v", sc)
 	}
 	e.scans.finish(sc)
@@ -358,7 +358,7 @@ func TestServiceChangedWhileDown(t *testing.T) {
 	libs.setLast("fresh", time.Now().Add(time.Hour).UnixMilli()) // after
 	e := startSvc(t, tr, libs, pollOpts(), nil)
 	sc := e.scans.next(t, 5*time.Second)
-	if sc.LibraryID != "old" || sc.Trigger != library.TriggerWatch {
+	if sc.LibraryID != "old" || sc.Trigger != scan.TriggerWatch {
 		t.Fatalf("scan = %+v", sc)
 	}
 	e.scans.finish(sc)
@@ -376,7 +376,7 @@ func TestServiceOffStillSchedules(t *testing.T) {
 	slot := nextSlot("L1", period, clock.Now())
 	clock.advanceTo(t, slot)
 	sc := e.scans.next(t, 5*time.Second)
-	if sc.LibraryID != "L1" || sc.Trigger != library.TriggerSchedule {
+	if sc.LibraryID != "L1" || sc.Trigger != scan.TriggerSchedule {
 		t.Fatalf("scan = %+v", sc)
 	}
 	clock.afterRearm(t, func() { e.scans.finish(sc) })
@@ -413,7 +413,7 @@ func TestServiceScheduleSurvivesRestart(t *testing.T) {
 	clock.advanceTo(t, slot)
 	e.scans.none(t, 300*time.Millisecond, "scanned within the period before the restart")
 	clock.advanceTo(t, slot.Add(period))
-	if sc := e.scans.next(t, 5*time.Second); sc.Trigger != library.TriggerSchedule {
+	if sc := e.scans.next(t, 5*time.Second); sc.Trigger != scan.TriggerSchedule {
 		t.Fatalf("scan = %+v", sc)
 	}
 }
@@ -430,7 +430,7 @@ func TestServiceScheduleIgnoresFutureLastScan(t *testing.T) {
 	clock := newFakeClock(start)
 	e := startSvc(t, tr, libs, Options{Mode: config.WatchOff, ScanInterval: period}, clock)
 	clock.advanceTo(t, nextSlot("L1", period, start))
-	if sc := e.scans.next(t, 5*time.Second); sc.Trigger != library.TriggerSchedule {
+	if sc := e.scans.next(t, 5*time.Second); sc.Trigger != scan.TriggerSchedule {
 		t.Fatalf("scan = %+v", sc)
 	}
 }
@@ -452,14 +452,14 @@ func TestServiceScheduleRunsWhileDirty(t *testing.T) {
 	slot := nextSlot("L1", period, start)
 	clock.advanceTo(t, slot)
 	sc := e.scans.next(t, 5*time.Second)
-	if sc.Trigger != library.TriggerSchedule {
+	if sc.Trigger != scan.TriggerSchedule {
 		t.Fatalf("scan = %+v", sc)
 	}
 	clock.afterRearm(t, func() { e.scans.finish(sc) })
 	// Its start covered the change: the next scan is the next slot's, not
 	// a watch scan (which would have been due at start+3h, after it).
 	clock.advanceTo(t, slot.Add(period))
-	if sc := e.scans.next(t, 5*time.Second); sc.Trigger != library.TriggerSchedule {
+	if sc := e.scans.next(t, 5*time.Second); sc.Trigger != scan.TriggerSchedule {
 		t.Fatalf("scan after the covered change = %+v", sc)
 	}
 }

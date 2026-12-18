@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
+	scanfw "github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/naming"
 )
@@ -67,7 +68,7 @@ func TestServiceOneScanPerLibrary(t *testing.T) {
 			case err == nil:
 				ok.Add(1)
 				id.Store(sc.ID)
-			case errors.Is(err, library.ErrConflict):
+			case ttConflict(err):
 				conflict.Add(1)
 			default:
 				other.Add(1)
@@ -90,16 +91,16 @@ func TestServiceOneScanPerLibrary(t *testing.T) {
 	}
 	// Still busy while running: more Starts conflict, and leave nothing behind.
 	for i := 0; i < 5; i++ {
-		if _, err := e.svc.Start(context.Background(), lib.ID); !errors.Is(err, library.ErrConflict) {
+		if _, err := e.svc.Start(context.Background(), lib.ID); !ttConflict(err) {
 			t.Errorf("start while running: %v", err)
 		}
 	}
 	g.open()
-	if sc := e.waitScan(id.Load().(string)); sc.State != library.ScanDone {
+	if sc := e.waitScan(id.Load().(string)); sc.State != scanfw.Done {
 		t.Errorf("state %s %s", sc.State, sc.Error)
 	}
 	sc := e.scan(lib.ID) // the reservation was released
-	if sc.State != library.ScanDone {
+	if sc.State != scanfw.Done {
 		t.Errorf("second scan %s", sc.State)
 	}
 }
@@ -130,7 +131,7 @@ func TestServiceLibrariesScanInParallel(t *testing.T) {
 		}
 	}
 	g.open()
-	if e.waitScan(sa.ID).State != library.ScanDone || e.waitScan(sb.ID).State != library.ScanDone {
+	if e.waitScan(sa.ID).State != scanfw.Done || e.waitScan(sb.ID).State != scanfw.Done {
 		t.Errorf("scans did not finish")
 	}
 	e.integrity("parallel")
@@ -148,10 +149,10 @@ func TestServiceCancelSemantics(t *testing.T) {
 		}
 	}
 	sc := e.scan(lib.ID)
-	if err := e.svc.Cancel(ctx, sc.ID); !errors.Is(err, library.ErrConflict) {
+	if err := e.svc.Cancel(ctx, sc.ID); !ttConflict(err) {
 		t.Errorf("Cancel of a finished scan = %v, want conflict", err)
 	}
-	if got, _ := e.st.GetScan(ctx, sc.ID); got.State != library.ScanDone {
+	if got, _ := e.st.GetScan(ctx, sc.ID); got.State != scanfw.Done {
 		t.Errorf("finished scan changed to %s", got.State)
 	}
 	// Stale rows from another process: queued and running.
@@ -165,13 +166,13 @@ func TestServiceCancelSemantics(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if _, err := e.svc.Start(ctx, lib.ID); !errors.Is(err, library.ErrConflict) {
+		if _, err := e.svc.Start(ctx, lib.ID); !ttConflict(err) {
 			t.Errorf("Start with a stale active row = %v, want conflict", err)
 		}
 		if err := e.svc.Cancel(ctx, stale.ID); err != nil {
 			t.Errorf("Cancel of a stale scan: %v", err)
 		}
-		if got, _ := e.st.GetScan(ctx, stale.ID); got.State != library.ScanCancelled {
+		if got, _ := e.st.GetScan(ctx, stale.ID); got.State != scanfw.Cancelled {
 			t.Errorf("stale scan state %s", got.State)
 		}
 	}
@@ -182,19 +183,19 @@ func TestServiceFailInterruptedScans(t *testing.T) {
 	e, lib := ttMoviesEnv(t, 2)
 	ctx := context.Background()
 	queued, _ := e.st.CreateScan(ctx, lib.ID)
-	if _, err := e.svc.Start(ctx, lib.ID); !errors.Is(err, library.ErrConflict) {
+	if _, err := e.svc.Start(ctx, lib.ID); !ttConflict(err) {
 		t.Fatalf("Start = %v", err)
 	}
 	n, err := e.st.FailInterruptedScans(ctx)
 	if err != nil || n != 1 {
 		t.Fatalf("FailInterruptedScans = %d, %v", n, err)
 	}
-	if got, _ := e.st.GetScan(ctx, queued.ID); got.State != library.ScanFailed {
+	if got, _ := e.st.GetScan(ctx, queued.ID); got.State != scanfw.Failed {
 		t.Errorf("state %s", got.State)
 	}
 	// The failed Start must not have left the library reserved.
 	sc := e.scan(lib.ID)
-	if sc.State != library.ScanDone {
+	if sc.State != scanfw.Done {
 		t.Errorf("scan after recovery: %s", sc.State)
 	}
 	// Failing interrupted scans while this service has a live one would
@@ -244,7 +245,7 @@ func TestServiceCloseDuringScans(t *testing.T) {
 	}
 	for _, id := range []string{sa.ID, sb.ID} {
 		got, _ := e.st.GetScan(context.Background(), id)
-		if got.State != library.ScanCancelled {
+		if got.State != scanfw.Cancelled {
 			t.Errorf("scan %s state %s (%s), want cancelled", id, got.State, got.Error)
 		}
 	}
@@ -254,7 +255,7 @@ func TestServiceCloseDuringScans(t *testing.T) {
 	if err := e.svc.Close(context.Background()); err != nil {
 		t.Errorf("second Close: %v", err)
 	}
-	if err := e.svc.Cancel(context.Background(), sa.ID); !errors.Is(err, library.ErrConflict) {
+	if err := e.svc.Cancel(context.Background(), sa.ID); !ttConflict(err) {
 		t.Errorf("Cancel after Close = %v", err)
 	}
 	e.integrity("close during scans")
@@ -281,7 +282,7 @@ func TestServiceCloseTimeoutWhenWorkerHangs(t *testing.T) {
 	if err != nil {
 		t.Errorf("Close: %v", err)
 	}
-	if got, _ := e.st.GetScan(context.Background(), sc.ID); got.State != library.ScanCancelled {
+	if got, _ := e.st.GetScan(context.Background(), sc.ID); got.State != scanfw.Cancelled {
 		t.Errorf("state %s", got.State)
 	}
 }
@@ -311,9 +312,9 @@ func TestServiceCounters(t *testing.T) {
 	sc := e.scan(lib.ID)
 	// D's item is created and pruned again in the same scan (its only file
 	// fails its probe): the counters are net, so it is in neither.
-	want := library.ScanCounters{FilesSeen: 6, FilesAdded: 5, FilesChanged: 0, FilesRemoved: 0, ItemsAdded: 3, ItemsRemoved: 0}
-	if sc.ScanCounters != want {
-		t.Errorf("first scan counters\n got %+v\nwant %+v", sc.ScanCounters, want)
+	want := scanfw.Counters{FilesSeen: 6, FilesAdded: 5, FilesChanged: 0, FilesRemoved: 0, ItemsAdded: 3, ItemsRemoved: 0}
+	if sc.Counters != want {
+		t.Errorf("first scan counters\n got %+v\nwant %+v", sc.Counters, want)
 	}
 	if n := e.itemCount(lib.ID); n != 3 {
 		t.Errorf("items = %d, want A, B, E", n)
@@ -324,14 +325,14 @@ func TestServiceCounters(t *testing.T) {
 	e.rm("films/E (1999)")
 	e.mv("films/A (1995)/A (1995) - 4K.mkv", "films/A (1995)/A (1995) - 2160p.mkv")
 	sc = e.scan(lib.ID)
-	want = library.ScanCounters{FilesSeen: 5, FilesAdded: 0, FilesChanged: 2, FilesRemoved: 0, ItemsAdded: 0, ItemsRemoved: 0}
-	if sc.ScanCounters != want {
-		t.Errorf("second scan counters\n got %+v\nwant %+v", sc.ScanCounters, want)
+	want = scanfw.Counters{FilesSeen: 5, FilesAdded: 0, FilesChanged: 2, FilesRemoved: 0, ItemsAdded: 0, ItemsRemoved: 0}
+	if sc.Counters != want {
+		t.Errorf("second scan counters\n got %+v\nwant %+v", sc.Counters, want)
 	}
 	sc = e.scan(lib.ID)
-	want = library.ScanCounters{FilesSeen: 5, FilesRemoved: 1, ItemsRemoved: 1}
-	if sc.ScanCounters != want {
-		t.Errorf("third scan counters\n got %+v\nwant %+v", sc.ScanCounters, want)
+	want = scanfw.Counters{FilesSeen: 5, FilesRemoved: 1, ItemsRemoved: 1}
+	if sc.Counters != want {
+		t.Errorf("third scan counters\n got %+v\nwant %+v", sc.Counters, want)
 	}
 	e.integrity("counters")
 }
@@ -380,12 +381,20 @@ func TestServiceCountersCountCascadedItems(t *testing.T) {
 	}
 }
 
+// The framework's report caps (shared/scan): warnings in all, of them
+// before the probe phase, and entries in all.
+const (
+	ttWarnCap   = 2000
+	ttWarnEarly = 1600
+	ttReportMax = 5000
+)
+
 // TestServiceReportCap: the report cap is reserved by severity, each with
 // its own truncation marker, and a share is kept for the probe and artwork
 // phases so their entries still land after a flood (decision 17).
 func TestServiceReportCap(t *testing.T) {
 	e := ttNew(t)
-	const n = maxReportWarnings + 300
+	const n = ttWarnCap + 300
 	for i := 0; i < n; i++ {
 		e.put(fmt.Sprintf("tv/Show/clip%05d.mkv", i), "v")
 	}
@@ -405,9 +414,9 @@ func TestServiceReportCap(t *testing.T) {
 	ent := e.entries(sc.ID)
 	var warnings, markers int
 	for _, x := range ent {
-		if x.Code == CodeTruncated {
+		if x.Code == scanfw.CodeTruncated {
 			markers++
-			if x.Severity != "warning" || !strings.Contains(x.Message, fmt.Sprint(reportCap("warning", false))) {
+			if x.Severity != "warning" || !strings.Contains(x.Message, fmt.Sprint(ttWarnEarly)) {
 				t.Errorf("marker = %+v", x)
 			}
 			continue
@@ -419,11 +428,11 @@ func TestServiceReportCap(t *testing.T) {
 	if markers != 1 {
 		t.Errorf("truncation markers = %d, want 1", markers)
 	}
-	early := reportCap("warning", false)
-	if warnings < early+1 || warnings > reportCap("warning", true) {
+	early := ttWarnEarly
+	if warnings < early+1 || warnings > ttWarnCap {
 		t.Errorf("warnings = %d, want the early cap %d plus the late probe_failed", warnings, early)
 	}
-	if !ttReportHas(ent, CodeProbeFailed, "tv/Show/Show S01E02.mkv") {
+	if !ttReportHas(ent, scanfw.CodeProbeFailed, "tv/Show/Show S01E02.mkv") {
 		t.Errorf("a late probe_failed entry was dropped by the flood")
 	}
 	if sc.FilesSeen != n+2 {
@@ -434,7 +443,7 @@ func TestServiceReportCap(t *testing.T) {
 	}
 	// The cap is per scan: the next scan starts a fresh report.
 	sc = e.scan(lib.ID)
-	if got := len(e.entries(sc.ID)); got < early+1 || got > maxReportEntries+3 {
+	if got := len(e.entries(sc.ID)); got < early+1 || got > ttReportMax+3 {
 		t.Errorf("rescan report entries = %d", got)
 	}
 }
@@ -450,17 +459,17 @@ func TestClassifyUnicodeSweep(t *testing.T) {
 				panics = append(panics, fmt.Sprintf("%s %q: %v", kind, name, p))
 			}
 		}()
-		var root *Dir
+		var root *scanfw.Dir
 		switch kind {
 		case library.KindMovies:
 			root = BuildTree(name+" (2000)/"+name+" (2000).mkv", name+" (2001).mkv")
-			ClassifyMovies(root, nil, &Report{})
+			ClassifyMovies(root, nil, &scanfw.Report{})
 		case library.KindShows:
 			root = BuildTree(name+"/Season 1/"+name+" S01E01.mkv", name+"/"+name+" - 2023-01-02.mkv", name+"/"+name+" 1x02.mkv")
-			ClassifyShows(root, nil, &Report{})
+			ClassifyShows(root, nil, &scanfw.Report{})
 		default:
 			root = BuildTree(name+"/"+name+" ["+"dQw4w9WgXcQ"+"].mkv", name+"/20230101 - "+name+".mkv")
-			ClassifyYouTube(root, nil, &Report{})
+			ClassifyYouTube(root, nil, &scanfw.Report{})
 		}
 		naming.ParseMovieFile(name + ".mkv")
 		naming.ParseEpisode(name+" S01E01.mkv", naming.EpisodeHints{})
@@ -529,11 +538,11 @@ func TestServicePanicFailsScan(t *testing.T) {
 			}
 			t.Cleanup(func() { testHook = nil })
 			sc := e.startWait(lib.ID)
-			if sc.State != library.ScanFailed || !strings.Contains(sc.Error, "injected "+phase+" panic") {
+			if sc.State != scanfw.Failed || !strings.Contains(sc.Error, "injected "+phase+" panic") {
 				t.Fatalf("scan %s %q, want failed with the panic", sc.State, sc.Error)
 			}
 			testHook = nil
-			if sc := e.startWait(lib.ID); sc.State != library.ScanDone {
+			if sc := e.startWait(lib.ID); sc.State != scanfw.Done {
 				t.Fatalf("next scan %s %q", sc.State, sc.Error)
 			}
 			if n := e.itemCount(lib.ID); n != 3 {
@@ -572,7 +581,7 @@ func TestServiceCloseCancelsWithShutdownCause(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.State != library.ScanCancelled || got.Error != "server shutting down" {
+	if got.State != scanfw.Cancelled || got.Error != "server shutting down" {
 		t.Errorf("scan %s %q, want cancelled \"server shutting down\"", got.State, got.Error)
 	}
 }
@@ -598,7 +607,13 @@ func TestServiceUserCancelMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := e.waitScan(sc.ID)
-	if got.State != library.ScanCancelled || got.Error != "cancelled" {
+	if got.State != scanfw.Cancelled || got.Error != "cancelled" {
 		t.Errorf("scan %s %q, want cancelled \"cancelled\"", got.State, got.Error)
 	}
+}
+
+// ttConflict: a scan refused because one is queued or running, by the
+// service (this process) or by the store (a scan row of another).
+func ttConflict(err error) bool {
+	return errors.Is(err, scanfw.ErrConflict) || errors.Is(err, library.ErrConflict)
 }

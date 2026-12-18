@@ -1,0 +1,11 @@
+version: "2"
+sql:
+  - engine: sqlite
+    schema: ../db/migrations
+    queries: queries
+    gen:
+      go:
+        package: librarykeysdb
+        out: librarykeysdb
+        emit_empty_slices: true
+        omit_unused_structs: true

@@ -9,6 +9,7 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/search/feed"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api/apigen"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
@@ -328,7 +329,7 @@ func toHome(h library.Home) apigen.Home {
 	return out
 }
 
-func toScan(sc library.Scan, counts *apigen.ScanEntryCounts) apigen.Scan {
+func toScan(sc scan.Scan, counts *apigen.ScanEntryCounts) apigen.Scan {
 	return apigen.Scan{
 		ID: sc.ID, LibraryID: sc.LibraryID, State: apigen.ScanState(sc.State), Trigger: apigen.ScanTrigger(sc.Trigger), StartedAt: sc.StartedAt, FinishedAt: sc.FinishedAt,
 		FilesSeen: sc.FilesSeen, FilesAdded: sc.FilesAdded, FilesChanged: sc.FilesChanged, FilesRemoved: sc.FilesRemoved,
@@ -336,7 +337,7 @@ func toScan(sc library.Scan, counts *apigen.ScanEntryCounts) apigen.Scan {
 	}
 }
 
-func toScanEntry(e library.ScanEntry) apigen.ScanEntry {
+func toScanEntry(e scan.Entry) apigen.ScanEntry {
 	return apigen.ScanEntry{ID: e.ID, Severity: apigen.ScanEntrySeverity(e.Severity), Code: e.Code, RelPath: e.RelPath, Message: e.Message}
 }
 

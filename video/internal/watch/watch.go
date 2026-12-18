@@ -40,14 +40,14 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/scan"
 )
 
 // Scanner starts scans; *scan.Service implements it.
 type Scanner interface {
-	StartWith(ctx context.Context, libraryID string, opts scan.StartOptions) (library.Scan, error)
+	StartWith(ctx context.Context, libraryID string, opts scan.StartOptions) (scan.Scan, error)
 	// Wait blocks until the scan finishes; it returns at once for a scan
 	// that is not running.
 	Wait(ctx context.Context, scanID string) error
@@ -257,7 +257,7 @@ func (s *Service) coordinate(ctx context.Context) {
 			}
 		}
 		for _, lib := range deb.due(now) {
-			s.start(ctx, deb, lib, library.TriggerWatch, now)
+			s.start(ctx, deb, lib, scan.TriggerWatch, now)
 		}
 		if s.o.ScanInterval > 0 {
 			s.runSlots(ctx, deb, slots, now)
@@ -336,7 +336,7 @@ func (s *Service) runSlots(ctx context.Context, deb *debouncer, slots map[string
 		case !deb.idle(lib):
 			s.log.Debug("watch: scheduled scan skipped: a scan of the library is running", "library_id", lib)
 		default:
-			s.start(ctx, deb, lib, library.TriggerSchedule, now)
+			s.start(ctx, deb, lib, scan.TriggerSchedule, now)
 		}
 	}
 }
@@ -361,13 +361,13 @@ func (s *Service) start(ctx context.Context, deb *debouncer, lib, trigger string
 		}()
 	case errors.Is(err, library.ErrNotFound):
 		deb.forget(lib)
-	case trigger == library.TriggerSchedule:
+	case trigger == scan.TriggerSchedule:
 		// A scan of it already running counts as one within the period.
-		if !errors.Is(err, library.ErrConflict) && ctx.Err() == nil {
+		if !busy(err) && ctx.Err() == nil {
 			s.log.Warn("watch: scheduled scan not started", "library_id", lib, "err", err)
 		}
 	default:
-		if !errors.Is(err, library.ErrConflict) && ctx.Err() == nil {
+		if !busy(err) && ctx.Err() == nil {
 			s.log.Warn("watch: scan not started; trying again", "library_id", lib, "err", err, "retry", s.o.Retry.String())
 		}
 		deb.refused(lib, now)
@@ -593,3 +593,9 @@ func (s *Service) watchLib(ctx context.Context, lib library.Library) {
 // testBaselined, set by tests only, is called with a library's id once
 // its watch has taken its first listing.
 var testBaselined atomic.Pointer[func(lib string)]
+
+// busy reports a scan refused because one of the library is already queued
+// or running: in this process (the scan service) or another (the store).
+func busy(err error) bool {
+	return errors.Is(err, scan.ErrConflict) || errors.Is(err, library.ErrConflict)
+}

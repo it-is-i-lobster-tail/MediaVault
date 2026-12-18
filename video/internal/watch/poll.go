@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"syscall"
 
+	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/naming"
 )
@@ -50,7 +51,7 @@ func (s snapshot) equal(o snapshot) bool {
 // can matter to a scan: the scanner skips hidden, sample and NAS-system
 // names, but an ignore marker matters by being there.
 func relevantName(name string) bool {
-	if name == naming.MarkerIgnore || name == naming.MarkerNoMedia {
+	if name == scan.MarkerIgnore || name == scan.MarkerNoMedia {
 		return true
 	}
 	return !naming.IsIgnoredName(name)
@@ -145,7 +146,7 @@ func snapDir(ctx context.Context, s *snapshot, dir *os.Root, prefix, rel string,
 		if !relevantName(name) {
 			continue
 		}
-		if name == naming.MarkerIgnore || name == naming.MarkerNoMedia {
+		if name == scan.MarkerIgnore || name == scan.MarkerNoMedia {
 			marker = true
 		}
 		typ := e.Type()
