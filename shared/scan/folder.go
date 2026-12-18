@@ -7,12 +7,28 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"strings"
 	"syscall"
 	"unicode/utf8"
-
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/naming"
 )
+
+// Source is where a library folder's files come from. The framework never
+// opens a file or directory itself; it lists, reads and opens through a
+// Source. The import folder (FolderSource) is the first; uploads and
+// verified native folders add implementations, not a second scan.
+type Source interface {
+	// Tree lists the folder: every file the kind wants with its name,
+	// size, mtime and identity. An error means the folder is unavailable;
+	// its text names why, without a path.
+	Tree(ctx context.Context, names Names, rep Reporter) (*Dir, WalkStats, error)
+	// Read reads a small sidecar with a size cap (Sidecars).
+	Read(rel string, max int64) ([]byte, error)
+	// WorkerInput is the media worker's input for a file.
+	WorkerInput(rel string) (root, path string)
+	// Open opens a file for the mode step.
+	Open(rel string) (fs.File, error)
+	// Close releases what the Source holds.
+	Close() error
+}
 
 // Walk limits.
 const (
@@ -27,31 +43,31 @@ const (
 // variable so tests can lower it.
 var maxDirEntries = 100_000
 
-// walkStats is what a walk saw besides the tree.
-type walkStats struct {
-	// videos counts the video files seen: in the tree, empty, or with a
-	// name that cannot be used. Samples and hidden files are not counted.
-	videos int
-	// incomplete maps a folder-relative path ("" for the folder itself) to
+// WalkStats is what a walk saw besides the tree.
+type WalkStats struct {
+	// Media counts the originals seen: in the tree, empty, or with a name
+	// that cannot be used. Samples and hidden files are not counted.
+	Media int
+	// Incomplete maps a folder-relative path ("" for the folder itself) to
 	// the report code of why it could not be read completely. No recorded
 	// file at or below such a path may be marked missing.
-	incomplete map[string]string
-	// rootIgnored is set when the library folder itself holds an ignore
+	Incomplete map[string]string
+	// RootIgnored is set when the library folder itself holds an ignore
 	// marker: an explicit "nothing here", not an unavailable folder.
-	rootIgnored bool
+	RootIgnored bool
 }
 
-// underIncomplete reports whether a folder-relative path is at or below a
+// UnderIncomplete reports whether a folder-relative path is at or below a
 // path the walk could not read completely.
-func (s walkStats) underIncomplete(rel string) bool {
-	if len(s.incomplete) == 0 {
+func (s WalkStats) UnderIncomplete(rel string) bool {
+	if len(s.Incomplete) == 0 {
 		return false
 	}
-	if _, ok := s.incomplete[""]; ok {
+	if _, ok := s.Incomplete[""]; ok {
 		return true
 	}
-	for p := rel; p != ""; p = parentRel(p) {
-		if _, ok := s.incomplete[p]; ok {
+	for p := rel; p != ""; p = ParentRel(p) {
+		if _, ok := s.Incomplete[p]; ok {
 			return true
 		}
 	}
@@ -70,14 +86,15 @@ func (s walkStats) underIncomplete(rel string) bool {
 // mounts are caught by a device:inode check on directories.
 type walker struct {
 	root  *os.Root // the library folder
-	rep   reporter
+	names Names
+	rep   Reporter
 	seen  map[string]bool
-	stats walkStats
+	stats WalkStats
 }
 
 // walkTree walks a library folder opened as root.
-func walkTree(ctx context.Context, root *os.Root, rep reporter) (*Dir, walkStats, error) {
-	w := &walker{root: root, rep: rep, seen: map[string]bool{}, stats: walkStats{incomplete: map[string]string{}}}
+func walkTree(ctx context.Context, root *os.Root, names Names, rep Reporter) (*Dir, WalkStats, error) {
+	w := &walker{root: root, names: names, rep: rep, seen: map[string]bool{}, stats: WalkStats{Incomplete: map[string]string{}}}
 	d := &Dir{}
 	if fi, err := root.Stat("."); err == nil {
 		if k := dirKey(fi); k != "" {
@@ -89,18 +106,18 @@ func walkTree(ctx context.Context, root *os.Root, rep reporter) (*Dir, walkStats
 		return nil, w.stats, err
 	}
 	if skip {
-		w.stats.rootIgnored = true
+		w.stats.RootIgnored = true
 		return &Dir{}, w.stats, nil
 	}
-	sortTree(d)
+	SortTree(d)
 	return d, w.stats, nil
 }
 
 // markIncomplete records that rel could not be read completely and reports
 // it as an error.
 func (w *walker) markIncomplete(rel, code, format string, args ...any) {
-	if _, ok := w.stats.incomplete[rel]; !ok {
-		w.stats.incomplete[rel] = code
+	if _, ok := w.stats.Incomplete[rel]; !ok {
+		w.stats.Incomplete[rel] = code
 	}
 	w.rep.Error(code, rel, format+"; nothing recorded below it is marked missing in this scan", args...)
 }
@@ -162,7 +179,7 @@ func (w *walker) walkDir(ctx context.Context, dir *os.Root, d *Dir, depth int) (
 		w.markIncomplete(d.Rel, CodeDirTruncated, "folder has more than %d entries; the rest were not scanned", maxDirEntries)
 	}
 	for _, e := range entries {
-		if n := e.Name(); n == naming.MarkerIgnore || n == naming.MarkerNoMedia {
+		if n := e.Name(); n == MarkerIgnore || n == MarkerNoMedia {
 			w.rep.Info(CodeSkippedIgnoredDir, d.Rel, "folder holds %s; skipped with everything below it", n)
 			return true, nil
 		}
@@ -172,7 +189,7 @@ func (w *walker) walkDir(ctx context.Context, dir *os.Root, d *Dir, depth int) (
 			return false, err
 		}
 		name := e.Name()
-		rel := joinRel(d.Rel, name)
+		rel := JoinRel(d.Rel, name)
 		typ := e.Type()
 		if !utf8.ValidString(name) {
 			// The worker protocol is JSON: such a name cannot be sent intact,
@@ -180,16 +197,16 @@ func (w *walker) walkDir(ctx context.Context, dir *os.Root, d *Dir, depth int) (
 			switch {
 			case typ.IsDir():
 				w.rep.Warn(CodeInvalidName, rel, "folder name is not valid UTF-8; skipped with everything below it")
-			case naming.Classify(name) == naming.ClassVideo:
-				w.stats.videos++
+			case w.names.Class(name) == ClassMedia:
+				w.stats.Media++
 				w.rep.Warn(CodeInvalidName, rel, "file name is not valid UTF-8; skipped")
 			}
 			continue
 		}
-		if naming.IsIgnoredName(name) {
+		if w.names.Ignored(name) {
 			switch {
 			case name[0] == '.':
-			case naming.IsSample(name):
+			case w.names.Sample(name):
 				w.rep.Info(CodeSampleSkipped, rel, "sample skipped")
 			case typ.IsDir():
 				w.rep.Info(CodeSkippedIgnoredDir, rel, "system or NAS folder; skipped with everything below it")
@@ -249,8 +266,8 @@ func (w *walker) walkDir(ctx context.Context, dir *os.Root, d *Dir, depth int) (
 				d.Dirs = append(d.Dirs, c)
 			}
 		case typ.IsRegular():
-			class := naming.Classify(name)
-			if class == naming.ClassUnknown {
+			class := w.names.Class(name)
+			if class == "" {
 				continue
 			}
 			if fi == nil {
@@ -258,8 +275,8 @@ func (w *walker) walkDir(ctx context.Context, dir *os.Root, d *Dir, depth int) (
 					if errors.Is(err, fs.ErrNotExist) {
 						continue // vanished while walking
 					}
-					if class == naming.ClassVideo {
-						w.stats.videos++
+					if class == ClassMedia {
+						w.stats.Media++
 						w.markIncomplete(rel, readCode(err), "cannot read file: %s", pathFreeErr(err))
 					}
 					continue
@@ -268,8 +285,8 @@ func (w *walker) walkDir(ctx context.Context, dir *os.Root, d *Dir, depth int) (
 					continue // replaced while walking
 				}
 			}
-			if class == naming.ClassVideo {
-				w.stats.videos++
+			if class == ClassMedia {
+				w.stats.Media++
 				if fi.Size() == 0 {
 					w.rep.Warn(CodeEmptyOrCorruptFile, rel, "media file is empty (0 bytes); skipped")
 					continue
@@ -293,37 +310,118 @@ func pathFreeErr(err error) string {
 	return err.Error()
 }
 
-// rootSidecars reads sidecars through the library folder's os.Root.
-type rootSidecars struct{ root *os.Root }
+// FolderSource is an import folder: a library folder read through os.Root
+// on its media root.
+type FolderSource struct {
+	roots  map[string]string
+	folder Folder
+	media  *os.Root // the media root, when the folder is below it
+	root   *os.Root // the library folder, nil until Tree opened it
+}
 
-// Read implements Sidecars. The file is opened non-blocking and checked on
-// the open handle: a FIFO or device swapped in after the walk is refused
-// without blocking, and a file grown past the cap is never read.
-func (r rootSidecars) Read(rel string, max int64) ([]byte, error) {
-	f, err := r.root.OpenFile(rel, os.O_RDONLY|openNonBlock, 0)
+// NewFolderSource returns the Source of a library folder under the named
+// media roots. It opens nothing until Tree.
+func NewFolderSource(roots map[string]string, f Folder) *FolderSource {
+	return &FolderSource{roots: roots, folder: f}
+}
+
+// Tree implements Source.
+func (s *FolderSource) Tree(ctx context.Context, names Names, rep Reporter) (*Dir, WalkStats, error) {
+	f := s.folder
+	dir, ok := s.roots[f.Root]
+	if !ok {
+		return nil, WalkStats{}, fmt.Errorf("media root %q is not configured", f.Root)
+	}
+	media, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, WalkStats{}, fmt.Errorf("cannot open media root %q: %s", f.Root, pathFreeErr(err))
+	}
+	root := media
+	if f.Path != "." && f.Path != "" {
+		s.media = media
+		if root, err = media.OpenRoot(f.Path); err != nil {
+			return nil, WalkStats{}, fmt.Errorf("cannot open library folder: %s", pathFreeErr(err))
+		}
+	}
+	s.root = root
+	tree, stats, err := walkTree(ctx, root, names, rep)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, stats, ctx.Err()
+		}
+		return nil, stats, fmt.Errorf("cannot read library folder: %s", pathFreeErr(err))
+	}
+	return tree, stats, nil
+}
+
+// WorkerInput implements Source: the media root's name and the
+// root-relative path, the names the worker is configured with.
+func (s *FolderSource) WorkerInput(rel string) (root, path string) {
+	if s.folder.Path == "" || s.folder.Path == "." {
+		return s.folder.Root, rel
+	}
+	return s.folder.Root, s.folder.Path + "/" + rel
+}
+
+// Close implements Source.
+func (s *FolderSource) Close() error {
+	if s.root != nil {
+		s.root.Close()
+	}
+	if s.media != nil {
+		s.media.Close()
+	}
+	return nil
+}
+
+var errNotListed = errors.New("library folder not listed")
+
+// open opens a regular file of the folder non-blocking and checks it on the
+// open handle: a FIFO or device swapped in after the walk is refused
+// without blocking.
+func (s *FolderSource) open(rel string) (*os.File, error) {
+	if s.root == nil {
+		return nil, errNotListed
+	}
+	f, err := s.root.OpenFile(rel, os.O_RDONLY|openNonBlock, 0)
 	if err != nil {
 		return nil, errors.New(pathFreeErr(err))
+	}
+	st, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, errors.New(pathFreeErr(err))
+	}
+	if !st.Mode().IsRegular() {
+		f.Close()
+		return nil, errors.New("not a regular file")
+	}
+	return f, nil
+}
+
+// Open implements Source.
+func (s *FolderSource) Open(rel string) (fs.File, error) { return s.open(rel) }
+
+// Read implements Sidecars. A file grown past the cap is never read.
+func (s *FolderSource) Read(rel string, max int64) ([]byte, error) {
+	f, err := s.open(rel)
+	if err != nil {
+		return nil, err
 	}
 	defer f.Close()
 	st, err := f.Stat()
 	if err != nil {
 		return nil, errors.New(pathFreeErr(err))
 	}
-	if !st.Mode().IsRegular() {
-		return nil, errors.New("not a regular file")
-	}
 	if st.Size() > max {
-		return nil, errSidecarTooLarge
+		return nil, ErrSidecarTooLarge
 	}
 	b, err := io.ReadAll(io.LimitReader(f, max+1))
 	if err != nil {
 		return nil, errors.New(pathFreeErr(err))
 	}
 	if int64(len(b)) > max {
-		return nil, errSidecarTooLarge
+		return nil, ErrSidecarTooLarge
 	}
 	return b, nil
 }
-
-// lowerName is a case-insensitive file name for sidecar lookups.
-func lowerName(s string) string { return strings.ToLower(s) }

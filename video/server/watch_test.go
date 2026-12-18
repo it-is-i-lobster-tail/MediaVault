@@ -13,6 +13,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
+	scanfw "github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/events"
@@ -137,10 +138,10 @@ func TestWatchWiring(t *testing.T) {
 				t.Fatal(err)
 			}
 			sc := page.Scans[0]
-			if sc.ID == first.ID || sc.Trigger != library.TriggerWatch || sc.State != library.ScanDone || sc.FilesAdded != 1 {
+			if sc.ID == first.ID || sc.Trigger != scanfw.TriggerWatch || sc.State != scanfw.Done || sc.FilesAdded != 1 {
 				t.Fatalf("newest scan = %+v", sc)
 			}
-			if first, err := store.GetScan(ctx, first.ID); err != nil || first.Trigger != library.TriggerManual {
+			if first, err := store.GetScan(ctx, first.ID); err != nil || first.Trigger != scanfw.TriggerManual {
 				t.Fatalf("manual scan = %+v, %v", first, err)
 			}
 			return

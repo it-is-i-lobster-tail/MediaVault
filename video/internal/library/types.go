@@ -1,6 +1,10 @@
 package library
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
+)
 
 // Library kinds.
 const (
@@ -244,69 +248,15 @@ type FileLocation struct {
 	Format     string // subtitles only
 }
 
-// Scan states.
-const (
-	ScanQueued    = "queued"
-	ScanRunning   = "running"
-	ScanDone      = "done"
-	ScanFailed    = "failed"
-	ScanCancelled = "cancelled"
-)
-
-// What started a scan (Scan.Trigger).
-const (
-	// TriggerManual is an admin's request (the admin API, mediavaultctl).
-	TriggerManual = "manual"
-	// TriggerWatch is the file watcher, after changes in the library went
-	// quiet.
-	TriggerWatch = "watch"
-	// TriggerSchedule is the periodic scan schedule.
-	TriggerSchedule = "schedule"
-)
-
-// ScanCounters are the totals a scan reports.
-type ScanCounters struct {
-	FilesSeen    int64
-	FilesAdded   int64
-	FilesChanged int64
-	FilesRemoved int64
-	ItemsAdded   int64
-	ItemsRemoved int64
-}
-
-// Scan is a scan row.
-type Scan struct {
-	ID         string
-	LibraryID  string
-	State      string
-	StartedAt  *int64
-	FinishedAt *int64
-	ScanCounters
-	Error     string
-	CreatedAt int64
-	// Trigger is what started the scan: TriggerManual, TriggerWatch or
-	// TriggerSchedule.
-	Trigger string
-}
-
 // ScansPage is one page of scans, newest first.
 type ScansPage struct {
-	Scans      []Scan
+	Scans      []scan.Scan
 	NextCursor string
-}
-
-// ScanEntry is one line of a scan report.
-type ScanEntry struct {
-	ID       int64  // assigned on insert
-	Severity string // info | warning | error
-	Code     string
-	RelPath  string
-	Message  string
 }
 
 // ScanEntriesPage is one page of a scan report, in insertion order.
 type ScanEntriesPage struct {
-	Entries    []ScanEntry
+	Entries    []scan.Entry
 	NextCursor string
 }
 

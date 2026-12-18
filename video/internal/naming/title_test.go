@@ -21,7 +21,7 @@ func TestClassifyAndIgnore(t *testing.T) {
 		".DS_Store": true, "._Movie.mkv": true, "@eaDir": true, "#recycle": true,
 		"$RECYCLE.BIN": true, "System Volume Information": true, "lost+found": true,
 		"movie-sample.mkv": true, "Sample": true, "Movie.SAMPLE.mkv": true,
-		"Samples.mkv": false, "The Matrix (1999).mkv": false, MarkerIgnore: true,
+		"Samples.mkv": false, "The Matrix (1999).mkv": false, ".ignore": true,
 	}
 	for in, want := range ignored {
 		if got := IsIgnoredName(in); got != want {

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	scanfw "github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api/apigen"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
@@ -40,7 +41,7 @@ func (s *Server) AdminGetStatus(ctx context.Context, _ apigen.AdminGetStatusRequ
 	}
 	running := []apigen.Scan{}
 	for _, sc := range recent.Scans {
-		if sc.State == library.ScanQueued || sc.State == library.ScanRunning {
+		if sc.State == scanfw.Queued || sc.State == scanfw.Running {
 			running = append(running, toScan(sc, nil))
 		}
 	}
@@ -563,7 +564,7 @@ func (s *Server) scanWithCounts(ctx context.Context, id string) (apigen.Scan, er
 
 // AdminStartScan queues a scan, forced if the optional body says so.
 func (s *Server) AdminStartScan(ctx context.Context, req apigen.AdminStartScanRequestObject) (apigen.AdminStartScanResponseObject, error) {
-	var opts scan.StartOptions
+	var opts scanfw.StartOptions
 	if req.Body != nil && req.Body.Force != nil {
 		opts.Force = *req.Body.Force
 	}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/playback"
 )
@@ -109,6 +110,8 @@ func mapVideoError(err error) *apiError {
 		// Library conflict messages are written for people ("a scan of this
 		// library is already queued or running").
 		return &apiError{Status: http.StatusConflict, Code: httpapi.CodeConflict, Detail: strings.TrimPrefix(err.Error(), library.ErrConflict.Error()+": ")}
+	case errors.Is(err, scan.ErrConflict):
+		return &apiError{Status: http.StatusConflict, Code: httpapi.CodeConflict, Detail: strings.TrimPrefix(err.Error(), scan.ErrConflict.Error()+": ")}
 	}
 	return nil
 }

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
+	scanfw "github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 )
 
@@ -42,7 +43,7 @@ func TestWorkerFileErrorCodes(t *testing.T) {
 				}
 			})
 			sc := e.scan(lib.ID)
-			if !ttReportHas(e.entries(sc.ID), CodeProbeFailed, "films/Film 1 (2001)/Film 1 (2001).mkv") {
+			if !ttReportHas(e.entries(sc.ID), scanfw.CodeProbeFailed, "films/Film 1 (2001)/Film 1 (2001).mkv") {
 				t.Errorf("no probe_failed entry:\n%s", ttCodes(e.entries(sc.ID)))
 			}
 			if n := e.itemCount(lib.ID); n != 2 {
@@ -59,7 +60,7 @@ func TestWorkerFileErrorCodes(t *testing.T) {
 			if code != worker.CodeTimeout && retried {
 				t.Errorf("rescan re-probed a held file")
 			}
-			if !ttReportHas(e.entries(sc.ID), CodeProbeFailed, "films/Film 1 (2001)/Film 1 (2001).mkv") {
+			if !ttReportHas(e.entries(sc.ID), scanfw.CodeProbeFailed, "films/Film 1 (2001)/Film 1 (2001).mkv") {
 				t.Errorf("held file not reported again")
 			}
 			e.integrity("file error " + code)
@@ -89,7 +90,7 @@ func TestWorkerFatalCodes(t *testing.T) {
 			})
 			start := time.Now()
 			sc := e.startWait(lib.ID)
-			if sc.State != library.ScanFailed {
+			if sc.State != scanfw.Failed {
 				t.Fatalf("state = %s (%s), want failed", sc.State, sc.Error)
 			}
 			if !strings.Contains(sc.Error, "media worker unreachable") {
@@ -141,10 +142,10 @@ func TestWorkerBusyThenSuccess(t *testing.T) {
 	if n := e.num(`SELECT count(*) FROM media_files WHERE probed_at IS NULL`); n != 0 {
 		t.Errorf("%d files unprobed after busy retries", n)
 	}
-	if sc.State != library.ScanDone {
+	if sc.State != scanfw.Done {
 		t.Errorf("state %s", sc.State)
 	}
-	if ttReportHas(e.entries(sc.ID), CodeProbeFailed, "") {
+	if ttReportHas(e.entries(sc.ID), scanfw.CodeProbeFailed, "") {
 		t.Errorf("busy was reported as a file failure:\n%s", ttCodes(e.entries(sc.ID)))
 	}
 }
@@ -174,7 +175,7 @@ func TestWorkerConnectionRefusedThenResume(t *testing.T) {
 	defer svc.Close(context.Background())
 	e.svc = svc
 	sc := e.startWait(lib.ID)
-	if sc.State != library.ScanFailed {
+	if sc.State != scanfw.Failed {
 		t.Fatalf("state %s (%s)", sc.State, sc.Error)
 	}
 	if !strings.Contains(sc.Error, "unreachable") || !strings.Contains(sc.Error, "connection refused") {
@@ -187,7 +188,7 @@ func TestWorkerConnectionRefusedThenResume(t *testing.T) {
 	dt.down.Store(false)
 	sc = e.scan(lib.ID)
 	if sc.ItemsAdded != 0 || sc.FilesAdded != 0 {
-		t.Errorf("resume duplicated work: %+v", sc.ScanCounters)
+		t.Errorf("resume duplicated work: %+v", sc.Counters)
 	}
 	if fmt.Sprint(before) != fmt.Sprint(e.ids(lib.ID)) {
 		t.Errorf("ids changed")
@@ -242,7 +243,7 @@ func TestWorkerCancelMidProbe(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := e.waitScan(sc.ID)
-	if got.State != library.ScanCancelled {
+	if got.State != scanfw.Cancelled {
 		t.Errorf("state %s (%s), want cancelled", got.State, got.Error)
 	}
 	if d := time.Since(start); d > 3*time.Second {
@@ -255,7 +256,7 @@ func TestWorkerCancelMidProbe(t *testing.T) {
 	// A cancelled scan's committed work stays and the next scan finishes it.
 	sc2 := e.scan(lib.ID)
 	if n := e.num(`SELECT count(*) FROM media_files WHERE probed_at IS NULL`); n != 0 {
-		t.Errorf("%d unprobed after the follow-up scan (%+v)", n, sc2.ScanCounters)
+		t.Errorf("%d unprobed after the follow-up scan (%+v)", n, sc2.Counters)
 	}
 	e.integrity("after follow-up")
 }
@@ -303,7 +304,7 @@ func TestWorkerCancelMidArtwork(t *testing.T) {
 				t.Fatal(err)
 			}
 			got := e.waitScan(sc.ID)
-			if got.State != library.ScanCancelled && !(got.State == library.ScanDone && !slow) {
+			if got.State != scanfw.Cancelled && !(got.State == scanfw.Done && !slow) {
 				t.Errorf("state %s (%s)", got.State, got.Error)
 			}
 			if d := time.Since(start); d > 3*time.Second {
@@ -340,8 +341,8 @@ func TestWorkerCancelRandomTimes(t *testing.T) {
 		_ = e.svc.Cancel(context.Background(), sc.ID)
 		got := e.waitScan(sc.ID)
 		switch got.State {
-		case library.ScanCancelled, library.ScanDone:
-		case library.ScanFailed:
+		case scanfw.Cancelled, scanfw.Done:
+		case scanfw.Failed:
 			if failedByCancel == "" {
 				failedByCancel = got.Error
 			}
@@ -364,7 +365,7 @@ func TestWorkerImageGarbage(t *testing.T) {
 	type tc struct {
 		name   string
 		image  func(rw http.ResponseWriter, r *http.Request, req worker.ImageRequest)
-		expect func(t ttErrorf, e *ttEnv, sc library.Scan)
+		expect func(t ttErrorf, e *ttEnv, sc scanfw.Scan)
 	}
 	img := func(mod func(req worker.ImageRequest, res *worker.ImageResult)) func(http.ResponseWriter, *http.Request, worker.ImageRequest) {
 		return func(rw http.ResponseWriter, _ *http.Request, req worker.ImageRequest) {
@@ -376,7 +377,7 @@ func TestWorkerImageGarbage(t *testing.T) {
 			_ = json.NewEncoder(rw).Encode(res)
 		}
 	}
-	noArt := func(t ttErrorf, e *ttEnv, sc library.Scan) {
+	noArt := func(t ttErrorf, e *ttEnv, sc scanfw.Scan) {
 		if n := e.num(`SELECT count(*) FROM artwork`); n != 0 {
 			t.Errorf("artwork rows = %d, want 0", n)
 		}
@@ -396,7 +397,7 @@ func TestWorkerImageGarbage(t *testing.T) {
 		{name: "empty jpeg", image: img(func(_ worker.ImageRequest, r *worker.ImageResult) { r.Images[0].JPEG = nil }), expect: noArt},
 		{name: "negative and absurd dimensions", image: img(func(_ worker.ImageRequest, r *worker.ImageResult) {
 			r.Images[2].Width, r.Images[2].Height = -5, 1<<40
-		}), expect: func(t ttErrorf, e *ttEnv, sc library.Scan) {
+		}), expect: func(t ttErrorf, e *ttEnv, sc scanfw.Scan) {
 			if n := e.num(`SELECT count(*) FROM artwork WHERE width<=0 OR height<=0 OR width>100000 OR height>100000`); n != 0 {
 				t.Errorf("%d artwork rows with absurd dimensions were stored", n)
 			}
@@ -406,7 +407,7 @@ func TestWorkerImageGarbage(t *testing.T) {
 			for i := range r.Images {
 				r.Images[i].JPEG = big
 			}
-		}), expect: func(t ttErrorf, e *ttEnv, sc library.Scan) {
+		}), expect: func(t ttErrorf, e *ttEnv, sc scanfw.Scan) {
 			if n := e.num(`SELECT count(*) FROM artwork`); n != 0 {
 				t.Errorf("a 2 MiB 'thumbnail' was accepted (%d rows)", n)
 			}
@@ -419,7 +420,7 @@ func TestWorkerImageGarbage(t *testing.T) {
 			lib := e.mkLib("Films", library.KindMovies, "films")
 			e.w.set(func(w *ttWorker) { w.imageFn = c.image })
 			sc := e.startWait(lib.ID)
-			if sc.State != library.ScanDone {
+			if sc.State != scanfw.Done {
 				t.Fatalf("scan %s: %s", sc.State, sc.Error)
 			}
 			e.integrity(c.name)
@@ -460,7 +461,7 @@ func TestWorkerProbeAbsurdValues(t *testing.T) {
 			}
 		})
 		sc := e.scan(lib.ID)
-		if sc.State != library.ScanDone {
+		if sc.State != scanfw.Done {
 			t.Fatalf("%s", sc.Error)
 		}
 		cl := e.num(`SELECT length(container) FROM media_files`)
@@ -486,7 +487,7 @@ func TestWorkerProbeAbsurdValues(t *testing.T) {
 			}
 		})
 		sc := e.startWait(lib.ID)
-		if sc.State != library.ScanDone {
+		if sc.State != scanfw.Done {
 			t.Errorf("a probe result over the store's %d byte cap failed the scan: %q", library.MaxProbeBytes, sc.Error)
 		}
 	})
@@ -501,7 +502,7 @@ func TestWorkerProbeAbsurdValues(t *testing.T) {
 			}
 		})
 		sc := e.startWait(lib.ID)
-		if sc.State != library.ScanDone {
+		if sc.State != scanfw.Done {
 			t.Fatalf("a probe response of %d empty streams failed the scan: %q", n, sc.Error)
 		}
 		if stored := e.num(`SELECT coalesce(length(probe),0) FROM media_files`); stored > 4*3*n {
@@ -520,10 +521,10 @@ func TestWorkerProbeAbsurdValues(t *testing.T) {
 			}
 		})
 		sc := e.startWait(lib.ID)
-		if sc.State != library.ScanDone {
+		if sc.State != scanfw.Done {
 			t.Fatalf("one oversized probe answer failed the scan: %q", sc.Error)
 		}
-		if !ttReportHas(e.entries(sc.ID), CodeProbeFailed, "films/Film 1 (2001)/Film 1 (2001).mkv") {
+		if !ttReportHas(e.entries(sc.ID), scanfw.CodeProbeFailed, "films/Film 1 (2001)/Film 1 (2001).mkv") {
 			t.Errorf("oversized answer not reported as probe_failed:\n%s", ttCodes(e.entries(sc.ID)))
 		}
 	})
@@ -550,7 +551,7 @@ func TestWorkerFileVanishesBeforeProbe(t *testing.T) {
 	if n := e.itemCount(lib.ID); n != 2 {
 		t.Errorf("items = %d, want 2", n)
 	}
-	if !ttReportHas(e.entries(sc.ID), CodeProbeFailed, "films/Film 1 (2001)/Film 1 (2001).mkv") {
+	if !ttReportHas(e.entries(sc.ID), scanfw.CodeProbeFailed, "films/Film 1 (2001)/Film 1 (2001).mkv") {
 		t.Errorf("vanished file not reported:\n%s", ttCodes(e.entries(sc.ID)))
 	}
 	e.integrity("vanished before probe")
@@ -581,13 +582,13 @@ func TestWorkerFolderRemovedMidScan(t *testing.T) {
 		}
 	})
 	sc := e.startWait(lib.ID)
-	if sc.State != library.ScanDone && sc.State != library.ScanFailed {
+	if sc.State != scanfw.Done && sc.State != scanfw.Failed {
 		t.Errorf("state %s", sc.State)
 	}
 	e.integrity("folder removed mid scan")
 	// The folder is gone now: the next scans must not wipe or crash.
 	sc = e.scan(lib.ID)
-	if !ttReportHas(e.entries(sc.ID), CodeFolderUnavailable, "films") {
+	if !ttReportHas(e.entries(sc.ID), scanfw.CodeFolderUnavailable, "films") {
 		t.Errorf("no folder_unavailable:\n%s", ttCodes(e.entries(sc.ID)))
 	}
 	e.integrity("folder gone")

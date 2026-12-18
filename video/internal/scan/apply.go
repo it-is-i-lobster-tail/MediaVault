@@ -7,7 +7,6 @@ import (
 	"path"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
@@ -28,83 +27,15 @@ type applier struct {
 
 func kindKey(kind, key string) string { return kind + "\x00" + key }
 
-// transientProbe says a recorded probe error is worth retrying every scan.
-func transientProbe(code string) bool {
-	return code == worker.CodeTimeout || code == worker.CodeBusy || code == worker.CodeUnavailable
-}
-
-// apply diffs the plan against the recorded files and writes it.
-func (j *job) apply(ctx context.Context) error {
+// Apply writes the plan, one transaction per top-level item. The diff has
+// matched its files to the recorded ones.
+func (j *job) Apply(ctx context.Context) error {
 	st := j.store()
-	plannedFiles := []*PlannedFile{}
-	walkItems(j.items, func(it, _ *Item) { plannedFiles = append(plannedFiles, it.Files...) })
-
-	// Diff by (folder, rel_path), then by file key for renames and moves.
-	type fkey struct{ folder, rel string }
-	known := map[fkey]*library.KnownFile{}
-	var allKnown []*library.KnownFile
-	knownFolder := map[*library.KnownFile]string{}
-	for _, f := range j.folders {
-		if !f.ok {
-			continue // leave an unavailable folder's files alone
-		}
-		rows, err := st.KnownFiles(ctx, f.ID)
-		if err != nil {
-			return err
-		}
-		for i := range rows {
-			k := &rows[i]
-			known[fkey{f.ID, k.RelPath}] = k
-			allKnown = append(allKnown, k)
-			knownFolder[k] = f.ID
-		}
-	}
-	matched := map[*library.KnownFile]bool{}
-	plannedAt := map[fkey]bool{}
-	for _, pf := range plannedFiles {
-		plannedAt[fkey{pf.FolderID, pf.File.Rel}] = true
-		if k := known[fkey{pf.FolderID, pf.File.Rel}]; k != nil && !matched[k] {
-			pf.known, matched[k] = k, true
-		}
-	}
-	byFileKey := map[string][]*library.KnownFile{}
-	for _, k := range allKnown {
-		if !matched[k] && !plannedAt[fkey{knownFolder[k], k.RelPath}] {
-			byFileKey[k.FileKey] = append(byFileKey[k.FileKey], k)
-		}
-	}
-	for _, pf := range plannedFiles {
-		if pf.known != nil {
-			continue
-		}
-		for _, k := range byFileKey[pf.File.Key] {
-			if !matched[k] {
-				pf.known, pf.moved, matched[k] = k, true, true
-				break
-			}
-		}
-	}
-	for _, pf := range plannedFiles {
-		if pf.known == nil {
-			continue
-		}
-		pf.prevItem = pf.known.ItemID
-		unchanged := pf.known.Size == pf.File.Size && pf.known.Mtime == pf.File.Mtime
-		if !unchanged || pf.known.ProbeError == "" || pf.known.ProbedAt == nil || transientProbe(pf.known.ProbeErrorCode) {
-			continue
-		}
-		// A failed probe never takes a file out of the library it is in;
-		// a file whose item was dropped for it stays out until it changes.
-		pf.failed = true
-		pf.held = pf.prevItem == ""
-		j.rep.Warn(CodeProbeFailed, j.rootRel(pf.FolderID, pf.File.Rel), "unchanged since the media worker could not read it: %s", pf.known.ProbeError)
-	}
-
 	if err := j.applyStoredTags(ctx); err != nil {
 		return err
 	}
 
-	keys, err := st.ItemKeys(ctx, j.libraryID)
+	keys, err := st.ItemKeys(ctx, j.Library.ID)
 	if err != nil {
 		return err
 	}
@@ -132,93 +63,12 @@ func (j *job) apply(ctx context.Context) error {
 			return fmt.Errorf("apply %s: %w", top.Key, err)
 		}
 	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-
-	// Vanished files, folder by folder.
-	byFolder := map[string][]*library.KnownFile{}
-	for _, k := range allKnown {
-		byFolder[knownFolder[k]] = append(byFolder[knownFolder[k]], k)
-	}
-	var missing, gone []string
-	deleteBefore := j.deleteMissingBefore()
-	for _, f := range j.folders {
-		if !f.ok {
-			continue
-		}
-		rows := byFolder[f.ID]
-		var notFound []*library.KnownFile
-		for _, k := range rows {
-			if !matched[k] {
-				notFound = append(notFound, k)
-			}
-		}
-		if len(notFound) == 0 {
-			continue
-		}
-		if f.stats.videos == 0 && !f.stats.rootIgnored && !j.opts.Force {
-			j.rep.Error(CodeFolderUnavailable, f.reportPath("."),
-				"the folder held %d recorded files and now holds no video; it looks unmounted, so nothing in it was changed", len(rows))
-			j.problems = append(j.problems, "library folder "+f.reportPath(".")+" unavailable")
-			continue
-		}
-		mass := len(rows) >= massMissingMin && len(notFound)*10 >= len(rows)*9 && !j.opts.Force
-		if mass {
-			j.rep.Error(CodeMassMissing, f.reportPath("."),
-				"%d of %d recorded files vanished at once; they are marked missing but kept until they return or a forced scan", len(notFound), len(rows))
-		}
-		for _, k := range notFound {
-			if f.stats.underIncomplete(k.RelPath) {
-				continue // its directory was not fully read
-			}
-			switch {
-			case k.MissingSince == nil:
-				missing = append(missing, k.ID)
-			case mass:
-				// Kept, reported mass_missing above.
-			// <=, not <: this scan marks files only in finishApply, after
-			// these rows were read, so a mark seen here is an earlier
-			// scan's even when it shares this scan's start millisecond.
-			case *k.MissingSince <= deleteBefore:
-				gone = append(gone, k.ID)
-			case *k.MissingSince <= j.startedAt:
-				j.rep.Info(CodeMissingGrace, f.reportPath(k.RelPath),
-					"missing since %s; a %s scan deletes it only once it has been missing for %s (MEDIAVAULT_VIDEO_SCAN_MISSING_GRACE), a manual scan does now",
-					time.UnixMilli(*k.MissingSince).UTC().Format(time.RFC3339), j.opts.Trigger, j.s.deps.MissingGrace)
-			}
-		}
-	}
-	return j.finishApply(ctx, missing, gone)
+	return nil
 }
 
-// deleteMissingBefore is the newest missing_since (unix ms) a vanished file
-// may carry for this scan to delete it. A person asked for a manual or
-// forced scan and reads its report, so an earlier scan's mark is enough. A
-// watch or scheduled scan runs with nobody between it and the last one: a
-// folder moved out and back, or a share remounted, within minutes must not
-// cost its items their ids and users' progress, so such a scan deletes only
-// files missing for at least the grace.
-func (j *job) deleteMissingBefore() int64 {
-	if j.opts.Force || !unattended(j.opts.Trigger) {
-		return j.startedAt
-	}
-	return j.startedAt - j.s.deps.MissingGrace.Milliseconds()
-}
-
-// unattended reports whether a scan with this trigger was started by the
-// server itself rather than by a person.
-func unattended(trigger string) bool {
-	return trigger == library.TriggerWatch || trigger == library.TriggerSchedule
-}
-
-// massMissingMin is the smallest number of recorded files in a folder for
-// which nearly all of them vanishing at once is taken for an accident.
-const massMissingMin = 20
-
-// finishApply marks vanished files missing, deletes the files that were
-// already missing before this scan started, and prunes empty items.
-func (j *job) finishApply(ctx context.Context, missing, gone []string) error {
+// Finish marks vanished files missing, deletes the files that were already
+// missing before this scan started, and prunes empty items.
+func (j *job) Finish(ctx context.Context, missing, gone []string) error {
 	var pruned library.PruneResult
 	err := j.store().Write(ctx, func(w *library.Writer) error {
 		if _, err := w.MarkFilesMissing(ctx, missing); err != nil {
@@ -228,11 +78,11 @@ func (j *job) finishApply(ctx context.Context, missing, gone []string) error {
 		if err != nil {
 			return err
 		}
-		j.counters.FilesRemoved += n
-		if pruned, err = w.PruneItems(ctx, j.libraryID); err != nil {
+		j.Counters.FilesRemoved += n
+		if pruned, err = w.PruneItems(ctx, j.Library.ID); err != nil {
 			return err
 		}
-		return w.RecomputeLibrary(ctx, j.libraryID)
+		return w.RecomputeLibrary(ctx, j.Library.ID)
 	})
 	if err != nil {
 		return fmt.Errorf("finish apply: %w", err)
@@ -250,16 +100,16 @@ func (j *job) countPruned(pruned library.PruneResult) {
 	for _, id := range pruned.ItemIDs {
 		if j.created[id] {
 			delete(j.created, id)
-			j.counters.ItemsAdded--
+			j.Counters.ItemsAdded--
 		} else {
-			j.counters.ItemsRemoved++
+			j.Counters.ItemsRemoved++
 		}
 	}
 }
 
 func hasLiveFiles(it *Item) bool {
 	for _, pf := range it.allFiles() {
-		if !pf.held {
+		if !pf.Held {
 			return true
 		}
 	}
@@ -295,13 +145,13 @@ func (a *applier) item(ctx context.Context, w *library.Writer, it *Item, topKey,
 		}
 	}
 	in := it.Meta
-	in.LibraryID, in.Kind, in.ScanKey, in.ParentID, in.SeriesID = j.libraryID, it.Kind, it.Key, parentID, seriesID
+	in.LibraryID, in.Kind, in.ScanKey, in.ParentID, in.SeriesID = j.Library.ID, it.Kind, it.Key, parentID, seriesID
 	id, created, err := w.UpsertItem(ctx, in)
 	if err != nil {
 		return err
 	}
 	if created {
-		j.counters.ItemsAdded++
+		j.Counters.ItemsAdded++
 		if j.created == nil {
 			j.created = map[string]bool{}
 		}
@@ -350,25 +200,25 @@ func (a *applier) item(ctx context.Context, w *library.Writer, it *Item, topKey,
 func (a *applier) file(ctx context.Context, w *library.Writer, itemID string, pf *PlannedFile) error {
 	j := a.j
 	switch {
-	case pf.known == nil:
-		j.counters.FilesAdded++
-	case pf.moved || pf.known.Size != pf.File.Size || pf.known.Mtime != pf.File.Mtime:
-		j.counters.FilesChanged++
+	case pf.Known == nil:
+		j.Counters.FilesAdded++
+	case pf.Moved || pf.Known.Size != pf.File.Size || pf.Known.Mtime != pf.File.Mtime:
+		j.Counters.FilesChanged++
 	}
-	if pf.moved {
-		if err := w.MoveMediaFile(ctx, pf.known.ID, pf.FolderID, pf.File.Rel); err != nil {
+	if pf.Moved {
+		if err := w.MoveMediaFile(ctx, pf.Known.ID, pf.FolderID, pf.File.Rel); err != nil {
 			return err
 		}
 	}
 	mid, err := w.UpsertMediaFile(ctx, library.MediaFileInput{
-		LibraryID: j.libraryID, FolderID: pf.FolderID, RelPath: pf.File.Rel,
+		LibraryID: j.Library.ID, FolderID: pf.FolderID, RelPath: pf.File.Rel,
 		FileKey: pf.File.Key, Size: pf.File.Size, Mtime: pf.File.Mtime,
 	})
 	if err != nil {
 		return err
 	}
 	pf.mediaID = mid
-	if pf.held {
+	if pf.Held {
 		return nil // never attached, and stays so until the file changes
 	}
 	if err := w.AttachMediaFile(ctx, mid, itemID, pf.Version, pf.Part); err != nil {
@@ -441,10 +291,10 @@ func (a *applier) topOf(id string) string {
 func (a *applier) reuseCandidate(it *Item) string {
 	var x string
 	for _, pf := range it.allFiles() {
-		if pf.prevItem == "" {
+		if pf.PrevItem == "" {
 			continue
 		}
-		anc := a.ancestor(pf.prevItem, it.Kind)
+		anc := a.ancestor(pf.PrevItem, it.Kind)
 		if anc == "" || (x != "" && anc != x) {
 			return ""
 		}
@@ -480,7 +330,7 @@ func (a *applier) ancestor(id, kind string) string {
 func primaryFile(it *Item) *PlannedFile {
 	var live []*PlannedFile
 	for _, pf := range it.Files {
-		if !pf.held {
+		if !pf.Held {
 			live = append(live, pf)
 		}
 	}
@@ -514,14 +364,14 @@ func (j *job) applyStoredTags(ctx context.Context) error {
 			return
 		}
 		pf := primaryFile(it)
-		if pf == nil || pf.known == nil || pf.known.ProbedAt == nil || pf.known.ProbeError != "" ||
-			pf.known.Size != pf.File.Size || pf.known.Mtime != pf.File.Mtime {
+		if pf == nil || pf.Known == nil || pf.Known.ProbedAt == nil || pf.Known.ProbeError != "" ||
+			pf.Known.Size != pf.File.Size || pf.Known.Mtime != pf.File.Mtime {
 			return
 		}
-		if want[pf.known.ID] == nil {
-			ids = append(ids, pf.known.ID)
+		if want[pf.Known.ID] == nil {
+			ids = append(ids, pf.Known.ID)
 		}
-		want[pf.known.ID] = append(want[pf.known.ID], it)
+		want[pf.Known.ID] = append(want[pf.Known.ID], it)
 	})
 	if len(ids) == 0 {
 		return nil

@@ -110,6 +110,58 @@ CREATE TABLE libraries (
 ) STRICT;
 CREATE INDEX libraries_owner ON libraries(owner_id);
 
+-- Each library's KEK, only ever wrapped under a root key of the key file
+-- (MEDIAVAULT_KEY_FILE): 60 bytes, the "MVWK v1" wrap. The same bytes are
+-- in the object store as k/<library>/<generation>, so the bucket and the
+-- key file are readable without the database.
+CREATE TABLE library_keys (
+    library_id  TEXT NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
+    generation  INTEGER NOT NULL CHECK (generation >= 1),
+    wrapped_kek BLOB NOT NULL CHECK (length(wrapped_kek) = 60),
+    root_key_id TEXT NOT NULL CHECK (length(root_key_id) = 32), -- hex
+    created_at  INTEGER NOT NULL,
+    PRIMARY KEY (library_id, generation)
+) STRICT;
+
+-- The blob catalog (core/blobs): one immutable row per encrypted object,
+-- stored under b/<id[:2]>/<id>. A staging row exists before the first
+-- byte goes to the store and expires unless committed; a retired one
+-- waits out its grace for the sweep. wrapped_dek is the object's DEK in
+-- the "MVWK v1" wrap under the library's KEK of kek_generation. Product
+-- rows point at a blob with FOREIGN KEY (blob_id, library_id) REFERENCES
+-- blobs(id, library_id), so a row cannot point into another library.
+-- A library with blobs cannot be deleted: its objects need their keys
+-- until the sweep has removed them.
+CREATE TABLE blobs (
+    id             TEXT PRIMARY KEY,
+    library_id     TEXT NOT NULL REFERENCES libraries(id) ON DELETE RESTRICT,
+    kind           TEXT NOT NULL CHECK (kind IN ('original', 'artwork', 'subtitle', 'sidecar', 'podcast', 'rendition')),
+    state          TEXT NOT NULL CHECK (state IN ('staging', 'committed', 'retired')),
+    plain_size     INTEGER NOT NULL CHECK (plain_size >= 0),
+    plain_sha384   BLOB CHECK (length(plain_sha384) = 48),
+    cipher_size    INTEGER NOT NULL CHECK (cipher_size > plain_size),
+    cipher_sha384  BLOB CHECK (length(cipher_sha384) = 48),
+    kek_generation INTEGER NOT NULL CHECK (kek_generation >= 1),
+    wrapped_dek    BLOB NOT NULL CHECK (length(wrapped_dek) = 60),
+    created_at     INTEGER NOT NULL,
+    expires_at     INTEGER,
+    damaged_at     INTEGER,
+    UNIQUE (id, library_id),
+    CHECK ((state = 'committed') = (expires_at IS NULL)),
+    CHECK (state <> 'committed' OR (plain_sha384 IS NOT NULL AND cipher_sha384 IS NOT NULL))
+) STRICT;
+CREATE INDEX blobs_library ON blobs(library_id);
+CREATE INDEX blobs_expires ON blobs(expires_at) WHERE expires_at IS NOT NULL;
+
+-- Who still reads a blob (a reader, a download, a replica transfer) and
+-- until when: the sweep leaves a held blob's object in place.
+CREATE TABLE blob_holds (
+    blob_id TEXT NOT NULL REFERENCES blobs(id) ON DELETE CASCADE,
+    holder  TEXT NOT NULL CHECK (length(holder) BETWEEN 1 AND 255),
+    until   INTEGER NOT NULL,
+    PRIMARY KEY (blob_id, holder)
+) STRICT;
+
 -- root names a media root configured on both MediaVault and the worker
 -- (MEDIAVAULT_MEDIA_ROOTS); path is relative to it ('.' for the whole root).
 CREATE TABLE library_folders (

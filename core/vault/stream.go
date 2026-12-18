@@ -82,7 +82,7 @@ func newWriter(dst io.Writer, dek Key, c Context, kb KeyBlock, salt [SaltSize]by
 	if err := c.Validate(); err != nil {
 		return nil, err
 	}
-	own, err := dek.clone()
+	own, err := dek.Clone()
 	if err != nil {
 		return nil, err
 	}
@@ -244,7 +244,7 @@ func NewReader(src io.ReaderAt, size, plaintextLen int64, dek Key, c Context) (*
 	if err != nil {
 		return nil, err
 	}
-	own, err := dek.clone()
+	own, err := dek.Clone()
 	if err != nil {
 		return nil, err
 	}

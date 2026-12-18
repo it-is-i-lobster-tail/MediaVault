@@ -141,6 +141,17 @@ func (q *Queries) LastScanTimes(ctx context.Context) ([]LastScanTimesRow, error)
 	return items, nil
 }
 
+const librarySourceMode = `-- name: LibrarySourceMode :one
+SELECT source_mode FROM libraries WHERE id = ?
+`
+
+func (q *Queries) LibrarySourceMode(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRowContext(ctx, librarySourceMode, id)
+	var source_mode string
+	err := row.Scan(&source_mode)
+	return source_mode, err
+}
+
 const listScanEntries = `-- name: ListScanEntries :many
 SELECT id, severity, code, rel_path, message FROM scan_entries
 WHERE scan_id = ?1

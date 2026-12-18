@@ -16,8 +16,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/naming"
 )
 
 // inotifyAvailable reports whether this platform has an inotify backend.
@@ -413,7 +413,7 @@ func (w *inoWatch) addDir(dir *os.Root, ref dirRef, parent fileID, depth int, ep
 	var subdirs []string
 	for _, e := range entries {
 		name := e.Name()
-		if name == naming.MarkerIgnore || name == naming.MarkerNoMedia {
+		if name == scan.MarkerIgnore || name == scan.MarkerNoMedia {
 			return true // the scanner skips everything below
 		}
 		if e.Type().IsDir() && relevantName(name) {
