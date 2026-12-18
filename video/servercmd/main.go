@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/storagelayout"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/backup"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
@@ -227,6 +228,7 @@ func serve(args []string, getenv func(string) string, stderr io.Writer) error {
 	slog.SetDefault(log)
 	ver := buildVersion()
 	log.Info("cuemarkd starting", "version", ver, "config", cfg)
+	storagelayout.Log(log, server.LayoutDirs(cfg))
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()

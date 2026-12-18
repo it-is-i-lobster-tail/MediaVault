@@ -324,7 +324,7 @@ func TestSearch(t *testing.T) {
 	if len(res.People) != 1 || res.People[0].ID != f.KeanuID || !equal(ids(res.Items), []string{f.MatrixID}) {
 		t.Errorf("search keanu = %+v", res)
 	}
-	// FTS syntax in the query is neutralised, not an error.
+	// Query syntax of other engines is plain text, not an error.
 	for _, q := range []string{`"`, `title:matrix OR`, `NEAR(a b)`, `*`, `-x ^y`, ``} {
 		if _, err := s.Search(ctx, f.Alice(), q, "", 10); err != nil {
 			t.Errorf("search %q: %v", q, err)
@@ -413,6 +413,7 @@ func TestLibraryFoldersAndScans(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	librarytest.CatchUpSearch(t, s)
 	if res, err := s.Search(ctx, f.Admin(), "episode", "", 10); err != nil || len(res.Items) != 0 {
 		t.Errorf("search after prune = %v, %v", ids(res.Items), err)
 	}
@@ -430,12 +431,13 @@ func TestLibraryFoldersAndScans(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	librarytest.CatchUpSearch(t, s)
 	if res, err := s.Search(ctx, f.Admin(), "director", "", 10); err != nil || !equal(ids(res.Items), []string{f.AlienID}) {
 		t.Errorf("search after rename = %v, %v", ids(res.Items), err)
 	}
-	var docs int
-	if err := f.DB.QueryRow(`SELECT COUNT(*) FROM search_index WHERE ref_id = ?`, f.AlienID).Scan(&docs); err != nil || docs != 1 {
-		t.Errorf("search rows for alien = %d, %v", docs, err)
+	// One document per item: the renamed one replaced the old.
+	if res, err := s.Search(ctx, f.Admin(), "alien", "", 10); err != nil || !equal(ids(res.Items), []string{f.AlienID}) {
+		t.Errorf("search alien after rename = %v, %v", ids(res.Items), err)
 	}
 
 	c, err := s.Counts(ctx)
@@ -445,6 +447,7 @@ func TestLibraryFoldersAndScans(t *testing.T) {
 	if _, err := s.DeleteLibrary(ctx, f.Films.ID); err != nil {
 		t.Fatal(err)
 	}
+	librarytest.CatchUpSearch(t, s)
 	if res, err := s.Search(ctx, f.Admin(), "matrix", "", 10); err != nil || len(res.Items) != 0 {
 		t.Errorf("search after delete = %v, %v", ids(res.Items), err)
 	}

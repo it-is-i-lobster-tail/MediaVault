@@ -503,6 +503,10 @@ func stepWatcher(t *testing.T, st *stack) {
 		t.Errorf("scan list does not show the trigger:\n%s", out)
 	}
 	r := st.apiAs("a", "GET", "/api/v1/search?q=Watched", nil)
+	for deadline := time.Now().Add(10 * time.Second); (r.status != 200 || !strings.Contains(string(r.body), "Watched Film")) && time.Now().Before(deadline); {
+		time.Sleep(100 * time.Millisecond) // the search index follows a commit within moments
+		r = st.apiAs("a", "GET", "/api/v1/search?q=Watched", nil)
+	}
 	if r.status != 200 || !strings.Contains(string(r.body), "Watched Film") {
 		t.Errorf("search for the new film: %d %.300s", r.status, r.body)
 	}

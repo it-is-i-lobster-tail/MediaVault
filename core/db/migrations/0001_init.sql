@@ -344,30 +344,6 @@ CREATE TABLE scan_entries (
 ) STRICT;
 CREATE INDEX scan_entries_scan ON scan_entries(scan_id, id);
 
--- ---------------------------------------------------------------- search
-
--- One full-text index over items and people. Maintained by the library
--- package inside the same transaction as the write (no triggers).
-CREATE VIRTUAL TABLE search_index USING fts5(
-    title,
-    original_title,
-    overview,
-    people,                 -- names credited on the item, space-joined
-    ref_id UNINDEXED,       -- items.id or people.id
-    ref_kind UNINDEXED,     -- item kind, or 'person'
-    library_id UNINDEXED,   -- '' for people
-    tokenize = 'unicode61 remove_diacritics 2',
-    prefix = '2 3'
-);
-
--- Maps an item or person id to its search_index rowid, so a rewrite of one
--- row is a rowid lookup instead of a scan of the FTS table's UNINDEXED
--- ref_id column. Kept in step by the library package.
-CREATE TABLE search_refs (
-    ref_id TEXT PRIMARY KEY,
-    doc_id INTEGER NOT NULL UNIQUE
-) STRICT, WITHOUT ROWID;
-
 -- ----------------------------------------- play sessions, keyframe cache
 
 -- One playback of one media file by one device. A row ends (ended_at set)
@@ -623,17 +599,6 @@ CREATE TABLE creation_keys(account_id TEXT NOT NULL REFERENCES users(id) ON DELE
 -- Audiobooks.
 CREATE TABLE books(id TEXT PRIMARY KEY,library_id TEXT NOT NULL REFERENCES audio_libraries(id),title TEXT NOT NULL,author TEXT NOT NULL,narrator TEXT NOT NULL,series TEXT NOT NULL,available INTEGER NOT NULL DEFAULT 1, artwork TEXT NOT NULL DEFAULT '', added_ns INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX books_by_library ON books(library_id,id);
-CREATE VIRTUAL TABLE book_search USING fts5(id UNINDEXED,title,author,narrator,series,tokenize='unicode61');
-CREATE TRIGGER book_search_insert AFTER INSERT ON books BEGIN
- INSERT INTO book_search VALUES(new.id,new.title,new.author,new.narrator,new.series);
-END;
-CREATE TRIGGER book_search_update AFTER UPDATE OF title,author,narrator,series ON books BEGIN
- DELETE FROM book_search WHERE id=old.id;
- INSERT INTO book_search VALUES(new.id,new.title,new.author,new.narrator,new.series);
-END;
-CREATE TRIGGER book_search_delete AFTER DELETE ON books BEGIN
- DELETE FROM book_search WHERE id=old.id;
-END;
 CREATE TABLE tracks(id TEXT PRIMARY KEY,book_id TEXT NOT NULL REFERENCES books,path TEXT NOT NULL,digest TEXT NOT NULL,size INTEGER NOT NULL,mtime_ns INTEGER NOT NULL,duration_ms INTEGER NOT NULL,codec TEXT NOT NULL,ordinal INTEGER NOT NULL,chapters BLOB NOT NULL,available INTEGER NOT NULL DEFAULT 1);
 CREATE INDEX tracks_by_book ON tracks(book_id,ordinal);
 CREATE TABLE progress(account_id TEXT REFERENCES users(id) ON DELETE CASCADE,book_id TEXT REFERENCES books,track_id TEXT NOT NULL REFERENCES tracks,position_ms INTEGER NOT NULL,media_revision TEXT NOT NULL,completed INTEGER NOT NULL,revision TEXT NOT NULL,updated INTEGER NOT NULL,PRIMARY KEY(account_id,book_id));
@@ -674,27 +639,6 @@ CREATE INDEX podcast_changes_by_account ON podcast_changes(account_id,kind,item_
 CREATE INDEX podcast_changes_by_time ON podcast_changes(at_ns);
 CREATE TABLE podcast_changes_feed(id INTEGER PRIMARY KEY CHECK(id=1),pruned_through INTEGER NOT NULL);
 INSERT INTO podcast_changes_feed VALUES(1,0);
-CREATE VIRTUAL TABLE podcast_search USING fts5(id UNINDEXED,kind UNINDEXED,title,subtitle,tokenize='unicode61');
-CREATE TRIGGER podcast_search_show_insert AFTER INSERT ON podcast_shows BEGIN
- INSERT INTO podcast_search VALUES(new.id,'show',new.title,new.publisher);
-END;
-CREATE TRIGGER podcast_search_show_update AFTER UPDATE OF title,publisher ON podcast_shows BEGIN
- DELETE FROM podcast_search WHERE id=old.id;
- INSERT INTO podcast_search VALUES(new.id,'show',new.title,new.publisher);
-END;
-CREATE TRIGGER podcast_search_show_delete AFTER DELETE ON podcast_shows BEGIN
- DELETE FROM podcast_search WHERE id=old.id;
-END;
-CREATE TRIGGER podcast_search_episode_insert AFTER INSERT ON podcast_episodes BEGIN
- INSERT INTO podcast_search VALUES(new.id,'episode',new.title,'');
-END;
-CREATE TRIGGER podcast_search_episode_update AFTER UPDATE OF title ON podcast_episodes BEGIN
- DELETE FROM podcast_search WHERE id=old.id;
- INSERT INTO podcast_search VALUES(new.id,'episode',new.title,'');
-END;
-CREATE TRIGGER podcast_search_episode_delete AFTER DELETE ON podcast_episodes BEGIN
- DELETE FROM podcast_search WHERE id=old.id;
-END;
 
 -- Music.
 CREATE TABLE music_scans(library_id TEXT PRIMARY KEY REFERENCES audio_libraries(id),generation INTEGER NOT NULL,digest TEXT NOT NULL,accepted_ns INTEGER NOT NULL,files INTEGER NOT NULL,errors INTEGER NOT NULL, overflow INTEGER NOT NULL DEFAULT 0, error_codes TEXT NOT NULL DEFAULT '{}', unapproved_removed INTEGER NOT NULL DEFAULT 0, peak_tracks INTEGER NOT NULL DEFAULT 0);
@@ -737,8 +681,6 @@ CREATE TABLE music_ratings(account_id TEXT NOT NULL REFERENCES users(id) ON DELE
 CREATE TABLE music_queues(account_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,revision TEXT NOT NULL,state TEXT NOT NULL,updated_ns INTEGER NOT NULL,device_id TEXT NOT NULL);
 CREATE TABLE music_plays(account_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,play_id TEXT NOT NULL,track_id TEXT NOT NULL REFERENCES music_tracks,started_ns INTEGER NOT NULL,played_ms INTEGER NOT NULL,completed INTEGER NOT NULL,fingerprint TEXT NOT NULL,received_ns INTEGER NOT NULL,PRIMARY KEY(account_id,play_id));
 CREATE INDEX music_plays_recent ON music_plays(account_id,started_ns);
-CREATE VIRTUAL TABLE music_search USING fts5(kind,id UNINDEXED,name,extra,tokenize='unicode61',prefix='1 2 3');
-CREATE TABLE music_search_rows(kind TEXT NOT NULL,id TEXT NOT NULL,row INTEGER NOT NULL,PRIMARY KEY(kind,id)) WITHOUT ROWID;
 CREATE TABLE music_genre_stats(library_id TEXT NOT NULL,genre_id TEXT NOT NULL,album_count INTEGER NOT NULL,track_count INTEGER NOT NULL,PRIMARY KEY(library_id,genre_id)) WITHOUT ROWID;
 CREATE TABLE music_artist_stats(library_id TEXT NOT NULL,artist_id TEXT NOT NULL,album_count INTEGER NOT NULL,track_count INTEGER NOT NULL,
  artwork TEXT NOT NULL,artwork_year INTEGER NOT NULL,artwork_album TEXT NOT NULL,PRIMARY KEY(library_id,artist_id)) WITHOUT ROWID;
@@ -775,3 +717,14 @@ CREATE TABLE download_files(id TEXT PRIMARY KEY,download_id TEXT NOT NULL REFERE
  sha256 TEXT NOT NULL DEFAULT '',confirmed_ns INTEGER NOT NULL DEFAULT 0, edition_id TEXT NOT NULL DEFAULT '',UNIQUE(download_id,ordinal));
 CREATE INDEX download_files_by_key ON download_files(cache_key);
 CREATE TABLE transcode_policy(id INTEGER PRIMARY KEY CHECK(id=1),revision TEXT NOT NULL,body TEXT NOT NULL);
+
+-- ----------------------------------------------------- search change feed
+
+-- One row per committed change to a document of an in-memory search index
+-- (shared/search/feed): written by db.RecordSearchChange in the
+-- transaction that changes the data, read by the index's feeder in seq
+-- order, pruned after 24 hours. No foreign keys: a row may name something
+-- already deleted, which the feeder reads as a deletion. Not copied by a
+-- backup or a restore: every index is rebuilt at start-up.
+CREATE TABLE search_changes(seq INTEGER PRIMARY KEY AUTOINCREMENT,index_name TEXT NOT NULL,kind TEXT NOT NULL,ref_id TEXT NOT NULL,at INTEGER NOT NULL);
+CREATE INDEX search_changes_by_at ON search_changes(at);

@@ -110,6 +110,20 @@ type searchRes struct {
 	People []idName `json:"people"`
 }
 
+// searchUntil repeats a search for up to 10 s until ok holds (the search
+// index applies a commit moments after it), leaving the last answer in v.
+func (st *stack) searchUntil(t *testing.T, profile, path string, v *searchRes, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); ; {
+		*v = searchRes{}
+		st.mustAPI(t, profile, path, v)
+		if ok() || time.Now().After(deadline) {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
 type homeRes struct {
 	Continue  []aItem `json:"continue_watching"`
 	NextUp    []aItem `json:"next_up"`
@@ -276,7 +290,8 @@ func stepAccess(t *testing.T, st *stack) {
 			}
 		}
 		var sr searchRes
-		st.mustAPI(t, "b", "/api/v1/search?q=Matrix", &sr)
+		// The search index follows a commit within moments: give it them.
+		st.searchUntil(t, "b", "/api/v1/search?q=Matrix", &sr, func() bool { return len(sr.Items) > 0 })
 		if len(sr.Items) == 0 {
 			t.Error("B cannot find The Matrix")
 		}
@@ -350,6 +365,11 @@ func stepAccess(t *testing.T, st *stack) {
 func (st *stack) mustAPI(t *testing.T, profile, path string, v any) {
 	t.Helper()
 	r := st.apiAs(profile, "GET", path, nil)
+	// Search answers 503 preparing while its index builds after a start.
+	for deadline := time.Now().Add(time.Minute); r.status == 503 && strings.Contains(string(r.body), `"preparing"`) && time.Now().Before(deadline); {
+		time.Sleep(200 * time.Millisecond)
+		r = st.apiAs(profile, "GET", path, nil)
+	}
 	if r.status != 200 {
 		t.Fatalf("GET %s: %d %s", path, r.status, r.body)
 	}

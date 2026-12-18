@@ -603,7 +603,7 @@ func TestInjectionStringsAreInert(t *testing.T) {
 	ctx := context.Background()
 	r := newRWorld(t, 6, 200)
 	a, _ := r.access(r.U2)
-	tables := []string{"items", "libraries", "people", "genres", "studios", "user_data", "media_files", "search_index", "search_refs", "item_people"}
+	tables := []string{"items", "libraries", "people", "genres", "studios", "user_data", "media_files", "item_people"}
 	before := map[string]int64{}
 	for _, tb := range tables {
 		before[tb] = xCount(t, r.W.D, `SELECT COUNT(*) FROM `+tb)

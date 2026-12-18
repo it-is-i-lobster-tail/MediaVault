@@ -189,16 +189,6 @@ func (q *Queries) DeleteOrphanPeople(ctx context.Context) (int64, error) {
 	return result.RowsAffected()
 }
 
-const deleteOrphanSearchRefs = `-- name: DeleteOrphanSearchRefs :exec
-DELETE FROM search_refs
-WHERE ref_id NOT IN (SELECT id FROM items) AND ref_id NOT IN (SELECT id FROM people)
-`
-
-func (q *Queries) DeleteOrphanSearchRefs(ctx context.Context) error {
-	_, err := q.db.ExecContext(ctx, deleteOrphanSearchRefs)
-	return err
-}
-
 const deleteOrphanStudios = `-- name: DeleteOrphanStudios :execrows
 DELETE FROM studios WHERE NOT EXISTS (SELECT 1 FROM item_studios ist WHERE ist.studio_id = studios.id)
 `
@@ -209,15 +199,6 @@ func (q *Queries) DeleteOrphanStudios(ctx context.Context) (int64, error) {
 		return 0, err
 	}
 	return result.RowsAffected()
-}
-
-const deleteSearchRef = `-- name: DeleteSearchRef :exec
-DELETE FROM search_refs WHERE ref_id = ?
-`
-
-func (q *Queries) DeleteSearchRef(ctx context.Context, refID string) error {
-	_, err := q.db.ExecContext(ctx, deleteSearchRef, refID)
-	return err
 }
 
 const deleteSubtitle = `-- name: DeleteSubtitle :exec
@@ -397,33 +378,6 @@ func (q *Queries) GetItemByScanKey(ctx context.Context, arg GetItemByScanKeyPara
 	return i, err
 }
 
-const getItemForSearch = `-- name: GetItemForSearch :one
-SELECT id, library_id, kind, title, original_title, overview FROM items WHERE id = ?
-`
-
-type GetItemForSearchRow struct {
-	ID            string
-	LibraryID     string
-	Kind          string
-	Title         string
-	OriginalTitle sql.NullString
-	Overview      sql.NullString
-}
-
-func (q *Queries) GetItemForSearch(ctx context.Context, id string) (GetItemForSearchRow, error) {
-	row := q.db.QueryRowContext(ctx, getItemForSearch, id)
-	var i GetItemForSearchRow
-	err := row.Scan(
-		&i.ID,
-		&i.LibraryID,
-		&i.Kind,
-		&i.Title,
-		&i.OriginalTitle,
-		&i.Overview,
-	)
-	return i, err
-}
-
 const getItemLibraryKind = `-- name: GetItemLibraryKind :one
 SELECT library_id, kind FROM items WHERE id = ?
 `
@@ -500,17 +454,6 @@ func (q *Queries) GetPersonArtwork(ctx context.Context, personID sql.NullString)
 		&i.UpdatedAt,
 	)
 	return i, err
-}
-
-const getSearchDoc = `-- name: GetSearchDoc :one
-SELECT doc_id FROM search_refs WHERE ref_id = ?
-`
-
-func (q *Queries) GetSearchDoc(ctx context.Context, refID string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, getSearchDoc, refID)
-	var doc_id int64
-	err := row.Scan(&doc_id)
-	return doc_id, err
 }
 
 const insertGenre = `-- name: InsertGenre :exec
@@ -664,20 +607,6 @@ func (q *Queries) InsertPerson(ctx context.Context, arg InsertPersonParams) erro
 	return err
 }
 
-const insertSearchRef = `-- name: InsertSearchRef :exec
-INSERT INTO search_refs (ref_id, doc_id) VALUES (?, ?)
-`
-
-type InsertSearchRefParams struct {
-	RefID string
-	DocID int64
-}
-
-func (q *Queries) InsertSearchRef(ctx context.Context, arg InsertSearchRefParams) error {
-	_, err := q.db.ExecContext(ctx, insertSearchRef, arg.RefID, arg.DocID)
-	return err
-}
-
 const insertStudio = `-- name: InsertStudio :exec
 INSERT INTO studios (id, name, name_key) VALUES (?, ?, ?)
 `
@@ -723,20 +652,6 @@ func (q *Queries) InsertSubtitle(ctx context.Context, arg InsertSubtitleParams) 
 		arg.IsDefault,
 	)
 	return err
-}
-
-const itemPeopleNames = `-- name: ItemPeopleNames :one
-SELECT CAST(COALESCE(group_concat(x.name, ' '), '') AS TEXT) AS names
-FROM (SELECT p.name FROM (SELECT DISTINCT person_id FROM item_people WHERE item_id = ?) ip
-      JOIN people p ON p.id = ip.person_id ORDER BY p.id) x
-`
-
-// In person id order, so both databases give the same text.
-func (q *Queries) ItemPeopleNames(ctx context.Context, itemID string) (string, error) {
-	row := q.db.QueryRowContext(ctx, itemPeopleNames, itemID)
-	var names string
-	err := row.Scan(&names)
-	return names, err
 }
 
 const itemsWithDescendants = `-- name: ItemsWithDescendants :many
@@ -1197,17 +1112,6 @@ func (q *Queries) MoveMediaFile(ctx context.Context, arg MoveMediaFileParams) (i
 		return 0, err
 	}
 	return result.RowsAffected()
-}
-
-const nextSearchDoc = `-- name: NextSearchDoc :one
-SELECT CAST(COALESCE(MAX(doc_id), 0) + 1 AS INTEGER) AS doc_id FROM search_refs
-`
-
-func (q *Queries) NextSearchDoc(ctx context.Context) (int64, error) {
-	row := q.db.QueryRowContext(ctx, nextSearchDoc)
-	var doc_id int64
-	err := row.Scan(&doc_id)
-	return doc_id, err
 }
 
 const orphanLeafIDs = `-- name: OrphanLeafIDs :many

@@ -77,7 +77,9 @@ type App struct {
 	scanMu        sync.Mutex
 	scanFailure   map[string]string
 	routes        atomic.Pointer[[]string]
-	syncKey       []byte // authenticates /v1/sync cursors (server_keys "sync_cursor")
+	syncKey       []byte        // authenticates /v1/sync cursors (server_keys "sync_cursor")
+	searchFeeds   []*searchFeed // registered in Open, read-only after it
+	searchStarted bool
 }
 
 // Open attaches the shared audio state to d, the server's database (already
@@ -109,6 +111,9 @@ func Open(c Config, d *sql.DB, mods ...Module) (*App, error) {
 			return fail(e)
 		}
 	}
+	if e = a.startSearch(); e != nil {
+		return fail(e)
+	}
 	return a, nil
 }
 
@@ -135,9 +140,11 @@ func (a *App) serverKey(ctx context.Context, name string) ([]byte, error) {
 	return key, nil
 }
 
-// Close closes the modules and releases the state directory; the database
-// stays open for its owner.
+// Close stops the search feeders and closes their indexes, closes the
+// modules and releases the state directory; the database stays open for
+// its owner.
 func (a *App) Close() {
+	a.closeSearch()
 	for i := len(a.modules) - 1; i >= 0; i-- {
 		if c, ok := a.modules[i].(Closer); ok {
 			_ = c.Close()

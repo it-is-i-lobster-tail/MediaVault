@@ -638,3 +638,26 @@ func (s *Server) AdminCancelScan(ctx context.Context, req apigen.AdminCancelScan
 	}
 	return apigen.AdminCancelScan200JSONResponse(sc), nil
 }
+
+// ---------------------------------------------------------------- search
+
+// AdminListSearchIndexes reports the running search index, if any.
+func (s *Server) AdminListSearchIndexes(_ context.Context, _ apigen.AdminListSearchIndexesRequestObject) (apigen.AdminListSearchIndexesResponseObject, error) {
+	out := apigen.AdminListSearchIndexes200JSONResponse{Indexes: []apigen.SearchIndexStatus{}}
+	if x := s.d.Library.SearchIndex(); x != nil {
+		out.Indexes = append(out.Indexes, toSearchIndexStatus(library.SearchIndexName, x.Feeder().Status()))
+	}
+	return out, nil
+}
+
+// AdminRebuildSearchIndex asks for a rebuild and returns at once; searches
+// keep answering from the current content until the new build replaces it.
+func (s *Server) AdminRebuildSearchIndex(ctx context.Context, req apigen.AdminRebuildSearchIndexRequestObject) (apigen.AdminRebuildSearchIndexResponseObject, error) {
+	x := s.d.Library.SearchIndex()
+	if req.Index != library.SearchIndexName || x == nil {
+		return nil, errNotFound
+	}
+	x.Feeder().Rebuild()
+	s.log.InfoContext(ctx, "api: search index rebuild requested", "index", req.Index)
+	return apigen.AdminRebuildSearchIndex202JSONResponse(toSearchIndexStatus(req.Index, x.Feeder().Status())), nil
+}

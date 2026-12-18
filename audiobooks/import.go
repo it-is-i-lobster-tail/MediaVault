@@ -269,9 +269,15 @@ func (m *Module) importManifest(ctx context.Context, lib string, status *string)
 		if e != nil {
 			return e
 		}
+		// Books are never deleted, and a change of anything the index holds
+		// (title, author, narrator, series, availability) changes a print,
+		// so the search changes recorded here are all there are.
 		for id, fp := range after {
 			if before[id] != fp {
 				if e = m.log.LogChange(ctx, tx, lib, "", "book", id); e != nil {
+					return e
+				}
+				if e = searchChanged(ctx, tx, id); e != nil {
 					return e
 				}
 			}

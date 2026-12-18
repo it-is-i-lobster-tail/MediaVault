@@ -36,6 +36,7 @@ type lib struct {
 	f     *audiocoretest.Fixture
 	h     http.Handler
 	root  string
+	id    string // the library
 	gen   int64
 	files map[string]catalog.MusicTrack
 	// overflow and reports go into the next published manifest.
@@ -49,7 +50,7 @@ func newLib(t testing.TB) *lib {
 	t.Helper()
 	f := audiocoretest.New(t, modules)
 	f.App.C.LibraryKinds = map[string]string{"demo": audiocore.KindMusic}
-	l := &lib{t: t, f: f, h: f.Handler(), root: f.Config.Libraries["demo"], files: map[string]catalog.MusicTrack{}}
+	l := &lib{t: t, f: f, h: f.Handler(), root: f.Config.Libraries["demo"], id: "demo", files: map[string]catalog.MusicTrack{}}
 	l.alice, _ = f.Enroll(t, l.h, "alice-phone", "alice")
 	l.bob, _ = f.Enroll(t, l.h, "bob-phone", "bob")
 	l.grant("alice", "demo")
@@ -119,11 +120,19 @@ func (l *lib) remove(path string) {
 	delete(l.files, path)
 }
 
-// publish writes the manifest and imports it.
+// publish writes the manifest, imports it and waits for the search index.
 func (l *lib) publish() error {
 	l.t.Helper()
+	e := l.importManifest()
+	l.catchUp()
+	return e
+}
+
+// importManifest writes the manifest and imports it.
+func (l *lib) importManifest() error {
+	l.t.Helper()
 	l.gen++
-	m := catalog.Manifest{Version: 1, LibraryID: "demo", MediaKind: audiocore.KindMusic, Generation: l.gen, Complete: true, Tracks: []catalog.MusicTrack{}, Overflow: l.overflow, Errors: l.reports}
+	m := catalog.Manifest{Version: 1, LibraryID: l.id, MediaKind: audiocore.KindMusic, Generation: l.gen, Complete: true, Tracks: []catalog.MusicTrack{}, Overflow: l.overflow, Errors: l.reports}
 	for _, p := range sortedKeys(l.files) {
 		m.Tracks = append(m.Tracks, l.files[p])
 	}
@@ -131,10 +140,20 @@ func (l *lib) publish() error {
 		l.t.Fatal(e)
 	}
 	b, _ := json.Marshal(m)
-	if e := os.WriteFile(l.f.Config.ExchangeDir+"/demo.json", b, 0600); e != nil {
+	if e := os.WriteFile(l.f.Config.ExchangeDir+"/"+l.id+".json", b, 0600); e != nil {
 		l.t.Fatal(e)
 	}
-	return l.f.App.Import(context.Background(), "demo")
+	return l.f.App.Import(context.Background(), l.id)
+}
+
+// catchUp waits until the search index holds every committed change.
+func (l *lib) catchUp() {
+	l.t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if e := l.f.App.CatchUpSearch(ctx); e != nil {
+		l.t.Fatal(e)
+	}
 }
 
 func (l *lib) mustPublish() {
@@ -612,6 +631,9 @@ func TestUnmatchedAndLink(t *testing.T) {
 		Tracks []unmatched `json:"tracks"`
 	}
 	l.get(l.f.Admin, "/v1/admin/libraries/demo/unmatched", 200, &un)
+	if hs := l.search(l.alice, "hush", "&kinds=music_track"); len(hs) != 1 || hs[0].ID != fresh {
+		t.Fatalf("search before the link: %+v", hs)
+	}
 	if len(un.Tracks) != 1 || un.Tracks[0].TrackID != fresh || len(un.Tracks[0].Candidates) == 0 || un.Tracks[0].Candidates[0].TrackID != hush || un.Tracks[0].Candidates[0].Score < .99 {
 		t.Fatalf("unmatched %+v", un)
 	}
@@ -636,6 +658,11 @@ func TestUnmatchedAndLink(t *testing.T) {
 		t.Fatalf("link %+v", tr)
 	}
 	l.get(l.alice, "/v1/music/tracks/"+fresh, 404, nil)
+	// The index follows the link: the surviving id, not the merged one.
+	l.catchUp()
+	if hs := l.search(l.alice, "hush", "&kinds=music_track"); len(hs) != 1 || hs[0].ID != hush {
+		t.Fatalf("search after the link: %+v", hs)
+	}
 	// The next scan keeps the linked identity.
 	l.mustPublish()
 	if l.trackID("Solo/Quiet/01 Hush (new).wav") != hush {
@@ -1075,11 +1102,11 @@ func TestSearch(t *testing.T) {
 	var res struct {
 		Results []map[string]json.RawMessage `json:"results"`
 	}
-	l.get(l.alice, "/v1/search?q=whisp", 200, &res)
+	l.get(l.alice, "/v1/search?scope=music&q=whisp", 200, &res)
 	if len(res.Results) != 1 || string(res.Results[0]["kind"]) != `"music_track"` || res.Results[0]["track"] == nil {
 		t.Fatalf("search %+v", res)
 	}
-	l.get(l.alice, "/v1/search?q=band", 200, &res)
+	l.get(l.alice, "/v1/search?scope=music&q=band", 200, &res)
 	kinds := map[string]bool{}
 	for _, r := range res.Results {
 		kinds[string(r["kind"])] = true
@@ -1087,11 +1114,11 @@ func TestSearch(t *testing.T) {
 	if !kinds[`"artist"`] || !kinds[`"album"`] || !kinds[`"music_track"`] {
 		t.Fatalf("band %v", kinds)
 	}
-	l.get(l.bob, "/v1/search?q=band", 200, &res)
+	l.get(l.bob, "/v1/search?scope=music&q=band", 200, &res)
 	if len(res.Results) != 0 {
 		t.Fatal("bob found music")
 	}
-	l.get(l.alice, `/v1/search?q=%22%29%28*+OR+NEAR`, 200, nil)
+	l.get(l.alice, `/v1/search?scope=music&q=%22%29%28*+OR+NEAR`, 200, nil)
 }
 
 func TestSyncFeed(t *testing.T) {
@@ -1394,7 +1421,7 @@ func TestArtwork(t *testing.T) {
 		t.Fatal(e)
 	}
 	b, _ := json.Marshal(m)
-	_ = os.WriteFile(l.f.Config.ExchangeDir+"/demo.json", b, 0600)
+	_ = os.WriteFile(l.f.Config.ExchangeDir+"/"+l.id+".json", b, 0600)
 	if e := l.f.App.Import(context.Background(), "demo"); e != nil {
 		t.Fatal(e)
 	}

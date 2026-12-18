@@ -74,7 +74,7 @@ func TestResponsesMatchContract(t *testing.T) {
 		{"GET", "/v1/me/favourites", "/me/favourites", ""},
 		{"GET", "/v1/me/ratings/music_track/" + track, "/me/ratings/{kind}/{id}", ""},
 		{"GET", "/v1/me/music-queue", "/me/music-queue", ""},
-		{"GET", "/v1/search?q=band", "/search", ""},
+		{"GET", "/v1/search?scope=music&q=band", "/search", ""},
 		{"GET", "/v1/sync?limit=500", "/sync", ""},
 		{"GET", "/v1/me/home", "/me/home", ""},
 		{"GET", "/v1/admin/libraries/demo/unmatched", "/admin/libraries/{id}/unmatched", ""},

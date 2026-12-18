@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -18,10 +19,12 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/warmcache"
 )
 
-// Kind-neutral routes composed from the module providers: search, home,
-// sync and artwork. Core never reads module tables; modules supply items.
+// Kind-neutral routes composed from the module providers: home, sync and
+// artwork (search is in search.go). Core never reads module tables;
+// modules supply items.
 
 // Wrap is the contract's CatalogItem wrapper {"kind": kind, member: object}.
 func Wrap(kind, member string, v any) map[string]any {
@@ -64,41 +67,6 @@ func limitParam(r *http.Request, def, max int) (int, error) {
 	return v, nil
 }
 
-var searchKinds = []string{"artist", "album", "music_track", "genre", "book", "show", "episode", "playlist"}
-
-func (a *App) search(w http.ResponseWriter, r *http.Request, p Principal) error {
-	q := r.URL.Query().Get("q")
-	kinds, _, e := kindSet(r.URL.Query().Get("kinds"), searchKinds)
-	if e != nil || strings.TrimSpace(q) == "" || len(q) > 200 {
-		return ErrInvalid
-	}
-	lim, e := limitParam(r, 50, 100)
-	if e != nil {
-		return e
-	}
-	out := []any{}
-	for _, m := range a.modules {
-		s, ok := m.(Searcher)
-		if !ok || !enabled(m) {
-			continue
-		}
-		hits, e := s.Search(r.Context(), p, q, lim)
-		if e != nil {
-			return e
-		}
-		for _, h := range hits {
-			// Only complete CatalogItem objects are listed: a module that
-			// supplies no object for a hit is left out rather than served in
-			// a shape the contract does not define.
-			if (kinds == nil || kinds[h.Kind]) && len(out) < lim && h.Item != nil {
-				out = append(out, h.Item)
-			}
-		}
-	}
-	JSON(w, 200, map[string]any{"results": out, "next_cursor": ""})
-	return nil
-}
-
 func (a *App) home(w http.ResponseWriter, r *http.Request, p Principal) error {
 	lim, e := limitParam(r, 20, 50)
 	if e != nil {
@@ -119,7 +87,7 @@ func (a *App) home(w http.ResponseWriter, r *http.Request, p Principal) error {
 	for _, h := range all {
 		item := h.Item
 		if item == nil {
-			continue // see search
+			continue // only complete CatalogItem objects are listed (see search)
 		}
 		switch h.Section {
 		case "continue":
@@ -359,9 +327,40 @@ func (a *App) grantsOf(ctx context.Context, account string) ([]string, error) {
 // upscaled.
 var ArtworkSizes = []int{1200, 600, 300, 96}
 
+// ArtworkGridSizes are the sizes the apps' grids and lists show, smallest
+// first: the ones the warm-up reads after start-up.
+var ArtworkGridSizes = []int{96, 300}
+
 // ArtworkPath is the cached JPEG of hash at size below the state directory.
 func (a *App) ArtworkPath(hash string, size int) string {
-	return filepath.Join(a.C.StateDir, "artwork", hash[:2], hash+"-"+strconv.Itoa(size)+".jpg")
+	return filepath.Join(a.C.StateDir, "artwork", hash[:2], hash+artworkSuffix(size))
+}
+
+// artworkSuffix is how the file name of an artwork size ends.
+func artworkSuffix(size int) string { return "-" + strconv.Itoa(size) + ".jpg" }
+
+// WarmArtwork reads the grid sizes of artwork once (artwork_warm_bytes),
+// through a root on the state directory, so that a restart does not leave
+// every thumbnail cold. It returns when done or soon after ctx ends.
+func (a *App) WarmArtwork(ctx context.Context) {
+	budget := a.C.ArtworkWarmBudget()
+	if budget <= 0 {
+		return
+	}
+	root, e := os.OpenRoot(a.C.StateDir)
+	if e != nil {
+		slog.Warn("artwork warm-up: open the state directory", "err", e)
+		return
+	}
+	defer root.Close()
+	suffixes := make([]string, len(ArtworkGridSizes))
+	for i, s := range ArtworkGridSizes {
+		suffixes[i] = artworkSuffix(s)
+	}
+	warmcache.Warm(ctx, root, warmcache.Options{
+		Label: "audio artwork", Dir: "artwork", Suffixes: suffixes, Budget: budget,
+		Delay: warmcache.DefaultDelay, Pause: warmcache.DefaultPause,
+	})
 }
 
 // HasArtwork reports whether every size of hash is cached.

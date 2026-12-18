@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/search"
 )
 
 type (
@@ -34,6 +35,8 @@ type Module struct {
 	// podStreams counts active streams per library/digest; guarded by app.LockStreams.
 	podStreams map[string]int
 	log        *audiocore.ChangeLog
+	// ix is the podcasts search index (search.go); nil while disabled.
+	ix *search.Index
 }
 
 func New() *Module {
@@ -49,6 +52,9 @@ func (m *Module) Open(app *audiocore.App) error {
 	m.app = app
 	if app.C.Podcasts == nil {
 		return nil
+	}
+	if e := m.openSearch(); e != nil {
+		return e
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()

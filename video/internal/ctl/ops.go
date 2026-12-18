@@ -123,6 +123,8 @@ var videoOperations = []operation{
 	{id: "adminGetScan", method: "GET", path: "/admin/scans/{scan_id}", class: classAdmin},
 	{id: "adminListScanEntries", method: "GET", path: "/admin/scans/{scan_id}/entries", class: classAdmin},
 	{id: "adminCancelScan", method: "POST", path: "/admin/scans/{scan_id}/cancel", class: classAdmin},
+	{id: "adminListSearchIndexes", method: "GET", path: "/admin/search-indexes", class: classAdmin},
+	{id: "adminRebuildSearchIndex", method: "POST", path: "/admin/search-indexes/{index}/rebuild", class: classAdmin},
 }
 
 func sortedStrings(s []string) []string {

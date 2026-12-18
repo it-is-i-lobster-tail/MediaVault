@@ -83,9 +83,27 @@ func (m *Module) books(w http.ResponseWriter, r *http.Request, p principal) erro
  WHERE g.account_id=? AND b.id>? AND (?='' OR b.library_id=?)`
 	args := []any{p.AccountID, cursor, lib, lib}
 	if strings.TrimSpace(q) != "" {
-		cond, _, condArgs, _ := m.app.SearchMatch("book_search", "book_search", q)
-		query += ` AND b.id IN (SELECT id FROM book_search WHERE ` + cond + `)`
-		args = append(args, condArgs...)
+		// The index holds available books only; the database re-checks
+		// availability and grants for a hit the feeder has not caught up
+		// with.
+		if e = m.searchReady(); e != nil {
+			return e
+		}
+		libs, e := m.grantedLibraries(r.Context(), p, lib)
+		if e != nil {
+			return e
+		}
+		ids := []string{}
+		if len(libs) > 0 {
+			ids = m.matchingBooks(q, libs, cursor)
+		}
+		if len(ids) == 0 {
+			audiocore.JSON(w, 200, map[string]any{"books": []BookView{}, "next_cursor": ""})
+			return nil
+		}
+		in, idArgs := inList(ids)
+		query += ` AND b.available=1 AND b.id IN (` + in + `)`
+		args = append(args, idArgs...)
 	}
 	query += " ORDER BY b.id LIMIT ?"
 	rows, e := m.app.Read().QueryContext(r.Context(), query, append(args, lim+1)...)

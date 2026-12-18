@@ -193,43 +193,68 @@ func (m *Module) logEpisode(ctx context.Context, tx *sql.Tx, account, kind, epis
 // no stored text holds (a NUL cannot be in PostgreSQL text).
 const printSep = "\x1f"
 
+// catalogState is what catalogPrints read of the shows and episodes a
+// write touches, keyed kind NUL library NUL id: the sync fingerprint every
+// listener sees, and the search fingerprint of what the podcasts index
+// holds (see search.go).
+type catalogState struct {
+	prints map[string]string
+	search map[string]searchPrint
+}
+
+// searchPrint fingerprints a document of the podcasts index. title is the
+// show's or episode's title; rest is the publisher (show) or the status and
+// publication time (episode); show is the show's id.
+type searchPrint struct{ title, rest, show string }
+
 // catalogPrints fingerprints the shows and episodes selected by where (on
 // s and e) as every listener sees them, so a write can log what it changed.
-func catalogPrints(ctx context.Context, tx *sql.Tx, where string, args ...any) (map[string]string, error) {
-	out := map[string]string{}
-	rows, e := tx.QueryContext(ctx, `SELECT 'show',s.id,s.library,s.title||'`+printSep+`'||s.publisher||'`+printSep+`'||s.refreshed||'`+printSep+`'||s.artwork FROM podcast_shows s WHERE s.id IN
+func catalogPrints(ctx context.Context, tx *sql.Tx, where string, args ...any) (*catalogState, error) {
+	out := &catalogState{prints: map[string]string{}, search: map[string]searchPrint{}}
+	rows, e := tx.QueryContext(ctx, `SELECT 'show',s.id,s.library,s.id,s.title||'`+printSep+`'||s.publisher||'`+printSep+`'||s.refreshed||'`+printSep+`'||s.artwork,s.title,s.publisher FROM podcast_shows s WHERE s.id IN
  (SELECT s.id FROM podcast_shows s LEFT JOIN podcast_episodes e ON e.show_id=s.id WHERE `+where+`)
- UNION ALL SELECT 'episode',e.id,s.library,e.title||'`+printSep+`'||e.notes||'`+printSep+`'||e.published||'`+printSep+`'||e.status||'`+printSep+`'||coalesce(d.id,'')||'`+printSep+`'||coalesce(d.duration,0)||'`+printSep+`'||coalesce(b.present,-1)||'`+printSep+`'||e.artwork||'`+printSep+`'||s.artwork
+ UNION ALL SELECT 'episode',e.id,s.library,e.show_id,e.title||'`+printSep+`'||e.notes||'`+printSep+`'||e.published||'`+printSep+`'||e.status||'`+printSep+`'||coalesce(d.id,'')||'`+printSep+`'||coalesce(d.duration,0)||'`+printSep+`'||coalesce(b.present,-1)||'`+printSep+`'||e.artwork||'`+printSep+`'||s.artwork,
+ e.title,e.status||'`+printSep+`'||e.published
  FROM podcast_episodes e JOIN podcast_shows s ON s.id=e.show_id LEFT JOIN podcast_editions d ON d.id=e.current_edition LEFT JOIN podcast_blobs b ON b.library=s.library AND b.digest=d.digest WHERE `+where, append(args, args...)...)
 	if e != nil {
 		return nil, e
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var kind, id, lib, v string
-		if e = rows.Scan(&kind, &id, &lib, &v); e != nil {
+		var kind, id, lib, show, v, title, rest string
+		if e = rows.Scan(&kind, &id, &lib, &show, &v, &title, &rest); e != nil {
 			return nil, e
 		}
-		sum := sha256.Sum256([]byte(v))
-		out[kind+"\x00"+lib+"\x00"+id] = hex.EncodeToString(sum[:8])
+		key := kind + "\x00" + lib + "\x00" + id
+		out.prints[key] = shortHash(v)
+		out.search[key] = searchPrint{title: shortHash(title), rest: shortHash(rest), show: show}
 	}
 	return out, rows.Err()
 }
 
-// logCatalog logs every show and episode whose fingerprint differs from before.
-func (m *Module) logCatalog(ctx context.Context, tx *sql.Tx, before map[string]string, where string, args ...any) error {
+func shortHash(v string) string {
+	sum := sha256.Sum256([]byte(v))
+	return hex.EncodeToString(sum[:8])
+}
+
+// logCatalog logs every show and episode whose fingerprint differs from
+// before, and records the search changes of the same write.
+func (m *Module) logCatalog(ctx context.Context, tx *sql.Tx, before *catalogState, where string, args ...any) error {
 	after, e := catalogPrints(ctx, tx, where, args...)
 	if e != nil {
 		return e
 	}
-	for key, fp := range after {
-		if before[key] == fp {
+	for key, fp := range after.prints {
+		if before.prints[key] == fp {
 			continue
 		}
 		parts := strings.SplitN(key, "\x00", 3)
 		if e = m.log.LogChange(ctx, tx, parts[1], "", parts[0], parts[2]); e != nil {
 			return e
 		}
+	}
+	if e = recordSearchChanges(ctx, tx, before, after); e != nil {
+		return e
 	}
 	return m.log.Prune(ctx, tx)
 }
@@ -266,68 +291,6 @@ func (m *Module) showList(ctx context.Context, q audiocore.RowQueries, p princip
 		out = append(out, s)
 	}
 	return out, rows.Err()
-}
-
-// Search matches granted shows (title, publisher) and episodes (title) by
-// prefix; the query is one phrase.
-func (m *Module) Search(ctx context.Context, p principal, q string, limit int) ([]audiocore.SearchHit, error) {
-	out := []audiocore.SearchHit{}
-	if strings.TrimSpace(q) == "" || !podText(q, 200, false) || limit < 1 {
-		return out, nil
-	}
-	db := m.app.Read()
-	cond, rank, condArgs, rankArgs := m.app.SearchMatch("podcast_search", "x", q)
-	args := append(append(append([]any{p.AccountID}, condArgs...), rankArgs...), limit)
-	rows, e := db.QueryContext(ctx, `SELECT x.kind,x.id FROM podcast_search x
- JOIN podcast_shows s ON s.id=CASE x.kind WHEN 'show' THEN x.id ELSE (SELECT show_id FROM podcast_episodes WHERE id=x.id) END
- JOIN grants g ON g.library_id=s.library AND g.account_id=? WHERE `+cond+` ORDER BY `+rank+`,x.kind DESC,x.id LIMIT ?`, args...)
-	if e != nil {
-		return nil, e
-	}
-	type hit struct{ kind, id string }
-	var hits []hit
-	var shows, eps []string
-	for rows.Next() {
-		var h hit
-		if e = rows.Scan(&h.kind, &h.id); e != nil {
-			rows.Close()
-			return nil, e
-		}
-		hits = append(hits, h)
-		if h.kind == "show" {
-			shows = append(shows, h.id)
-		} else {
-			eps = append(eps, h.id)
-		}
-	}
-	rows.Close()
-	if e = rows.Err(); e != nil {
-		return nil, e
-	}
-	items := map[string]audiocore.SearchHit{}
-	showRows, e := m.showList(ctx, db, p, shows)
-	if e != nil {
-		return nil, e
-	}
-	for _, s := range showRows {
-		items["show"+s.ID] = audiocore.SearchHit{Kind: "show", ID: s.ID, LibraryID: s.Library, Title: s.Title, Subtitle: s.Publisher, Item: audiocore.Wrap("show", "show", s)}
-	}
-	if len(eps) > 0 {
-		in, args := inList(eps)
-		epRows, e := m.episodeList(ctx, db, p, " AND e.id IN ("+in+")", args...)
-		if e != nil {
-			return nil, e
-		}
-		for _, x := range epRows {
-			items["episode"+x.ID] = audiocore.SearchHit{Kind: "episode", ID: x.ID, LibraryID: x.library, Title: x.Title, Subtitle: x.showTitle, Item: audiocore.Wrap("episode", "episode", x)}
-		}
-	}
-	for _, h := range hits {
-		if it, ok := items[h.kind+h.id]; ok {
-			out = append(out, it)
-		}
-	}
-	return out, nil
 }
 
 // Home lists unfinished episodes (continue listening, with the edition to

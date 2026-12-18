@@ -84,31 +84,6 @@ UPDATE items SET parent_id = sqlc.arg(parent_id), series_id = sqlc.arg(series_id
     external_ids = sqlc.arg(external_ids), updated_at = sqlc.arg(updated_at)
 WHERE id = sqlc.arg(id);
 
--- name: GetItemForSearch :one
-SELECT id, library_id, kind, title, original_title, overview FROM items WHERE id = ?;
-
--- name: ItemPeopleNames :one
--- In person id order, so both databases give the same text.
-SELECT CAST(COALESCE(group_concat(x.name, ' '), '') AS TEXT) AS names
-FROM (SELECT p.name FROM (SELECT DISTINCT person_id FROM item_people WHERE item_id = ?) ip
-      JOIN people p ON p.id = ip.person_id ORDER BY p.id) x;
-
--- name: GetSearchDoc :one
-SELECT doc_id FROM search_refs WHERE ref_id = ?;
-
--- name: DeleteSearchRef :exec
-DELETE FROM search_refs WHERE ref_id = ?;
-
--- name: NextSearchDoc :one
-SELECT CAST(COALESCE(MAX(doc_id), 0) + 1 AS INTEGER) AS doc_id FROM search_refs;
-
--- name: InsertSearchRef :exec
-INSERT INTO search_refs (ref_id, doc_id) VALUES (?, ?);
-
--- name: DeleteOrphanSearchRefs :exec
-DELETE FROM search_refs
-WHERE ref_id NOT IN (SELECT id FROM items) AND ref_id NOT IN (SELECT id FROM people);
-
 -- name: FindPerson :one
 SELECT id FROM people WHERE name_key = ?;
 

@@ -372,12 +372,31 @@ paths:
     get:
       operationId: search
       tags: [account]
-      summary: Search granted libraries across all media kinds
+      summary: Search one product's granted libraries
+      description: |
+        A search is for one product, named by `scope`: a `music` search
+        returns only music kinds, never a book, show or episode.
+
+        Matching: the text is cut into words (lower-cased, Latin diacritics
+        removed, split at anything that is not a letter or a digit). Every
+        word must match the item: as a whole word, the last word also as
+        the start of a word, and a word of five letters or more also with
+        one typo (a letter added, missing, changed, or two neighbours
+        swapped). Exact matches rank above prefix matches, which rank above
+        typo matches. Results come best first, each with its `score`.
+
+        While the product's search index is being built (after a start or
+        a rebuild) the answer is `503 preparing` with `Retry-After`.
       parameters:
         - {name: q, in: query, required: true, schema: {type: string, minLength: 1, maxLength: 200}}
+        - name: scope
+          in: query
+          required: true
+          description: The product to search; one value. A product the server does not run is `404`.
+          schema: {$ref: '#/components/schemas/SearchScope'}
         - name: kinds
           in: query
-          description: Comma-separated kinds to include; all when omitted.
+          description: 'Comma-separated kinds to include, all of the scope''s when omitted. Each must be a kind of the scope (`music`: `artist`, `album`, `music_track`, `genre`, `playlist`; `audiobooks`: `book`; `podcasts`: `show`, `episode`), else `400`.'
           style: form
           explode: false
           schema: {type: array, uniqueItems: true, items: {$ref: '#/components/schemas/SearchKind'}}
@@ -385,14 +404,16 @@ paths:
         - {$ref: '#/components/parameters/Limit'}
       responses:
         '200':
-          description: Ranked results; each carries a `kind` discriminator
+          description: Ranked results, best first; each carries a `kind` discriminator and a `score`
           content:
             application/json:
               schema: {$ref: '#/components/schemas/SearchResults'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/SearchPreparing'}
   /sync:
     get:
       operationId: syncChanges
@@ -473,7 +494,13 @@ paths:
       operationId: listBooks
       tags: [audiobooks]
       summary: List authorized books
-      description: Ordered by id. `q` is a Unicode-folded prefix full-text search over title, author, narrator and series.
+      description: |
+        Ordered by id. `q` filters by the audiobooks search (title, author,
+        series and narrator), matched as `GET /search` matches. With `q`
+        only available books are listed, and only the 1000 best matches
+        are paged: when more books match, a more precise `q` finds the
+        rest. While the audiobooks search index is being built a request
+        with `q` is `503 preparing` with `Retry-After`.
       parameters:
         - {name: q, in: query, schema: {type: string, maxLength: 200}}
         - {name: library, in: query, schema: {$ref: '#/components/schemas/LibraryId'}}
@@ -489,6 +516,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/SearchPreparing'}
   /books/{id}:
     parameters:
       - {$ref: '#/components/parameters/IdPath'}
@@ -1938,6 +1966,52 @@ paths:
         '403': {$ref: '#/components/responses/ForbiddenAdmin'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
+  /admin/system/search-indexes:
+    get:
+      operationId: listSearchIndexes
+      tags: [admin]
+      summary: The in-memory search index of each product and how current it is
+      description: |
+        One entry per product whose search index runs (`music`, `audiobooks`,
+        `podcasts`), in that order; a product that is not served is not
+        listed. The video API reports its own index the same way. Takes no
+        query parameters.
+      responses:
+        '200':
+          description: The running search indexes
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SearchIndexList'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/ForbiddenAdmin'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+  /admin/system/search-indexes/{index}/rebuild:
+    parameters:
+      - {$ref: '#/components/parameters/SearchIndexPath'}
+    post:
+      operationId: rebuildSearchIndex
+      tags: [admin]
+      summary: Rebuild a product's search index in the background
+      description: |
+        Returns at once. The index is rebuilt from the database while
+        searches keep answering from its current content, which is replaced
+        when the new build is ready (`built_at` moves on). A rebuild asked
+        for while one runs is folded into it. Takes no body and no query
+        parameters. An index that does not run is `404 not_found`.
+      responses:
+        '202':
+          description: Accepted; the index's status when the request was taken (`state` turns `building` once the build starts)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SearchIndexStatus'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/ForbiddenAdmin'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
   /admin/scans:
     get:
       operationId: listScans
@@ -2272,6 +2346,12 @@ components:
       in: path
       required: true
       schema: {$ref: '#/components/schemas/AccountId'}
+    SearchIndexPath:
+      name: index
+      in: path
+      required: true
+      description: The index's name, its product's search scope
+      schema: {type: string, pattern: '^[a-z0-9][a-z0-9-]{0,62}$'}
     LibraryIdPath:
       name: id
       in: path
@@ -2520,6 +2600,14 @@ components:
     StreamLimited:
       description: Request rate, concurrent stream (4 per device, 64 total) or transcoder limit (no live slot, the account's queue is full, or the transcoder is restarting; `transcode_limit`) reached
       x-neptone-error-codes: [request_limit, stream_limit, transcode_limit]
+      headers:
+        Retry-After: {$ref: '#/components/headers/RetryAfter'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    SearchPreparing:
+      description: The product's search index is being built; retry after `Retry-After` seconds
+      x-neptone-error-codes: [preparing]
       headers:
         Retry-After: {$ref: '#/components/headers/RetryAfter'}
       content:
@@ -2817,6 +2905,7 @@ components:
         - settings_changed
         - unauthenticated
         - forbidden
+        - preparing
     # ----------------------------------------------------------- primitives
     OpaqueId:
       type: string
@@ -2894,9 +2983,19 @@ components:
     MediaKind:
       type: string
       enum: [audiobook, podcast, music]
+    SearchScope:
+      type: string
+      description: 'The product a search is for. Its kinds: `music` artist, album, music_track, genre, playlist; `audiobooks` book; `podcasts` show, episode.'
+      enum: [music, audiobooks, podcasts]
     SearchKind:
       type: string
       enum: [artist, album, music_track, genre, book, show, episode, playlist]
+    SearchScore:
+      type: number
+      format: double
+      minimum: 0
+      maximum: 1
+      description: How well the item matched a search, higher is better; set only in `GET /search` results. Scores of different products compare, so their lists can be merged.
     SyncKind:
       type: string
       description: |
@@ -3043,48 +3142,56 @@ components:
       properties:
         kind: {type: string, enum: [artist]}
         artist: {$ref: '#/components/schemas/Artist'}
+        score: {$ref: '#/components/schemas/SearchScore'}
     AlbumItem:
       type: object
       required: [kind, album]
       properties:
         kind: {type: string, enum: [album]}
         album: {$ref: '#/components/schemas/Album'}
+        score: {$ref: '#/components/schemas/SearchScore'}
     MusicTrackItem:
       type: object
       required: [kind, track]
       properties:
         kind: {type: string, enum: [music_track]}
         track: {$ref: '#/components/schemas/MusicTrack'}
+        score: {$ref: '#/components/schemas/SearchScore'}
     GenreItem:
       type: object
       required: [kind, genre]
       properties:
         kind: {type: string, enum: [genre]}
         genre: {$ref: '#/components/schemas/Genre'}
+        score: {$ref: '#/components/schemas/SearchScore'}
     BookItem:
       type: object
       required: [kind, book]
       properties:
         kind: {type: string, enum: [book]}
         book: {$ref: '#/components/schemas/Book'}
+        score: {$ref: '#/components/schemas/SearchScore'}
     ShowItem:
       type: object
       required: [kind, show]
       properties:
         kind: {type: string, enum: [show]}
         show: {$ref: '#/components/schemas/Show'}
+        score: {$ref: '#/components/schemas/SearchScore'}
     EpisodeItem:
       type: object
       required: [kind, episode]
       properties:
         kind: {type: string, enum: [episode]}
         episode: {$ref: '#/components/schemas/Episode'}
+        score: {$ref: '#/components/schemas/SearchScore'}
     PlaylistItem:
       type: object
       required: [kind, playlist]
       properties:
         kind: {type: string, enum: [playlist]}
         playlist: {$ref: '#/components/schemas/PlaylistSummary'}
+        score: {$ref: '#/components/schemas/SearchScore'}
     SyncItem:
       description: 'The object of a sync upsert, discriminated by `kind`; a catalog item or one of the caller''s spoken-word state objects'
       oneOf:
@@ -4050,9 +4157,34 @@ components:
               properties:
                 sources: {type: integer, minimum: 0}
                 max_bytes: {type: integer, format: int64}
+    SearchIndexList:
+      type: object
+      additionalProperties: false
+      required: [indexes]
+      properties:
+        indexes: {type: array, items: {$ref: '#/components/schemas/SearchIndexStatus'}}
+    SearchIndexStatus:
+      type: object
+      additionalProperties: false
+      description: One in-memory search index. The video API's status object has the same members, with its own time format (unix milliseconds).
+      required: [index, state, ready, documents, bytes, applied_seq, newest_seq, lag, gaps, built_at, build_duration_ms, last_error, last_error_at]
+      properties:
+        index: {type: string, description: 'The index''s name: its search scope'}
+        state: {type: string, enum: [building, ready], description: '`building` while a build runs (the first one, or a rebuild, during which the current content keeps answering), else `ready`'}
+        ready: {type: boolean, description: 'The first build has finished, so searches are answered'}
+        documents: {type: integer, format: int64, minimum: 0}
+        bytes: {type: integer, format: int64, minimum: 0, description: An estimate of the memory the index holds}
+        applied_seq: {type: integer, format: int64, minimum: 0, description: 'Every change up to this number is applied (save `gaps`)'}
+        newest_seq: {type: integer, format: int64, minimum: 0, description: The newest change number seen in the database}
+        lag: {type: integer, format: int64, minimum: 0, description: '`newest_seq - applied_seq`: changes not yet applied, counted over every index of the database'}
+        gaps: {type: integer, minimum: 0, description: 'Missing change numbers below `applied_seq` still waited for'}
+        built_at: {type: string, format: date-time, nullable: true, description: When the last build finished; null before the first}
+        build_duration_ms: {type: integer, format: int64, minimum: 0, description: How long the last build took; 0 before the first}
+        last_error: {type: string, nullable: true, description: The last error building or following the index; null when the last attempt succeeded}
+        last_error_at: {type: string, format: date-time, nullable: true, description: 'When `last_error` happened; null with it'}
     AdminMetrics:
       type: object
-      required: [uptime_seconds, routes, counters]
+      required: [uptime_seconds, routes, counters, gauges]
       properties:
         uptime_seconds: {type: integer, format: int64, minimum: 0}
         routes:
@@ -4062,6 +4194,10 @@ components:
         counters:
           type: object
           description: 'Core counters (`denied_requests`, `progress_conflicts`, `stream_write_failures`, `handler_panics`) plus module counters named `<module>_<event>`'
+          additionalProperties: {type: integer, format: int64, minimum: 0}
+        gauges:
+          type: object
+          description: 'Current values, not totals. Per running search index `<scope>` (`music`, `audiobooks`, `podcasts`): `search_<scope>_ready` (1 once the first build has finished, else 0), `search_<scope>_building` (1 while a build runs), `search_<scope>_documents`, `search_<scope>_bytes` (estimated memory), `search_<scope>_lag` (changes not yet applied), `search_<scope>_gaps`, `search_<scope>_build_ms` (the last build''s duration)'
           additionalProperties: {type: integer, format: int64, minimum: 0}
     RouteMetrics:
       type: object

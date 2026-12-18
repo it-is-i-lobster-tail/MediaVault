@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 )
 
@@ -376,95 +375,6 @@ func (m *Module) ChangesSince(ctx context.Context, p audiocore.Principal, raw st
 	c.Synced, c.All = audiocore.CompactSynced(ctx, c.Synced)
 	b, _ := json.Marshal(c)
 	return out, base64.RawURLEncoding.EncodeToString(b), more, nil
-}
-
-// Search matches granted artists, albums and tracks by prefix.
-func (m *Module) Search(ctx context.Context, p audiocore.Principal, q string, limit int) ([]audiocore.SearchHit, error) {
-	out := []audiocore.SearchHit{}
-	if strings.TrimSpace(q) == "" || len(q) > 200 || limit < 1 {
-		return out, nil
-	}
-	term := `{name extra}:"` + strings.ReplaceAll(q, `"`, `""`) + `"*`
-	// Ranking scores every match; a one- or two-letter prefix matches most
-	// of a large library, so short queries take the first matches unranked.
-	order := " ORDER BY rank"
-	if len([]rune(strings.TrimSpace(q))) < 3 {
-		order = ""
-	}
-	for _, kind := range []string{"artist", "album", "music_track"} {
-		query, args := "SELECT id FROM music_search WHERE music_search MATCH ?"+order+" LIMIT ?", []any{`kind:"` + kind + `" AND ` + term, limit * 4}
-		if db.DialectOf(m.app.Read()) == db.Postgres {
-			// The same search over the tsvector PostgreSQL keeps.
-			cond, rank, condArgs, rankArgs := m.app.SearchMatch("music_search", "music_search", q)
-			query, args = "SELECT id FROM music_search WHERE kind=? AND "+cond, append([]any{kind}, condArgs...)
-			if order != "" {
-				query, args = query+" ORDER BY "+rank+",id", append(args, rankArgs...)
-			}
-			query, args = query+" LIMIT ?", append(args, limit*4)
-		}
-		rows, e := m.app.Read().QueryContext(ctx, query, args...)
-		if e != nil {
-			return nil, e
-		}
-		var ids []string
-		for rows.Next() {
-			var id string
-			if e = rows.Scan(&id); e != nil {
-				rows.Close()
-				return nil, e
-			}
-			ids = append(ids, id)
-		}
-		rows.Close()
-		items, e := m.items(ctx, m.app.Read(), p, kind, ids)
-		if e != nil {
-			return nil, e
-		}
-		n := 0
-		for _, id := range ids {
-			item, ok := items[id]
-			if !ok || n >= limit {
-				continue
-			}
-			n++
-			h := audiocore.SearchHit{Kind: kind, ID: id, Item: item}
-			switch v := item.(map[string]any); kind {
-			case "artist":
-				a := v["artist"].(Artist)
-				h.Title = a.Name
-			case "album":
-				a := v["album"].(Album)
-				h.Title, h.Subtitle, h.LibraryID = a.Title, a.AlbumArtist.Name, a.LibraryID
-			case "music_track":
-				t := v["track"].(Track)
-				h.Title, h.Subtitle, h.LibraryID = t.Title, t.AlbumArtist.Name, t.LibraryID
-			}
-			out = append(out, h)
-		}
-	}
-	// Genres and the caller's own playlists match by case-insensitive
-	// substring; they are few.
-	like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(strings.ToLower(q)) + "%"
-	gs, e := loadGenres(ctx, m.app.Read(), `AND lower(ge.name) LIKE ?3 ESCAPE '\' ORDER BY lower(ge.name),ge.id LIMIT ?4`, p.AccountID, "", like, limit)
-	if e != nil {
-		return nil, e
-	}
-	for _, g := range gs {
-		out = append(out, audiocore.SearchHit{Kind: "genre", ID: g.ID, Title: g.Name, Item: wrapGenre(g)})
-	}
-	rows, e := m.app.Read().QueryContext(ctx, "SELECT "+playlistCols+` FROM music_playlists p WHERE p.account_id=? AND lower(p.name) LIKE ? ESCAPE '\' ORDER BY lower(p.name),p.id LIMIT ?`, p.AccountID, like, limit)
-	if e != nil {
-		return nil, e
-	}
-	defer rows.Close()
-	for rows.Next() {
-		v, e := scanPlaylist(rows)
-		if e != nil {
-			return nil, e
-		}
-		out = append(out, audiocore.SearchHit{Kind: "playlist", ID: v.ID, Title: v.Name, Item: audiocore.Wrap("playlist", "playlist", v)})
-	}
-	return out, rows.Err()
 }
 
 // Home lists recently played tracks and recently added albums.

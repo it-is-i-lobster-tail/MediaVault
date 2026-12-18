@@ -128,33 +128,6 @@ func (m *Module) logState(ctx context.Context, tx *sql.Tx, account, kind, book, 
 	return m.log.LogChange(ctx, tx, lib, account, kind, id)
 }
 
-// Search matches granted, available books by title, author, narrator or
-// series prefix (the query is one phrase).
-func (m *Module) Search(ctx context.Context, p audiocore.Principal, q string, limit int) ([]audiocore.SearchHit, error) {
-	out := []audiocore.SearchHit{}
-	if strings.TrimSpace(q) == "" || len(q) > 200 || limit < 1 {
-		return out, nil
-	}
-	cond, rank, args, rankArgs := m.app.SearchMatch("book_search", "s", q)
-	args = append(append(append(args, p.AccountID), rankArgs...), limit)
-	ids, e := queryIDs(ctx, m.app.Read(), `SELECT b.id FROM book_search s JOIN books b ON b.id=s.id JOIN grants g ON g.library_id=b.library_id
- WHERE `+cond+` AND g.account_id=? AND b.available=1 ORDER BY `+rank+`,b.id LIMIT ?`, args...)
-	if e != nil {
-		return nil, e
-	}
-	items, e := m.bookItems(ctx, m.app.Read(), p, ids, false)
-	if e != nil {
-		return nil, e
-	}
-	for _, id := range ids {
-		if it, ok := items[id]; ok {
-			b := it.(map[string]any)["book"].(BookView)
-			out = append(out, audiocore.SearchHit{Kind: "book", ID: id, LibraryID: b.LibraryID, Title: b.Title, Subtitle: b.Author, Item: it})
-		}
-	}
-	return out, nil
-}
-
 // Home lists unfinished books (continue listening, with the track to
 // resume), finished books (recently played) and recently added books.
 func (m *Module) Home(ctx context.Context, p audiocore.Principal, limit int) ([]audiocore.HomeItem, error) {

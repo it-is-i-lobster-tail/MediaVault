@@ -12,7 +12,7 @@ audiobooks and podcasts). This repository is the backend and the web app.
 | `video/` | The video product (formerly CueMarkD): `video/server` (what the combined server mounts), `cuemarkd`, `cuemarkdctl`, libraries, scanning, playback, its API spec and tests. Its rules are in `video/CLAUDE.md`. |
 | `music/`, `audiobooks/`, `podcasts/` | The three audio products (formerly NeptoneD's modules), each with its own docs. `podcasts/` also holds the feed collector (`podcasts/feed`, the only part with outbound network access), its TLS profile (`podcasts/collectortls`) and the collector and indexer tools (`podcasts/cmd`). |
 | `media/` | Media processing any product can use: `media/audiotranscode` (audio transcoding, e.g. FLAC to AAC or MP3), `media/worker` (the media worker's protocol and client) and `media/mediaworker` (the worker itself: ffprobe and ffmpeg, video transcoding and remuxing, HLS). |
-| `shared/` | Code more than one product uses, one folder per thing: `shared/audiocore` (the `/v1` API host of the three audio products, its spec `shared/audiocore/api/neptone.yaml` and conventions in `shared/audiocore/docs`), `shared/audioserver` (the three products composed, as `mediavault` mounts them, and the contract tests), `shared/catalog` (library scanning and manifests, with the `neptone-indexer` tool), `shared/downloads`, `shared/audiofixtures` (the pinned test corpus) and `shared/fuzzsmoke`. |
+| `shared/` | Code more than one product uses, one folder per thing: `shared/audiocore` (the `/v1` API host of the three audio products, its spec `shared/audiocore/api/neptone.yaml` and conventions in `shared/audiocore/docs`), `shared/audioserver` (the three products composed, as `mediavault` mounts them, and the contract tests), `shared/catalog` (library scanning and manifests, with the `neptone-indexer` tool), `shared/search` (the in-memory search engine every product searches, and `shared/search/feed`, which keeps each index equal to the database), `shared/downloads`, `shared/audiofixtures` (the pinned test corpus), `shared/fuzzsmoke`, `shared/warmcache` (the artwork warm-up after start-up) and `shared/storagelayout` (the start-up log of directories and their storage tiers, `core/docs/storage-layout.md`). |
 | `webApp/` | The browser app. `webApp/client` (React) builds two pages, the admin console under `/admin` and minimal media pages (`/video`, `/music`, `/audiobooks`, `/podcasts`); `webApp/host` is the Go handler that serves the build from the one server. |
 
 One Go module (`github.com/it-is-i-lobster-tail/mediavault`, Go 1.27.5)
@@ -62,6 +62,13 @@ audio configuration file; without it `/v1` answers 404. Everything is in
 one database, SQLite or PostgreSQL 18, with one set of users and devices
 (`shared/audiocore/docs/storage.md`); libraries and library access are
 still two sets, video's and audio's.
+
+Search is in memory: one `shared/search` index per product, built from
+the product's tables at start-up (a search answers `503 preparing`
+until then) and kept current from `search_changes`, which every write
+that changes searchable text fills in its own transaction. Search runs
+no SQL, so it works the same on both databases. What it costs at five
+times the expected library is measured in `core/docs/storage-layout.md`.
 
 ## Build and test
 

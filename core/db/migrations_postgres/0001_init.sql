@@ -398,33 +398,6 @@ CREATE TABLE scan_entries (
 );
 CREATE INDEX scan_entries_scan ON scan_entries(scan_id, id);
 
--- ---------------------------------------------------------------- search
-
--- SQLite's FTS5 table, as a table with a tsvector. rowid is the FTS5
--- rowid (search_refs.doc_id), under the same name so statements that
--- address a row by it read alike. terms is computed by cuemarkd, not by a
--- Postgres text search configuration, so it tokenizes as the FTS5 table's
--- unicode61 tokenizer does whatever the server's locale (db.SearchTerms):
--- words of letters and digits, lower-cased, Latin diacritics removed;
--- weighted A for the titles, B for people, D for the overview.
-CREATE TABLE search_index (
-    rowid          BIGINT PRIMARY KEY,
-    title          TEXT COLLATE "C" NOT NULL DEFAULT '',
-    original_title TEXT COLLATE "C" NOT NULL DEFAULT '',
-    overview       TEXT COLLATE "C" NOT NULL DEFAULT '',
-    people         TEXT COLLATE "C" NOT NULL DEFAULT '',
-    ref_id         TEXT COLLATE "C" NOT NULL,
-    ref_kind       TEXT COLLATE "C" NOT NULL,
-    library_id     TEXT COLLATE "C" NOT NULL,
-    terms          tsvector NOT NULL
-);
-CREATE INDEX search_index_terms ON search_index USING gin (terms);
-
-CREATE TABLE search_refs (
-    ref_id TEXT COLLATE "C" PRIMARY KEY,
-    doc_id BIGINT NOT NULL UNIQUE
-);
-
 -- Play sessions and the keyframe cache.
 
 CREATE TABLE play_sessions (
@@ -588,26 +561,6 @@ CREATE FUNCTION neptone_fold(s text) RETURNS text
 LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
 AS $$ SELECT lower(s COLLATE pg_c_utf8) $$;
 
--- Full-text search for music, audiobooks and podcasts. SQLite has FTS5
--- tables kept by triggers; here the same triggers keep a tsvector. Its
--- words are made as db.SearchTerms makes them (the queries' words come
--- from that function): lower-cased, combining accents and the diacritics
--- of Latin letters removed, split at anything that is not a letter or a
--- digit, whatever the server's locale. Positions are kept, so a phrase
--- matches as a phrase.
-CREATE FUNCTION mv_search_fold(t text) RETURNS text
-LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
-AS $$ SELECT translate(regexp_replace(lower(t COLLATE pg_c_utf8), '[\u0300-\u036f]', '', 'g'),
-    'àáâãäåāăąǎǟǡǻȁȃȧạảấầẩẫậắằẳẵặçćĉċčďđèéêëēĕėęěȅȇȩẹẻẽếềểễệĝğġģǧǵĥħȟìíîïĩīĭįıǐȉȋịỉĵǰķǩĺļľŀłñńņňŉǹòóôõöøōŏőơǒǫǭǿȍȏȫȭȯȱọỏốồổỗộớờởỡợŕŗřȑȓśŝşšșſţťŧțùúûüũūŭůűųưǔǖǘǚǜȕȗụủứừửữựŵýÿŷȳỳỵỷỹźżž',
-    'aaaaaaaaaaaaaaaaaaaaaaaaaaaacccccddeeeeeeeeeeeeeeeeeeeegggggghhhiiiiiiiiiiiiiijjkklllllnnnnnnoooooooooooooooooooooooooooooooorrrrrssssssttttuuuuuuuuuuuuuuuuuuuuuuuuuwyyyyyyyyzzz') $$;
-
-CREATE FUNCTION mv_search_vector(t text) RETURNS tsvector
-LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
-AS $$ SELECT coalesce(string_agg(quote_literal(w) || ':' || least(n, 16383), ' ' ORDER BY n), '')::tsvector
-    FROM regexp_split_to_table(mv_search_fold(t) COLLATE pg_c_utf8, '[^[:alnum:]]+') WITH ORDINALITY AS x(w, n)
-    WHERE w <> '' $$;
-
-
 -- Music, audiobooks and podcasts. Accounts and devices are the core ones
 -- (users, devices); rows a user or device owns go with it.
 -- Ids are 32 hex characters; times are unix seconds, or nanoseconds in
@@ -629,17 +582,6 @@ CREATE TABLE creation_keys(account_id TEXT COLLATE "C" NOT NULL REFERENCES users
 -- Audiobooks.
 CREATE TABLE books(id TEXT COLLATE "C" PRIMARY KEY,library_id TEXT COLLATE "C" NOT NULL REFERENCES audio_libraries(id) DEFERRABLE,title TEXT COLLATE "C" NOT NULL,author TEXT COLLATE "C" NOT NULL,narrator TEXT COLLATE "C" NOT NULL,series TEXT COLLATE "C" NOT NULL,available BIGINT NOT NULL DEFAULT 1, artwork TEXT COLLATE "C" NOT NULL DEFAULT '', added_ns BIGINT NOT NULL DEFAULT 0);
 CREATE INDEX books_by_library ON books(library_id,id);
-CREATE TABLE book_search(id TEXT COLLATE "C" PRIMARY KEY,terms tsvector NOT NULL);
-CREATE INDEX book_search_terms ON book_search USING gin (terms);
-CREATE FUNCTION book_search_sync() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN
- IF TG_OP <> 'INSERT' THEN DELETE FROM book_search WHERE id=old.id; END IF;
- IF TG_OP <> 'DELETE' THEN
-  INSERT INTO book_search VALUES(new.id,mv_search_vector(new.title||' '||new.author||' '||new.narrator||' '||new.series));
- END IF;
- RETURN NULL;
-END $$;
-CREATE TRIGGER book_search_sync AFTER INSERT OR DELETE OR UPDATE OF title,author,narrator,series ON books FOR EACH ROW EXECUTE FUNCTION book_search_sync();
 CREATE TABLE tracks(id TEXT COLLATE "C" PRIMARY KEY,book_id TEXT COLLATE "C" NOT NULL REFERENCES books DEFERRABLE,path TEXT COLLATE "C" NOT NULL,digest TEXT COLLATE "C" NOT NULL,size BIGINT NOT NULL,mtime_ns BIGINT NOT NULL,duration_ms BIGINT NOT NULL,codec TEXT COLLATE "C" NOT NULL,ordinal BIGINT NOT NULL,chapters BYTEA NOT NULL,available BIGINT NOT NULL DEFAULT 1);
 CREATE INDEX tracks_by_book ON tracks(book_id,ordinal);
 CREATE TABLE progress(account_id TEXT COLLATE "C" REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,book_id TEXT COLLATE "C" REFERENCES books DEFERRABLE,track_id TEXT COLLATE "C" NOT NULL REFERENCES tracks DEFERRABLE,position_ms BIGINT NOT NULL,media_revision TEXT COLLATE "C" NOT NULL,completed BIGINT NOT NULL,revision TEXT COLLATE "C" NOT NULL,updated BIGINT NOT NULL,PRIMARY KEY(account_id,book_id));
@@ -680,26 +622,6 @@ CREATE INDEX podcast_changes_by_account ON podcast_changes(account_id,kind,item_
 CREATE INDEX podcast_changes_by_time ON podcast_changes(at_ns);
 CREATE TABLE podcast_changes_feed(id BIGINT PRIMARY KEY CHECK(id=1),pruned_through BIGINT NOT NULL);
 INSERT INTO podcast_changes_feed VALUES(1,0);
-CREATE TABLE podcast_search(id TEXT COLLATE "C" PRIMARY KEY,kind TEXT COLLATE "C" NOT NULL,terms tsvector NOT NULL);
-CREATE INDEX podcast_search_terms ON podcast_search USING gin (terms);
-CREATE FUNCTION podcast_search_show_sync() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN
- IF TG_OP <> 'INSERT' THEN DELETE FROM podcast_search WHERE id=old.id; END IF;
- IF TG_OP <> 'DELETE' THEN
-  INSERT INTO podcast_search VALUES(new.id,'show',mv_search_vector(new.title||' '||new.publisher));
- END IF;
- RETURN NULL;
-END $$;
-CREATE TRIGGER podcast_search_show_sync AFTER INSERT OR DELETE OR UPDATE OF title,publisher ON podcast_shows FOR EACH ROW EXECUTE FUNCTION podcast_search_show_sync();
-CREATE FUNCTION podcast_search_episode_sync() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN
- IF TG_OP <> 'INSERT' THEN DELETE FROM podcast_search WHERE id=old.id; END IF;
- IF TG_OP <> 'DELETE' THEN
-  INSERT INTO podcast_search VALUES(new.id,'episode',mv_search_vector(new.title));
- END IF;
- RETURN NULL;
-END $$;
-CREATE TRIGGER podcast_search_episode_sync AFTER INSERT OR DELETE OR UPDATE OF title ON podcast_episodes FOR EACH ROW EXECUTE FUNCTION podcast_search_episode_sync();
 
 -- Music.
 CREATE TABLE music_scans(library_id TEXT COLLATE "C" PRIMARY KEY REFERENCES audio_libraries(id) DEFERRABLE,generation BIGINT NOT NULL,digest TEXT COLLATE "C" NOT NULL,accepted_ns BIGINT NOT NULL,files BIGINT NOT NULL,errors BIGINT NOT NULL, overflow BIGINT NOT NULL DEFAULT 0, error_codes TEXT COLLATE "C" NOT NULL DEFAULT '{}', unapproved_removed BIGINT NOT NULL DEFAULT 0, peak_tracks BIGINT NOT NULL DEFAULT 0);
@@ -742,17 +664,6 @@ CREATE TABLE music_ratings(account_id TEXT COLLATE "C" NOT NULL REFERENCES users
 CREATE TABLE music_queues(account_id TEXT COLLATE "C" PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,revision TEXT COLLATE "C" NOT NULL,state TEXT COLLATE "C" NOT NULL,updated_ns BIGINT NOT NULL,device_id TEXT COLLATE "C" NOT NULL);
 CREATE TABLE music_plays(account_id TEXT COLLATE "C" NOT NULL REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,play_id TEXT COLLATE "C" NOT NULL,track_id TEXT COLLATE "C" NOT NULL REFERENCES music_tracks DEFERRABLE,started_ns BIGINT NOT NULL,played_ms BIGINT NOT NULL,completed BIGINT NOT NULL,fingerprint TEXT COLLATE "C" NOT NULL,received_ns BIGINT NOT NULL,PRIMARY KEY(account_id,play_id));
 CREATE INDEX music_plays_recent ON music_plays(account_id,started_ns);
--- music_search is addressed by (kind, id) here; music_search_rows, which maps
--- those to FTS5 rowids on SQLite, stays empty.
-CREATE TABLE music_search(kind TEXT COLLATE "C" NOT NULL,id TEXT COLLATE "C" NOT NULL,name TEXT COLLATE "C" NOT NULL,extra TEXT COLLATE "C" NOT NULL,terms tsvector,PRIMARY KEY(kind,id));
-CREATE INDEX music_search_terms ON music_search USING gin (terms);
-CREATE FUNCTION music_search_terms() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN
- new.terms := mv_search_vector(new.name||' '||new.extra);
- RETURN new;
-END $$;
-CREATE TRIGGER music_search_terms BEFORE INSERT OR UPDATE ON music_search FOR EACH ROW EXECUTE FUNCTION music_search_terms();
-CREATE TABLE music_search_rows(kind TEXT COLLATE "C" NOT NULL,id TEXT COLLATE "C" NOT NULL,"row" BIGINT NOT NULL,PRIMARY KEY(kind,id));
 CREATE TABLE music_genre_stats(library_id TEXT COLLATE "C" NOT NULL,genre_id TEXT COLLATE "C" NOT NULL,album_count BIGINT NOT NULL,track_count BIGINT NOT NULL,PRIMARY KEY(library_id,genre_id));
 CREATE TABLE music_artist_stats(library_id TEXT COLLATE "C" NOT NULL,artist_id TEXT COLLATE "C" NOT NULL,album_count BIGINT NOT NULL,track_count BIGINT NOT NULL,
  artwork TEXT COLLATE "C" NOT NULL,artwork_year BIGINT NOT NULL,artwork_album TEXT COLLATE "C" NOT NULL,PRIMARY KEY(library_id,artist_id));
@@ -789,3 +700,11 @@ CREATE TABLE download_files(id TEXT COLLATE "C" PRIMARY KEY,download_id TEXT COL
  sha256 TEXT COLLATE "C" NOT NULL DEFAULT '',confirmed_ns BIGINT NOT NULL DEFAULT 0, edition_id TEXT COLLATE "C" NOT NULL DEFAULT '',UNIQUE(download_id,ordinal));
 CREATE INDEX download_files_by_key ON download_files(cache_key);
 CREATE TABLE transcode_policy(id BIGINT PRIMARY KEY CHECK(id=1),revision TEXT COLLATE "C" NOT NULL,body TEXT COLLATE "C" NOT NULL);
+
+-- ----------------------------------------------------- search change feed
+
+-- See the SQLite schema. seq comes from an identity sequence, which hands
+-- out numbers at insert, not at commit: the feeder allows for a lower
+-- number committing after a higher one.
+CREATE TABLE search_changes(seq BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,index_name TEXT COLLATE "C" NOT NULL,kind TEXT COLLATE "C" NOT NULL,ref_id TEXT COLLATE "C" NOT NULL,at BIGINT NOT NULL);
+CREATE INDEX search_changes_by_at ON search_changes(at);

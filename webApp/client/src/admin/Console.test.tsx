@@ -107,6 +107,56 @@ describe('the admin console', () => {
     expect(within(routes).getByText('1 ms mean, 3 ms max')).toBeTruthy();
   });
 
+  it('lists the search indexes of both APIs on the system page', async () => {
+    mockApi();
+    signedIn();
+    open('/admin/system');
+    const table = await screen.findByRole('table', { name: 'Search indexes' });
+    const row = (name: string) => within(table).getByRole('cell', { name }).closest('tr')!;
+    expect(within(row('video')).getByText('ready')).toBeTruthy();
+    expect(within(row('video')).getByText('1,500')).toBeTruthy();
+    expect(within(row('video')).getByText('3.0 MiB')).toBeTruthy();
+    expect(within(row('video')).getByText(/took 850 ms/)).toBeTruthy();
+    expect(within(row('video')).getByText(/up to date/)).toBeTruthy();
+    expect(within(row('music')).getByText('2 behind')).toBeTruthy();
+    expect(within(row('music')).getByText(/2026-12-01 10:00:00 UTC.*took 4\.2 s/)).toBeTruthy();
+    expect(within(row('audiobooks')).getByText('building')).toBeTruthy();
+    expect(within(row('audiobooks')).getByText('not yet')).toBeTruthy();
+    expect(within(row('audiobooks')).getByText(/database is locked/)).toBeTruthy();
+    // The index figures are gauges in the metrics too.
+    expect(await screen.findByText('search_music_documents')).toBeTruthy();
+  });
+
+  it('rebuilds an index through the API that serves it', async () => {
+    const m = mockApi({
+      'POST /api/v1/admin/search-indexes/video/rebuild': { status: 202, body: fx.videoSearchIndexes.indexes[0] },
+      'POST /v1/admin/system/search-indexes/music/rebuild': { status: 202, body: fx.audioSearchIndexes.indexes[0] },
+    });
+    signedIn();
+    open('/admin/system');
+    await userEvent.click(await screen.findByRole('button', { name: 'Rebuild video' }));
+    expect(await screen.findByText(/Rebuilding the video index/)).toBeTruthy();
+    expect(m.find('POST', '/api/v1/admin/search-indexes/video/rebuild')).toHaveLength(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Rebuild music' }));
+    expect(await screen.findByText(/Rebuilding the music index/)).toBeTruthy();
+    expect(m.find('POST', '/v1/admin/system/search-indexes/music/rebuild')).toHaveLength(1);
+    // No confirmation: a rebuild leaves searches answering.
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    // The table is fetched again after each request.
+    expect(m.find('GET', '/api/v1/admin/search-indexes').length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('shows the video index when music, audiobooks and podcasts are off', async () => {
+    const gone = { status: 404, body: { code: 'not_found' } };
+    mockApi({ 'GET /v1/admin/system': gone, 'GET /v1/admin/system/search-indexes': gone });
+    signedIn();
+    open('/admin/system');
+    const table = await screen.findByRole('table', { name: 'Search indexes' });
+    expect(within(table).getByRole('cell', { name: 'video' })).toBeTruthy();
+    expect(within(table).queryByRole('cell', { name: 'music' })).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('signs out', async () => {
     const m = mockApi({ 'POST /core/v1/auth/sign-out': { status: 204 } });
     open('/admin');

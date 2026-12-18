@@ -1,8 +1,10 @@
 package ctl
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -53,6 +55,11 @@ func cmdAdmin(c *cmdCtx, args []string) error {
 			return sub(c, "admin scan", a, map[string]func(*cmdCtx, []string) error{
 				"start": adminScanStart, "list": adminScanList, "get": adminScanGet,
 				"entries": adminScanEntries, "cancel": adminScanCancel,
+			})
+		},
+		"search": func(c *cmdCtx, a []string) error {
+			return sub(c, "admin search", a, map[string]func(*cmdCtx, []string) error{
+				"status": adminSearchStatus, "rebuild": adminSearchRebuild,
 			})
 		},
 	})
@@ -579,4 +586,105 @@ func downloadEncodesText(d apigen.DownloadStatus) string {
 		cache = fmt.Sprintf("%s of %s", size(d.CacheBytes), size(d.CacheMaxBytes))
 	}
 	return fmt.Sprintf("%d of %d running, cache %s", i32(d.RunningEncodes), *d.MaxEncodes, cache)
+}
+
+// adminSearchStatus prints the search indexes the server runs.
+func adminSearchStatus(c *cmdCtx, args []string) error {
+	_, cl, err := c.start(c.flags("admin search status"), args, 0, 0)
+	if err != nil {
+		return err
+	}
+	r, err := cl.AdminListSearchIndexesWithResponse(c.ctx)
+	return c.emit(r, err, func() { c.searchIndexes(r.JSON200.Indexes) })
+}
+
+func (c *cmdCtx) searchIndexes(xs []apigen.SearchIndexStatus) {
+	if len(xs) == 0 {
+		fmt.Fprintln(c.env.Stdout, "No search index is running.")
+		return
+	}
+	var rows [][]string
+	for _, x := range xs {
+		built := "never"
+		if x.BuiltAt != nil {
+			built = fmt.Sprintf("%s in %s", ms(*x.BuiltAt), time.Duration(x.BuildDurationMs)*time.Millisecond)
+		}
+		errText := "-"
+		if x.LastError != nil {
+			errText = *x.LastError
+			if x.LastErrorAt != nil {
+				errText = ms(*x.LastErrorAt) + " " + errText
+			}
+		}
+		rows = append(rows, []string{x.Index, string(x.State), fmt.Sprint(x.Documents), size(&x.Bytes), built,
+			fmt.Sprintf("%d (newest %d)", x.AppliedSeq, x.NewestSeq), fmt.Sprintf("%d (%d gaps)", x.Lag, x.Gaps), errText})
+	}
+	c.table([]string{"INDEX", "STATE", "DOCUMENTS", "MEMORY", "BUILT", "APPLIED", "BEHIND", "LAST ERROR"}, rows)
+}
+
+// adminSearchRebuild asks for a rebuild; with --wait it returns once the
+// new build has replaced the old one.
+func adminSearchRebuild(c *cmdCtx, args []string) error {
+	fs := c.flags("admin search rebuild")
+	wait := fs.Bool("wait", false, "wait until the new build is ready")
+	interval := fs.Duration("interval", time.Second, "poll interval with --wait")
+	pos, cl, err := c.start(fs, args, 0, 1)
+	if err != nil {
+		return err
+	}
+	name := "video"
+	if len(pos) == 1 {
+		name = pos[0]
+	}
+	// The build to wait for is one newer than what the index held before
+	// the request: a small index can finish its rebuild before the request's
+	// own answer is written, so that answer cannot be the reference.
+	var before int64
+	if *wait {
+		g, err := cl.AdminListSearchIndexesWithResponse(c.ctx)
+		if err := check(g, err); err != nil {
+			return err
+		}
+		for _, x := range g.JSON200.Indexes {
+			if x.Index == name && x.BuiltAt != nil {
+				before = *x.BuiltAt
+			}
+		}
+	}
+	r, err := cl.AdminRebuildSearchIndexWithResponse(c.ctx, name)
+	if !*wait {
+		return c.emit(r, err, func() {
+			fmt.Fprintf(c.env.Stdout, "Rebuilding %s; searches answer from the current content until it is ready.\n", r.JSON202.Index)
+		})
+	}
+	if err := check(r, err); err != nil {
+		return err
+	}
+	for {
+		select {
+		case <-c.ctx.Done():
+			return c.ctx.Err()
+		case <-time.After(*interval):
+		}
+		g, err := cl.AdminListSearchIndexesWithResponse(c.ctx)
+		if err := check(g, err); err != nil {
+			return err
+		}
+		i := slices.IndexFunc(g.JSON200.Indexes, func(x apigen.SearchIndexStatus) bool { return x.Index == name })
+		if i < 0 {
+			return fmt.Errorf("the %s search index stopped running", name)
+		}
+		if x := g.JSON200.Indexes[i]; x.State == apigen.SearchIndexStateReady && x.BuiltAt != nil && *x.BuiltAt > before {
+			if !c.g.json {
+				c.searchIndexes([]apigen.SearchIndexStatus{x})
+				return nil
+			}
+			b, err := json.Marshal(x)
+			if err != nil {
+				return err
+			}
+			c.printJSON(b)
+			return nil
+		}
+	}
 }

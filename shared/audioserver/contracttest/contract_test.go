@@ -434,9 +434,26 @@ func TestContract(t *testing.T) {
 		s.do(call{cert: op, method: "GET", target: p}, 200)
 		s.do(call{cert: listener, method: "GET", target: p}, 403)
 	}
-	for _, p := range []string{"/v1/admin/system?limit=1"} {
+	for _, p := range []string{"/v1/admin/system?limit=1", "/v1/admin/system/search-indexes?limit=1"} {
 		s.do(call{cert: op, method: "GET", target: p, invalid: true}, 400)
 	}
+
+	// --- admin: search indexes (each one that runs can be rebuilt)
+	indexes := decode[struct {
+		Indexes []struct{ Index string } `json:"indexes"`
+	}](t, s.do(call{cert: op, method: "GET", target: "/v1/admin/system/search-indexes"}, 200))
+	if len(indexes.Indexes) == 0 {
+		t.Error("no search index runs")
+	}
+	s.do(call{cert: listener, method: "GET", target: "/v1/admin/system/search-indexes"}, 403)
+	s.do(call{method: "GET", target: "/v1/admin/system/search-indexes"}, 401)
+	for _, ix := range indexes.Indexes {
+		target := "/v1/admin/system/search-indexes/" + ix.Index + "/rebuild"
+		s.do(call{method: "POST", target: target}, 401)
+		s.do(call{cert: listener, method: "POST", target: target}, 403)
+		s.do(call{cert: op, method: "POST", target: target}, 202)
+	}
+	s.do(call{cert: op, method: "POST", target: "/v1/admin/system/search-indexes/video/rebuild"}, 404)
 
 	// --- audiobooks
 	books := decode[struct {
