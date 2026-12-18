@@ -56,21 +56,43 @@ function usePosition(ref: RefObject<HTMLMediaElement | null>, startMs: number, r
       // At the end the element pauses before it ends; that is reported as the end.
       if (!el.ended) report('paused', at());
     };
+    // After the end the place is what the end report chose (the next part,
+    // or finished): the stop carries no position that would undo it.
+    let finished = false;
     const ended = () => {
       quiet();
+      finished = true;
       report('ended', at());
     };
+    const started = () => {
+      finished = false;
+    };
+    // A closing tab runs no unmount: it stops here, and only once.
+    let gone = false;
+    const stop = () => {
+      if (gone) return;
+      gone = true;
+      quiet();
+      report('stopped', finished ? undefined : at());
+    };
     el.addEventListener('playing', playing);
+    el.addEventListener('play', started);
     el.addEventListener('pause', paused);
     el.addEventListener('ended', ended);
+    window.addEventListener('pagehide', stop);
     return () => {
       quiet();
       el.removeEventListener('loadedmetadata', seek);
       el.removeEventListener('playing', playing);
+      el.removeEventListener('play', started);
       el.removeEventListener('pause', paused);
       el.removeEventListener('ended', ended);
-      const ms = at();
-      stopping.current = setTimeout(() => report('stopped', ms), 0);
+      window.removeEventListener('pagehide', stop);
+      const ms = finished ? undefined : at();
+      stopping.current = setTimeout(() => {
+        if (!gone) report('stopped', ms);
+        gone = true;
+      }, 0);
     };
   }, [ref, startMs, report]);
 }
@@ -198,29 +220,61 @@ export function AudioPlayer({ src, title, resume }: Playing) {
 
 type Precondition = { 'If-Match': string } | { 'If-None-Match': '*' };
 
+interface Writer<B> {
+  write: (body: B) => void;
+  /** How many writes have been answered; taken before reading the stored position. */
+  answered: () => number;
+  /**
+   * Starts a play from the stored position read when answered() was n. A
+   * write answered since then holds a newer revision than that read.
+   */
+  arm: (revision: string | undefined, n: number, onError: (e: Error) => void) => void;
+}
+
+/** One writer per book or episode, so every play of it, its parts included, chains on one revision. */
+const writers = new Map<string, Writer<never>>();
+
 /**
  * Writes a position the server keeps under a revision: one write at a time,
  * each against the revision the last returned, and none that repeats the
- * last. A stale revision (another device saved meanwhile) ends the writing:
- * the server's rule is to let the listener choose, never to overwrite.
+ * last. A stale revision (another device saved meanwhile) ends the writing
+ * until the next play: the server's rule is to let the listener choose,
+ * never to overwrite.
  */
-function revisionWriter<B>(revision: string | undefined, put: (body: B, pre: Precondition) => Promise<{ revision: string }>, failed: () => ((e: Error) => void) | undefined) {
+function revisionWriter<B>(key: string, put: (body: B, pre: Precondition) => Promise<{ revision: string }>): Writer<B> {
+  const known = writers.get(key) as Writer<B> | undefined;
+  if (known) return known;
   let queue = Promise.resolve();
+  let revision: string | undefined;
   let last = '';
   let stale = false;
-  return (body: B) => {
-    const key = JSON.stringify(body);
-    queue = queue.then(async () => {
-      if (stale || key === last) return;
-      try {
-        revision = (await put(body, revision ? { 'If-Match': `"${revision}"` } : { 'If-None-Match': '*' })).revision;
-        last = key;
-      } catch (e) {
-        stale = e instanceof ApiError && e.status === 412;
-        failed()?.(e instanceof Error ? e : new Error(String(e)));
-      }
-    });
+  let failed: (e: Error) => void = () => {};
+  let answered = 0;
+  const w: Writer<B> = {
+    answered: () => answered,
+    arm: (r, n, onError) => {
+      if (n === answered) revision = r;
+      last = '';
+      stale = false;
+      failed = onError;
+    },
+    write: (body) => {
+      const key = JSON.stringify(body);
+      queue = queue.then(async () => {
+        if (stale || key === last) return;
+        try {
+          revision = (await put(body, revision ? { 'If-Match': `"${revision}"` } : { 'If-None-Match': '*' })).revision;
+          answered++;
+          last = key;
+        } catch (e) {
+          stale = e instanceof ApiError && e.status === 412;
+          failed(e instanceof Error ? e : new Error(String(e)));
+        }
+      });
+    },
   };
+  writers.set(key, w as Writer<never>);
+  return w;
 }
 
 /** The stored position, or undefined when there is none yet (404). */
@@ -246,16 +300,16 @@ function bookPosition(id: string) {
  */
 export function bookResume(bookId: string, track: BookTrack, next: BookTrack | undefined): () => Promise<Resume> {
   return async () => {
+    const w = revisionWriter(`book ${bookId}`, async (body: Schemas['BookPositionUpdate'], header: Precondition) =>
+      unwrap(await api.PUT('/me/progress/{id}', { params: { path: { id: bookId }, header }, body, keepalive: true })),
+    );
+    const n = w.answered();
     const p = await bookPosition(bookId);
     const r: Resume = { startMs: p && !p.completed && p.track_id === track.id ? p.position_ms : 0, save: () => {} };
-    const write = revisionWriter(
-      p?.revision,
-      async (body: Schemas['BookPositionUpdate'], header) => unwrap(await api.PUT('/me/progress/{id}', { params: { path: { id: bookId }, header }, body })),
-      () => r.onError,
-    );
+    w.arm(p?.revision, n, (e) => r.onError?.(e));
     r.save = (ms, ended) => {
-      if (ended && next) write({ track_id: next.id, position_ms: 0, media_revision: next.media_revision, completed: false });
-      else write({ track_id: track.id, position_ms: Math.min(ms, track.duration_ms), media_revision: track.media_revision, completed: ended });
+      if (ended && next) w.write({ track_id: next.id, position_ms: 0, media_revision: next.media_revision, completed: false });
+      else w.write({ track_id: track.id, position_ms: Math.min(ms, track.duration_ms), media_revision: track.media_revision, completed: ended });
     };
     return r;
   };
@@ -281,16 +335,16 @@ export function episodeResume(episode: Schemas['Episode']): (() => Promise<Resum
   if (!edition) return undefined;
   return async () => {
     const path = { id: episode.id };
+    const w = revisionWriter(`episode ${episode.id}`, async (body: Schemas['EpisodePositionUpdate'], header: Precondition) =>
+      unwrap(await api.PUT('/me/episodes/{id}/progress', { params: { path, header }, body, keepalive: true })),
+    );
+    const n = w.answered();
     const p = await stored(async () => unwrap(await api.GET('/me/episodes/{id}/progress', { params: { path } })));
     const same = p?.edition_id === edition;
     const r: Resume = { startMs: p && same && !p.completed ? p.position_ms : 0, save: () => {} };
-    const write = revisionWriter(
-      p?.revision,
-      async (body: Schemas['EpisodePositionUpdate'], header) => unwrap(await api.PUT('/me/episodes/{id}/progress', { params: { path, header }, body })),
-      () => r.onError,
-    );
+    w.arm(p?.revision, n, (e) => r.onError?.(e));
     // Playing another edition moves the place to it: it is the one the listener chose.
-    r.save = (ms, ended) => write({ edition_id: edition, position_ms: ms, completed: ended, accept_edition_change: p !== undefined && !same });
+    r.save = (ms, ended) => w.write({ edition_id: edition, position_ms: ms, completed: ended, accept_edition_change: p !== undefined && !same });
     return r;
   };
 }
@@ -303,7 +357,7 @@ function hlsBuiltIn(): boolean {
 }
 
 function stopSession(id: string, ms?: number) {
-  void video.DELETE('/playback/sessions/{play_session_id}', { params: { path: { play_session_id: id } }, body: ms === undefined ? {} : { position_ms: ms } }).catch(() => {});
+  void video.DELETE('/playback/sessions/{play_session_id}', { params: { path: { play_session_id: id } }, body: ms === undefined ? {} : { position_ms: ms }, keepalive: true }).catch(() => {});
 }
 
 /**
@@ -318,7 +372,7 @@ function SessionVideo({ session }: { session: Video['PlaySession'] }) {
       if (state === 'stopped') return stopSession(session.id, ms);
       if (ms === undefined) return;
       const body: Video['ProgressReport'] = { position_ms: ms, state: state === 'playing' ? 'playing' : 'paused' };
-      void video.POST('/playback/sessions/{play_session_id}/progress', { params: { path: { play_session_id: session.id } }, body }).catch(() => {});
+      void video.POST('/playback/sessions/{play_session_id}/progress', { params: { path: { play_session_id: session.id } }, body, keepalive: true }).catch(() => {});
     },
     [session.id],
   );
