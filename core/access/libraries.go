@@ -148,7 +148,11 @@ func (s *Service) CreateLibrary(ctx context.Context, actor Actor, in LibraryInpu
 	now := s.nowMS()
 	lib := Library{
 		ID: db.NewID(), Name: name, Kind: in.Kind, SourceMode: mode, OwnerID: owner,
-		Role: RoleOwner, CanDownload: owner == actor.UserID, CreatedAt: now, UpdatedAt: now,
+		Role: RoleOwner, CanDownload: true, CreatedAt: now, UpdatedAt: now,
+	}
+	if owner != actor.UserID {
+		// As the creating admin sees it: metadata, not contents.
+		lib.Role, lib.CanDownload = RoleAdmin, false
 	}
 	var rev int64
 	err = db.Tx(ctx, s.db, func(tx *sql.Tx) error {

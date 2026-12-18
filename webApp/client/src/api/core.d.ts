@@ -1681,11 +1681,6 @@ export interface components {
             my_role: components["schemas"]["LibraryRole"];
             /** @description The caller may download from the whole library. */
             can_download: boolean;
-            /**
-             * Format: int64
-             * @description The library's titles, when its product reports them.
-             */
-            item_count?: number;
             /** Format: int64 */
             created_at: number;
             /** Format: int64 */

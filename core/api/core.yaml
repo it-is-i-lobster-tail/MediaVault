@@ -3007,10 +3007,6 @@ components:
         can_download:
           type: boolean
           description: The caller may download from the whole library.
-        item_count:
-          type: integer
-          format: int64
-          description: The library's titles, when its product reports them.
         created_at:
           type: integer
           format: int64

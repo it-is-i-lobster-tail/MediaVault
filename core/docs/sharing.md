@@ -46,7 +46,8 @@ library (`not_owner`). This is a policy, not cryptography: whoever holds the
 root key and the database can read everything, and an admin can make itself
 an owner. That is why every share and ownership change is written to the
 audit log, with who, what, which library or share, and when; never a title,
-a file name or a path.
+a file name or a path. A transfer keeps the library's existing shares (the new
+owner can revoke them) and removes the new owner's own shares on it.
 
 ## Evaluation
 

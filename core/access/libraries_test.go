@@ -79,7 +79,7 @@ func TestCreateLibrarySourceModes(t *testing.T) {
 	}
 	// An admin creates for another user.
 	l2, err := f.s.CreateLibrary(f.ctx, admin, LibraryInput{Name: "Theirs", Kind: "music", OwnerID: plain})
-	if err != nil || l2.OwnerID != plain || l2.Role != RoleOwner || l2.CanDownload {
+	if err != nil || l2.OwnerID != plain || l2.Role != RoleAdmin || l2.CanDownload {
 		t.Errorf("admin create for another: %+v %v", l2, err)
 	}
 }

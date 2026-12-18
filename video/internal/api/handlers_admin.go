@@ -13,7 +13,9 @@ import (
 	"strings"
 	"time"
 
+	coreaccess "github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
 	scanfw "github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api/apigen"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
@@ -362,13 +364,21 @@ func (s *Server) AdminUpdateLibrary(ctx context.Context, req apigen.AdminUpdateL
 	return apigen.AdminUpdateLibrary200JSONResponse(toAdminLibrary(l)), nil
 }
 
-// AdminDeleteLibrary deletes a library and its artwork files.
+// AdminDeleteLibrary deletes a library through core/access, the one
+// delete path (audited, the access revision moved on); the deleter New
+// registered removes the catalog and then the artwork files.
 func (s *Server) AdminDeleteLibrary(ctx context.Context, req apigen.AdminDeleteLibraryRequestObject) (apigen.AdminDeleteLibraryResponseObject, error) {
-	removed, err := s.d.Library.DeleteLibrary(ctx, req.LibraryID)
+	p, err := httpapi.RequirePrincipal(ctx)
 	if err != nil {
 		return nil, err
 	}
-	s.removeArtwork(ctx, removed)
+	err = s.d.Access.DeleteLibrary(ctx, coreaccess.Actor{UserID: p.UserID, IsAdmin: p.IsAdmin}, req.LibraryID)
+	if errors.Is(err, coreaccess.ErrNotFound) {
+		return nil, library.ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
 	return apigen.AdminDeleteLibrary204Response{}, nil
 }
 

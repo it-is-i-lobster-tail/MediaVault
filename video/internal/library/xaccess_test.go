@@ -678,7 +678,7 @@ func TestAccessGrantAndRevokeTakeEffectImmediately(t *testing.T) {
 	_, err = w.D.Exec(`INSERT INTO user_library_access (user_id, library_id) VALUES (?, ?)`, w.UNone, w.A.Lib.ID)
 	xMust(t, err)
 	check(true)
-	_, err = w.S.DeleteLibrary(ctx, w.A.Lib.ID)
+	_, err = w.S.DeleteLibraryForTest(ctx, w.A.Lib.ID)
 	xMust(t, err)
 	if n := xCount(t, w.D, `SELECT COUNT(*) FROM user_library_access WHERE library_id = ?`, w.A.Lib.ID); n != 0 {
 		t.Errorf("grants survive library deletion: %d", n)

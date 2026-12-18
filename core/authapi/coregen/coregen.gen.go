@@ -934,13 +934,10 @@ type KeptObjectsRequest struct {
 // Library defines model for Library.
 type Library struct {
 	// CanDownload The caller may download from the whole library.
-	CanDownload bool   `json:"can_download"`
-	CreatedAt   int64  `json:"created_at"`
-	ID          string `json:"id"`
-
-	// ItemCount The library's titles, when its product reports them.
-	ItemCount *int64      `json:"item_count,omitempty"`
-	Kind      LibraryKind `json:"kind"`
+	CanDownload bool        `json:"can_download"`
+	CreatedAt   int64       `json:"created_at"`
+	ID          string      `json:"id"`
+	Kind        LibraryKind `json:"kind"`
 
 	// MyRole The caller's relation to a library: `owner`; `viewer` (through a
 	// share); `admin` (an admin who neither owns it nor holds a share).

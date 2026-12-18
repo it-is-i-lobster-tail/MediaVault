@@ -194,26 +194,13 @@ func (s *Store) UpdateLibrary(ctx context.Context, id, name string, folders []Fo
 	return lib, artwork, err
 }
 
-// DeleteLibrary deletes a library and everything in it, then the people,
-// genres and studios no other library uses. It returns the ids of the
-// artwork rows that went (the library's item artwork and those people's
-// photos), so the caller can remove the files.
-func (s *Store) DeleteLibrary(ctx context.Context, id string) ([]string, error) {
-	var artwork []string
-	err := s.tx(ctx, func(_ *librarydb.Queries, tx *sql.Tx) error {
-		var err error
-		artwork, err = s.DeleteLibraryIn(ctx, tx, id)
-		return err
-	})
-	if err == nil {
-		s.fireLibrariesChanged()
-	}
-	return artwork, err
-}
-
-// DeleteLibraryIn is DeleteLibrary in a transaction the caller holds (the
-// core API's delete, which also audits it and moves the access revision
-// on). The caller calls LibrariesChanged once it has committed.
+// DeleteLibraryIn deletes a library and everything in it, then the
+// people, genres and studios no other library uses, in a transaction the
+// caller holds: core/access's delete, which also audits it and moves the
+// access revision on. It returns the ids of the artwork rows that went
+// (the library's item artwork and those people's photos), so the caller
+// can remove the files; the caller calls LibrariesChanged once it has
+// committed.
 func (s *Store) DeleteLibraryIn(ctx context.Context, tx *sql.Tx, id string) ([]string, error) {
 	q := s.q.WithTx(tx)
 	artwork, err := q.ListLibraryArtworkIDs(ctx, id)
