@@ -158,9 +158,8 @@ func (k *Keys) Sync(ctx context.Context) error {
 	return nil
 }
 
-// KEK returns the library's KEK of a generation, unwrapped. The Key is
-// shared with an in-memory cache; a caller that zeroes it only costs the
-// next call an unwrap.
+// KEK returns the library's KEK of a generation, unwrapped: the caller's
+// own copy, which it may zero; the cache keeps its own.
 func (k *Keys) KEK(ctx context.Context, library string, generation uint32) (vault.Key, error) {
 	id, err := libraryID(library)
 	if err != nil {
@@ -171,9 +170,7 @@ func (k *Keys) KEK(ctx context.Context, library string, generation uint32) (vaul
 	kek, ok := k.cache[ck]
 	k.mu.Unlock()
 	if ok {
-		if _, err := kek.MAC(sha512.New384, nil); err == nil { // not zeroed
-			return kek, nil
-		}
+		return kek.Clone()
 	}
 	row, err := k.q.GetKey(ctx, librarykeysdb.GetKeyParams{LibraryID: library, Generation: int64(generation)})
 	if errors.Is(err, sql.ErrNoRows) {
@@ -199,7 +196,7 @@ func (k *Keys) KEK(ctx context.Context, library string, generation uint32) (vaul
 	}
 	k.cache[ck] = kek
 	k.mu.Unlock()
-	return kek, nil
+	return kek.Clone()
 }
 
 // String returns "[redacted]": Keys holds unwrapped KEKs.

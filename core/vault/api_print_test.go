@@ -142,6 +142,7 @@ func TestEveryResultNeverPrinted(t *testing.T) {
 	call("Key.String", kek.String())
 	call("Key.GoString", kek.GoString())
 	call("Key.MAC", must2(kek.MAC(sha512.New384, marker)))
+	call("Key.Clone", must2(kek.Clone()))
 	call("ParseKeyBlock", must2(ParseKeyBlock(obj.Bytes()[:128])))
 	call("LoadKeyFile", must2(LoadKeyFile(keyPath)))
 	call("ParseKeyFile", kr)

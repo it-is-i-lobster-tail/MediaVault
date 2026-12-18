@@ -218,7 +218,7 @@ func TestKEKRoundTripAndCache(t *testing.T) {
 	if _, err := f.k.KEK(ctx, id, 2); !errors.Is(err, ErrNoKey) {
 		t.Fatalf("missing generation: %v", err)
 	}
-	// A caller zeroing the shared Key costs only an unwrap.
+	// A caller zeroing its copy leaves the cached KEK intact.
 	kek.Zero()
 	again, err := f.k.KEK(ctx, id, 1)
 	if err != nil {
