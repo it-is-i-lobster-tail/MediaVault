@@ -33,6 +33,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/websession"
 	audiocore "github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audioserver"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/search/feed"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/storagelayout"
 	video "github.com/it-is-i-lobster-tail/mediavault/video/server"
 	"github.com/it-is-i-lobster-tail/mediavault/video/servercmd"
@@ -130,6 +131,17 @@ func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audios
 		log.Info("MEDIAVAULT_AUDIO_CONFIG is not set: music, audiobooks and podcasts are off")
 	}
 
+	if es := vs.Edges(); es != nil {
+		es.SetSearchIndex(edge.Video, feederIndex{vs.SearchFeeder()})
+		if as != nil {
+			for _, sv := range []edge.Service{edge.Music, edge.Audiobooks, edge.Podcasts} {
+				if f := as.SearchFeeder(string(sv)); f != nil {
+					es.SetSearchIndex(sv, feederIndex{f})
+				}
+			}
+		}
+	}
+
 	hs := &http.Server{
 		Handler:           vs.EdgeGate(routes(vs.Handler(), audioH, web, vcfg.TrustedProxies)),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -190,6 +202,42 @@ func edges(vcfg video.Config, log *slog.Logger) video.Edges {
 		a.OnChange(func(context.Context, access.Change) { svc.AccessChanged() })
 		return svc, nil
 	}
+}
+
+// feederIndex is a product's search index as the edge link reads it.
+type feederIndex struct{ f *feed.Feeder }
+
+func (x feederIndex) Name() string { return x.f.Name() }
+
+func (x feederIndex) Applied() (int64, bool) {
+	st := x.f.Status()
+	return st.AppliedSeq, st.Ready
+}
+
+func (x feederIndex) Keys(after edgecore.SearchKey, limit int, keep func(string) bool) []edgecore.SearchKey {
+	keys := x.f.Keys(feed.Key{Kind: after.Kind, ID: after.ID}, limit, keep)
+	out := make([]edgecore.SearchKey, len(keys))
+	for i, k := range keys {
+		out[i] = edgecore.SearchKey{Kind: k.Kind, ID: k.ID}
+	}
+	return out
+}
+
+// Load copies the documents' search fields and nothing else.
+func (x feederIndex) Load(ctx context.Context, keys []edgecore.SearchKey) ([]edgecore.SearchDoc, error) {
+	in := make([]feed.Key, len(keys))
+	for i, k := range keys {
+		in[i] = feed.Key{Kind: k.Kind, ID: k.ID}
+	}
+	docs, err := x.f.Load(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]edgecore.SearchDoc, len(docs))
+	for i, d := range docs {
+		out[i] = edgecore.SearchDoc{Kind: d.Kind, ID: d.ID, Library: d.Scope, Fields: d.Fields, Tie: d.Tie}
+	}
+	return out, nil
 }
 
 // libraryPlacements checks edge placements against the libraries table.

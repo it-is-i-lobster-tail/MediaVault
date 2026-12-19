@@ -628,9 +628,11 @@ type Problem struct {
 	//   code is unknown, used or expired.
 	// - 404 `not_found`: no such resource, not for this edge, or no
 	//   such route.
-	// - 410 `snapshot_required`: the changes asked for were pruned.
+	// - 410 `snapshot_required`: the changes asked for were pruned,
+	//   or a snapshot changed while it was paged.
 	// - 413 `body_too_large`, 429 `rate_limited`, 500
-	//   `internal_error`, 503 `unavailable`.
+	//   `internal_error`, 503 `unavailable`; `index_not_ready`: the
+	//   core's own search index is being built.
 	Code string `json:"code"`
 
 	// Detail Human-readable explanation of this occurrence.
@@ -651,7 +653,15 @@ type Problem struct {
 
 // SearchChange defines model for SearchChange.
 type SearchChange struct {
-	// Document One document of a service's in-memory search index (`shared/search`).
+	// Document One document of a service's in-memory search index (`shared/search`),
+	// holding only what search matches on: its kind, id, library, tie
+	// order and the index's text fields. The fields are the index
+	// schema's and nothing else: video `title`, `original_title`,
+	// `people` (names credited) and `overview`; music `name` and `extra`
+	// (artists, album); audiobooks `title`, `author`, `series`,
+	// `narrator`; podcasts `title`, `show_title`, `publisher`. Never a
+	// path, a file name, a media root, an artwork key, a URL or any
+	// other column.
 	Document *SearchDocument `json:"document,omitempty"`
 	ID       string          `json:"id"`
 	Kind     string          `json:"kind"`
@@ -670,9 +680,20 @@ type SearchChangePage struct {
 
 	// LastSeq The sequence of the last change returned (`after` when none); ask again after it.
 	LastSeq int64 `json:"last_seq"`
+
+	// Libraries The libraries indexed now, sorted.
+	Libraries []string `json:"libraries"`
 }
 
-// SearchDocument One document of a service's in-memory search index (`shared/search`).
+// SearchDocument One document of a service's in-memory search index (`shared/search`),
+// holding only what search matches on: its kind, id, library, tie
+// order and the index's text fields. The fields are the index
+// schema's and nothing else: video `title`, `original_title`,
+// `people` (names credited) and `overview`; music `name` and `extra`
+// (artists, album); audiobooks `title`, `author`, `series`,
+// `narrator`; podcasts `title`, `show_title`, `publisher`. Never a
+// path, a file name, a media root, an artwork key, a URL or any
+// other column.
 type SearchDocument struct {
 	// Fields The index's text fields, in the index's schema order.
 	Fields []string `json:"fields"`
@@ -685,14 +706,21 @@ type SearchDocument struct {
 	// Tie Orders documents of equal score, higher first.
 	Tie int64 `json:"tie"`
 
-	// TitleID The title it belongs to (its own id for a title), for title-level shares.
-	TitleID string `json:"title_id"`
+	// TitleID The title it belongs to, for title-level shares. Absent until the
+	// products name their titles: such a document shows only to a pass
+	// whose scope holds its library.
+	TitleID *string `json:"title_id,omitempty"`
 }
 
 // SearchSnapshotPage defines model for SearchSnapshotPage.
 type SearchSnapshotPage struct {
-	Items      []SearchDocument `json:"items"`
-	NextCursor *string          `json:"next_cursor"`
+	// IndexSeq The service's `index_seq` the snapshot was cut under.
+	IndexSeq int64            `json:"index_seq"`
+	Items    []SearchDocument `json:"items"`
+
+	// Libraries The indexed libraries the snapshot was cut from, sorted.
+	Libraries  []string `json:"libraries"`
+	NextCursor *string  `json:"next_cursor"`
 
 	// Seq The sequence the snapshot is current to.
 	Seq int64 `json:"seq"`
@@ -796,6 +824,9 @@ type GetSearchSnapshotParams struct {
 
 	// Limit Page size.
 	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// IfNoneMatch The ETag of an earlier snapshot; read on the first page only.
+	IfNoneMatch *string `json:"If-None-Match,omitempty"`
 }
 
 // EnrolEdgeJSONRequestBody defines body for EnrolEdge for application/json ContentType.
@@ -1025,22 +1056,46 @@ type ClientInterface interface {
 
 	// GetSearchChanges Changes to a search index after a sequence.
 	//
-	// Changes after `after`, in order, up to the core's own applied
-	// sequence (so the edge never sees a gap). A sequence the core has
-	// pruned is 410 `snapshot_required`: start again from a snapshot.
+	// Only for a service in `serve` whose policy says `search: edge`
+	// (else 404). Changes after `after`, in order, up to the core's own
+	// applied sequence; a document changed several times in one page is
+	// listed once, at its last sequence. A change is an `upsert` with
+	// the document as it is now when the document exists in an indexed
+	// library, else a `delete`: a document removed, or moved to a
+	// library the edge does not index, leaves the edge's index this way.
+	// `libraries` are the libraries indexed now: the edge drops every
+	// document of a library not listed (a withdrawn library is purged
+	// at once, though no document of it changed) and pulls a fresh
+	// snapshot when one is listed that its snapshot did not hold, as it
+	// does when `index_seq` differs from its index's. A sequence the
+	// core has pruned, or one after its own, is 410
+	// `snapshot_required`: start again from a snapshot.
 	//
 	// Corresponds with GET /search/{index}/changes (the `GetSearchChanges` operationId).
 	GetSearchChanges(ctx context.Context, index IndexPath, params *GetSearchChangesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetSearchSnapshot The documents of a search index, for the libraries the policy names.
 	//
-	// Only for a service whose policy says `search: edge` (else 404); the
-	// libraries are every library of the service (`index: all`) or those
-	// with a placement (`index: placed`). Every page carries the sequence
-	// `seq` the first page was current to (the cursor keeps it); the edge
-	// then follows `getSearchChanges` from `seq`. A document read on a
-	// later page may already hold a later change, which applying the
-	// change again leaves unchanged.
+	// Only for a service in `serve` whose policy says `search: edge`
+	// (else 404). The indexed libraries (`libraries`) are, with
+	// `index: all`, every vault library of the service and every native
+	// one a placement of the service names; with `index: placed`, the
+	// service's libraries a placement names. A native library is never
+	// indexed unless named. Only documents of those libraries are sent:
+	// a document that belongs to no library (a video person, whom the
+	// core shows only through the items crediting them) never is.
+	//
+	// Every page carries the sequence `seq` the first page was current
+	// to and the service's `index_seq` and `libraries` at that time (the
+	// cursor keeps them); the edge then follows `getSearchChanges` from
+	// `seq`. A document read on a later page may already hold a later
+	// change, which applying the change again leaves unchanged. If
+	// `index_seq` or the indexed libraries change while the edge pages,
+	// a later page is 410 `snapshot_required`: start again. The ETag
+	// names the snapshot (service, `index_seq`, `seq`, libraries) and is
+	// repeated on every page; a first page whose `If-None-Match` names
+	// the current one answers 304. 503 `index_not_ready` (with
+	// `Retry-After`) while the core's own index is being built.
 	//
 	// Corresponds with GET /search/{index}/snapshot (the `GetSearchSnapshot` operationId).
 	GetSearchSnapshot(ctx context.Context, index IndexPath, params *GetSearchSnapshotParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -1300,9 +1355,20 @@ func (c *Client) PostEdgeReport(ctx context.Context, body PostEdgeReportJSONRequ
 
 // GetSearchChanges Changes to a search index after a sequence.
 //
-// Changes after `after`, in order, up to the core's own applied
-// sequence (so the edge never sees a gap). A sequence the core has
-// pruned is 410 `snapshot_required`: start again from a snapshot.
+// Only for a service in `serve` whose policy says `search: edge`
+// (else 404). Changes after `after`, in order, up to the core's own
+// applied sequence; a document changed several times in one page is
+// listed once, at its last sequence. A change is an `upsert` with
+// the document as it is now when the document exists in an indexed
+// library, else a `delete`: a document removed, or moved to a
+// library the edge does not index, leaves the edge's index this way.
+// `libraries` are the libraries indexed now: the edge drops every
+// document of a library not listed (a withdrawn library is purged
+// at once, though no document of it changed) and pulls a fresh
+// snapshot when one is listed that its snapshot did not hold, as it
+// does when `index_seq` differs from its index's. A sequence the
+// core has pruned, or one after its own, is 410
+// `snapshot_required`: start again from a snapshot.
 //
 // Corresponds with GET /search/{index}/changes (the `GetSearchChanges` operationId).
 func (c *Client) GetSearchChanges(ctx context.Context, index IndexPath, params *GetSearchChangesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -1319,13 +1385,26 @@ func (c *Client) GetSearchChanges(ctx context.Context, index IndexPath, params *
 
 // GetSearchSnapshot The documents of a search index, for the libraries the policy names.
 //
-// Only for a service whose policy says `search: edge` (else 404); the
-// libraries are every library of the service (`index: all`) or those
-// with a placement (`index: placed`). Every page carries the sequence
-// `seq` the first page was current to (the cursor keeps it); the edge
-// then follows `getSearchChanges` from `seq`. A document read on a
-// later page may already hold a later change, which applying the
-// change again leaves unchanged.
+// Only for a service in `serve` whose policy says `search: edge`
+// (else 404). The indexed libraries (`libraries`) are, with
+// `index: all`, every vault library of the service and every native
+// one a placement of the service names; with `index: placed`, the
+// service's libraries a placement names. A native library is never
+// indexed unless named. Only documents of those libraries are sent:
+// a document that belongs to no library (a video person, whom the
+// core shows only through the items crediting them) never is.
+//
+// Every page carries the sequence `seq` the first page was current
+// to and the service's `index_seq` and `libraries` at that time (the
+// cursor keeps them); the edge then follows `getSearchChanges` from
+// `seq`. A document read on a later page may already hold a later
+// change, which applying the change again leaves unchanged. If
+// `index_seq` or the indexed libraries change while the edge pages,
+// a later page is 410 `snapshot_required`: start again. The ETag
+// names the snapshot (service, `index_seq`, `seq`, libraries) and is
+// repeated on every page; a first page whose `If-None-Match` names
+// the current one answers 304. 503 `index_not_ready` (with
+// `Retry-After`) while the core's own index is being built.
 //
 // Corresponds with GET /search/{index}/snapshot (the `GetSearchSnapshot` operationId).
 func (c *Client) GetSearchSnapshot(ctx context.Context, index IndexPath, params *GetSearchSnapshotParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -1885,6 +1964,21 @@ func NewGetSearchSnapshotRequest(server string, index IndexPath, params *GetSear
 		return nil, err
 	}
 
+	if params != nil {
+
+		if params.IfNoneMatch != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-None-Match", *params.IfNoneMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-None-Match", headerParam0)
+		}
+
+	}
+
 	return req, nil
 }
 
@@ -2126,9 +2220,20 @@ type ClientWithResponsesInterface interface {
 
 	// GetSearchChangesWithResponse Changes to a search index after a sequence.
 	//
-	// Changes after `after`, in order, up to the core's own applied
-	// sequence (so the edge never sees a gap). A sequence the core has
-	// pruned is 410 `snapshot_required`: start again from a snapshot.
+	// Only for a service in `serve` whose policy says `search: edge`
+	// (else 404). Changes after `after`, in order, up to the core's own
+	// applied sequence; a document changed several times in one page is
+	// listed once, at its last sequence. A change is an `upsert` with
+	// the document as it is now when the document exists in an indexed
+	// library, else a `delete`: a document removed, or moved to a
+	// library the edge does not index, leaves the edge's index this way.
+	// `libraries` are the libraries indexed now: the edge drops every
+	// document of a library not listed (a withdrawn library is purged
+	// at once, though no document of it changed) and pulls a fresh
+	// snapshot when one is listed that its snapshot did not hold, as it
+	// does when `index_seq` differs from its index's. A sequence the
+	// core has pruned, or one after its own, is 410
+	// `snapshot_required`: start again from a snapshot.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -2137,13 +2242,26 @@ type ClientWithResponsesInterface interface {
 
 	// GetSearchSnapshotWithResponse The documents of a search index, for the libraries the policy names.
 	//
-	// Only for a service whose policy says `search: edge` (else 404); the
-	// libraries are every library of the service (`index: all`) or those
-	// with a placement (`index: placed`). Every page carries the sequence
-	// `seq` the first page was current to (the cursor keeps it); the edge
-	// then follows `getSearchChanges` from `seq`. A document read on a
-	// later page may already hold a later change, which applying the
-	// change again leaves unchanged.
+	// Only for a service in `serve` whose policy says `search: edge`
+	// (else 404). The indexed libraries (`libraries`) are, with
+	// `index: all`, every vault library of the service and every native
+	// one a placement of the service names; with `index: placed`, the
+	// service's libraries a placement names. A native library is never
+	// indexed unless named. Only documents of those libraries are sent:
+	// a document that belongs to no library (a video person, whom the
+	// core shows only through the items crediting them) never is.
+	//
+	// Every page carries the sequence `seq` the first page was current
+	// to and the service's `index_seq` and `libraries` at that time (the
+	// cursor keeps them); the edge then follows `getSearchChanges` from
+	// `seq`. A document read on a later page may already hold a later
+	// change, which applying the change again leaves unchanged. If
+	// `index_seq` or the indexed libraries change while the edge pages,
+	// a later page is 410 `snapshot_required`: start again. The ETag
+	// names the snapshot (service, `index_seq`, `seq`, libraries) and is
+	// repeated on every page; a first page whose `If-None-Match` names
+	// the current one answers 304. 503 `index_not_ready` (with
+	// `Retry-After`) while the core's own index is being built.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -2714,6 +2832,16 @@ func (r GetSearchChangesResponse) ContentType() string {
 	return ""
 }
 
+// GetSearchSnapshotResponse200Headers the declared response headers of an HTTP 200 response for GetSearchSnapshot
+type GetSearchSnapshotResponse200Headers struct {
+	ETag *string
+}
+
+// GetSearchSnapshotResponse304Headers the declared response headers of an HTTP 304 response for GetSearchSnapshot
+type GetSearchSnapshotResponse304Headers struct {
+	ETag *string
+}
+
 type GetSearchSnapshotResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -2725,6 +2853,12 @@ type GetSearchSnapshotResponse struct {
 	ApplicationProblemJSON401 *Unauthorized
 	// ApplicationProblemJSON404 the response for an HTTP 404 `application/problem+json` response
 	ApplicationProblemJSON404 *NotFound
+	// ApplicationProblemJSON410 the response for an HTTP 410 `application/problem+json` response
+	ApplicationProblemJSON410 *Problem
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *GetSearchSnapshotResponse200Headers
+	// Headers304 the parsed response headers for an HTTP 304 response
+	Headers304 *GetSearchSnapshotResponse304Headers
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -2745,6 +2879,11 @@ func (r GetSearchSnapshotResponse) GetApplicationProblemJSON401() *Unauthorized 
 // GetApplicationProblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
 func (r GetSearchSnapshotResponse) GetApplicationProblemJSON404() *NotFound {
 	return r.ApplicationProblemJSON404
+}
+
+// GetApplicationProblemJSON410 returns the response for an HTTP 410 `application/problem+json` response
+func (r GetSearchSnapshotResponse) GetApplicationProblemJSON410() *Problem {
+	return r.ApplicationProblemJSON410
 }
 
 // GetBody returns the raw response body bytes
@@ -3039,9 +3178,20 @@ func (c *ClientWithResponses) PostEdgeReportWithResponse(ctx context.Context, bo
 
 // GetSearchChangesWithResponse Changes to a search index after a sequence.
 //
-// Changes after `after`, in order, up to the core's own applied
-// sequence (so the edge never sees a gap). A sequence the core has
-// pruned is 410 `snapshot_required`: start again from a snapshot.
+// Only for a service in `serve` whose policy says `search: edge`
+// (else 404). Changes after `after`, in order, up to the core's own
+// applied sequence; a document changed several times in one page is
+// listed once, at its last sequence. A change is an `upsert` with
+// the document as it is now when the document exists in an indexed
+// library, else a `delete`: a document removed, or moved to a
+// library the edge does not index, leaves the edge's index this way.
+// `libraries` are the libraries indexed now: the edge drops every
+// document of a library not listed (a withdrawn library is purged
+// at once, though no document of it changed) and pulls a fresh
+// snapshot when one is listed that its snapshot did not hold, as it
+// does when `index_seq` differs from its index's. A sequence the
+// core has pruned, or one after its own, is 410
+// `snapshot_required`: start again from a snapshot.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -3056,13 +3206,26 @@ func (c *ClientWithResponses) GetSearchChangesWithResponse(ctx context.Context, 
 
 // GetSearchSnapshotWithResponse The documents of a search index, for the libraries the policy names.
 //
-// Only for a service whose policy says `search: edge` (else 404); the
-// libraries are every library of the service (`index: all`) or those
-// with a placement (`index: placed`). Every page carries the sequence
-// `seq` the first page was current to (the cursor keeps it); the edge
-// then follows `getSearchChanges` from `seq`. A document read on a
-// later page may already hold a later change, which applying the
-// change again leaves unchanged.
+// Only for a service in `serve` whose policy says `search: edge`
+// (else 404). The indexed libraries (`libraries`) are, with
+// `index: all`, every vault library of the service and every native
+// one a placement of the service names; with `index: placed`, the
+// service's libraries a placement names. A native library is never
+// indexed unless named. Only documents of those libraries are sent:
+// a document that belongs to no library (a video person, whom the
+// core shows only through the items crediting them) never is.
+//
+// Every page carries the sequence `seq` the first page was current
+// to and the service's `index_seq` and `libraries` at that time (the
+// cursor keeps them); the edge then follows `getSearchChanges` from
+// `seq`. A document read on a later page may already hold a later
+// change, which applying the change again leaves unchanged. If
+// `index_seq` or the indexed libraries change while the edge pages,
+// a later page is 410 `snapshot_required`: start again. The ETag
+// names the snapshot (service, `index_seq`, `seq`, libraries) and is
+// repeated on every page; a first page whose `If-None-Match` names
+// the current one answers 304. 503 `index_not_ready` (with
+// `Retry-After`) while the core's own index is being built.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -3689,6 +3852,9 @@ func ParseGetSearchSnapshotResponse(rsp *http.Response) (*GetSearchSnapshotRespo
 		}
 		response.JSON200 = &dest
 
+	case rsp.StatusCode == 304:
+		break // No content-type
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
 		var dest BadRequest
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
@@ -3710,6 +3876,36 @@ func ParseGetSearchSnapshotResponse(rsp *http.Response) (*GetSearchSnapshotRespo
 		}
 		response.ApplicationProblemJSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 410:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON410 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers GetSearchSnapshotResponse200Headers
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = &value
+		}
+		response.Headers200 = &headers
+	case rsp.StatusCode == 304:
+		var headers GetSearchSnapshotResponse304Headers
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = &value
+		}
+		response.Headers304 = &headers
 	}
 
 	return response, nil
@@ -4225,6 +4421,27 @@ func (siw *ServerInterfaceWrapper) GetSearchSnapshot(w http.ResponseWriter, r *h
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
 		}
 		return
+	}
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "If-None-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-None-Match")]; found {
+		var IfNoneMatch string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-None-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-None-Match", valueList[0], &IfNoneMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-None-Match", Err: err})
+			return
+		}
+
+		params.IfNoneMatch = &IfNoneMatch
+
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -5257,18 +5474,56 @@ type GetSearchSnapshotResponseObject interface {
 	VisitGetSearchSnapshotResponse(w http.ResponseWriter) error
 }
 
-type GetSearchSnapshot200JSONResponse SearchSnapshotPage
+type GetSearchSnapshot200ResponseHeaders struct {
+	ETag *string
+}
+
+type GetSearchSnapshot200JSONResponse struct {
+	Body    SearchSnapshotPage
+	Headers GetSearchSnapshot200ResponseHeaders
+}
 
 func (response GetSearchSnapshot200JSONResponse) VisitGetSearchSnapshotResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
 	w.WriteHeader(200)
 	_, err := buf.WriteTo(w)
 	return err
+}
+
+type GetSearchSnapshot304ResponseHeaders struct {
+	ETag *string
+}
+
+type GetSearchSnapshot304Response struct {
+	Headers GetSearchSnapshot304ResponseHeaders
+}
+
+func (response GetSearchSnapshot304Response) VisitGetSearchSnapshotResponse(w http.ResponseWriter) error {
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	w.WriteHeader(304)
+	return nil
 }
 
 type GetSearchSnapshot400ApplicationProblemPlusJSONResponse struct {
@@ -5315,6 +5570,20 @@ func (response GetSearchSnapshot404ApplicationProblemPlusJSONResponse) VisitGetS
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSearchSnapshot410ApplicationProblemPlusJSONResponse Problem
+
+func (response GetSearchSnapshot410ApplicationProblemPlusJSONResponse) VisitGetSearchSnapshotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(410)
 	_, err := buf.WriteTo(w)
 	return err
 }

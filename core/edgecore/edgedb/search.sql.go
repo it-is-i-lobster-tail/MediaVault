@@ -9,6 +9,19 @@ import (
 	"context"
 )
 
+const firstSearchChange = `-- name: FirstSearchChange :one
+SELECT CAST(coalesce(min(seq), 0) AS INTEGER) FROM search_changes
+`
+
+// The oldest change kept: one after a position was pruned when it is
+// more than one past it.
+func (q *Queries) FirstSearchChange(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, firstSearchChange)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const listLibrariesOf = `-- name: ListLibrariesOf :many
 SELECT id, kind, source_mode FROM libraries
 WHERE id IN (SELECT value FROM json_each(?1))
@@ -28,7 +41,8 @@ type ListLibrariesOfRow struct {
 }
 
 // The libraries named by id or of the given kinds: a search pass keeps
-// those of its service.
+// those of its service, and the search link picks the ones an edge
+// indexes (a native one only when a placement names it).
 func (q *Queries) ListLibrariesOf(ctx context.Context, arg ListLibrariesOfParams) ([]ListLibrariesOfRow, error) {
 	rows, err := q.db.QueryContext(ctx, listLibrariesOf, arg.Ids, arg.Kinds)
 	if err != nil {
@@ -39,6 +53,54 @@ func (q *Queries) ListLibrariesOf(ctx context.Context, arg ListLibrariesOfParams
 	for rows.Next() {
 		var i ListLibrariesOfRow
 		if err := rows.Scan(&i.ID, &i.Kind, &i.SourceMode); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const searchChangesAfter = `-- name: SearchChangesAfter :many
+SELECT seq, kind, ref_id FROM search_changes
+WHERE index_name = ?1 AND seq > ?2 AND seq <= ?3
+ORDER BY seq LIMIT ?4
+`
+
+type SearchChangesAfterParams struct {
+	IndexName string
+	After     int64
+	Upto      int64
+	Lim       int64
+}
+
+type SearchChangesAfterRow struct {
+	Seq   int64
+	Kind  string
+	RefID string
+}
+
+// An index's changes after a position, up to the core's own.
+func (q *Queries) SearchChangesAfter(ctx context.Context, arg SearchChangesAfterParams) ([]SearchChangesAfterRow, error) {
+	rows, err := q.db.QueryContext(ctx, searchChangesAfter,
+		arg.IndexName,
+		arg.After,
+		arg.Upto,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SearchChangesAfterRow{}
+	for rows.Next() {
+		var i SearchChangesAfterRow
+		if err := rows.Scan(&i.Seq, &i.Kind, &i.RefID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

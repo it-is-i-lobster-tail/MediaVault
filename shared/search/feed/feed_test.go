@@ -425,7 +425,7 @@ func TestFollow(t *testing.T) {
 	for _, l := range loads {
 		all = append(all, l...)
 	}
-	if !slices.Equal(all, []Key{{"doc", "d"}, {"doc", "e"}}) {
+	if !slices.Equal(all, []Key{{Kind: "doc", ID: "d"}, {Kind: "doc", ID: "e"}}) {
 		t.Errorf("loads %v, want d and e once each", loads)
 	}
 }

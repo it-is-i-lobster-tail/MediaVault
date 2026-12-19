@@ -402,13 +402,26 @@ paths:
       tags: [search]
       summary: The documents of a search index, for the libraries the policy names.
       description: |
-        Only for a service whose policy says `search: edge` (else 404); the
-        libraries are every library of the service (`index: all`) or those
-        with a placement (`index: placed`). Every page carries the sequence
-        `seq` the first page was current to (the cursor keeps it); the edge
-        then follows `getSearchChanges` from `seq`. A document read on a
-        later page may already hold a later change, which applying the
-        change again leaves unchanged.
+        Only for a service in `serve` whose policy says `search: edge`
+        (else 404). The indexed libraries (`libraries`) are, with
+        `index: all`, every vault library of the service and every native
+        one a placement of the service names; with `index: placed`, the
+        service's libraries a placement names. A native library is never
+        indexed unless named. Only documents of those libraries are sent:
+        a document that belongs to no library (a video person, whom the
+        core shows only through the items crediting them) never is.
+
+        Every page carries the sequence `seq` the first page was current
+        to and the service's `index_seq` and `libraries` at that time (the
+        cursor keeps them); the edge then follows `getSearchChanges` from
+        `seq`. A document read on a later page may already hold a later
+        change, which applying the change again leaves unchanged. If
+        `index_seq` or the indexed libraries change while the edge pages,
+        a later page is 410 `snapshot_required`: start again. The ETag
+        names the snapshot (service, `index_seq`, `seq`, libraries) and is
+        repeated on every page; a first page whose `If-None-Match` names
+        the current one answers 304. 503 `index_not_ready` (with
+        `Retry-After`) while the core's own index is being built.
       parameters:
         - $ref: '#/components/parameters/IndexPath'
         - $ref: '#/components/parameters/Cursor'
@@ -421,19 +434,42 @@ paths:
             minimum: 1
             maximum: 5000
             default: 1000
+        - name: If-None-Match
+          in: header
+          description: The ETag of an earlier snapshot; read on the first page only.
+          schema:
+            type: string
       responses:
         '200':
           description: A page of documents.
+          headers:
+            ETag:
+              description: A strong ETag naming the snapshot as of its first page.
+              schema:
+                type: string
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/SearchSnapshotPage'
+        '304':
+          description: The snapshot would be the one `If-None-Match` names.
+          headers:
+            ETag:
+              description: The snapshot's ETag.
+              schema:
+                type: string
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '410':
+          description: The index's `index_seq` or libraries changed since the first page (`snapshot_required`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
 
   /search/{index}/changes:
     get:
@@ -441,9 +477,20 @@ paths:
       tags: [search]
       summary: Changes to a search index after a sequence.
       description: |
-        Changes after `after`, in order, up to the core's own applied
-        sequence (so the edge never sees a gap). A sequence the core has
-        pruned is 410 `snapshot_required`: start again from a snapshot.
+        Only for a service in `serve` whose policy says `search: edge`
+        (else 404). Changes after `after`, in order, up to the core's own
+        applied sequence; a document changed several times in one page is
+        listed once, at its last sequence. A change is an `upsert` with
+        the document as it is now when the document exists in an indexed
+        library, else a `delete`: a document removed, or moved to a
+        library the edge does not index, leaves the edge's index this way.
+        `libraries` are the libraries indexed now: the edge drops every
+        document of a library not listed (a withdrawn library is purged
+        at once, though no document of it changed) and pulls a fresh
+        snapshot when one is listed that its snapshot did not hold, as it
+        does when `index_seq` differs from its index's. A sequence the
+        core has pruned, or one after its own, is 410
+        `snapshot_required`: start again from a snapshot.
       parameters:
         - $ref: '#/components/parameters/IndexPath'
         - name: after
@@ -663,9 +710,11 @@ components:
               code is unknown, used or expired.
             - 404 `not_found`: no such resource, not for this edge, or no
               such route.
-            - 410 `snapshot_required`: the changes asked for were pruned.
+            - 410 `snapshot_required`: the changes asked for were pruned,
+              or a snapshot changed while it was paged.
             - 413 `body_too_large`, 429 `rate_limited`, 500
-              `internal_error`, 503 `unavailable`.
+              `internal_error`, 503 `unavailable`; `index_not_ready`: the
+              core's own search index is being built.
         request_id:
           type: string
           description: The request's id, also sent as `X-Request-Id`.
@@ -940,8 +989,17 @@ components:
     # -------------------------------------------------------------- search
     SearchDocument:
       type: object
-      description: One document of a service's in-memory search index (`shared/search`).
-      required: [kind, id, scope, title_id, fields, tie]
+      description: |
+        One document of a service's in-memory search index (`shared/search`),
+        holding only what search matches on: its kind, id, library, tie
+        order and the index's text fields. The fields are the index
+        schema's and nothing else: video `title`, `original_title`,
+        `people` (names credited) and `overview`; music `name` and `extra`
+        (artists, album); audiobooks `title`, `author`, `series`,
+        `narrator`; podcasts `title`, `show_title`, `publisher`. Never a
+        path, a file name, a media root, an artwork key, a URL or any
+        other column.
+      required: [kind, id, scope, fields, tie]
       properties:
         kind:
           type: string
@@ -952,7 +1010,10 @@ components:
           description: The library the document belongs to.
         title_id:
           type: string
-          description: The title it belongs to (its own id for a title), for title-level shares.
+          description: |
+            The title it belongs to, for title-level shares. Absent until the
+            products name their titles: such a document shows only to a pass
+            whose scope holds its library.
         fields:
           type: array
           description: The index's text fields, in the index's schema order.
@@ -965,12 +1026,21 @@ components:
 
     SearchSnapshotPage:
       type: object
-      required: [seq, items, next_cursor]
+      required: [seq, index_seq, libraries, items, next_cursor]
       properties:
         seq:
           type: integer
           format: int64
           description: The sequence the snapshot is current to.
+        index_seq:
+          type: integer
+          format: int64
+          description: The service's `index_seq` the snapshot was cut under.
+        libraries:
+          type: array
+          description: The indexed libraries the snapshot was cut from, sorted.
+          items:
+            type: string
         items:
           type: array
           items:
@@ -1001,8 +1071,13 @@ components:
 
     SearchChangePage:
       type: object
-      required: [items, last_seq, applied_seq]
+      required: [items, last_seq, applied_seq, libraries]
       properties:
+        libraries:
+          type: array
+          description: The libraries indexed now, sorted.
+          items:
+            type: string
         items:
           type: array
           items:

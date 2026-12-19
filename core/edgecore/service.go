@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -125,6 +126,9 @@ type Service struct {
 	log    *slog.Logger
 
 	publicURL string
+
+	searchMu sync.RWMutex
+	search   map[edge.Service]SearchIndex // SetSearchIndex
 
 	waiters wakeup      // the waiting policy polls
 	entries entryCache  // the active edge, for requests through it

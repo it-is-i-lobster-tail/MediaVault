@@ -255,6 +255,12 @@ func (s *Server) Auth() *auth.Service { return s.auth }
 // one server use the same handle. It closes with the server.
 func (s *Server) DB() *sql.DB { return s.db }
 
+// Edges is the core's half of the edge link, nil without one.
+func (s *Server) Edges() *edgecore.Service { return s.edges }
+
+// SearchFeeder is video's search index feeder, for the edge link's copy.
+func (s *Server) SearchFeeder() *feed.Feeder { return s.search.Feeder() }
+
 // EndStreams ends the event streams, which never finish on their own,
 // and the edge's waiting policy poll, so that a listener's graceful
 // shutdown does not wait out its timeout. Clients reconnect to the next
