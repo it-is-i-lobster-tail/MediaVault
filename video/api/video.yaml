@@ -1417,6 +1417,9 @@ paths:
           one of the user's download grants changed (on any of the user's
           devices; `device_id` says whose), except a change to `expired`,
           which is not announced. Deleting a grant sends nothing.
+        - `access.changed`: `EventAccessChanged`, when what the user may
+          see or download changed (a share made, changed or revoked, a
+          library given another owner or deleted). Refetch what is shown.
         - `session.revoked`: `EventSessionRevoked`; the device was signed
           out or revoked, or the user was disabled or deleted. The server
           then closes the stream; do not reconnect without signing in again.
@@ -2496,7 +2499,8 @@ components:
               allows; `download_ended`: the download grant has ended and
               cannot be renewed; `delivery_unavailable_here`: a native
               original with no publication was asked for through the
-              edge, where it is never streamed.
+              edge, where it is never streamed; `owner_has_libraries`: the
+              user to delete owns libraries (transfer them first).
             - 413 `body_too_large`: the request body is over 1 MiB.
             - 422 `playback_unsupported`: the file's video can be neither
               copied nor transcoded for the client, or direct play was
@@ -2717,6 +2721,9 @@ components:
           type: string
         kind:
           $ref: '#/components/schemas/LibraryKind'
+        can_download:
+          type: boolean
+          description: The caller may download from the whole library (it owns it or holds a download share).
         created_at:
           type: integer
           format: int64
@@ -2984,6 +2991,9 @@ components:
         - versions
         - extras
       properties:
+        can_download:
+          type: boolean
+          description: The caller may download this item (a download share on it or its library, or ownership).
         id:
           type: string
           format: uuid
@@ -5094,7 +5104,7 @@ components:
     EventType:
       type: string
       description: The `event:` field of a server-sent event; see `streamEvents`.
-      enum: [hello, user_data.changed, playback.started, playback.progress, playback.stopped, library.changed, download.changed, session.revoked, error]
+      enum: [hello, user_data.changed, playback.started, playback.progress, playback.stopped, library.changed, download.changed, access.changed, session.revoked, error]
 
     EventHello:
       type: object
@@ -5164,6 +5174,15 @@ components:
         library_id:
           type: string
           format: uuid
+
+    EventAccessChanged:
+      type: object
+      description: The user's access changed; `revision` is the server's access revision after it.
+      required: [revision]
+      properties:
+        revision:
+          type: integer
+          format: int64
 
     EventDownloadChanged:
       type: object

@@ -54,7 +54,7 @@ case "$*" in
 esac
 `)
 	base := t.TempDir()
-	_, err := New(t.Context(), Config{Roots: map[string]string{"films": base}, ScratchDir: t.TempDir(), FFmpegPath: wrapped})
+	_, err := New(t.Context(), Config{Roots: map[string]string{"films": base}, ScratchDir: t.TempDir(), ScratchOnDisk: true, FFmpegPath: wrapped})
 	if err == nil {
 		t.Fatal("ffmpeg without the segment muxer and the eac3 encoder accepted")
 	}

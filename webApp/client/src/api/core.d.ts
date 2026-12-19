@@ -502,6 +502,205 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/libraries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The libraries the caller owns or was given, of every product.
+         * @description A library is listed when the caller owns it or holds a live share on
+         *     it or on a title in it. An admin passing `all=true` gets every
+         *     library: its name, kind, owner and mode, never its contents (an
+         *     admin sees and plays only what it owns or was given).
+         */
+        get: operations["listLibraries"];
+        put?: never;
+        /**
+         * Create a library.
+         * @description An admin, or a user an admin allowed to create libraries, creates a
+         *     library, which starts with no folder (folders are attached by the
+         *     product's admin routes, or the library takes uploads). An admin may
+         *     name its owner (default: the admin); anyone else becomes its owner
+         *     and may not name another (403 `forbidden`).
+         *
+         *     `source_mode` is fixed here and never changed. `vault` (the
+         *     default) keeps everything as encrypted objects; `native` reads the
+         *     owner's files in place from `native_folder`, which is required for
+         *     it and refused without it. Native is for `music` libraries only
+         *     (422 `source_mode_not_allowed` for any other kind, `podcasts`
+         *     included), is bound by an admin only (403 `native_admin_only`), and
+         *     is answered 409 `native_disabled` while native creation is off on
+         *     this server. A bound folder that is unknown, unsuitable, already
+         *     bound or overlapping a binding is 422 `native_root_unknown`, 422
+         *     `native_folder_unsuitable`, 409 `folder_already_bound` or 409
+         *     `folder_overlaps_binding`.
+         */
+        post: operations["createLibrary"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/libraries/{library_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                library_id: components["parameters"]["LibraryIdPath"];
+            };
+            cookie?: never;
+        };
+        /**
+         * One library.
+         * @description Its owner, anyone with a share in it, and admins (name, kind, owner
+         *     and mode only) see it; for anyone else it is 404.
+         */
+        get: operations["getLibrary"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a library, its catalog and its shares.
+         * @description The owner or an admin (audited). The source files of an import
+         *     folder or a native folder are never touched. 403 `not_owner` for
+         *     someone who sees it without owning it; 404 for anyone else.
+         */
+        delete: operations["deleteLibrary"];
+        options?: never;
+        head?: never;
+        /**
+         * Rename a library, or give it another owner.
+         * @description The owner or an admin renames it. Only an admin names a new owner
+         *     (audited; the new owner's own share on it goes, and the former owner
+         *     keeps nothing). Someone who sees the library but does not own it
+         *     gets 403 `not_owner`; someone who does not see it, 404. The mode
+         *     cannot be changed: the body has no `source_mode`.
+         */
+        patch: operations["updateLibrary"];
+        trace?: never;
+    };
+    "/shares": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Shares on the caller's libraries (an admin's, on every library). */
+        get: operations["listShares"];
+        put?: never;
+        /**
+         * Share a library, or a title in it, with a user or everyone.
+         * @description Only the library's owner shares it. Someone who sees the resource
+         *     through a share gets 403 `reshare_not_allowed`; an admin who does
+         *     not own the library, 403 `not_owner`; anyone else, 404 (as for a
+         *     resource that does not exist). A title is the top-level thing an
+         *     app opens (a movie, series, channel, album, book or show), never an
+         *     episode or a track. One share per resource and grantee: 409
+         *     `share_exists` while one is live (an expired one is replaced).
+         *     `download` includes `view`.
+         */
+        post: operations["createShare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/shares/{share_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                share_id: components["parameters"]["ShareIdPath"];
+            };
+            cookie?: never;
+        };
+        /** One share, to the library's owner, an admin or its grantee. */
+        get: operations["getShare"];
+        put?: never;
+        post?: never;
+        /**
+         * Revoke a share.
+         * @description The library's owner, or an admin (audited). 403 `not_owner` for its
+         *     grantee; 404 for anyone else. The grantee's next request no longer
+         *     sees what it gave.
+         */
+        delete: operations["revokeShare"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a share's action or expiry.
+         * @description The library's owner only (403 `not_owner` for its grantee or an
+         *     admin; 404 for anyone else). `revision` is the share's revision the
+         *     caller read: a share changed since is 409 `share_conflict`.
+         */
+        patch: operations["updateShare"];
+        trace?: never;
+    };
+    "/me/shared-with-me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Live shares to the caller or to everyone, from other owners. */
+        get: operations["listSharedWithMe"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Everything the caller may view and download, as ids.
+         * @description The caller's access as of `revision`, valid until `valid_until` (the
+         *     earliest expiry of a share in it) or until the revision moves.
+         */
+        get: operations["getMyAccess"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/share-recipients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Users a library owner may share with.
+         * @description Enabled users other than the caller, by display name, for picking a
+         *     grantee. Names are shown only to admins and to callers who own a
+         *     library: anyone else gets an empty page.
+         */
+        get: operations["listShareRecipients"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/setup/claim": {
         parameters: {
             query?: never;
@@ -1032,6 +1231,10 @@ export interface components {
              *       pairing tried to approve a pairing;
              *       `paired_session_cannot_register`: a session signed in by
              *       pairing tried to register a passkey.
+             *       `not_owner`: only the library's owner may do this;
+             *       `reshare_not_allowed`: a resource seen through a share
+             *       cannot be shared on; `native_admin_only`: only an admin
+             *       binds a native folder.
              *     - 404 `not_found`: no such resource, the caller cannot see it, or
              *       no such route; `oidc_disabled`: OIDC sign-in is not configured;
              *       `email_disabled`: email sign-in is not configured;
@@ -1050,6 +1253,13 @@ export interface components {
              *       `passkey_limit`: the account already has 20 passkeys;
              *       `edge_limit`: an edge that is not revoked already exists
              *       (one edge in this version).
+             *       `share_exists`: the resource already has a live share to
+             *       that grantee; `share_conflict`: the share changed since the
+             *       revision sent; `owner_has_libraries`: a user who owns a
+             *       library cannot be deleted (give it another owner first);
+             *       `native_disabled`: native creation is off on this server;
+             *       `folder_already_bound`, `folder_overlaps_binding`: the
+             *       native folder, or one above or below it, is bound already.
              *     - 412 `revision_mismatch`: `If-Match` does not name the current
              *       revision.
              *     - 422 `placement_scope_unsupported`: an edge placement names a
@@ -1061,7 +1271,10 @@ export interface components {
              *     - 422 `delivery_not_accepted`: the original can be delivered
              *       only in a way the client did not list in
              *       `MediaVault-Deliveries`; `required` names it (any MediaVault
-             *       API).
+             *       API); `source_mode_not_allowed`: the library's kind cannot
+             *       have that `source_mode`; `native_root_unknown`: no native
+             *       root has that name; `native_folder_unsuitable`: the folder
+             *       is not a directory on a supported local file system.
              *     - 429 `rate_limited`: see `Retry-After`.
              *     - 500 `internal_error`: see `request_id` in the server log.
              *     - 501 `not_implemented`: the operation is specified but not
@@ -1433,6 +1646,186 @@ export interface components {
         DevicePage: {
             items: components["schemas"]["Device"][];
             next_cursor: string | null;
+        };
+        /** @enum {string} */
+        LibraryKind: "movies" | "shows" | "youtube" | "music" | "audiobooks" | "podcasts";
+        /**
+         * @description Where a library's originals live, fixed at create. `vault`: imported
+         *     or uploaded files, kept as encrypted objects. `native`: the owner's
+         *     files, read in place from a bound folder and never changed.
+         * @enum {string}
+         */
+        LibrarySourceMode: "vault" | "native";
+        /**
+         * @description The caller's relation to a library: `owner`; `viewer` (through a
+         *     share); `admin` (an admin who neither owns it nor holds a share).
+         * @enum {string}
+         */
+        LibraryRole: "owner" | "viewer" | "admin";
+        UserRef: {
+            /** Format: uuid */
+            id: string;
+            display_name: string;
+        };
+        UserRefPage: {
+            items: components["schemas"]["UserRef"][];
+            next_cursor: string | null;
+        };
+        /** @description A folder of the owner's files, bound to one native library. */
+        NativeFolder: {
+            /** @description A native root's name, as the server's configuration names it. */
+            root: string;
+            /** @description Relative to the root, `/`-separated, without `.` or `..` segments. */
+            path: string;
+        };
+        Library: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            kind: components["schemas"]["LibraryKind"];
+            source_mode: components["schemas"]["LibrarySourceMode"];
+            owner: components["schemas"]["UserRef"];
+            my_role: components["schemas"]["LibraryRole"];
+            /** @description The caller may download from the whole library. */
+            can_download: boolean;
+            /** Format: int64 */
+            created_at: number;
+            /** Format: int64 */
+            updated_at: number;
+        };
+        LibraryPage: {
+            items: components["schemas"]["Library"][];
+            next_cursor: string | null;
+        };
+        LibraryCreate: {
+            name: string;
+            kind: components["schemas"]["LibraryKind"];
+            /**
+             * Format: uuid
+             * @description The owner (admins only); the caller when absent.
+             */
+            owner_id?: string;
+            source_mode?: components["schemas"]["LibrarySourceMode"];
+            native_folder?: components["schemas"]["NativeFolder"];
+        };
+        LibraryPatch: {
+            name?: string;
+            /**
+             * Format: uuid
+             * @description A new owner (admins only).
+             */
+            owner_id?: string;
+        };
+        /** @enum {string} */
+        ShareResourceKind: "library" | "title";
+        ShareResource: {
+            kind: components["schemas"]["ShareResourceKind"];
+            /** @description The library's id, or the title's (its product's id). */
+            id: string;
+        };
+        /** @enum {string} */
+        ShareGranteeKind: "user" | "everyone";
+        /**
+         * @description A user, or everyone on the server (users created later included).
+         *     `user_id` is present exactly when `kind` is `user`.
+         */
+        ShareGrantee: {
+            kind: components["schemas"]["ShareGranteeKind"];
+            /** Format: uuid */
+            user_id?: string;
+        };
+        /**
+         * @description `view`: browse, search and play. `download`: that and offline copies.
+         * @enum {string}
+         */
+        ShareAction: "view" | "download";
+        Share: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            library_id: string;
+            resource: components["schemas"]["ShareResource"];
+            grantee: components["schemas"]["ShareGrantee"];
+            action: components["schemas"]["ShareAction"];
+            /**
+             * Format: int64
+             * @description When the share ends; null when it does not.
+             */
+            expires_at: number | null;
+            /**
+             * Format: int64
+             * @description Counts the share's changes; send it back with `updateShare`.
+             */
+            revision: number;
+            /** Format: uuid */
+            created_by: string;
+            /** Format: int64 */
+            created_at: number;
+            /** Format: int64 */
+            updated_at: number;
+        };
+        SharePage: {
+            items: components["schemas"]["Share"][];
+            next_cursor: string | null;
+        };
+        ShareCreate: {
+            resource: components["schemas"]["ShareResource"];
+            grantee: components["schemas"]["ShareGrantee"];
+            action: components["schemas"]["ShareAction"];
+            /**
+             * Format: int64
+             * @description When the share ends, in the future; absent for never.
+             */
+            expires_at?: number;
+        };
+        SharePatch: {
+            /** Format: int64 */
+            revision: number;
+            action?: components["schemas"]["ShareAction"];
+            /**
+             * Format: int64
+             * @description A new end, in the future; 0 makes the share never expire.
+             */
+            expires_at?: number;
+        };
+        LibraryRef: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            kind: components["schemas"]["LibraryKind"];
+        };
+        SharedWithMeEntry: {
+            /** Format: uuid */
+            share_id: string;
+            resource: components["schemas"]["ShareResource"];
+            library: components["schemas"]["LibraryRef"];
+            owner: components["schemas"]["UserRef"];
+            action: components["schemas"]["ShareAction"];
+            /** Format: int64 */
+            expires_at: number | null;
+        };
+        SharedWithMePage: {
+            items: components["schemas"]["SharedWithMeEntry"][];
+            next_cursor: string | null;
+        };
+        AccessScope: {
+            library_ids: string[];
+            /** @description Titles shared alone, outside the libraries listed. */
+            title_ids: string[];
+        };
+        AccessSummary: {
+            /**
+             * Format: int64
+             * @description The server's access revision this was read at.
+             */
+            revision: number;
+            /**
+             * Format: int64
+             * @description The earliest expiry of a share in it; null when none expires.
+             */
+            valid_until: number | null;
+            view: components["schemas"]["AccessScope"];
+            download: components["schemas"]["AccessScope"];
         };
         SearchPassRequest: {
             service: components["schemas"]["EdgeService"];
@@ -1832,6 +2225,15 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
+        /** @description The request is well formed but names something this server cannot do. */
+        UnprocessableEntity: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
     };
     parameters: {
         /** @description The `next_cursor` of the previous page. */
@@ -1843,6 +2245,8 @@ export interface components {
         PasskeyIdPath: string;
         EdgeIdPath: string;
         EdgeServicePath: components["schemas"]["EdgeService"];
+        LibraryIdPath: string;
+        ShareIdPath: string;
         /**
          * @description The deliveries this client can play, comma-separated
          *     (`object,core_stream`; optional spaces around the commas are
@@ -2548,6 +2952,359 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    listLibraries: {
+        parameters: {
+            query?: {
+                /** @description Every library (admins only; 403 `forbidden` for anyone else). */
+                all?: boolean;
+                /** @description The `next_cursor` of the previous page. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Page size. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of libraries, by name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createLibrary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LibraryCreate"];
+            };
+        };
+        responses: {
+            /** @description The library. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Library"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    getLibrary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                library_id: components["parameters"]["LibraryIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The library. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Library"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteLibrary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                library_id: components["parameters"]["LibraryIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateLibrary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                library_id: components["parameters"]["LibraryIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LibraryPatch"];
+            };
+        };
+        responses: {
+            /** @description The library after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Library"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listShares: {
+        parameters: {
+            query?: {
+                library_id?: string;
+                resource_kind?: components["schemas"]["ShareResourceKind"];
+                resource_id?: string;
+                /** @description Shares to this user; shares to everyone are not included. */
+                grantee_id?: string;
+                /** @description The `next_cursor` of the previous page. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Page size. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of shares, oldest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharePage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    createShare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShareCreate"];
+            };
+        };
+        responses: {
+            /** @description The share. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Share"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getShare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                share_id: components["parameters"]["ShareIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The share. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Share"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    revokeShare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                share_id: components["parameters"]["ShareIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revoked. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateShare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                share_id: components["parameters"]["ShareIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharePatch"];
+            };
+        };
+        responses: {
+            /** @description The share after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Share"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listSharedWithMe: {
+        parameters: {
+            query?: {
+                /** @description The `next_cursor` of the previous page. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Page size. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of shares, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedWithMePage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    getMyAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's access. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessSummary"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    listShareRecipients: {
+        parameters: {
+            query?: {
+                /** @description Only names that start with this (case-insensitive). */
+                q?: string;
+                /** @description The `next_cursor` of the previous page. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Page size. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of users. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserRefPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
         };
     };
     claimSetup: {

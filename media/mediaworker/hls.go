@@ -103,6 +103,28 @@ import (
 // takes the space of other jobs' lookahead first, least recently requested
 // jobs first, then of segments behind the players; a job fails busy only
 // when even that is not enough. Lookahead that does not fit is paused.
+//
+// The worst case in the scratch dir, a tmpfs that must hold all of it:
+//
+//	  HLSTotalScratchBytes        segments of play sessions and copied
+//	                              downloads; a hard cap (busy past it)
+//	+ max(DownloadCacheBytes, F)  encoded download segments, held beside
+//	                              the total, not inside it; F is what no
+//	                              cache drops: per live encoded download
+//	                              job (at most MaxDownloadJobs), 5
+//	                              segments ahead of its newest request and
+//	                              8 behind, 14 x 24 MB = 340 MB at the
+//	                              high level (25 Mb/s, 6 s segments)
+//	+ one segment per running ffmpeg, being written: 60 MB for 6 s of an
+//	  80 Mb/s remux copied, 6 MB at a transcode's top rung, 24 MB for an
+//	  encode, under 1 MB of audio
+//	+ init segments and probe, image and subtitle files: a few MB.
+//
+// With the defaults (2 GiB, no cache) and a household's load (two 4K
+// remuxes copied, two transcodes, one download encoding) that is 2 GiB +
+// 340 + 120 + 12 + 24 MB, about 2.5 GiB: so the deployments give the
+// tmpfs the total plus the cache plus 512 MiB, 3 GiB by default, and the
+// cache may not exceed the total.
 
 // Defaults and fixed bounds for HLS jobs.
 const (
@@ -110,8 +132,8 @@ const (
 	defaultMaxDownloadJobs      = 6
 	defaultDownloadIdleTimeout  = 5 * time.Minute
 	defaultDownloadEvictAfter   = 20 * time.Second
-	defaultHLSScratchBytes      = 4 << 30
-	defaultHLSTotalScratchBytes = 16 << 30
+	defaultHLSScratchBytes      = 512 << 20
+	defaultHLSTotalScratchBytes = 2 << 30
 	defaultHLSIdleTimeout       = 60 * time.Second
 	defaultHLSLookahead         = 48
 	defaultHLSSegmentWait       = 2 * time.Minute
@@ -2711,8 +2733,9 @@ func (j *hlsJob) classLocked(i int) int {
 }
 
 // fits reports whether size more bytes stay within the total scratch cap.
+// It subtracts so that a cap near the top of int64 cannot wrap the sum.
 func (m *hlsManager) fits(size int64) bool {
-	return m.total.Load()+size <= m.s.cfg.HLSTotalScratchBytes
+	return size <= m.s.cfg.HLSTotalScratchBytes-m.total.Load()
 }
 
 // makeRoom frees scratch space for size bytes of job self. It drops the

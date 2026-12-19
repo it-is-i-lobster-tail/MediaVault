@@ -224,3 +224,18 @@ func TestLoadWorkerDownloadEncodes(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadWorkerScratchOnDisk(t *testing.T) {
+	for v, want := range map[string]bool{"": false, "allow": true} {
+		w, err := LoadWorker(lookupOf(map[string]string{"MEDIAVAULT_MEDIA_ROOTS": "a=/x", "MEDIAVAULT_MEDIA_SCRATCH_ON_DISK": v}))
+		if err != nil || w.ScratchOnDisk != want {
+			t.Errorf("%q: ScratchOnDisk %v, %v; want %v", v, w.ScratchOnDisk, err, want)
+		}
+	}
+	for _, v := range []string{"yes", "1", "true", "Allow"} {
+		_, err := LoadWorker(lookupOf(map[string]string{"MEDIAVAULT_MEDIA_ROOTS": "a=/x", "MEDIAVAULT_MEDIA_SCRATCH_ON_DISK": v}))
+		if !hasVar(err, "MEDIAVAULT_MEDIA_SCRATCH_ON_DISK") {
+			t.Errorf("%q: error %v does not name the variable", v, err)
+		}
+	}
+}

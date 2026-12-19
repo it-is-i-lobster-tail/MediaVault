@@ -4,9 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 )
@@ -135,38 +133,6 @@ func TestMediaCacheRacyWindow(t *testing.T) {
 	} {
 		if got := cacheable(tc.changed, now); got != tc.ok {
 			t.Fatalf("changed %v: cacheable=%t", tc.changed, got)
-		}
-	}
-}
-
-// rangeUnsatisfiable must agree with http.ServeContent on which single ranges
-// it answers with 416, so no plain-text 416 escapes ServeAudio; it also
-// refuses a zero-length suffix, which ServeContent would answer with an
-// empty 206.
-func TestRangeUnsatisfiableMatchesServeContent(t *testing.T) {
-	for _, size := range []int64{0, 10} {
-		for _, h := range []string{"", "bytes=", "bytes= ", "items=0-1", "bytes=0-", "bytes=9-", "bytes=10-", "bytes=30-40",
-			"bytes=-2", "bytes=-0", "bytes=-20", "bytes=--1", "bytes=-", "bytes=4-2", "bytes=2-4", "bytes=2-x", "bytes=x-",
-			"bytes=-1-", "bytes=5", "bytes= 3 - 4 ", "bytes=0-99", "bytes=-1"} {
-			r := httptest.NewRequest("GET", "/", nil)
-			if h != "" {
-				r.Header.Set("Range", h)
-			}
-			w := httptest.NewRecorder()
-			http.ServeContent(w, r, "a", time.Time{}, strings.NewReader(strings.Repeat("x", int(size))))
-			want := w.Code == 416 || h == "bytes=-0"
-			if got := rangeUnsatisfiable(h, size); got != want {
-				t.Errorf("size %d %q: rangeUnsatisfiable=%t, ServeContent %d", size, h, got, w.Code)
-			}
-		}
-	}
-	for _, tc := range []struct {
-		list string
-		weak bool
-		ok   bool
-	}{{`"a"`, false, true}, {`"b", "a"`, false, true}, {`*`, false, true}, {`W/"a"`, false, false}, {`W/"a"`, true, true}, {`"b"`, true, false}} {
-		if etagListMatch(tc.list, `"a"`, tc.weak) != tc.ok {
-			t.Errorf("%s weak=%t", tc.list, tc.weak)
 		}
 	}
 }

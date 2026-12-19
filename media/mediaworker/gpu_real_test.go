@@ -235,7 +235,7 @@ func TestNVIDIARealDeviceHidden(t *testing.T) {
 	if h := e.health(); h.Video.NVENC || h.Video.NVENCFreeSlots != 0 {
 		t.Errorf("health with the device hidden: %+v", h.Video)
 	}
-	_, err := New(context.Background(), Config{Roots: map[string]string{"films": t.TempDir()}, ScratchDir: t.TempDir(),
+	_, err := New(context.Background(), Config{Roots: map[string]string{"films": t.TempDir()}, ScratchDir: t.TempDir(), ScratchOnDisk: true,
 		HWAccel: HWAccelNVIDIA, GPUEnv: []string{"CUDA_VISIBLE_DEVICES="}})
 	var ge *GPUError
 	if !errors.As(err, &ge) {

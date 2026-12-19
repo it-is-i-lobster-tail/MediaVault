@@ -1,13 +1,14 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,6 +18,25 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/scan"
 )
+
+// lockedBuffer is a log sink the test reads while the watcher writes.
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  []byte
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.b = append(l.b, p...)
+	return len(p), nil
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return string(l.b)
+}
 
 // TestWatchNeverDestroysAnUnmountedLibrary wires the store, the scan
 // service (with the configured missing grace) and the watcher as serve
@@ -61,7 +81,7 @@ func TestWatchNeverDestroysAnUnmountedLibrary(t *testing.T) {
 	if cfg.Watch.MissingGrace != config.DefaultScanMissingGrace {
 		t.Fatalf("missing grace %v", cfg.Watch.MissingGrace)
 	}
-	var logs bytes.Buffer
+	var logs lockedBuffer
 	log := slog.New(slog.NewTextHandler(&logs, nil))
 	d, err := db.Open(ctx, cfg.DBPath())
 	if err != nil {
@@ -112,6 +132,17 @@ func TestWatchNeverDestroysAnUnmountedLibrary(t *testing.T) {
 		defer ccancel()
 		scans.Close(cctx)
 	}()
+
+	// The watcher logs "watching library" once its first listing is taken.
+	// A change made before that is judged by file times against the first
+	// scan's start, and the kernel's coarse clock can date a change made
+	// within a few milliseconds of it at or before it; so move the films
+	// only once the baseline exists, and the polling sees the change.
+	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(logs.String(), "watch: watching library"); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the watcher took no baseline within 10s; log:\n%s", logs.String())
+		}
+	}
 
 	seen := map[string]bool{first.ID: true}
 	// nextWatchScan waits for a watch scan not seen before to end.

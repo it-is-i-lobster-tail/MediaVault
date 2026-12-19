@@ -245,8 +245,8 @@ data:
   MEDIAVAULT_MEDIA_MAX_INTERACTIVE: ""
   MEDIAVAULT_MEDIA_MAX_HLS_JOBS: ""
   MEDIAVAULT_MEDIA_DOWNLOAD_MAX_JOBS: ""
-  MEDIAVAULT_MEDIA_HLS_SCRATCH_BYTES: "4294967296"
-  MEDIAVAULT_MEDIA_HLS_TOTAL_SCRATCH_BYTES: "17179869184"
+  MEDIAVAULT_MEDIA_HLS_SCRATCH_BYTES: "536870912"
+  MEDIAVAULT_MEDIA_HLS_TOTAL_SCRATCH_BYTES: "2147483648"
   MEDIAVAULT_MEDIA_MAX_TRANSCODES: ""
   MEDIAVAULT_MEDIA_X264_PRESET: ""
   MEDIAVAULT_MEDIA_DOWNLOAD_MAX_ENCODES: ""
@@ -526,7 +526,7 @@ spec:
         app.kubernetes.io/managed-by: "Helm"
         helm.sh/chart: "mediavault-0.1.0"
       annotations:
-        checksum/config: 725e23bab6665fa21626b543d838a3927382d6741370a169e08d44360c0e71de
+        checksum/config: c45927b3a2d0c25ff17387de2c6e40cfa090d4b3f8ab7459e8e4e4429c138c56
     spec:
       serviceAccountName: "cm-mediavault-media"
       automountServiceAccountToken: false
@@ -556,7 +556,7 @@ spec:
                 name: "cm-mediavault-media"
           env:
             - name: GOMEMLIMIT
-              value: "3865470566"
+              value: "6764573491"
             # Read by the NVIDIA container runtime, not by the worker.
             - name: NVIDIA_DRIVER_CAPABILITIES
               value: "compute,video,utility"
@@ -590,7 +590,7 @@ spec:
           resources:
             limits:
               cpu: "4"
-              memory: 4Gi
+              memory: 7Gi
               nvidia.com/gpu: 1
             requests:
               cpu: 500m
@@ -618,7 +618,8 @@ spec:
       volumes:
         - name: scratch
           emptyDir:
-            sizeLimit: "20Gi"
+            medium: "Memory"
+            sizeLimit: "3Gi"
         - name: tmp
           emptyDir:
             sizeLimit: 256Mi

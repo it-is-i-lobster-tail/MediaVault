@@ -332,7 +332,7 @@ func TestNewValidation(t *testing.T) {
 	needTools(t)
 	dir := t.TempDir()
 	mk := func(mod func(*Config)) error {
-		cfg := Config{Roots: map[string]string{"a": dir}, ScratchDir: t.TempDir()}
+		cfg := Config{Roots: map[string]string{"a": dir}, ScratchDir: t.TempDir(), ScratchOnDisk: true}
 		mod(&cfg)
 		s, err := New(t.Context(), cfg)
 		if err == nil {

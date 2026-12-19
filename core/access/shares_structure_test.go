@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -22,7 +23,12 @@ var namesShares = regexp.MustCompile(`(?i)\bshares\b`)
 // read the shares table themselves, so this package's evaluation is the
 // only one and "every read is filtered by it" can be checked. Outside
 // core/access and the two schema files, no .sql file and no string
-// literal of non-test Go code holds the word.
+// literal of non-test Go code holds the word. The API code generated
+// from the specs (.gen.go) is left out: its strings are the /shares
+// routes, and sqlc's output (.sql.go), which holds SQL, is not. So is
+// the command line client (video/internal/ctl): its strings are the same
+// routes and messages about them, and it reaches no database, which
+// TestClientReachesNoDatabase checks rather than assumes.
 func TestOnlyAccessNamesShares(t *testing.T) {
 	root, err := filepath.Abs("../..")
 	if err != nil {
@@ -38,7 +44,7 @@ func TestOnlyAccessNamesShares(t *testing.T) {
 		if d.IsDir() {
 			switch {
 			case path == root:
-			case strings.HasPrefix(d.Name(), "."), d.Name() == "node_modules", rel == "core/access":
+			case strings.HasPrefix(d.Name(), "."), d.Name() == "node_modules", rel == "core/access", rel == clientPkg:
 				return filepath.SkipDir
 			}
 			return nil
@@ -54,7 +60,7 @@ func TestOnlyAccessNamesShares(t *testing.T) {
 			if namesShares.Match(b) {
 				t.Errorf("%s names the shares table", rel)
 			}
-		case strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go"):
+		case strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") && !strings.HasSuffix(path, ".gen.go"):
 			f, err := parser.ParseFile(fset, path, nil, 0)
 			if err != nil {
 				return err
@@ -78,6 +84,45 @@ func TestOnlyAccessNamesShares(t *testing.T) {
 	}
 	if files < 200 {
 		t.Fatalf("read only %d files", files)
+	}
+}
+
+// clientPkg is the command line client, which talks only to the public
+// API.
+const clientPkg = "video/internal/ctl"
+
+// TestClientReachesNoDatabase: the client's exemption from
+// TestOnlyAccessNamesShares holds only while neither it nor the
+// mediavaultctl binary can open a database, so neither may depend on
+// database/sql, core/db or a driver (database/sql/driver alone is a set
+// of interfaces that id types implement, and opens nothing).
+func TestClientReachesNoDatabase(t *testing.T) {
+	goBin, err := exec.LookPath("go")
+	if err != nil {
+		t.Skip("environment: no go command")
+	}
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const module = "github.com/it-is-i-lobster-tail/mediavault/"
+	cmd := exec.Command(goBin, "list", "-deps", "-f", "{{.ImportPath}}", "./"+clientPkg, "./video/cmd/mediavaultctl")
+	cmd.Dir = root
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("go list: %v", err)
+	}
+	deps := strings.Fields(string(out))
+	seen := false
+	for _, p := range deps {
+		seen = seen || p == module+clientPkg
+		if p == "database/sql" || p == module+"core/db" || strings.HasPrefix(p, module+"core/db/") ||
+			strings.HasPrefix(p, "modernc.org/sqlite") || strings.HasPrefix(p, "github.com/jackc/pgx") {
+			t.Errorf("the command line client depends on %s", p)
+		}
+	}
+	if !seen {
+		t.Fatalf("go list did not list %s (%d packages); check the test", clientPkg, len(deps))
 	}
 }
 

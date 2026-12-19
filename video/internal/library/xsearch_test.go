@@ -430,7 +430,7 @@ func TestSearchIndexStaysInStep(t *testing.T) {
 	}
 	checkSearchIndex(t, w.D)
 	// Library deletion.
-	if _, err := s.DeleteLibrary(ctx, lib.ID); err != nil {
+	if _, err := s.DeleteLibraryForTest(ctx, lib.ID); err != nil {
 		t.Fatal(err)
 	}
 	if len(search(t, s, sys, "keeper").Items) != 0 {

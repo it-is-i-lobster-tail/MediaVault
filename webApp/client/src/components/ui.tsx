@@ -101,6 +101,10 @@ const messages: Record<string, string> = {
   email_taken: 'Another user already has that email address.',
   email_oidc_linked: 'A user who signs in through the identity provider cannot have a sign-in email.',
   last_admin: 'This would leave the server without an admin.',
+  revision_mismatch: 'The policy changed since you loaded it.',
+  revision_required: 'The server needs the revision the change applies to. Reload the page and try again.',
+  placement_scope_unsupported: 'This version places whole libraries only.',
+  edge_limit: 'This server already has an edge. This version runs one edge: delete it before adding another.',
   admin_exists: 'An admin already exists; the setup code is no longer needed.',
   invalid_setup_code: 'That setup code is wrong or has expired.',
   invalid_pairing_code: 'That pairing code is unknown, expired or already decided.',
@@ -140,23 +144,34 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
 
 /** Copies text with a visible confirmation. */
 export function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
-  const [done, setDone] = useState(false);
+  const [state, setState] = useState<'idle' | 'done' | 'failed'>('idle');
+  const done = state === 'done';
   return (
-    <button
-      type="button"
-      className="secondary"
-      onClick={() => {
-        void navigator.clipboard?.writeText(text).then(
-          () => setDone(true),
-          () => setDone(false),
-        );
-      }}
-    >
-      {done ? 'Copied' : label}
-      <span className="visually-hidden" aria-live="polite">
-        {done ? ' to clipboard' : ''}
-      </span>
-    </button>
+    <>
+      <button
+        type="button"
+        className="secondary"
+        onClick={() => {
+          // Without a clipboard (an insecure origin, a denied permission) the text stays on screen to copy by hand.
+          if (!navigator.clipboard) return setState('failed');
+          navigator.clipboard.writeText(text).then(
+            () => setState('done'),
+            () => setState('failed'),
+          );
+        }}
+      >
+        {done ? 'Copied' : label}
+        <span className="visually-hidden" aria-live="polite">
+          {done ? ' to clipboard' : ''}
+        </span>
+      </button>
+      {state === 'failed' && (
+        <span className="small" role="status">
+          {' '}
+          Could not copy: select it and copy it by hand.
+        </span>
+      )}
+    </>
   );
 }
 

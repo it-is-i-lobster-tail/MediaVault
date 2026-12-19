@@ -3483,6 +3483,7 @@ components:
       required: [id]
       properties:
         id: {$ref: '#/components/schemas/LibraryId'}
+        can_download: {type: boolean, description: 'The caller may download from the whole library (it owns it or holds a download share)'}
     LibraryList:
       type: object
       required: [libraries]
@@ -3935,6 +3936,7 @@ components:
         duration_ms: {type: integer, format: int64, minimum: 0, description: Sum of the available tracks' durations}
         track_count: {type: integer, minimum: 0, description: Number of available tracks}
         tracks: {type: array, description: 'Available tracks first, in play order (each with `index` and `start_ms`), then unavailable ones; omitted when the book has no tracks', items: {$ref: '#/components/schemas/BookTrack'}}
+        can_download: {type: boolean, description: 'The caller may download this book (a download share on it or its library, or ownership)'}
     BookTrack:
       type: object
       required: [id, codec, duration_ms, media_revision, available, chapters]
@@ -4080,6 +4082,7 @@ components:
         refreshed_unix: {type: integer, format: int64, minimum: 0, description: Unix seconds of the last committed source refresh; 0 when never}
         artwork_hash: {type: string, nullable: true, pattern: '^[0-9a-f]{64}$', description: 'Show cover for `GET /artwork/{hash}` (fetched by a public-mode collector); null when none'}
         catch_up: {type: array, maxItems: 10, items: {$ref: '#/components/schemas/Episode'}}
+        can_download: {type: boolean, description: 'The caller may download this show''s episodes (a download share on it or its library, or ownership)'}
     EpisodesPage:
       type: object
       required: [episodes, next_cursor]
@@ -4205,6 +4208,7 @@ components:
         added_at: {$ref: '#/components/schemas/Timestamp'}
         favourite: {type: boolean}
         rating: {type: integer, minimum: 1, maximum: 5, nullable: true}
+        can_download: {type: boolean, description: 'The caller may download this album (a download share on it or its library, or ownership)'}
     AlbumReplayGain:
       type: object
       required: [gain_db, peak]

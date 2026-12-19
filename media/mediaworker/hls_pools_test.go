@@ -249,6 +249,41 @@ func TestHLSTotalScratchCap(t *testing.T) {
 	}
 }
 
+// TestHLSJobScratchCap: a copy job's lookahead stops at its own share of
+// the scratch and resumes as the player moves on, never answering busy.
+func TestHLSJobScratchCap(t *testing.T) {
+	e, fx := newHLSEnv(t, 40, 2000, func(c *Config) { c.HLSLookahead = 30 })
+	m := testJobID(1)
+	wantCode(t, "create", e.createJob(m, fx.video()), 200, "")
+	r0 := e.segment(m, 0)
+	if r0.Code != 200 {
+		t.Fatalf("segment 0: %d %s", r0.Code, r0.Body)
+	}
+	e.do("DELETE", jobPath(m), "", nil)
+	segment := int64(len(r0.Body))
+
+	// A share of three and a half segments, far under the lookahead.
+	e.srv.cfg.HLSScratchBytes = 3*segment + segment/2
+	a := testJobID(2)
+	wantCode(t, "create a", e.createJob(a, fx.video()), 200, "")
+	wantCode(t, "a: segment 0", e.segment(a, 0), 200, "")
+	e.waitRunsPaused(a)
+	ja, _ := e.srv.hls.get(a)
+	ja.mu.Lock()
+	kept, bytes := len(ja.segs), ja.bytes
+	ja.mu.Unlock()
+	if kept >= 30 || bytes > e.srv.cfg.HLSScratchBytes+2*segment {
+		t.Errorf("lookahead kept %d segments, %d bytes, past the share of %d", kept, bytes, e.srv.cfg.HLSScratchBytes)
+	}
+	if kept < 3 {
+		t.Errorf("lookahead kept only %d segments under a share of three and a half", kept)
+	}
+	// The player moves past the paused lookahead: every segment is served.
+	for n := 1; n < 2*kept+2 && n < len(fx.starts); n++ {
+		wantCode(t, "a: segment "+strconv.Itoa(n), e.segment(a, n), 200, "")
+	}
+}
+
 // TestHLSScratchAccounting: the worker's total is the sum of what its jobs
 // keep, through production, drops, idle removal and close.
 func TestHLSScratchAccounting(t *testing.T) {

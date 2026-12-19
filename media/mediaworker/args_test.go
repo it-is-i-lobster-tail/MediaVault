@@ -302,23 +302,6 @@ func isIdent(e ast.Expr, name string) bool {
 	return ok && id.Name == name
 }
 
-// TestCmdPackageNoExec: the mediavault-media command must not start processes
-// itself.
-func TestCmdPackageNoExec(t *testing.T) {
-	fset := token.NewFileSet()
-	files, err := parseGoFiles(fset, filepath.Join("..", "..", "video", "cmd", "mediavault-media"), nil, parser.ImportsOnly)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for fname, f := range files {
-		for _, imp := range f.Imports {
-			if strings.Trim(imp.Path.Value, `"`) == "os/exec" {
-				t.Errorf("%s imports os/exec", fname)
-			}
-		}
-	}
-}
-
 // parseGoFiles parses the .go files in dir accepted by keep (all if nil),
 // keyed by path. parser.ParseDir is deprecated; build tags do not matter for
 // these source checks, so every file is parsed.

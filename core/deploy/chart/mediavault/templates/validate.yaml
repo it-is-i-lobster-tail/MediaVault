@@ -189,9 +189,6 @@ line that names the value to fix. This file renders nothing.
 {{- fail (printf "server.downloads.lifetime: %q: want 1h to 8760h" .) -}}
 {{- end -}}
 {{- end -}}
-{{- if and $v.worker.scratch.existingClaim $v.worker.scratch.medium -}}
-{{- fail "worker.scratch.medium: must be empty with worker.scratch.existingClaim (a claim is not a memory volume)" -}}
-{{- end -}}
 {{- if $v.frontdoor.enabled -}}
 {{- if not $v.frontdoor.tls.existingSecret -}}
 {{- fail "frontdoor.tls.existingSecret: required when frontdoor.enabled is true: the Secret holding the front door's certificate bundle (ECDSA P-256 leaf, chain, key)" -}}
@@ -225,15 +222,16 @@ line that names the value to fix. This file renders nothing.
 {{- fail (printf "worker.replicas: %d replicas with worker.gpu.enabled hold %d GPU(s) each all the time, though one serves the server (ClientIP affinity); set worker.gpu.allowMultipleReplicas=true if that is meant" (int $w.replicas) (int $w.gpu.count)) -}}
 {{- end -}}
 {{- end -}}
-{{- if eq (toString $w.scratch.medium) "Memory" -}}
+{{- /* The scratch is a memory emptyDir: without a container limit its pages
+are charged to the node, and nothing bounds the worker. */ -}}
 {{- $lim := dig "limits" "memory" nil ($w.resources | default dict) -}}
-{{- if not (kindIs "invalid" $lim) -}}
+{{- if empty (include "mediavault.str" $lim) -}}
+{{- fail "worker.resources.limits.memory: required: the worker's memory scratch counts against it (the scratch plus about 4Gi for ffmpeg)" -}}
+{{- end -}}
 {{- $s := include "mediavault.bytes" (dict "v" $w.scratch.sizeLimit "path" "worker.scratch.sizeLimit") | int64 -}}
 {{- $m := include "mediavault.bytes" (dict "v" $lim "path" "worker.resources.limits.memory") | int64 -}}
 {{- if gt $s $m -}}
-{{- fail (printf "worker.scratch.sizeLimit: a Memory scratch of %s counts against the memory limit of %s; it may not exceed it (the kubelet would kill the worker first)" (toString $w.scratch.sizeLimit) (toString $lim)) -}}
-{{- end -}}
-{{- end -}}
+{{- fail (printf "worker.scratch.sizeLimit: the memory scratch of %s counts against the memory limit of %s; it may not exceed it (the kubelet would kill the worker first)" (toString $w.scratch.sizeLimit) (toString $lim)) -}}
 {{- end -}}
 
 {{- /* The key file. */ -}}

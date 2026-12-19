@@ -100,12 +100,12 @@ func TestOnLibrariesChanged(t *testing.T) {
 	if n != 2 {
 		t.Fatalf("after a refused create: %d calls", n)
 	}
-	_, err = s.DeleteLibrary(ctx, lib.ID)
+	_, err = s.DeleteLibraryForTest(ctx, lib.ID)
 	xMust(t, err)
 	if n != 3 {
 		t.Fatalf("after delete: %d calls", n)
 	}
-	if _, err := s.DeleteLibrary(ctx, lib.ID); !errors.Is(err, library.ErrNotFound) {
+	if _, err := s.DeleteLibraryForTest(ctx, lib.ID); !errors.Is(err, library.ErrNotFound) {
 		t.Fatalf("second delete: %v", err)
 	}
 	if n != 3 {

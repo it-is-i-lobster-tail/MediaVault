@@ -945,7 +945,7 @@ spec:
         - name: scratch
           emptyDir:
             medium: "Memory"
-            sizeLimit: "10Gi"
+            sizeLimit: "10752Mi"
         - name: tmp
           emptyDir:
             sizeLimit: 256Mi

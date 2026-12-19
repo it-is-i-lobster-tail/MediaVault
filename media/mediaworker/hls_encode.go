@@ -170,7 +170,8 @@ func (j *hlsJob) segBoundBytes() int64 {
 // segment: within the job's share and within the cache's size.
 func (j *hlsJob) roomLocked() bool {
 	need := j.nextSegBytesLocked()
-	return j.bytes+need <= j.m.cacheShare() && j.m.cache.Load()+need <= j.m.s.cfg.DownloadCacheBytes
+	// Subtracted, not added: a cache cap near the top of int64 would wrap.
+	return need <= j.m.cacheShare()-j.bytes && need <= j.m.s.cfg.DownloadCacheBytes-j.m.cache.Load()
 }
 
 // pauseEncodeLocked reports whether encode run r, which has just finished

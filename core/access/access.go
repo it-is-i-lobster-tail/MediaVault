@@ -76,6 +76,19 @@ var (
 	ErrConflict = errors.New("access: share changed")
 	// ErrInvalid: the request is malformed or names something unacceptable.
 	ErrInvalid = errors.New("access: invalid request")
+	// ErrNameTaken: another library has the name.
+	ErrNameTaken = errors.New("access: library name taken")
+	// ErrSourceModeNotAllowed: the library's kind cannot be native (only
+	// music can).
+	ErrSourceModeNotAllowed = errors.New("access: source mode not allowed for the kind")
+	// ErrNativeAdminOnly: only an admin may create a native library.
+	ErrNativeAdminOnly = errors.New("access: native libraries are created by admins")
+	// ErrKeyObject comes with a library that was created: only storing its
+	// key's object failed, which the start-up sync repairs. The caller
+	// logs it and answers as for a success.
+	ErrKeyObject = errors.New("access: library key object not stored")
+	// ErrNativeDisabled: native libraries are switched off on this server.
+	ErrNativeDisabled = errors.New("access: native libraries are disabled")
 )
 
 // Scope is a set of libraries and titles, each list sorted and without
@@ -136,7 +149,10 @@ type Set struct {
 	ValidUntil int64
 	// View and Download; Download is within View.
 	View, Download Scope
-	system         bool
+	// seen are the libraries View reaches at all, whole or through a
+	// title, sorted: a title share makes its library known by name.
+	seen   []string
+	system bool
 }
 
 // System is the set of the server's own work (scans, metadata), which
@@ -146,6 +162,16 @@ var System = Set{system: true}
 // Unrestricted reports whether s is System, for which a query applies no
 // access filter at all.
 func (s Set) Unrestricted() bool { return s.system }
+
+// SeesLibrary reports whether s reaches anything in the library, whole
+// or through one of its titles.
+func (s Set) SeesLibrary(libraryID string) bool {
+	if s.system {
+		return true
+	}
+	_, ok := slices.BinarySearch(s.seen, libraryID)
+	return ok && libraryID != ""
+}
 
 // Can reports whether s allows a on the row at r.
 func (s Set) Can(a Action, r Ref) bool {
