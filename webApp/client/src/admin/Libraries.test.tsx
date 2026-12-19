@@ -272,6 +272,7 @@ describe('the libraries page', () => {
     const table = await within(detail).findByRole('table', { name: 'Shares of Films' });
     expect(m.find('GET', '/core/v1/shares')[0]!.query.get('library_id')).toBe(fx.films.id);
     const user = (await within(table).findByText('Vic Viewer')).closest('tr')!;
+    expect(m.find('GET', `/api/v1/admin/users/${fx.viewerUser.id}`)).toHaveLength(0);
     expect(within(user).getByText('The whole library')).toBeTruthy();
     expect(within(user).getByText('View')).toBeTruthy();
     expect(within(user).getByText('Never')).toBeTruthy();

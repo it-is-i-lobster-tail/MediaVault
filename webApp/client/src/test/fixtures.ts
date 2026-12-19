@@ -24,7 +24,7 @@ export const viewerRef: Core['UserRef'] = { id: viewerUser.id, display_name: vie
 export const filmsLibrary: Core['Library'] = { id: films.id, name: 'Films', kind: 'movies', source_mode: 'vault', owner: adminRef, my_role: 'owner', can_download: true, created_at: nowMs, updated_at: nowMs };
 export const recordsLibrary: Core['Library'] = { id: '99999999-9999-4999-8999-999999999999', name: 'Records', kind: 'music', source_mode: 'native', owner: viewerRef, my_role: 'admin', can_download: false, created_at: nowMs, updated_at: nowMs };
 
-export const userShare: Core['Share'] = { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', library_id: films.id, resource: { kind: 'library', id: films.id }, grantee: { kind: 'user', user_id: viewerUser.id }, action: 'view', expires_at: null, revision: 1, created_by: adminUser.id, created_at: nowMs, updated_at: nowMs };
+export const userShare: Core['Share'] = { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', library_id: films.id, resource: { kind: 'library', id: films.id }, grantee: { kind: 'user', user_id: viewerUser.id, user_display_name: viewerUser.display_name }, action: 'view', expires_at: null, revision: 1, created_by: adminUser.id, created_at: nowMs, updated_at: nowMs };
 export const everyoneShare: Core['Share'] = { ...userShare, id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', resource: { kind: 'title', id: 'title-42' }, grantee: { kind: 'everyone' }, action: 'download', expires_at: nowMs + 7 * day * 1000 };
 
 export const videoStatus: Video['ServerStatus'] = {

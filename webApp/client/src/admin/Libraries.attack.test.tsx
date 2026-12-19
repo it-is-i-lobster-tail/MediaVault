@@ -472,7 +472,7 @@ describe('revoking shares', () => {
   });
 
   it('a grantee whose name cannot be read is shown as unknown, an expired share is flagged', async () => {
-    mockApi({ 'GET /core/v1/shares': page([{ ...fx.userShare, expires_at: 1000 }]), 'GET /api/v1/admin/users/:user_id': problem(404, 'not_found') });
+    mockApi({ 'GET /core/v1/shares': page([{ ...fx.userShare, grantee: { kind: 'user', user_id: fx.viewerUser.id }, expires_at: 1000 }]) });
     render(<Libraries />);
     const detail = await manage('Films');
     expect(await within(detail).findByText('an unknown user')).toBeTruthy();
