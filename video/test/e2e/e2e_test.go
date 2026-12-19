@@ -50,6 +50,7 @@ func TestE2E(t *testing.T) {
 		{"15_watcher", stepWatcher},
 		{"16_email_only_server", stepEmailOnly},
 		{"17_hygiene", stepHygiene},
+		{"18_log_shape", stepLogShape},
 	}
 	for _, s := range steps {
 		if !t.Run(s.name, func(t *testing.T) { s.fn(t, st) }) {
