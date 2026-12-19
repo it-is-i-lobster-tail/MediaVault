@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/httprange"
 	"github.com/it-is-i-lobster-tail/mediavault/media/audiotranscode"
 	"github.com/it-is-i-lobster-tail/mediavault/media/audiotranscode/transcodetest"
@@ -628,6 +629,46 @@ func TestDownloadValidationAndIdempotency(t *testing.T) {
 		t.Fatal("delete replay")
 	}
 	f.problem(f.as("DELETE", "/v1/me/downloads/"+c.ID, "", nil), 404, "not_found")
+}
+
+func TestCheckAccessAccounts(t *testing.T) {
+	f := newFx(t, nil, nil)
+	ctx := t.Context()
+	book, _ := f.addBook("Book", mp3(128, 60_000))
+	other, _ := f.x.Enroll(t, f.h, "other", "other")
+	f.x.Share(t, "other", "demo")
+	for _, caller := range []*audiocoretest.Caller{f.leaf, other} {
+		f.mustStatus(f.req(caller, "POST", "/v1/me/downloads", bookItem(book, "original"), nil), 201)
+	}
+	// Simulate missing media for both owners. Only a rechecked file
+	// will turn stale. Read state directly since delivery also rechecks.
+	if err := f.app.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "UPDATE download_files SET item_id='gone'")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		change          access.Change
+		listener, other bool
+	}{
+		{access.Change{}, false, false},
+		{access.Change{UserIDs: []string{"absent", "listener"}}, true, false},
+		{access.Change{Everyone: true}, true, true},
+	} {
+		if err := f.mod.CheckAccess(ctx, tc.change); err != nil {
+			t.Fatal(err)
+		}
+		for user, want := range map[string]bool{"listener": tc.listener, "other": tc.other} {
+			var stale bool
+			if err := f.app.Read().QueryRowContext(ctx, "SELECT f.state='stale' FROM download_files f JOIN audio_downloads d ON d.id=f.download_id WHERE d.account=?", user).Scan(&stale); err != nil {
+				t.Fatal(err)
+			}
+			if stale != want {
+				t.Fatal("wrong set of downloads rechecked")
+			}
+		}
+	}
 }
 
 func TestDownloadAuthorization(t *testing.T) {

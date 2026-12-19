@@ -8,8 +8,8 @@ package downloads
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
-	"slices"
 	"sync"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/access"
@@ -153,7 +153,17 @@ func (m *Module) TranscodeSystem() audiocore.SystemTranscode { return m.svc.Syst
 // CheckAccess releases holds for files whose owner lost download access.
 // Recheck at delivery too, since a change can race the insert.
 func (m *Module) CheckAccess(ctx context.Context, c access.Change) error {
-	rows, e := m.app.Read().QueryContext(ctx, `SELECT d.account,f.id,f.media_kind,f.item_id FROM download_files f JOIN audio_downloads d ON d.id=f.download_id WHERE f.state NOT IN ('failed','stale')`)
+	query := `SELECT d.account,f.id,f.media_kind,f.item_id FROM download_files f JOIN audio_downloads d ON d.id=f.download_id WHERE f.state NOT IN ('failed','stale')`
+	var args []any
+	if !c.Everyone {
+		if len(c.UserIDs) == 0 {
+			return nil
+		}
+		users, _ := json.Marshal(c.UserIDs) // []string always marshals
+		query += " AND d.account IN (SELECT value FROM json_each(?))"
+		args = append(args, string(users))
+	}
+	rows, e := m.app.Read().QueryContext(ctx, query, args...)
 	if e != nil {
 		return e
 	}
@@ -165,9 +175,7 @@ func (m *Module) CheckAccess(ctx context.Context, c access.Change) error {
 			rows.Close()
 			return e
 		}
-		if c.Everyone || slices.Contains(c.UserIDs, f.account) {
-			files = append(files, f)
-		}
+		files = append(files, f)
 	}
 	rows.Close()
 	if e = rows.Err(); e != nil {
