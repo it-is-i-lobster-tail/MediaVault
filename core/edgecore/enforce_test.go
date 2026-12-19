@@ -123,6 +123,9 @@ func TestEnforceFollowsTheActiveEdge(t *testing.T) {
 	g.refused("/v1/artwork/"+strings.Repeat("a", 64), "not_found")
 	g.refused("/o/v1/AAAA", "")
 	g.refused("/", "page")
+	g.refused("//api/v1/items", "page")
+	g.refused("/x/../api/v1/items", "page")
+	g.refused("/api/v1", "page")
 	g.refused("/admin", "page")
 	if w := g.call("GET", "/v1/albums", true); w.Header().Get("Content-Type") != "application/json" || w.Header().Get("X-Request-ID") == "" {
 		t.Errorf("audio refusal headers: %v", w.Header())

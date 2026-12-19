@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
-	"path"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -148,14 +147,20 @@ func refuse(w http.ResponseWriter, r *http.Request) {
 	hd := w.Header()
 	hd.Set("X-Content-Type-Options", "nosniff")
 	hd.Set("Cache-Control", "no-store")
-	p := strings.ToLower(path.Clean("/" + r.URL.Path))
-	under := func(prefix string) bool { return p == prefix || strings.HasPrefix(p, prefix+"/") }
+	// The family is the handler the server would have sent the request
+	// to (edge.HandlerOf), on the raw path, as the class was decided.
+	p := r.URL.Path
+	under := func(prefix string) bool { return strings.HasPrefix(p, prefix+"/") }
 	switch {
+	case !edge.Clean(p), edge.HandlerOf(p) == edge.HandlerWeb:
+		// A page, or another spelling of a path: a page that does not
+		// exist, whatever it would clean to.
+		http.NotFound(w, r)
 	case under("/o/v1"), under("/s/v1"):
 		w.WriteHeader(http.StatusNotFound)
 	case under("/api/v1/play"), under("/api/v1/dl"):
 		httpapi.WriteProblem(w, "", httpapi.ErrNotFound)
-	case under("/v1"):
+	case edge.HandlerOf(p) == edge.HandlerAudio:
 		// The audio API's Problem: code and request id, as JSON. Its
 		// artwork route answers as for artwork that does not exist.
 		code := CodeServiceUnavailableHere
@@ -167,7 +172,7 @@ func refuse(w http.ResponseWriter, r *http.Request) {
 		hd.Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusNotFound)
 		_ = json.NewEncoder(w).Encode(map[string]string{"code": code, "request_id": id})
-	case under("/core/v1"), under("/api/v1"), under("/edge/v1"), under("/.well-known"):
+	default:
 		ae := &httpapi.Error{Status: http.StatusNotFound, Code: CodeServiceUnavailableHere}
 		if under("/api/v1/artwork") {
 			ae = httpapi.ErrNotFound
@@ -175,8 +180,6 @@ func refuse(w http.ResponseWriter, r *http.Request) {
 		id := requestID()
 		hd.Set("X-Request-Id", id)
 		httpapi.WriteProblem(w, id, ae)
-	default:
-		http.NotFound(w, r)
 	}
 }
 

@@ -201,12 +201,15 @@ request, from `X-MediaVault-Via: edge` sent by a trusted proxy
 policy reads it.
 
 `Allows` is the decision for such a request: nil (no active edge) allows
-nothing; admin, link and paths no operation names (`ClassNone`, an
-unknown `/v1` path included) never pass; account routes pass while any
+nothing; a path that is not `Clean` (another spelling: `//`, `.`, `..`,
+a trailing slash) never passes; admin, link and paths no operation names
+(`ClassNone`, an unknown `/v1` path included) never pass; account routes pass while any
 service is on, audio-shared ones while any audio service is; a service's
 own routes while it is not off, and its search on the core only while
-its `search` is `core`. `core/edgecore.Enforce` applies it in front of
-the whole server, once, and puts the active edge's `Entry` (policy and
+its `search` is `core`. `ServiceOf` classifies on the raw path by
+`HandlerOf`, the function the one server dispatches with, so a class
+always names the handler that answers. `core/edgecore.Enforce` applies
+it in front of the whole server, once, and puts the active edge's `Entry` (policy and
 objects URL) on the context of what it lets through. `ServiceAvailable`
 is what a route spanning audio services filters its rows with, and
 `MayCoreStream` is false for every request through the edge.

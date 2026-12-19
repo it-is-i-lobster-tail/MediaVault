@@ -53,7 +53,10 @@ func TestAllowsNeverAdminOrLink(t *testing.T) {
 		"/admin", "/admin/edge", "/Admin", "/api/v1/admin/users", "/api/v1/Admin/users", "//api/v1/admin/users",
 		"/api/v1/x/../admin/users", "/v1/admin/status", "/v1/./admin/status", "/core/v1/admin/edges",
 		"/core/v1/setup/claim", "/music/../admin", "/edge/v1/policy", "/edge/v1/enrol", "/EDGE/v1/policy",
-		"/v1/unknown", "/v1", "/o/v1/short", "/s/v1/web/search",
+		"/v1/unknown", "/o/v1/short",
+		// Other spellings: never cleaned into a service, never passed.
+		"//api/v1/items", "/x/../api/v1/items", "/./api/v1/items", "/api/v1/./items", "//core/v1/me",
+		"//v1/albums", "/v1//albums", "/./.well-known/x", "/v1/albums/", "/api/v1/items/", "api/v1/items", "", "/s/v1/web/search",
 	} {
 		for _, m := range []string{"GET", "HEAD", "POST", "PUT", "DELETE"} {
 			if Allows(everything(), m, path, nil) {
@@ -69,6 +72,7 @@ func TestAllowsByServiceMode(t *testing.T) {
 		get("/api/v1/items"): true, get("/api/v1/play/a/b/file"): true, get("/core/v1/me"): true,
 		get("/core/v1/server"): true, get("/api/v1/search"): true,
 		get("/v1/libraries"): false, get("/v1/albums"): false, get("/v1/books"): false, get("/"): false,
+		get("/api/v1"): false, get("/core/v1"): false, // pages, and the pages are off
 	})
 	mixed := &Policy{Services: ServicePolicies{Music: sp(ModeOff), Audiobooks: sp(ModeServe), Web: sp(ModePass)}}
 	checkAllows(t, "music off, audiobooks serve", mixed, map[req]bool{
@@ -89,7 +93,7 @@ func TestAllowsSearchWhereItLives(t *testing.T) {
 			Video: &ServicePolicy{Mode: ModeServe, Search: at}, Music: &ServicePolicy{Mode: ModePass, Search: at},
 		}}
 		checkAllows(t, "search "+at, p, map[req]bool{
-			get("/api/v1/search"): want, get("/api/v1/./search"): want,
+			get("/api/v1/search"): want, get("/api/v1/./search"): false,
 			{"GET", "/v1/search", "scope=music"}: want,
 			get("/api/v1/items"):                 true, get("/v1/albums"): true,
 		})

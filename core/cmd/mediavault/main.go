@@ -21,7 +21,6 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
@@ -228,13 +227,14 @@ func serviceOfKind(kind string) edge.Service {
 
 // routes sends /v1/ to the audio API, the rest of the API paths to the
 // HTTP host that serves the core and video APIs (core/httpapi), and, when
-// the web app is on, every other path to its pages. Browser sessions
+// the web app is on, every other path to its pages, by edge.HandlerOf:
+// the edge gate classifies with the same function. Browser sessions
 // (core/websession) apply to all three APIs alike. The audio API is told
 // the client's address as the video API works it out: X-Forwarded-For
 // only from MEDIAVAULT_TRUSTED_PROXIES.
 func routes(videoH, audioH, web http.Handler, trusted []netip.Prefix) http.Handler {
 	apis := websession.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.URL.Path, "/v1/") {
+		if edge.HandlerOf(r.URL.Path) != edge.HandlerAudio {
 			videoH.ServeHTTP(w, r)
 			return
 		}
@@ -253,22 +253,12 @@ func routes(videoH, audioH, web http.Handler, trusted []netip.Prefix) http.Handl
 		return apis
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if apiPath(r.URL.Path) {
+		if edge.HandlerOf(r.URL.Path) != edge.HandlerWeb {
 			apis.ServeHTTP(w, r)
 			return
 		}
 		web.ServeHTTP(w, r)
 	})
-}
-
-// apiPath reports the paths the APIs own; the web app has the rest.
-func apiPath(p string) bool {
-	for _, prefix := range []string{"/core/v1/", "/api/v1/", "/v1/", "/edge/v1/", "/.well-known/"} {
-		if strings.HasPrefix(p, prefix) {
-			return true
-		}
-	}
-	return false
 }
 
 // services are the services this server runs, as getServerInfo lists
