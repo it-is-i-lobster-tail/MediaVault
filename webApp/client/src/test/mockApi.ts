@@ -58,6 +58,7 @@ function defaults(): Record<string, Reply> {
     'GET /core/v1/auth/passkeys': page([]),
     'GET /core/v1/admin/edges': page([fx.edge]),
     'GET /core/v1/admin/edges/:edge_id': { body: fx.edge },
+    'GET /core/v1/libraries': page([fx.placedLibrary]),
     'GET /core/v1/admin/edges/:edge_id/policy': { body: fx.edgePolicy, headers: { ETag: `"${fx.edgePolicy.revision}"` } },
     'GET /api/v1/admin/status': { body: fx.videoStatus },
     'GET /api/v1/admin/users': page([fx.adminRow, fx.viewerRow]),
