@@ -127,6 +127,11 @@ func Mount(h *httpapi.Host, d Deps) (*Server, error) {
 	if d.Access == nil {
 		return nil, errors.New("authapi: access is required")
 	}
+	// Every server runs at least one service; an empty list would tell
+	// every app this server has nothing for it.
+	if len(d.Services) == 0 {
+		return nil, errors.New("authapi: the services the server runs are required")
+	}
 	if d.Now == nil {
 		d.Now = time.Now
 	}

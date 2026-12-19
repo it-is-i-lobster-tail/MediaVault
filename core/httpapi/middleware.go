@@ -141,7 +141,7 @@ func (h *Host) warnUntrustedProxy(ctx context.Context, peer string) {
 	}
 	h.log.WarnContext(ctx, "api: a request carried X-Forwarded-For or X-MediaVault-Via from a peer that is not a trusted proxy, so the headers were ignored and the peer taken as the client; "+
 		"if the server is behind a proxy, list it in "+h.proxyVar+", or every client looks like the proxy (per-IP limits become server-wide)",
-		"peer", peer)
+		"client_ip", peer)
 }
 
 // outer is the first layer: request id, access log, panic recovery,

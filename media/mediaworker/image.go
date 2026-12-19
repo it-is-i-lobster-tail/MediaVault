@@ -63,7 +63,7 @@ func (s *Server) handleImage(w http.ResponseWriter, r *http.Request) {
 		})
 		return res, err
 	}()
-	s.logRequest(r, start, req.Root, req.Path, err, "source", req.Source)
+	s.logRequest(r, start, req.Root, err, "source", req.Source)
 	if clientGone(r, err) {
 		return
 	}

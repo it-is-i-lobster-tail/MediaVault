@@ -7,7 +7,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +17,7 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 )
@@ -63,7 +63,7 @@ func New(t testing.TB, mods func() []audiocore.Module) *Fixture {
 	t.Cleanup(func() { databases.Delete(c.StateDir); database.Close() })
 	f := &Fixture{Config: c, DB: database, Modules: mods, callers: map[string]*Caller{}}
 	f.Open(t)
-	if same, e := audiocore.Open(c, database, mods()...); e == nil {
+	if same, e := audiocore.Open(c, database, Quiet(), mods()...); e == nil {
 		same.Close()
 		t.Fatal("accepted a second server on the state directory")
 	}
@@ -84,11 +84,10 @@ func DB(c audiocore.Config) *sql.DB {
 // at cleanup.
 func (f *Fixture) Open(t testing.TB) *audiocore.App {
 	t.Helper()
-	a, e := audiocore.Open(f.Config, f.DB, f.Modules()...)
+	a, e := audiocore.Open(f.Config, f.DB, Quiet(), f.Modules()...)
 	if e != nil {
 		t.Fatal(e)
 	}
-	a.Log = Quiet()
 	t.Cleanup(a.Close)
 	f.App = a
 	return a
@@ -110,7 +109,7 @@ func SyncCursorKey(t testing.TB, keyFile []byte) vault.Key {
 }
 
 // Quiet discards logs.
-func Quiet() *slog.Logger { return slog.New(slog.NewJSONHandler(io.Discard, nil)) }
+func Quiet() *slog.Logger { return logging.Discard() }
 
 // SignIn makes the user (an admin when its id is "admin") if it does not
 // exist, gives it a device called name with a session, and returns the

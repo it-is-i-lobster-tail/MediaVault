@@ -26,12 +26,15 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
 	"github.com/it-is-i-lobster-tail/mediavault/core/blobs"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edge"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgenode"
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/core/objectstore"
 	"github.com/it-is-i-lobster-tail/mediavault/core/websession"
+	podcast "github.com/it-is-i-lobster-tail/mediavault/podcasts"
 	audiocore "github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audioserver"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/storagelayout"
@@ -40,29 +43,33 @@ import (
 	webhost "github.com/it-is-i-lobster-tail/mediavault/webApp/host"
 )
 
-// The command line is the video server's (video/servercmd): the same
-// database and settings, so `mediavault user` and `healthcheck` are its
-// subcommands unchanged; only serve differs. `mediavault edge` is the edge node: the same binary in its own mode,
-// reading only its own settings (core/edgenode).
+// The command line is video/servercmd's: `mediavault user`, `keys` and
+// `healthcheck` work without a running server; serve is run. `mediavault
+// edge` is the edge node: the same binary in its own mode, reading only its
+// own settings (core/edgenode).
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "edge" {
 		os.Exit(runEdge(os.Args[2:], os.Environ(), os.Stderr))
 	}
-	os.Exit(servercmd.RunAs("mediavault", run, os.Args[1:], os.Getenv, os.Stdout, os.Stderr))
+	os.Exit(servercmd.Main(run, os.Args[1:], os.Getenv, os.Stdout, os.Stderr))
 }
 
 func runEdge(args, environ []string, stderr io.Writer) int {
-	return edgenode.Main(args, environ, servercmd.BuildVersion(), stderr)
+	return edgenode.Main(args, environ, logging.BuildVersion(), stderr)
 }
 
-func run(args []string, getenv func(string) string, stderr io.Writer) error {
-	if len(args) > 0 {
-		return errors.New("serve takes no arguments")
-	}
+func run(getenv func(string) string, stderr io.Writer) error {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
+	return runUntil(ctx, getenv, stderr)
+}
+
+// runUntil is run but for the signals, so that a test can end it.
+func runUntil(ctx context.Context, getenv func(string) string, stderr io.Writer) error {
 	video.RestrictUmask()
 	vcfg, err := video.LoadConfig(getenv)
 	if err != nil {
-		return err
+		return servercmd.ConfigError(err)
 	}
 	// The audio side still reads its JSON configuration file; without one
 	// music, audiobooks and podcasts are off.
@@ -70,57 +77,47 @@ func run(args []string, getenv func(string) string, stderr io.Writer) error {
 	if path := getenv("MEDIAVAULT_AUDIO_CONFIG"); path != "" {
 		c, err := audioserver.LoadConfig(path)
 		if err != nil {
-			return fmt.Errorf("MEDIAVAULT_AUDIO_CONFIG: %w", err)
+			return servercmd.ConfigError(fmt.Errorf("MEDIAVAULT_AUDIO_CONFIG: %w", err))
 		}
 		acfg = &c
 	}
 	// The web app is optional too: without its build directory the server
-	// is the APIs alone.
-	web, closeWeb, err := openWeb(getenv("MEDIAVAULT_WEB_DIR"))
-	if err != nil {
-		return fmt.Errorf("MEDIAVAULT_WEB_DIR: %w", err)
+	// is the APIs alone. web stays a nil interface then, not a nil
+	// *webhost.Handler, which routes would take for a web app.
+	var web http.Handler
+	if dir := getenv("MEDIAVAULT_WEB_DIR"); dir != "" {
+		h, err := webhost.Open(dir)
+		if err != nil {
+			return servercmd.ConfigError(fmt.Errorf("MEDIAVAULT_WEB_DIR: %w", err))
+		}
+		defer h.Close()
+		web = h
 	}
-	defer closeWeb()
 	// The origin store: unset, there is none and the edge link serves
 	// no object.
 	store, err := objectstore.LoadSettings(getenv, "")
 	if err != nil {
-		return err
+		return servercmd.ConfigError(err)
 	}
 	var origin objectstore.Store
 	if store.Configured() {
 		if origin, err = store.Open(); err != nil {
-			return err
+			return servercmd.ConfigError(err)
 		}
 		if c, ok := origin.(io.Closer); ok {
 			defer c.Close()
 		}
 	}
-	log := slog.New(slog.NewJSONHandler(stderr, nil))
+	log := logging.New(stderr, vcfg.LogLevel, vcfg.LogFormat, "mediavault")
 	slog.SetDefault(log)
+	log.Info("mediavault starting", "config", vcfg, "audio", acfg != nil, "web", web != nil)
 	storagelayout.Log(log, layoutDirs(vcfg, acfg))
 
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
-	defer stop()
 	ln, err := net.Listen("tcp", vcfg.Listen)
 	if err != nil {
 		return fmt.Errorf("MEDIAVAULT_LISTEN: %w", err)
 	}
 	return serve(ctx, ln, vcfg, acfg, web, origin, log)
-}
-
-// openWeb opens the web app's build directory. With none it returns a nil
-// interface: a nil *webhost.Handler inside an http.Handler would read as a
-// web app, and every page path would panic instead of answering 404.
-func openWeb(dir string) (http.Handler, func(), error) {
-	if dir == "" {
-		return nil, func() {}, nil
-	}
-	h, err := webhost.Open(dir)
-	if err != nil {
-		return nil, nil, err
-	}
-	return h, func() { h.Close() }, nil
 }
 
 // serve runs everything on ln until ctx ends or a part fails.
@@ -129,8 +126,7 @@ func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audios
 
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	vcfg.Services = services(acfg, web)
-	vs, err := video.Start(ctx, vcfg, servercmd.BuildVersion(), log, edges(vcfg, origin, log))
+	vs, err := video.Start(ctx, vcfg, logging.BuildVersion(), log, edges(vcfg, origin, log), services(acfg, web != nil))
 	if err != nil {
 		return err
 	}
@@ -142,7 +138,7 @@ func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audios
 	if acfg != nil {
 		c := *acfg
 		if c.SyncCursorKey, err = vcfg.Keyring.SyncCursorKey(); err == nil {
-			as, err = audioserver.Open(c, vs.DB())
+			as, err = audioserver.Open(c, vs.DB(), log)
 		}
 		if err != nil {
 			stop()
@@ -185,7 +181,7 @@ func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audios
 	defer cancel()
 	vs.EndStreams()
 	if err := hs.Shutdown(shutCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		log.Warn("http shutdown", "err", err)
+		log.Warn("http shutdown", "error", err)
 	}
 	// The audio side goes first: it uses the database the video server
 	// closes.
@@ -195,6 +191,23 @@ func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audios
 	}
 	vs.Close(shutCtx)
 	return result
+}
+
+// services are what serve mounts: video always, music and audiobooks
+// with the audio configuration, podcasts only with its podcasts section,
+// the web app with its build directory.
+func services(audio *audioserver.Config, web bool) []coregen.ServiceName {
+	out := []coregen.ServiceName{coregen.ServiceNameVideo}
+	if audio != nil {
+		out = append(out, coregen.ServiceNameMusic, coregen.ServiceNameAudiobooks)
+		if podcast.Configured(*audio) {
+			out = append(out, coregen.ServiceNamePodcasts)
+		}
+	}
+	if web {
+		out = append(out, coregen.ServiceNameWeb)
+	}
+	return out
 }
 
 // edges builds the core's half of the edge link. Ticket keys come from
@@ -209,7 +222,7 @@ func edges(vcfg video.Config, origin objectstore.Store, log *slog.Logger) video.
 		// The catalog gets no library keys and no store, so nothing on
 		// the link can publish or decrypt; the link reads the origin's
 		// ciphertext as stored.
-		catalog := blobs.New(d, nil, nil)
+		catalog := blobs.New(d, nil, nil, log)
 		svc, err := edgecore.New(edgecore.Deps{DB: d, Keys: vcfg.Keyring, Access: a, Rights: a, Sessions: sessions, Placements: libraryPlacements{a}, Catalog: catalog, Objects: origin, PublicURL: vcfg.PublicURL, Logger: log})
 		if err != nil {
 			return nil, err
@@ -244,9 +257,9 @@ func (l libraryPlacements) CheckPlacement(ctx context.Context, p edge.Placement)
 }
 
 // routes sends /v1/ to the audio API, the rest of the API paths to the
-// HTTP host that serves the core and video APIs (core/httpapi), and every
-// other path to the web app's pages (a 404 when it is off), by
-// edge.HandlerOf: the edge gate classifies with the same function. Browser sessions
+// HTTP host that serves the core and video APIs (core/httpapi), and, when
+// the web app is on, every other path to its pages, by edge.HandlerOf:
+// the edge gate classifies with the same function. Browser sessions
 // (core/websession) apply to all three APIs alike. The audio API is told
 // the client's address as the video API works it out: X-Forwarded-For
 // only from MEDIAVAULT_TRUSTED_PROXIES.
@@ -268,9 +281,7 @@ func routes(videoH, audioH, web http.Handler, trusted []netip.Prefix) http.Handl
 		audioH.ServeHTTP(w, r2)
 	}))
 	if web == nil {
-		// Pages are the web app's paths whether or not it is on, so without
-		// it they are a plain 404, not the APIs' deny-by-default 401.
-		web = http.NotFoundHandler()
+		return apis
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if edge.HandlerOf(r.URL.Path) != edge.HandlerWeb {
@@ -279,22 +290,6 @@ func routes(videoH, audioH, web http.Handler, trusted []netip.Prefix) http.Handl
 		}
 		web.ServeHTTP(w, r)
 	})
-}
-
-// services are the services this server runs, as getServerInfo lists
-// them directly and the edge policy filters them through the edge.
-func services(acfg *audioserver.Config, web http.Handler) []string {
-	out := []string{string(edge.Video)}
-	if acfg != nil {
-		out = append(out, string(edge.Music), string(edge.Audiobooks))
-		if acfg.Podcasts != nil {
-			out = append(out, string(edge.Podcasts))
-		}
-	}
-	if web != nil {
-		out = append(out, string(edge.Web))
-	}
-	return out
 }
 
 // layoutDirs are every directory the server is configured with, video's

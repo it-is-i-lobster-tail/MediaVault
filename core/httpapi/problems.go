@@ -182,13 +182,13 @@ func (h *Host) WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	ri := infoFrom(r.Context())
 	switch {
 	case unexpected:
-		h.log.ErrorContext(r.Context(), "api: request failed", "request_id", ri.id, "route", ri.pattern, "err", err)
+		h.log.ErrorContext(r.Context(), "api: request failed", "request_id", ri.id, "route", ri.pattern, "error", err)
 	case ae.LogError != "":
 		// The route is the pattern, never the path, so no token in a
 		// signed path reaches the log.
-		h.log.ErrorContext(r.Context(), ae.LogError, "request_id", ri.id, "route", ri.pattern, "code", ae.Code, "err", err)
+		h.log.ErrorContext(r.Context(), ae.LogError, "request_id", ri.id, "route", ri.pattern, "code", ae.Code, "error", err)
 	case ae.Status >= 500:
-		h.log.WarnContext(r.Context(), "api: request failed", "request_id", ri.id, "route", ri.pattern, "code", ae.Code, "err", err)
+		h.log.WarnContext(r.Context(), "api: request failed", "request_id", ri.id, "route", ri.pattern, "code", ae.Code, "error", err)
 	}
 	if ri.wroteHeader() {
 		return // too late for a problem; the log line is all we can do

@@ -58,7 +58,8 @@ func TestTypedErrors(t *testing.T) {
 			if IsFileError(err) != c.file || IsBusy(err) != c.busy {
 				t.Errorf("%s %s: IsFileError=%v IsBusy=%v", c.code, name, IsFileError(err), IsBusy(err))
 			}
-			if !strings.Contains(err.Error(), c.code) || !strings.Contains(err.Error(), "msg") {
+			// The message is in the field only: it can quote a path.
+			if !strings.Contains(err.Error(), c.code) || strings.Contains(err.Error(), "msg") {
 				t.Errorf("Error() = %q", err.Error())
 			}
 		}
@@ -199,7 +200,11 @@ func TestResponseCaps(t *testing.T) {
 		}
 	}
 	cl := srv(t, big(9<<20))
-	if _, err := cl.Probe(context.Background(), ProbeRequest{}); err == nil || !strings.Contains(err.Error(), "larger than") {
+	tooLarge := func(err error) bool {
+		var we *Error
+		return errors.As(err, &we) && strings.Contains(we.Message, "larger than")
+	}
+	if _, err := cl.Probe(context.Background(), ProbeRequest{}); !tooLarge(err) {
 		t.Errorf("9 MiB probe response: %v", err)
 	}
 	cl = srv(t, big(2<<20))
@@ -207,7 +212,7 @@ func TestResponseCaps(t *testing.T) {
 		t.Errorf("2 MiB probe response: %v", err)
 	}
 	cl = srv(t, big(100<<20))
-	if _, err := cl.Image(context.Background(), ImageRequest{}); err == nil || !strings.Contains(err.Error(), "larger than") {
+	if _, err := cl.Image(context.Background(), ImageRequest{}); !tooLarge(err) {
 		t.Errorf("100 MiB image response: %v", err)
 	}
 	cl = srv(t, big(200<<10))

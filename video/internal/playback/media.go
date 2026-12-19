@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/playback/playbackdb"
@@ -57,7 +58,7 @@ func (s *Service) ResolveSigned(ctx context.Context, playSessionID, token string
 		if err := s.touch(ctx, func(q *playbackdb.Queries) error {
 			return q.TouchPlaySessionMedia(ctx, playbackdb.TouchPlaySessionMediaParams{Seen: seen, ID: row.ID})
 		}); err != nil {
-			s.log.WarnContext(ctx, "playback: touch play session", "play_session_id", row.ID, "err", err)
+			s.log.WarnContext(ctx, "playback: touch play session", "play_session_id", row.ID, "error", err)
 		}
 	}
 	return sessionFromRow(row)
@@ -386,7 +387,7 @@ func (s *Service) withJobOnce(ctx context.Context, sess Session, rendition, jobI
 		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 		defer cancel()
 		if derr := s.w.HLSDelete(cctx, jobID); derr != nil && !worker.IsJobNotFound(derr) {
-			s.log.WarnContext(ctx, "playback: delete worker job of an ended play session", "play_session_id", sess.ID, "job_id", jobID, "err", derr)
+			s.log.WarnContext(ctx, "playback: delete worker job of an ended play session", "play_session_id", sess.ID, "job_id", jobID, "error", derr)
 		}
 		return err
 	}
@@ -670,7 +671,7 @@ func (s *Service) openMedia(root, folder, rel string) (*os.File, os.FileInfo, er
 	}
 	r, err := os.OpenRoot(dir)
 	if err != nil {
-		return nil, nil, fmt.Errorf("%w: open media root %q: %w", ErrNotFound, root, err)
+		return nil, nil, fmt.Errorf("%w: open media root %q: %w", ErrNotFound, root, logging.Pathless(err))
 	}
 	defer r.Close() // files opened through r stay open
 	return openRegular(r, rootPath(folder, rel))
@@ -678,11 +679,12 @@ func (s *Service) openMedia(root, folder, rel string) (*os.File, os.FileInfo, er
 
 // openRegular opens name in r without blocking (see openReadFlags), then
 // requires the opened file itself (fstat, not a second lookup) to be a
-// regular file. Any failure is ErrNotFound.
+// regular file. Any failure is ErrNotFound. Errors carry no path, so a
+// caller that logs one names no file.
 func openRegular(r *os.Root, name string) (*os.File, os.FileInfo, error) {
 	f, err := r.OpenFile(name, openReadFlags, 0)
 	if err != nil {
-		return nil, nil, fmt.Errorf("%w: open file: %w", ErrNotFound, err)
+		return nil, nil, fmt.Errorf("%w: open file: %w", ErrNotFound, logging.Pathless(err))
 	}
 	st, err := f.Stat()
 	if err != nil || !st.Mode().IsRegular() {
@@ -807,7 +809,7 @@ func (s *Service) buildKeyframes(ctx context.Context, loc library.FileLocation, 
 	if err := s.lib.SetKeyframes(ctx, loc.ID, stream, idx); err != nil {
 		// The index is still good for the requests waiting on it; the next
 		// request without it builds it again.
-		s.log.WarnContext(ctx, "playback: write keyframe index", "media_file_id", loc.ID, "err", err)
+		s.log.WarnContext(ctx, "playback: write keyframe index", "media_file_id", loc.ID, "error", err)
 	}
 	return idx, nil
 }
@@ -1103,7 +1105,7 @@ func (s *Service) writeCache(ctx context.Context, dir, prefix, name string, data
 		return
 	}
 	fail := func(what string, err error) {
-		s.log.WarnContext(ctx, "playback: subtitle cache: "+what, "err", err)
+		s.log.WarnContext(ctx, "playback: subtitle cache: "+what, "error", logging.Pathless(err))
 	}
 	r, err := os.OpenRoot(s.dataDir)
 	if err != nil {

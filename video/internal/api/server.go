@@ -18,6 +18,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore"
 	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api/apigen"
@@ -132,8 +133,9 @@ type Deps struct {
 	// at /.well-known/apple-app-site-association; none means a 404 there.
 	AppleAppIDs    []string
 	TrustedProxies []netip.Prefix
-	// Services are the services the server runs (authapi.Deps.Services).
-	Services []string
+	// Services are the services the process serves, which the core API's
+	// server info lists; the process that mounts them knows them.
+	Services []coregen.ServiceName
 	// SchemaVersion is the database's newest applied migration.
 	SchemaVersion int
 	// Edges is the core's half of the edge link (nil: no edge link).
@@ -176,7 +178,7 @@ func New(d Deps) (*Server, error) {
 		d.Now = time.Now
 	}
 	if d.Logger == nil {
-		d.Logger = slog.New(slog.DiscardHandler)
+		d.Logger = logging.Discard()
 	}
 	if d.ServerName == "" {
 		d.ServerName = "MediaVault"
@@ -203,8 +205,8 @@ func New(d Deps) (*Server, error) {
 	s := &Server{d: d, log: d.Logger, now: d.Now, started: d.Now(), host: host, streamOpts: d.EventStream, bg: context.Background()}
 	s.core, err = authapi.Mount(host, authapi.Deps{
 		Auth: d.Auth, Access: d.Access, ServerName: d.ServerName, Version: d.Version, OIDCEnabled: d.OIDCEnabled,
-		AppleAppIDs: d.AppleAppIDs, Limits: limits.authLimits(), Now: d.Now, Logger: d.Logger,
-		Edges: edgeAdmin, Services: serviceNames(d.Services),
+		AppleAppIDs: d.AppleAppIDs, Services: d.Services, Limits: limits.authLimits(), Now: d.Now, Logger: d.Logger,
+		Edges: edgeAdmin,
 	})
 	if err != nil {
 		return nil, err
@@ -255,17 +257,4 @@ func (s *Server) Routes() RouteTable { return s.host.Routes() }
 // anything outside them is answered as an unknown route.
 func (s *Server) Handler() http.Handler {
 	return s.host.Handler()
-}
-
-// serviceNames lists the services the server runs, video alone when none
-// are given.
-func serviceNames(ss []string) []coregen.ServiceName {
-	if len(ss) == 0 {
-		return []coregen.ServiceName{coregen.ServiceNameVideo}
-	}
-	out := make([]coregen.ServiceName, len(ss))
-	for i, s := range ss {
-		out[i] = coregen.ServiceName(s)
-	}
-	return out
 }

@@ -173,6 +173,9 @@ type envOpts struct {
 
 func noLimits() *api.Limits { return &api.Limits{} }
 
+// videoOnly is what the video server alone serves.
+var videoOnly = []coregen.ServiceName{coregen.ServiceNameVideo}
+
 func newEnv(t *testing.T, o envOpts) *env {
 	t.Helper()
 	f := librarytest.Seed(t)
@@ -181,7 +184,7 @@ func newEnv(t *testing.T, o envOpts) *env {
 	e := &env{t: t, f: f, is: is, dataDir: t.TempDir(), media: t.TempDir(), scans: &fakeScans{store: f.Store}}
 	var h http.Handler = http.NotFoundHandler()
 	e.ts = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.ServeHTTP(w, r) }))
-	e.ts.Config.ConnContext = api.ConnContext // as cmd/mediavault-video wires it
+	e.ts.Config.ConnContext = api.ConnContext // as core/cmd/mediavault wires it
 	e.ts.Start()
 	t.Cleanup(e.ts.Close)
 
@@ -221,7 +224,7 @@ func newEnv(t *testing.T, o envOpts) *env {
 	e.srv, err = api.New(api.Deps{
 		Edges: edges, Auth: e.auth, Access: access.New(f.DB, testKeys{}, nil), Library: f.Store, Scans: e.scans, Worker: fakeWorker{}, Playback: e.pb, Events: e.hub,
 		Roots: roots, DataDir: e.dataDir,
-		Version: "test", OIDCEnabled: true, SchemaVersion: 1, Limits: o.limits, DirectPlay: o.directPlay,
+		Version: "test", Services: videoOnly, OIDCEnabled: true, SchemaVersion: 1, Limits: o.limits, DirectPlay: o.directPlay,
 		AppleAppIDs: o.appleAppIDs, DownloadHold: o.downloadHold,
 	})
 	if err != nil {

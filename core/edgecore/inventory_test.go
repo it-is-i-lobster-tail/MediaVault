@@ -32,7 +32,7 @@ type invEnv struct {
 
 func newInvEnv(t *testing.T) *invEnv {
 	t.Helper()
-	e := newLinkEnv(t, func(d *Deps) { d.Catalog = blobs.New(d.DB, nil, nil) })
+	e := newLinkEnv(t, func(d *Deps) { d.Catalog = blobs.New(d.DB, nil, nil, nil) })
 	r := e.enrol(e.addEdge(edgeA))
 	return &invEnv{linkEnv: e, cred: r.Credential, policy: edge.Default()}
 }

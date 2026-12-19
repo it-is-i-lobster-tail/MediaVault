@@ -12,6 +12,7 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	scanfw "github.com/it-is-i-lobster-tail/mediavault/shared/scan"
@@ -86,6 +87,7 @@ func TestWatchWiring(t *testing.T) {
 	if _, err := api.New(api.Deps{
 		Auth: authSvc, Access: access.New(d, noLibraryKeys{}, nil), Library: store, Scans: scans, Worker: wc, Playback: pb, Events: hub,
 		Roots: cfg.Roots, DataDir: cfg.DataDir, ServerName: "t", Version: "t", Logger: log,
+		Services: []coregen.ServiceName{coregen.ServiceNameVideo},
 	}); err != nil {
 		t.Fatal(err)
 	}

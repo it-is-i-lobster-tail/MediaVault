@@ -128,7 +128,11 @@ func (a *App) startSearch() error {
 		if a.searcher(context.Background(), f.scope) == nil {
 			continue
 		}
-		fd, e := feed.Start(f.ix.Index, a.db, f.ix.Source, f.ix.Options)
+		opt := f.ix.Options
+		if opt.Logger == nil {
+			opt.Logger = a.Log
+		}
+		fd, e := feed.Start(f.ix.Index, a.db, f.ix.Source, opt)
 		if e != nil {
 			return fmt.Errorf("search index %q: %w", f.scope, e)
 		}

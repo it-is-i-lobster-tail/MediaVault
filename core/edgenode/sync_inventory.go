@@ -10,7 +10,6 @@ import (
 	"io"
 	"maps"
 	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"sync"
@@ -18,6 +17,7 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/edge"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore/edgegen"
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/core/objectstore"
 )
 
@@ -107,7 +107,7 @@ func (n *node) syncInventory(ctx context.Context) {
 			return
 		case err != nil:
 			backoff = min(max(2*backoff, firstBackoff), maxBackoff)
-			n.log.Warn("inventory sync failed; retrying", "err", err, "retry_in", backoff.String())
+			n.log.Warn("inventory sync failed; retrying", "error", logging.Pathless(err), "retry_in", backoff)
 			wait = backoff
 		case pending:
 			backoff, wait = 0, confirmEvery
@@ -235,7 +235,7 @@ func (n *node) withdraw(ctx context.Context, cur, prev map[invKey]invEntry) (pen
 		}
 	}
 	if err := n.tiers.hot.SetPins(ctx, pins); err != nil {
-		n.log.Warn("the hot cache could not evict all it should", "err", err)
+		n.log.Warn("the hot cache could not evict all it should", "error", logging.Pathless(err))
 		n.fail(codeHotEvictFailed)
 	}
 	gone := func(k invKey) bool {
@@ -410,7 +410,7 @@ func (n *node) fetch(ctx context.Context, k invKey, e invEntry) error {
 	resp, err := n.objects.GetInventoryObject(ctx, k.r.id, nil, n.bearerOf(n.st.credential))
 	n.mu.RUnlock()
 	if err != nil {
-		return fmt.Errorf("edgenode: object: %w", urlless(err))
+		return fmt.Errorf("edgenode: object: %w", queryless(err))
 	}
 	defer resp.Body.Close()
 	switch resp.StatusCode {
@@ -434,7 +434,7 @@ func (n *node) fetch(ctx context.Context, k invKey, e invEntry) error {
 		err = n.tiers.cold.Put(ctx, k.r.svc, k.r.id, body, e.size, e.digest)
 	}
 	if err != nil {
-		return fmt.Errorf("edgenode: object: %w", urlless(err))
+		return fmt.Errorf("edgenode: object: %w", queryless(err))
 	}
 	return nil
 }
@@ -450,15 +450,6 @@ func (r *idleReader) Read(p []byte) (int, error) {
 	n, err := r.r.Read(p)
 	r.t.Reset(fetchIdle)
 	return n, err
-}
-
-// urlless drops the request URL from a transport error.
-func urlless(err error) error {
-	var ue *url.Error
-	if errors.As(err, &ue) {
-		return ue.Err
-	}
-	return err
 }
 
 // placementCount is one placement's part of the inventory, as the report

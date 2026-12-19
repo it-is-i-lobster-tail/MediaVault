@@ -31,6 +31,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 )
 
 // Scan states.
@@ -203,7 +205,7 @@ func New(deps Deps) (*Service, error) {
 		return nil, errors.New("scan: a store is required")
 	}
 	if deps.Logger == nil {
-		deps.Logger = slog.Default()
+		deps.Logger = logging.Discard()
 	}
 	deps.MissingGrace = max(deps.MissingGrace, 0)
 	base, stop := context.WithCancelCause(context.Background())
@@ -312,6 +314,10 @@ func (s *Service) Wait(ctx context.Context, scanID string) error {
 	}
 }
 
+// ErrWorkerUnreachable ends a scan whose kind could not reach the media
+// worker; a classifier wraps it so the scan's log line names that cause.
+var ErrWorkerUnreachable = errors.New("media worker unreachable")
+
 // errShuttingDown is the cause a scan is cancelled with when the service
 // closes; such a scan is recorded as cancelled with this as its error.
 var errShuttingDown = errors.New("server shutting down")
@@ -362,19 +368,32 @@ func (s *Service) execute(ctx context.Context, r *run) {
 		msg = strings.ToValidUTF8(msg[:1000], "")
 	}
 	if ferr := j.Report.flush(fctx, s.deps.Store, r.scanID); ferr != nil {
-		log.Warn("scan: write report", "err", ferr)
+		log.Warn("scan: write report", "error", ferr)
 	}
 	if ferr := s.deps.Store.MarkScanFinished(fctx, r.scanID, state, j.Counters, msg); ferr != nil {
-		log.Error("scan: record finish", "err", ferr)
+		log.Error("scan: record finish", "error", ferr)
 	}
 	level := slog.LevelInfo
 	if state == Failed {
 		level = slog.LevelError
 	}
-	log.Log(fctx, level, "scan finished", "state", state, "error", msg, "duration", time.Since(start).Round(time.Millisecond),
+	// The message stays in the scan's row: it can name files and folders.
+	// A failure's cause is logged as a fixed word instead.
+	attrs := []any{"state", state, "problems", len(j.problems)}
+	if state == Failed {
+		cause := "error"
+		switch {
+		case errors.Is(err, ErrWorkerUnreachable):
+			cause = "worker_unreachable"
+		case j.panicked() != "":
+			cause = "panic"
+		}
+		attrs = append(attrs, "cause", cause)
+	}
+	log.Log(fctx, level, "scan finished", append(attrs, "duration", time.Since(start).Round(time.Millisecond),
 		"files_seen", j.Counters.FilesSeen, "files_added", j.Counters.FilesAdded, "files_changed", j.Counters.FilesChanged,
 		"files_removed", j.Counters.FilesRemoved, "items_added", j.Counters.ItemsAdded, "items_removed", j.Counters.ItemsRemoved,
-		"probes", j.Probes.Load(), "images", j.Images.Load())
+		"probes", j.Probes.Load(), "images", j.Images.Load())...)
 }
 
 // RecoverPanic, deferred at the top of every goroutine a scan runs, turns a

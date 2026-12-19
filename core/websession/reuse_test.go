@@ -13,6 +13,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth/oidctest"
 	"github.com/it-is-i-lobster-tail/mediavault/core/authapi"
+	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
 	"github.com/it-is-i-lobster-tail/mediavault/core/websession"
@@ -22,7 +23,8 @@ import (
 // real core API and auth service: a browser that presents a refresh cookie
 // already rotated out must lose the whole session, as an app presenting a
 // reused bearer refresh token does, since a stolen cookie replayed after
-// the page refreshed looks exactly like this.
+// the page refreshed looks exactly like this. The access cookie a refresh
+// replaced keeps working only for the grace, and dies with the session.
 func TestReusedRefreshCookieEndsTheSession(t *testing.T) {
 	ctx := context.Background()
 	d, err := db.OpenMemory(ctx)
@@ -45,7 +47,9 @@ func TestReusedRefreshCookieEndsTheSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := authapi.Mount(host, authapi.Deps{Auth: svc, Access: access.New(d, nil, nil), Limits: authapi.DefaultLimits(time.Now)}); err != nil {
+	// The web app is what holds a refresh cookie.
+	web := []coregen.ServiceName{coregen.ServiceNameWeb}
+	if _, err := authapi.Mount(host, authapi.Deps{Auth: svc, Access: access.New(d, nil, nil), Services: web, Limits: authapi.DefaultLimits(time.Now)}); err != nil {
 		t.Fatal(err)
 	}
 	h := websession.Wrap(host.Handler())
@@ -123,6 +127,11 @@ func TestReusedRefreshCookieEndsTheSession(t *testing.T) {
 	if st := signedIn(access2); st != http.StatusOK {
 		t.Fatalf("after refresh, /me: %d", st)
 	}
+	// A request sent with the old access cookie just before the refresh
+	// landed still passes: the replaced token has a short grace.
+	if st := signedIn(access1); st != http.StatusOK {
+		t.Fatalf("right after refresh, the old access cookie: %d, want 200", st)
+	}
 
 	// The old refresh cookie comes back.
 	res = do("POST", "/core/v1/auth/refresh", "", refresh1)
@@ -135,6 +144,9 @@ func TestReusedRefreshCookieEndsTheSession(t *testing.T) {
 	// The session is gone, not just the replayed token.
 	if st := signedIn(access2); st != http.StatusUnauthorized {
 		t.Errorf("after reuse, the new access cookie: %d, want 401", st)
+	}
+	if st := signedIn(access1); st != http.StatusUnauthorized {
+		t.Errorf("after reuse, the old access cookie: %d, want 401", st)
 	}
 	if st := do("POST", "/core/v1/auth/refresh", "", refresh2).StatusCode; st != http.StatusUnauthorized {
 		t.Errorf("after reuse, the new refresh cookie: %d, want 401", st)

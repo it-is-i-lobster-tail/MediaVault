@@ -45,7 +45,7 @@ func newTixEnv(t *testing.T) *tixEnv {
 	var le *linkEnv
 	le = newLinkEnv(t, func(d *Deps) {
 		e.acc = access.New(d.DB, nil, func() time.Time { return le.now })
-		d.Keys, d.Catalog, d.Rights, d.Sessions, d.PublicURL = kr, blobs.New(d.DB, nil, nil), e.acc, e.sess, coreOrigin
+		d.Keys, d.Catalog, d.Rights, d.Sessions, d.PublicURL = kr, blobs.New(d.DB, nil, nil, nil), e.acc, e.sess, coreOrigin
 	})
 	r := le.enrol(le.addEdge(edgeA))
 	e.invEnv = &invEnv{linkEnv: le, cred: r.Credential, policy: edge.Default()}
@@ -369,7 +369,7 @@ func TestRetiredHeldBlob(t *testing.T) {
 	ot, tok := e.mustMint(e.via(), e.viewer, b)
 	_, coreTok := e.mustMint(ctx, e.owner, b)
 
-	cat := blobs.New(e.d, nil, nil)
+	cat := blobs.New(e.d, nil, nil, nil)
 	// Holds count on the wall clock, not the test's.
 	if err := cat.Hold(ctx, b, "reader", time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)

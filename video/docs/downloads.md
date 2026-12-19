@@ -47,7 +47,7 @@ a device deletes it and its grants (`ON DELETE CASCADE` on `device_id`).
 **Token: an HMAC over the download id only.** Apple's downloader resumes by
 URL, so the URL may never change while the grant lives, and renewal moves
 the expiry; the expiry therefore cannot be inside the token as it is for
-play URLs. `token = base64url(HMAC-SHA256(key, "mediavault-video-download-v1\x00" ||
+play URLs. `token = base64url(HMAC-SHA256(key, "mediavault-download-v1\x00" ||
 download_id))` (43 characters), with the existing URL signing key. The
 domain-separation prefix keeps a download token from ever verifying as a
 play token or the reverse. Verification: HMAC first in constant time (no
@@ -424,7 +424,7 @@ Where the build differs from the plan above, and why:
 - **Events.** `download.changed` is sent when a grant becomes `ready`,
   fails or is revoked. Expiry sends none (as planned) and neither does
   `deleteDownload` (the caller's own action, on its own device).
-- **`mediavault-video user set-downloads ID true|false`** and
+- **`mediavault user set-downloads ID true|false`** and
   `user create --no-downloads` manage `may_download` locally; a running
   server ends the user's grants at its next sweep or the next request.
 - **Signing key.** A grant's token uses the URL-signing key; replacing it

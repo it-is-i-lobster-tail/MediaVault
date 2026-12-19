@@ -22,6 +22,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore/edgedb"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore/edgegen"
 	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/core/objectstore"
 	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 )
@@ -151,7 +152,7 @@ func New(d Deps) (*Service, error) {
 		d.Now = time.Now
 	}
 	if d.Logger == nil {
-		d.Logger = slog.New(slog.DiscardHandler)
+		d.Logger = logging.Discard()
 	}
 	if d.EnrolLimit == nil {
 		d.EnrolLimit = DefaultEnrolLimit(d.Now)

@@ -189,7 +189,7 @@ func (s *Service) encoderOffer(ctx context.Context, mediaFileID, deviceID string
 	}
 	live, err := s.liveGPU(ctx, deviceID)
 	if err != nil {
-		s.log.WarnContext(ctx, "playback: count GPU play sessions; the new one uses software", "err", err)
+		s.log.WarnContext(ctx, "playback: count GPU play sessions; the new one uses software", "error", err)
 		return encoderChoice{}
 	}
 	o := OfferFromHealth(&worker.HealthInfo{Video: h}, nil, live)
@@ -220,7 +220,7 @@ func (s *Service) readHealth(ctx context.Context, gen uint64) (worker.HealthInfo
 		defer cancel()
 		hi, err := s.w.Health(hctx)
 		if err != nil {
-			s.log.Warn("media worker health check failed; new transcodes use software", "err", err)
+			s.log.Warn("media worker health check failed; new transcodes use software", "error", err)
 		}
 		var info worker.HealthInfo
 		if err == nil && hi != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"os"
 	"runtime"
 	"slices"
 	"sync"
@@ -363,6 +364,53 @@ func TestServiceChangedWhileDown(t *testing.T) {
 	}
 	e.scans.finish(sc)
 	e.scans.none(t, 500*time.Millisecond, "libraries unchanged since their scan, or never scanned")
+}
+
+// TestStartupCountsChangeAtScanStart: a library whose newest time is the
+// last scan's start, or a millisecond before it (coarse file times lag the
+// clock the start was read from), is changed since that scan; one a second
+// before it is not. watchLib runs alone, so nothing takes the change before
+// it is read, and its first poll timer says the start-up check is done.
+func TestStartupCountsChangeAtScanStart(t *testing.T) {
+	const scanStart = int64(1_800_000_000_000)
+	for _, c := range []struct {
+		name    string
+		mtime   int64
+		changed bool
+	}{
+		{"at the scan's start", scanStart, true},
+		{"a millisecond before", scanStart - 1, true},
+		{"a second before", scanStart - 1000, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tr := newTree(t)
+			tr.mkdir("films")
+			at := time.UnixMilli(c.mtime)
+			if err := os.Chtimes(tr.abs("films"), at, at); err != nil {
+				t.Fatal(err)
+			}
+			libs := newFakeLibs(lib("L1", "films"))
+			libs.setLast("L1", scanStart)
+			clock := newFakeClock(time.UnixMilli(scanStart).Add(time.Minute))
+			svc, err := New(Deps{Libraries: libs, Scans: newFakeScans(libs, clock), Roots: tr.roots,
+				Options: Options{Mode: config.WatchPoll}, Logger: slog.New(slog.DiscardHandler), Clock: clock})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			done := make(chan struct{})
+			go func() { defer close(done); svc.watchLib(ctx, libs.libs[0]) }()
+			clock.waitCreated(t, 0, "the watch never armed its poll timer")
+			svc.chMu.Lock()
+			_, got := svc.changes["L1"]
+			svc.chMu.Unlock()
+			cancel()
+			<-done
+			if got != c.changed {
+				t.Errorf("newest %d ms against a scan started at %d: changed = %v, want %v", c.mtime, scanStart, got, c.changed)
+			}
+		})
+	}
 }
 
 func TestServiceOffStillSchedules(t *testing.T) {

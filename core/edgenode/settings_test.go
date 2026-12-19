@@ -144,6 +144,8 @@ var allowedImports = map[string]bool{
 	"github.com/it-is-i-lobster-tail/mediavault/core/objectstore":      true,
 	"github.com/it-is-i-lobster-tail/mediavault/core/vault":            true,
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore/edgegen": true,
+	// The one logger every binary writes with (standard library only).
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging": true,
 }
 
 // TestImports reads the imports of every non-test file of this package

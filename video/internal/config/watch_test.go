@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 )
 
 func TestWatchConfig(t *testing.T) {
@@ -53,7 +55,7 @@ func TestWatchConfig(t *testing.T) {
 	if err == nil {
 		t.Fatal("bad values accepted")
 	}
-	lines := Lines(err)
+	lines := logging.Lines(err)
 	vars := []string{"MEDIAVAULT_VIDEO_WATCH:", "MEDIAVAULT_VIDEO_WATCH_POLL_INTERVAL:", "MEDIAVAULT_VIDEO_WATCH_QUIET:", "MEDIAVAULT_VIDEO_WATCH_MAX_DIRS:", "MEDIAVAULT_VIDEO_SCAN_INTERVAL:"}
 	if len(lines) != len(vars) {
 		t.Fatalf("lines = %q", lines)

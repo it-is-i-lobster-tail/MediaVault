@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -20,6 +19,7 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/httprange"
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/warmcache"
 )
@@ -394,7 +394,7 @@ func (a *App) WarmArtwork(ctx context.Context) {
 	}
 	root, e := os.OpenRoot(a.C.StateDir)
 	if e != nil {
-		slog.Warn("artwork warm-up: open the state directory", "err", e)
+		a.Log.Warn("artwork warm-up: open the state directory", "error", logging.Pathless(e))
 		return
 	}
 	defer root.Close()
@@ -404,7 +404,7 @@ func (a *App) WarmArtwork(ctx context.Context) {
 	}
 	warmcache.Warm(ctx, root, warmcache.Options{
 		Label: "audio artwork", Dir: "artwork", Suffixes: suffixes, Budget: budget,
-		Delay: warmcache.DefaultDelay, Pause: warmcache.DefaultPause,
+		Delay: warmcache.DefaultDelay, Pause: warmcache.DefaultPause, Logger: a.Log,
 	})
 }
 

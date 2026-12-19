@@ -45,7 +45,7 @@ func (h *Harness) mintHandler() http.Handler {
 	acc := access.New(d, nil, nil)
 	svc, err := edgecore.New(edgecore.Deps{
 		DB: d, Keys: kr, Access: acc, Rights: acc, Sessions: au,
-		Catalog: blobs.New(d, nil, nil), PublicURL: "https://" + coreName,
+		Catalog: blobs.New(d, nil, nil, nil), PublicURL: "https://" + coreName,
 	})
 	if err != nil {
 		h.t.Fatal(err)

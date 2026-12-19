@@ -30,11 +30,7 @@ type testingApp struct {
 
 func modules() []audiocore.Module { return []audiocore.Module{New()} }
 func Open(c audiocore.Config) (*audiocore.App, error) {
-	a, e := audiocore.Open(c, audiocoretest.DB(c), modules()...)
-	if e == nil {
-		a.Log = audiocoretest.Quiet()
-	}
-	return a, e
+	return audiocore.Open(c, audiocoretest.DB(c), audiocoretest.Quiet(), modules()...)
 }
 func fixture(t *testing.T) testingApp {
 	t.Helper()

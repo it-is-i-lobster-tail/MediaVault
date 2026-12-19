@@ -104,7 +104,7 @@ func TestInventoryScale(t *testing.T) {
 		t.Skip("short")
 	}
 	cc := &countingCatalog{}
-	e := newLinkEnv(t, func(d *Deps) { cc.Catalog = blobs.New(d.DB, nil, nil); d.Catalog = cc })
+	e := newLinkEnv(t, func(d *Deps) { cc.Catalog = blobs.New(d.DB, nil, nil, nil); d.Catalog = cc })
 	r := e.enrol(e.addEdge(edgeA))
 	env := &invEnv{linkEnv: e, cred: r.Credential, policy: edge.Default()}
 	lib, noise := env.library("movies", "vault"), env.library("movies", "vault")

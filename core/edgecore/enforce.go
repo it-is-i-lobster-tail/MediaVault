@@ -18,6 +18,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edge"
 	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 )
 
 // entryRecheck bounds how stale the cached entry may be. Changes made by
@@ -89,12 +90,12 @@ func (s *Service) readEntry(ctx context.Context) (edge.Entry, bool) {
 		return edge.Entry{}, false
 	}
 	if err != nil {
-		s.log.WarnContext(ctx, "edge: the active edge could not be read: requests through the edge are refused", "err", err)
+		s.log.WarnContext(ctx, "edge: the active edge could not be read: requests through the edge are refused", "error", err)
 		return edge.Entry{}, false
 	}
 	p, err := edge.DecodePolicy([]byte(row.Policy))
 	if err != nil {
-		s.log.ErrorContext(ctx, "edge: the stored policy could not be read: requests through the edge are refused", "edge_id", row.ID, "err", err)
+		s.log.ErrorContext(ctx, "edge: the stored policy could not be read: requests through the edge are refused", "edge_id", row.ID, "error", err)
 		return edge.Entry{}, false
 	}
 	return edge.Entry{ID: row.ID, Policy: p, ObjectURL: row.ObjectUrl}, true
@@ -110,7 +111,7 @@ func (s *Service) readEntry(ctx context.Context) (edge.Entry, bool) {
 // it.
 func Enforce(s *Service, trusted []netip.Prefix, log *slog.Logger, next http.Handler) http.Handler {
 	if log == nil {
-		log = slog.New(slog.DiscardHandler)
+		log = logging.Discard()
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !auth.ViaEdge(r, trusted) {

@@ -21,6 +21,7 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth/authdb"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/core/passkey"
 	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 )
@@ -35,6 +36,11 @@ const (
 	seenInterval  = time.Minute
 	maxSetupTries = 5
 )
+
+// AccessGrace is how long the access token a refresh replaced stays
+// accepted (never past its own expiry), so requests already in flight with
+// it are not refused.
+const AccessGrace = 10 * time.Second
 
 // Config configures the Service. The zero value disables OIDC (Issuer
 // empty); use DefaultConfig for the documented defaults.
@@ -192,7 +198,7 @@ func New(d *sql.DB, cfg Config, now func() time.Time, log *slog.Logger) (*Servic
 		now = time.Now
 	}
 	if log == nil {
-		log = slog.New(slog.DiscardHandler)
+		log = logging.Discard()
 	}
 	if cfg.GroupsClaim == "" {
 		cfg.GroupsClaim = "groups"

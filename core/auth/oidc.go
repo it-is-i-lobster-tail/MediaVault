@@ -76,7 +76,7 @@ func (s *Service) providerFor(ctx context.Context) (*oidc.Provider, error) {
 	p, err := oidc.NewProvider(dctx, s.cfg.Issuer)
 	if err != nil {
 		s.lastAttemptE = err
-		s.log.WarnContext(ctx, "auth: oidc discovery failed; will retry", "issuer", s.cfg.Issuer, "err", err)
+		s.log.WarnContext(ctx, "auth: oidc discovery failed; will retry", "issuer", s.cfg.Issuer, "error", err)
 		return nil, fmt.Errorf("%w: issuer discovery: %v", ErrUnavailable, err)
 	}
 	s.provider = p
@@ -129,10 +129,10 @@ func (s *Service) OIDCStart(ctx context.Context, sp StartParams) (string, error)
 	verifier := oauth2.GenerateVerifier()
 	now := s.nowMS()
 	if err := s.tx(ctx, func(q *authdb.Queries) error { return q.PurgeExpiredFlows(ctx, now) }); err != nil {
-		s.log.WarnContext(ctx, "auth: purge expired oidc flows", "err", err)
+		s.log.WarnContext(ctx, "auth: purge expired oidc flows", "error", err)
 	}
 	if err := s.purgeExpiredSessions(ctx, now); err != nil {
-		s.log.WarnContext(ctx, "auth: purge expired sessions", "err", err)
+		s.log.WarnContext(ctx, "auth: purge expired sessions", "error", err)
 	}
 	if err := s.tx(ctx, func(q *authdb.Queries) error {
 		return q.InsertFlow(ctx, authdb.InsertFlowParams{
@@ -171,7 +171,7 @@ func (s *Service) OIDCCallback(ctx context.Context, state, code, errParam string
 		return "", ErrBadFlowState
 	}
 	fail := func(code string, why string, err error) (string, error) {
-		s.log.WarnContext(ctx, "auth: oidc sign-in failed", "reason", why, "err", err)
+		s.log.WarnContext(ctx, "auth: oidc sign-in failed", "reason", why, "error", err)
 		return clientRedirect(f.ClientRedirect, url.Values{"error": {code}, "state": {f.ClientState}}), nil
 	}
 	if errParam != "" {

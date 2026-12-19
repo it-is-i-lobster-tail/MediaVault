@@ -32,7 +32,7 @@ func newObjEnv(t *testing.T) *objEnv {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	e := newLinkEnv(t, func(d *Deps) { d.Catalog = blobs.New(d.DB, nil, nil); d.Objects = store })
+	e := newLinkEnv(t, func(d *Deps) { d.Catalog = blobs.New(d.DB, nil, nil, nil); d.Objects = store })
 	r := e.enrol(e.addEdge(edgeA))
 	return &objEnv{invEnv: &invEnv{linkEnv: e, cred: r.Credential, policy: edge.Default()}, store: store}
 }
@@ -174,7 +174,7 @@ func TestInventoryObject(t *testing.T) {
 
 	// Without an origin store the route is 503, never a 404 that reads as
 	// a withdrawal.
-	n := newLinkEnv(t, func(d *Deps) { d.Catalog = blobs.New(d.DB, nil, nil) })
+	n := newLinkEnv(t, func(d *Deps) { d.Catalog = blobs.New(d.DB, nil, nil, nil) })
 	r := n.enrol(n.addEdge(edgeA))
 	e2 := &objEnv{invEnv: &invEnv{linkEnv: n, cred: r.Credential}}
 	e2.problem(e2.get(db.NewID()), 503, "unavailable")

@@ -105,6 +105,9 @@ export interface paths {
          *     Presenting an already-rotated refresh token revokes the device's
          *     session (401 `session_revoked`); an unknown or expired refresh token
          *     is 401 `unauthenticated`. Either way the client must sign in again.
+         *     The access token a refresh replaces stays valid for up to 10 seconds
+         *     more (never past its own expiry), so requests already sent with it
+         *     succeed; the next refresh ends it at once.
          */
         post: operations["refreshTokens"];
         delete?: never;
@@ -1738,12 +1741,14 @@ export interface components {
         ShareGranteeKind: "user" | "everyone";
         /**
          * @description A user, or everyone on the server (users created later included).
-         *     `user_id` is present exactly when `kind` is `user`.
+         *     `user_id` is present exactly when `kind` is `user`, and so, in a
+         *     read, is `user_display_name`: the user's name as it is now.
          */
         ShareGrantee: {
             kind: components["schemas"]["ShareGranteeKind"];
             /** Format: uuid */
             user_id?: string;
+            readonly user_display_name?: string;
         };
         /**
          * @description `view`: browse, search and play. `download`: that and offline copies.
