@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -10,11 +11,31 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
 )
+
+// logBuffer collects log lines that server goroutines may still be
+// writing while the test reads them.
+type logBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *logBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *logBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
 
 // refusingS3 answers every request with one S3 error, as a store does
 // when it rejects the request's credentials, bucket or time.
@@ -70,7 +91,7 @@ func TestStartRefusesABadStore(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var logs bytes.Buffer
+			var logs logBuffer
 			_, err = Start(context.Background(), cfg, "test", slog.New(slog.NewJSONHandler(&logs, nil)), nil)
 			lines := config.Lines(err)
 			if len(lines) != 1 || !strings.HasPrefix(lines[0], c.want+": ") || !strings.Contains(lines[0], c.code) {
@@ -90,8 +111,19 @@ func TestStartRefusesABadStore(t *testing.T) {
 					t.Errorf("the error or the log line holds %q: %s | %s", s, lines[0], failed[0])
 				}
 			}
-			if !c.date.IsZero() && !strings.Contains(failed[0], `"clock_skew":"-1h0m0s"`) && !strings.Contains(failed[0], `"clock_skew":"-59m59s"`) {
-				t.Errorf("the log line lacks the clock skew: %s", failed[0])
+			if !c.date.IsZero() {
+				// The skew is measured against the clock when the answer
+				// arrives, so a slow run reads a little less than the hour.
+				var line struct {
+					Skew string `json:"clock_skew"`
+				}
+				if err := json.Unmarshal([]byte(failed[0]), &line); err != nil {
+					t.Fatal(err)
+				}
+				d, err := time.ParseDuration(line.Skew)
+				if err != nil || (d+time.Hour).Abs() > time.Minute {
+					t.Errorf("the log line lacks a clock skew near -1h: %s", failed[0])
+				}
 			}
 		})
 	}
@@ -130,7 +162,7 @@ func TestStartChecksAndSyncsTheStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	var logs bytes.Buffer
+	var logs logBuffer
 	s, err := Start(ctx, cfg, "test", slog.New(slog.NewJSONHandler(&logs, nil)), nil)
 	if err != nil {
 		t.Fatal(err)
