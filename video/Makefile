@@ -5,7 +5,7 @@ export CGO_ENABLED=0
 # the commit. Two builds of one commit are identical (CI job `reproducible`).
 # VERSION, when set, is stamped instead (images and releases, which build
 # without .git).
-LDFLAGS := -s -w -buildid=$(if $(VERSION), -X github.com/it-is-i-lobster-tail/mediavault/video/servercmd.Version=$(VERSION))
+LDFLAGS := -s -w -buildid=$(if $(VERSION), -X github.com/it-is-i-lobster-tail/mediavault/core/logging.Version=$(VERSION))
 GOBUILD = go build -trimpath -ldflags='$(LDFLAGS)'
 
 build:

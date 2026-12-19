@@ -4,14 +4,38 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"net"
+	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/video/servercmd"
 )
+
+// asServer makes the test binary act as mediavault: TestMain runs the
+// command line after "--" and exits, so a test can run serve in a process
+// of its own and stop it with a signal.
+const asServer = "MEDIAVAULT_TEST_AS_SERVER"
+
+func TestMain(m *testing.M) {
+	if os.Getenv(asServer) == "1" {
+		args := os.Args
+		for i, a := range args {
+			if a == "--" {
+				args = args[i+1:]
+				break
+			}
+		}
+		os.Exit(servercmd.Main(run, args, os.Getenv, os.Stdout, os.Stderr))
+	}
+	os.Exit(m.Run())
+}
 
 // runMain runs the command line in this process with env as its whole
 // environment.
@@ -92,5 +116,55 @@ func TestServeConfigErrors(t *testing.T) {
 	}
 	if stdout, stderr, code := runMain(nil, "serve", "-h"); code != 0 || !strings.Contains(stdout+stderr, "usage: mediavault serve") {
 		t.Errorf("serve -h: exit %d %q %q", code, stdout, stderr)
+	}
+}
+
+// TestServeLogSettings: serve writes text at the level asked for, every
+// line naming the service and its version.
+func TestServeLogSettings(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	ln.Close()
+	cmd := exec.Command(os.Args[0], "-test.run=^$", "--", "serve")
+	cmd.Env = []string{
+		asServer + "=1",
+		"MEDIAVAULT_DATA_DIR=" + t.TempDir(),
+		"MEDIAVAULT_KEY_FILE=" + testKeyFile(t),
+		"MEDIAVAULT_MEDIA_ROOTS=films=" + t.TempDir(),
+		"MEDIAVAULT_MEDIA_URL=http://127.0.0.1:1",
+		"MEDIAVAULT_LISTEN=" + addr,
+		"MEDIAVAULT_VIDEO_WATCH=off",
+		"MEDIAVAULT_LOG_FORMAT=text",
+		"MEDIAVAULT_LOG_LEVEL=warn",
+	}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	up := false
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline) && !up; time.Sleep(50 * time.Millisecond) {
+		if res, err := http.Get("http://" + addr + "/api/v1/healthz"); err == nil {
+			res.Body.Close()
+			up = res.StatusCode == http.StatusOK
+		}
+	}
+	cmd.Process.Signal(syscall.SIGTERM)
+	if err := cmd.Wait(); err != nil || !up {
+		t.Fatalf("up %t, exit %v:\n%s", up, err, stderr.String())
+	}
+	lines := strings.Split(strings.TrimSpace(stderr.String()), "\n")
+	// No admin yet: the setup code is the warning every start has.
+	if len(lines) == 0 || lines[0] == "" {
+		t.Fatal("no output: want at least the setup-code warning")
+	}
+	for _, l := range lines {
+		if !strings.HasPrefix(l, "time=") || strings.Contains(l, "level=INFO") || strings.Contains(l, "level=DEBUG") ||
+			!strings.Contains(l, " service=mediavault ") || !strings.Contains(l, " version=") {
+			t.Errorf("not a warn-level text line of mediavault: %q", l)
+		}
 	}
 }

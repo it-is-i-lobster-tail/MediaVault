@@ -18,15 +18,16 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/media/mediaworker"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/storagelayout"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
 )
 
+const prog = "mediavault-media"
+
 func main() {
-	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	slog.SetDefault(log)
-	os.Exit(exitCode(run(log), os.Stderr, log))
+	os.Exit(run(os.LookupEnv, os.Stderr))
 }
 
 // startupError is a problem with the configuration or the environment it
@@ -35,29 +36,35 @@ type startupError struct{ err error }
 
 func (e startupError) Error() string { return e.err.Error() }
 
+// run is the worker's life: its exit code.
+func run(lookup func(string) (string, bool), stderr io.Writer) int {
+	cfg, err := config.LoadWorker(lookup)
+	if rerr := config.CheckRoots("MEDIAVAULT_MEDIA_ROOTS", cfg.Roots); rerr != nil {
+		err = errors.Join(err, rerr)
+	}
+	if err != nil {
+		return config.Report(stderr, prog, err)
+	}
+	log := logging.New(stderr, cfg.LogLevel, cfg.LogFormat, prog)
+	slog.SetDefault(log)
+	return exitCode(serve(cfg, log), stderr, log)
+}
+
+// exitCode reports how serve ended: a startupError as one line per
+// problem (exit 2), anything else as one log line (exit 1).
 func exitCode(err error, stderr io.Writer, log *slog.Logger) int {
 	var se startupError
 	switch {
 	case err == nil:
 		return 0
 	case errors.As(err, &se):
-		for _, l := range config.Lines(se.err) {
-			fmt.Fprintf(stderr, "mediavault-media: %s\n", l)
-		}
-		return 2
+		return config.Report(stderr, prog, se.err)
 	}
 	log.Error("mediavault-media stopped", "error", err)
 	return 1
 }
 
-func run(log *slog.Logger) error {
-	cfg, err := config.LoadWorker(os.LookupEnv)
-	if rerr := config.CheckRoots("MEDIAVAULT_MEDIA_ROOTS", cfg.Roots); rerr != nil {
-		err = errors.Join(err, rerr)
-	}
-	if err != nil {
-		return startupError{err}
-	}
+func serve(cfg config.Worker, log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
 

@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -353,7 +352,7 @@ func (a *App) WarmArtwork(ctx context.Context) {
 	}
 	root, e := os.OpenRoot(a.C.StateDir)
 	if e != nil {
-		slog.Warn("artwork warm-up: open the state directory", "err", e)
+		a.Log.Warn("artwork warm-up: open the state directory", "err", e)
 		return
 	}
 	defer root.Close()

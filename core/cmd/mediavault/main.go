@@ -30,6 +30,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/edge"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgenode"
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/core/websession"
 	audiocore "github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audioserver"
@@ -51,7 +52,7 @@ func main() {
 }
 
 func runEdge(args, environ []string, stderr io.Writer) int {
-	return edgenode.Main(args, environ, servercmd.BuildVersion(), stderr)
+	return edgenode.Main(args, environ, logging.BuildVersion(), stderr)
 }
 
 func run(getenv func(string) string, stderr io.Writer) error {
@@ -82,8 +83,9 @@ func run(getenv func(string) string, stderr io.Writer) error {
 		defer h.Close()
 		web = h
 	}
-	log := slog.New(slog.NewJSONHandler(stderr, nil))
+	log := logging.New(stderr, vcfg.LogLevel, vcfg.LogFormat, "mediavault")
 	slog.SetDefault(log)
+	log.Info("mediavault starting", "config", vcfg, "audio", acfg != nil, "web", web != nil)
 	storagelayout.Log(log, layoutDirs(vcfg, acfg))
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
@@ -101,7 +103,7 @@ func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audios
 
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	vs, err := video.Start(ctx, vcfg, servercmd.BuildVersion(), log, edges(vcfg, log))
+	vs, err := video.Start(ctx, vcfg, logging.BuildVersion(), log, edges(vcfg, log))
 	if err != nil {
 		return err
 	}
@@ -113,7 +115,7 @@ func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audios
 	if acfg != nil {
 		c := *acfg
 		if c.SyncCursorKey, err = vcfg.Keyring.SyncCursorKey(); err == nil {
-			as, err = audioserver.Open(c, vs.DB())
+			as, err = audioserver.Open(c, vs.DB(), log)
 		}
 		if err != nil {
 			stop()

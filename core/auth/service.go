@@ -21,6 +21,7 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth/authdb"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/core/passkey"
 	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 )
@@ -192,7 +193,7 @@ func New(d *sql.DB, cfg Config, now func() time.Time, log *slog.Logger) (*Servic
 		now = time.Now
 	}
 	if log == nil {
-		log = slog.New(slog.DiscardHandler)
+		log = logging.Discard()
 	}
 	if cfg.GroupsClaim == "" {
 		cfg.GroupsClaim = "groups"

@@ -202,7 +202,6 @@ func LoadServer(getenv func(string) string) (Server, error) {
 		Listen:     get("MEDIAVAULT_LISTEN"),
 		ServerName: get("MEDIAVAULT_SERVER_NAME"),
 		WorkerURL:  get("MEDIAVAULT_MEDIA_URL"),
-		LogFormat:  strings.ToLower(get("MEDIAVAULT_LOG_FORMAT")),
 	}
 	if c.Listen == "" {
 		c.Listen = ":8080"
@@ -317,16 +316,7 @@ func LoadServer(getenv func(string) string) (Server, error) {
 		c.TrustedProxies = ps
 	}
 
-	lvl, err := parseLevel(get("MEDIAVAULT_LOG_LEVEL"))
-	add(err)
-	c.LogLevel = lvl
-	switch c.LogFormat {
-	case "":
-		c.LogFormat = "json"
-	case "json", "text":
-	default:
-		add(errf("MEDIAVAULT_LOG_FORMAT", "want json or text, got %q", c.LogFormat))
-	}
+	c.LogLevel, c.LogFormat = loadLog(get, add)
 
 	c.Watch = loadWatch(get, add)
 	c.Database = loadDatabase(get, getenv, add)
@@ -392,6 +382,8 @@ func (o OIDC) LogValue() slog.Value {
 // Worker is the configuration of mediavault-media.
 type Worker struct {
 	Listen     string
+	LogLevel   slog.Level
+	LogFormat  string // json | text
 	Roots      []Root
 	ScratchDir string
 	// ScratchOnDisk lets the worker start on a scratch dir that is not a
@@ -704,7 +696,27 @@ func LoadWorker(lookup func(string) (string, bool)) (Worker, error) {
 		}
 		w.Roots = roots
 	}
+	w.LogLevel, w.LogFormat = loadLog(get, func(err error) {
+		if err != nil {
+			errs = append(errs, err)
+		}
+	})
 	return w, errors.Join(errs...)
+}
+
+// loadLog reads the log settings every binary shares.
+func loadLog(get func(string) string, add func(error)) (slog.Level, string) {
+	lvl, err := parseLevel(get("MEDIAVAULT_LOG_LEVEL"))
+	add(err)
+	switch f := strings.ToLower(get("MEDIAVAULT_LOG_FORMAT")); f {
+	case "", "json":
+		return lvl, "json"
+	case "text":
+		return lvl, f
+	default:
+		add(errf("MEDIAVAULT_LOG_FORMAT", "want json or text, got %q", f))
+		return lvl, "json"
+	}
 }
 
 var rootName = regexp.MustCompile(`^[a-z0-9_-]{1,32}$`)
@@ -945,6 +957,16 @@ func unwrapPathErr(err error) error {
 		return pe.Err
 	}
 	return err
+}
+
+// Report prints err one line per problem, each prefixed with prog, and
+// returns the exit code of a configuration error, 2. Every binary reports
+// its configuration this way.
+func Report(w io.Writer, prog string, err error) int {
+	for _, l := range Lines(err) {
+		fmt.Fprintf(w, "%s: %s\n", prog, l)
+	}
+	return 2
 }
 
 // Lines flattens a configuration error into one line per problem, for

@@ -16,6 +16,7 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/playback/playbackdb"
@@ -219,7 +220,7 @@ func New(d Deps) (*Service, error) {
 		d.HealthTimeout = HealthTimeout
 	}
 	if d.Logger == nil {
-		d.Logger = slog.New(slog.DiscardHandler)
+		d.Logger = logging.Discard()
 	}
 	roots := make(map[string]string, len(d.Roots))
 	for k, v := range d.Roots {

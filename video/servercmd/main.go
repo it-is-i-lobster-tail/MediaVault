@@ -14,21 +14,17 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"runtime/debug"
 	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
 	"github.com/it-is-i-lobster-tail/mediavault/video/server"
 )
-
-// Version is set with -ldflags "-X <this package>.Version=v0.1.0";
-// otherwise the module version or VCS revision from the build info is used.
-var Version = ""
 
 // prog names the command in messages.
 const prog = "mediavault"
@@ -46,41 +42,6 @@ func Main(serve ServeFunc, args []string, getenv func(string) string, stdout, st
 // ConfigError marks err as a configuration problem found at start-up:
 // printed one line per problem, each naming its variable, exit code 2.
 func ConfigError(err error) error { return configError{err} }
-
-// BuildVersion is the version the binary reports.
-func BuildVersion() string { return buildVersion() }
-
-func buildVersion() string {
-	if Version != "" {
-		return Version
-	}
-	bi, ok := debug.ReadBuildInfo()
-	if !ok {
-		return "dev"
-	}
-	if v := bi.Main.Version; v != "" && v != "(devel)" {
-		return v
-	}
-	rev, dirty := "", false
-	for _, s := range bi.Settings {
-		switch s.Key {
-		case "vcs.revision":
-			rev = s.Value
-		case "vcs.modified":
-			dirty = s.Value == "true"
-		}
-	}
-	if rev == "" {
-		return "dev"
-	}
-	if len(rev) > 12 {
-		rev = rev[:12]
-	}
-	if dirty {
-		rev += "-dirty"
-	}
-	return "dev-" + rev
-}
 
 const usage = `usage: mediavault [COMMAND]
 
@@ -112,7 +73,7 @@ func run(serve ServeFunc, args []string, getenv func(string) string, stdout, std
 	case "keys":
 		err = keysCmd(args, getenv, stdout, stderr)
 	case "version":
-		fmt.Fprintln(stdout, buildVersion())
+		fmt.Fprintln(stdout, logging.BuildVersion())
 	case "healthcheck":
 		err = healthcheck(getenv)
 	case "help", "-h", "--help":
@@ -130,11 +91,7 @@ func run(serve ServeFunc, args []string, getenv func(string) string, stdout, std
 		// -h or --help on a subcommand printed its usage as asked.
 		return 0
 	case errors.As(err, &ce):
-		// One line per problem, each naming its variable.
-		for _, l := range config.Lines(ce.err) {
-			fmt.Fprintf(stderr, prog+": %s\n", l)
-		}
-		return 2
+		return config.Report(stderr, prog, ce.err)
 	case errors.As(err, &ue):
 		if !ue.quiet {
 			fmt.Fprintf(stderr, prog+": %v\n", err)
@@ -225,7 +182,9 @@ func userCmd(args []string, getenv func(string) string, stdout, stderr io.Writer
 		return configError{err}
 	}
 	ctx := context.Background()
-	log := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	// A command run by hand says only what went wrong, unless the level
+	// asks for less still.
+	log := logging.New(stderr, max(cfg.LogLevel, slog.LevelWarn), cfg.LogFormat, prog)
 	d, err := server.OpenDB(ctx, cfg, log)
 	if err != nil {
 		return err

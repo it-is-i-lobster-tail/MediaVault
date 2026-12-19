@@ -648,8 +648,8 @@ the file named by its `_FILE` variable.
 | `MEDIAVAULT_OIDC_AUTO_PROVISION` | `true` | Create a user (with no library access) on first sign-in. |
 | `MEDIAVAULT_KEY_FILE` | none (required by `serve`) | The key file `mediavault keys init --out PATH` writes, outside the data directory and every media root, mode 0640 or tighter. Every server secret is derived from its server line: the HMAC key of email and pairing codes, the key that signs play and download URLs, and the key of sync cursors; its root keys wrap the library keys. Another server line voids outstanding codes, URLs and cursors. |
 | `MEDIAVAULT_TRUSTED_PROXIES` | none | Addresses or CIDR prefixes (at least /8 IPv4, /16 IPv6) whose `X-Forwarded-For` is honoured. |
-| `MEDIAVAULT_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. |
-| `MEDIAVAULT_LOG_FORMAT` | `json` | `json` or `text`. |
+| `MEDIAVAULT_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. The admin subcommands print warnings and errors only, unless this asks for fewer still. |
+| `MEDIAVAULT_LOG_FORMAT` | `json` | `json` or `text`. Every line carries `service` and `version`, and durations are `<name>_ms` in milliseconds (`core/logging`). |
 | `MEDIAVAULT_VIDEO_ARTWORK_WARM_BYTES` | `2147483648` (2 GiB) | Byte budget of the artwork warm-up: some 10 s after start-up the server reads the `small` and `medium` artwork under `<data dir>/artwork` once, one file at a time with a pause between files, so the page cache holds them, and logs one line (files, bytes, duration) when done. `0` turns it off; at most 1 TiB. See `core/docs/storage-layout.md`. |
 
 Sign-in besides OIDC:
@@ -707,6 +707,7 @@ twice.
 | --- | --- | --- |
 | `MEDIAVAULT_MEDIA_ROOTS` | required | Same format and names as the server's. |
 | `MEDIAVAULT_MEDIA_LISTEN` | `:8081` | `host:port` to listen on. Keep it on an internal network. |
+| `MEDIAVAULT_LOG_LEVEL`, `MEDIAVAULT_LOG_FORMAT` | `info`, `json` | As the server's. |
 | `MEDIAVAULT_MEDIA_SCRATCH` | the system temp dir | The worker works in its own subdirectory `mediavault-media` of this directory (created 0700, emptied at start-up); nothing else in it is touched. It must be a tmpfs (plaintext media never goes to a disk): the worker refuses to start on anything else. Size it at `MEDIAVAULT_MEDIA_HLS_TOTAL_SCRATCH_BYTES` plus `MEDIAVAULT_MEDIA_DOWNLOAD_CACHE_BYTES` plus 512 MiB for segments being written and the segments an encoded download always keeps (3 GiB with the defaults); it counts against the worker's memory limit. The worker reads the size of the file system it is on and refuses to start when those caps plus the 512 MiB do not fit. |
 | `MEDIAVAULT_MEDIA_SCRATCH_ON_DISK` | unset | `allow` lets the worker start on a scratch directory that is not a tmpfs, with a warning: tests, development and macOS only; no shipped deployment sets it. |
 | `MEDIAVAULT_MEDIA_MAX_CONCURRENT` | half the CPUs, at least 1 | Simultaneous ffmpeg/ffprobe jobs. |
