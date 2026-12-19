@@ -51,7 +51,7 @@ type MediaCount struct {
 // MediaCounter is an optional Module interface: per-library item counts for
 // GET /v1/admin/system.
 type MediaCounter interface {
-	MediaCounts(ctx context.Context, rd *sql.DB) ([]MediaCount, error)
+	MediaCounts(ctx context.Context, rd *sql.DB, p Principal) ([]MediaCount, error)
 }
 
 // SystemTranscode describes the transcode service for GET /v1/admin/system.
@@ -77,8 +77,8 @@ type SystemTranscodeReporter interface {
 
 // CountRows runs a "SELECT library, count(*) ... GROUP BY library" query and
 // labels the rows with kind (a helper for MediaCounter implementations).
-func CountRows(ctx context.Context, rd *sql.DB, kind, query string) ([]MediaCount, error) {
-	rows, e := rd.QueryContext(ctx, query)
+func CountRows(ctx context.Context, rd *sql.DB, kind, query string, args ...any) ([]MediaCount, error) {
+	rows, e := rd.QueryContext(ctx, query, args...)
 	if e != nil {
 		return nil, e
 	}
@@ -121,27 +121,12 @@ func (a *App) system(w http.ResponseWriter, r *http.Request, p Principal) error 
 		}
 		return libs[id]
 	}
-	rows, e := a.db.QueryContext(ctx, "SELECT id FROM audio_libraries")
-	if e != nil {
-		return e
-	}
-	for rows.Next() {
-		var id string
-		if e = rows.Scan(&id); e != nil {
-			rows.Close()
-			return e
-		}
-		get(id)
-	}
-	rows.Close()
-	if e = rows.Err(); e != nil {
-		return e
-	}
-	for id := range a.C.Libraries {
+	for _, id := range a.VisibleLibraries(ctx, p.Scope.View.Libraries) {
 		l := get(id)
-		for _, k := range a.C.RootKinds(id) {
-			l.Kinds = append(l.Kinds, k)
-			l.Roots = append(l.Roots, a.C.LibraryRoot(id, k))
+		f := a.Folders()[id]
+		l.Kinds = append(l.Kinds, f.Kind)
+		if f.Root != "" {
+			l.Roots = append(l.Roots, f.Root)
 		}
 	}
 	var transcode *SystemTranscode
@@ -150,12 +135,15 @@ func (a *App) system(w http.ResponseWriter, r *http.Request, p Principal) error 
 			continue
 		}
 		if c, ok := m.(MediaCounter); ok {
-			counts, e := c.MediaCounts(ctx, a.db)
+			counts, e := c.MediaCounts(ctx, a.db, p)
 			if e != nil {
 				return e
 			}
 			for _, v := range counts {
-				l := get(v.Library)
+				l := libs[v.Library]
+				if l == nil {
+					continue
+				}
 				l.Counts = append(l.Counts, v)
 			}
 		}

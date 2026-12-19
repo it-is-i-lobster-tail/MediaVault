@@ -8,8 +8,11 @@ package downloads
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"errors"
 	"sync"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/media/audiotranscode"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 )
@@ -82,7 +85,7 @@ func (m *Module) Register(r *audiocore.Router) {
 	r.Handle("GET", "/music/tracks/{id}/representations", audiocore.Listener, m.trackRepresentations)
 	r.Handle("GET", "/episodes/{id}/representations", audiocore.Listener, m.episodeRepresentations)
 	r.Handle("GET", "/books/{id}/representations", audiocore.Listener, m.bookRepresentations)
-	r.Handle("POST", "/me/downloads", audiocore.Listener, m.app.Idempotent(m.create))
+	r.Handle("POST", "/me/downloads", audiocore.Listener, m.app.CheckedReplay(m.create, m.checkReplay))
 	r.Handle("GET", "/me/downloads", audiocore.Listener, m.list)
 	r.Handle("GET", "/me/downloads/{id}", audiocore.Listener, m.get)
 	r.Handle("GET", "/me/downloads/{id}/files/{file}", audiocore.Listener, m.file)
@@ -146,3 +149,54 @@ var _ interface {
 
 // TranscodeSystem reports the transcode service for GET /v1/admin/system.
 func (m *Module) TranscodeSystem() audiocore.SystemTranscode { return m.svc.System() }
+
+// CheckAccess releases holds for files whose owner lost download access.
+// Recheck at delivery too, since a change can race the insert.
+func (m *Module) CheckAccess(ctx context.Context, c access.Change) error {
+	query := `SELECT d.account,f.id,f.media_kind,f.item_id FROM download_files f JOIN audio_downloads d ON d.id=f.download_id WHERE f.state NOT IN ('failed','stale')`
+	var args []any
+	if !c.Everyone {
+		if len(c.UserIDs) == 0 {
+			return nil
+		}
+		users, _ := json.Marshal(c.UserIDs) // []string always marshals
+		query += " AND d.account IN (SELECT value FROM json_each(?))"
+		args = append(args, string(users))
+	}
+	rows, e := m.app.Read().QueryContext(ctx, query, args...)
+	if e != nil {
+		return e
+	}
+	type file struct{ account, id, kind, item string }
+	var files []file
+	for rows.Next() {
+		var f file
+		if e = rows.Scan(&f.account, &f.id, &f.kind, &f.item); e != nil {
+			rows.Close()
+			return e
+		}
+		files = append(files, f)
+	}
+	rows.Close()
+	if e = rows.Err(); e != nil {
+		return e
+	}
+	sets := map[string]access.Set{}
+	for _, f := range files {
+		sc, ok := sets[f.account]
+		if !ok {
+			sc, e = m.app.Access.For(ctx, f.account, 0)
+			if e != nil {
+				return e
+			}
+			sets[f.account] = sc
+		}
+		p := audiocore.Principal{AccountID: f.account, Scope: sc, Download: true}
+		_, e = m.app.ResolveMedia(ctx, p, audiocore.MediaRef{Kind: f.kind, ID: f.item})
+		var problem audiocore.Problem
+		if errors.Is(e, sql.ErrNoRows) || errors.As(e, &problem) && (problem.Status == 403 || problem.Status == 404) {
+			m.stale(ctx, f.id, "access_revoked")
+		}
+	}
+	return nil
+}

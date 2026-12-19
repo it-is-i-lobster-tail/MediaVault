@@ -120,42 +120,12 @@ func (a *App) home(w http.ResponseWriter, r *http.Request, p Principal) error {
 var syncKinds = []string{"library", "artist", "album", "music_track", "genre", "book", "show", "episode", "playlist", "favourite",
 	"book_progress", "book_bookmark", "episode_progress", "episode_bookmark", "episode_queue"}
 
-type syncGrantsKey struct{}
-
-// syncGrants are the grant lists of the incoming sync cursor (prev) and of
-// the one being issued (next), so module cursors need not repeat them.
-type syncGrants struct{ prev, next []string }
-
-// CompactSynced lets a module cursor omit its synced-library list when it
-// equals the grant list the outer sync cursor carries: it returns an empty
-// list and true. Otherwise it returns synced and false.
-func CompactSynced(ctx context.Context, synced []string) ([]string, bool) {
-	g, ok := ctx.Value(syncGrantsKey{}).(syncGrants)
-	if ok && len(synced) > 0 && slices.Equal(synced, g.next) {
-		return []string{}, true
-	}
-	return synced, false
-}
-
-// ExpandSynced restores a list CompactSynced omitted: the grant list of the
-// sync cursor the module cursor came back in. ok is false when there is
-// none (the cursor is then unusable).
-func ExpandSynced(ctx context.Context, synced []string, all bool) ([]string, bool) {
-	if !all {
-		return synced, true
-	}
-	g, ok := ctx.Value(syncGrantsKey{}).(syncGrants)
-	if !ok || len(g.prev) == 0 {
-		return nil, false
-	}
-	return slices.Clone(g.prev), true
-}
-
 type syncCursor struct {
 	V       int               `json:"v"`
 	Kinds   string            `json:"k"`
 	Account string            `json:"a"`
-	Grants  []string          `json:"g"`
+	View    string            `json:"d"`
+	Library int               `json:"l,omitempty"`
 	Modules map[string]string `json:"m"`
 	// Off names the enabled modules the cursor was issued without (through
 	// the edge, those whose service is off there). A cursor is good only
@@ -177,42 +147,74 @@ func (a *App) offModules(ctx context.Context) []string {
 	return out
 }
 
-// LibraryMedia lists the media kinds a library serves: one per root kind (a
-// library can mix roots) plus podcasts when a podcast source targets it.
-func (a *App) LibraryMedia(lib string) []string {
-	media := a.C.RootKinds(lib)
-	if a.C.Podcasts != nil {
-		for _, s := range a.C.Podcasts.Sources {
-			if s.Library == lib {
-				media = append(media, KindPodcast)
-				break
-			}
-		}
-	}
-	if media == nil {
-		media = []string{}
-	}
-	return media
+func (a *App) visibleMedia(ctx context.Context, lib string) ([]string, bool) {
+	f, ok := a.Folders()[lib]
+	return []string{f.Kind}, ok && kindOn(ctx, f.Kind)
 }
 
-// visibleMedia is LibraryMedia without the kinds the request of ctx may
-// not see. ok is false for a library that has kinds and none of them
-// visible: the request is answered as if it were not granted.
-func (a *App) visibleMedia(ctx context.Context, lib string) (media []string, ok bool) {
-	all := a.LibraryMedia(lib)
-	media = slices.DeleteFunc(slices.Clone(all), func(k string) bool { return !kindOn(ctx, k) })
-	return media, len(media) > 0 || len(all) == 0
-}
-
-// VisibleLibraries is libs without the libraries the request of ctx may
-// not see (visibleMedia), in the same order. The change feeds track
-// these grants, so a sync cursor names no library of a service that is
-// off; directly it is libs.
+// VisibleLibraries preserves order while excluding services off at the edge.
 func (a *App) VisibleLibraries(ctx context.Context, libs []string) []string {
-	return slices.DeleteFunc(slices.Clone(libs), func(lib string) bool {
+	return slices.DeleteFunc(append([]string{}, libs...), func(lib string) bool {
 		_, ok := a.visibleMedia(ctx, lib)
 		return !ok
 	})
+}
+
+// syncScopes partitions the resolved view once. The same filtered IDs drive
+// the digest, the snapshots and the delta predicates.
+func (a *App) syncScopes(ctx context.Context, p *Principal) (map[string][]string, string, error) {
+	folders := a.Folders()
+	scopes := map[string][]string{}
+	view := &p.Scope.View
+	libraries := view.Libraries
+	view.Libraries = nil
+	for _, lib := range libraries {
+		folder, ok := folders[lib]
+		if !ok || !kindOn(ctx, folder.Kind) {
+			continue
+		}
+		view.Libraries = append(view.Libraries, lib)
+		kind := folder.Kind
+		scopes[kind] = append(scopes[kind], lib)
+	}
+	if len(view.Titles) > 0 {
+		_, ids := view.Args()
+		rows, err := a.db.QueryContext(ctx, `WITH wanted AS (SELECT value FROM json_each(?))
+ SELECT id,library_id FROM books WHERE id IN (SELECT value FROM wanted)
+ UNION ALL SELECT id,library_id FROM music_albums WHERE id IN (SELECT value FROM wanted)
+ UNION ALL SELECT id,library FROM podcast_shows WHERE id IN (SELECT value FROM wanted)`, ids)
+		if err != nil {
+			return nil, "", err
+		}
+		defer rows.Close()
+		kinds := map[string]string{}
+		for rows.Next() {
+			var id, lib string
+			if err = rows.Scan(&id, &lib); err != nil {
+				return nil, "", err
+			}
+			if f, ok := folders[lib]; ok && kindOn(ctx, f.Kind) {
+				kinds[id] = f.Kind
+			}
+		}
+		if err = rows.Err(); err != nil {
+			return nil, "", err
+		}
+		titles := view.Titles
+		view.Titles = nil
+		for _, id := range titles {
+			if kind, ok := kinds[id]; ok {
+				view.Titles = append(view.Titles, id)
+				scopes[kind] = append(scopes[kind], "t-"+id)
+			}
+		}
+	}
+	if len(view.Titles) == 0 {
+		view.Titles = nil
+	}
+	payload, _ := json.Marshal(view)
+	sum := sha256.Sum256(payload)
+	return scopes, base64.RawURLEncoding.EncodeToString(sum[:]), nil
 }
 
 func (a *App) sync(w http.ResponseWriter, r *http.Request, p Principal) error {
@@ -227,12 +229,19 @@ func (a *App) sync(w http.ResponseWriter, r *http.Request, p Principal) error {
 	}
 	// No cursor starts a full snapshot; a cursor continues exactly the state
 	// it encodes (decoded into a zero value, so an omitted "s" is false).
+	scopes, digest, e := a.syncScopes(ctx, &p)
+	if e != nil {
+		return e
+	}
 	off := a.offModules(ctx)
-	cur := syncCursor{V: 1, Kinds: kindKey, Account: syncAccount(p.AccountID), Modules: map[string]string{}, Off: off, Snapshot: true}
+	cur := syncCursor{V: 2, View: digest, Kinds: kindKey, Account: syncAccount(p.AccountID), Modules: map[string]string{}, Off: off, Snapshot: true}
 	if raw := r.URL.Query().Get("cursor"); raw != "" {
 		var got syncCursor
 		b, ok := a.openSyncCursor(p.AccountID, raw)
-		if !ok || Decode(strings.NewReader(string(b)), &got, 4096) != nil || got.V != 1 || got.Modules == nil || got.Grants == nil {
+		if !ok {
+			return ErrCursorExpired
+		}
+		if Decode(strings.NewReader(string(b)), &got, 2048) != nil || got.V != cur.V || got.Modules == nil || got.View != digest || got.Library < 0 || got.Library > len(p.Scope.View.Libraries) {
 			return ErrCursorExpired
 		}
 		// A cursor belongs to the account that received it, to its kinds
@@ -242,40 +251,33 @@ func (a *App) sync(w http.ResponseWriter, r *http.Request, p Principal) error {
 		}
 		cur = got
 	}
-	granted, e := a.grantsOf(ctx, p.AccountID)
-	if e != nil {
-		return e
-	}
-	granted = a.VisibleLibraries(ctx, granted)
 	changes := []any{}
 	want := func(k string) bool { return kinds == nil || kinds[k] }
-	for _, lib := range cur.Grants {
-		if !slices.Contains(granted, lib) && want("library") {
-			changes = append(changes, map[string]any{"op": "delete", "kind": "library", "id": lib, "reason": "access_revoked"})
-		}
-	}
-	for _, lib := range granted {
-		if !slices.Contains(cur.Grants, lib) && want("library") {
+	libs := p.Scope.View.Libraries
+	for cur.Library < len(libs) && len(changes) < lim {
+		lib := libs[cur.Library]
+		cur.Library++
+		if want("library") {
 			media, _ := a.visibleMedia(ctx, lib)
-			changes = append(changes, map[string]any{"op": "upsert", "kind": "library", "id": lib, "reason": "access_granted",
-				"library": map[string]any{"library_id": lib, "name": lib, "media": media}})
+			var name string
+			if err := a.db.QueryRowContext(ctx, "SELECT name FROM libraries WHERE id=?", lib).Scan(&name); err != nil {
+				return err
+			}
+			changes = append(changes, map[string]any{"op": "upsert", "kind": "library", "id": lib, "reason": "changed",
+				"library": map[string]any{"library_id": lib, "name": name, "media": media}})
 		}
 	}
-	ctx = context.WithValue(ctx, syncGrantsKey{}, syncGrants{prev: cur.Grants, next: granted})
-	cur.Grants = granted
-	more := false
+	more := cur.Library < len(libs)
 	for _, m := range a.modules {
 		f, ok := m.(ChangeFeed)
 		if !ok || !serves(ctx, m) {
 			continue
 		}
-		// A module with no room left is still called (limit 0) so it
-		// re-encodes its cursor against the grant list being issued.
 		room := max(lim-len(changes), 0)
 		if room == 0 {
 			more = true
 		}
-		list, next, again, e := f.ChangesSince(ctx, p, cur.Modules[m.Name()], room)
+		list, next, again, e := f.ChangesSince(ctx, p, scopes[m.Name()], cur.Modules[m.Name()], room)
 		if e != nil {
 			return e
 		}
@@ -304,7 +306,11 @@ func (a *App) sync(w http.ResponseWriter, r *http.Request, p Principal) error {
 	snapshot := cur.Snapshot
 	cur.Snapshot = more && snapshot
 	b, _ := json.Marshal(cur)
-	JSON(w, 200, map[string]any{"changes": changes, "next_cursor": a.sealSyncCursor(p.AccountID, b), "has_more": more, "full_snapshot": snapshot})
+	next := a.sealSyncCursor(p.AccountID, b)
+	if len(next) > 2048 {
+		return ErrCursorExpired
+	}
+	JSON(w, 200, map[string]any{"changes": changes, "next_cursor": next, "has_more": more, "full_snapshot": snapshot})
 	return nil
 }
 
@@ -348,23 +354,6 @@ func (a *App) openSyncCursor(account, raw string) ([]byte, bool) {
 func syncAccount(account string) string {
 	h := sha256.Sum256([]byte("mediavault-audio-sync-cursor\x00" + account))
 	return hex.EncodeToString(h[:8])
-}
-
-func (a *App) grantsOf(ctx context.Context, account string) ([]string, error) {
-	rows, e := a.db.QueryContext(ctx, "SELECT library_id FROM grants WHERE account_id=? ORDER BY library_id", account)
-	if e != nil {
-		return nil, e
-	}
-	defer rows.Close()
-	out := []string{}
-	for rows.Next() {
-		var l string
-		if e = rows.Scan(&l); e != nil {
-			return nil, e
-		}
-		out = append(out, l)
-	}
-	return out, rows.Err()
 }
 
 // ArtworkSizes are the longest-edge pixel sizes stored for every artwork

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/audiobooks"
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/music"
 	"github.com/it-is-i-lobster-tail/mediavault/podcasts"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
@@ -60,9 +61,9 @@ func LoadConfig(path string) (Config, error) { return audiocore.LoadConfig(path)
 
 // Open attaches music, audiobooks and podcasts to d, the server's
 // database, logging to log. The caller closes the App before d.
-func Open(c Config, d *sql.DB, log *slog.Logger) (*App, error) {
+func Open(c Config, d *sql.DB, acc *access.Service, log *slog.Logger) (*App, error) {
 	m := newModules()
-	a, e := audiocore.Open(c, d, log, m.list()...)
+	a, e := audiocore.Open(c, d, acc, log, m.list()...)
 	if e != nil {
 		return nil, e
 	}
@@ -82,8 +83,10 @@ func (a *App) Run(ctx context.Context) {
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
 	for {
-		for lib, root := range a.C.Libraries {
-			if root == "" {
+		a.RefreshInventory(ctx)
+		a.SweepAccess(ctx)
+		for lib, folder := range a.Folders() {
+			if folder.Root == "" {
 				continue
 			}
 			if ctx.Err() != nil {

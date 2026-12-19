@@ -66,3 +66,6 @@ func InsertOwner(ctx context.Context, tx *sql.Tx) error {
 func UpdateLibrary(ctx context.Context, d *sql.DB, id string, p access.LibraryPatch) (access.Library, error) {
 	return access.New(d, Keys{}, nil).UpdateLibrary(ctx, access.Actor{UserID: OwnerID}, id, p)
 }
+
+// Service supplies test keys for a server assembled by a product fixture.
+func Service(d *sql.DB) *access.Service { return access.New(d, Keys{}, nil) }

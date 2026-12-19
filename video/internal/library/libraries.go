@@ -134,6 +134,11 @@ func (s *Store) ReplaceFoldersIn(ctx context.Context, tx *sql.Tx, id string, fol
 		return nil, err
 	}
 	q := s.q.WithTx(tx)
+	if _, err := q.GetLibraryByID(ctx, id); errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	} else if err != nil {
+		return nil, err
+	}
 	if err := checkOverlap(ctx, q, id, clean); err != nil {
 		return nil, err
 	}

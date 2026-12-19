@@ -340,20 +340,17 @@ func TestImportWhileServing(t *testing.T) {
 	}
 }
 
-// TestMixedLibrary serves music from an additional root of an audiobook
-// library: the primary manifest stays the audiobook one.
-func TestMixedLibrary(t *testing.T) {
+// A music library takes only a music manifest, never an audiobook one.
+func TestWrongLibraryKind(t *testing.T) {
 	l := newLib(t)
-	l.f.App.C.LibraryKinds = nil
-	extra := filepath.Join(filepath.Dir(l.root), "music")
-	if e := os.Mkdir(extra, 0700); e != nil {
+	wrong := catalog.Manifest{Version: 1, LibraryID: l.id, MediaKind: "audiobook", Generation: 1, Complete: true}
+	raw, _ := json.Marshal(wrong)
+	if e := os.WriteFile(filepath.Join(l.f.Config.ExchangeDir, l.id+".json"), raw, 0600); e != nil {
 		t.Fatal(e)
 	}
-	if e := os.WriteFile(filepath.Join(extra, ".mediavault-library"), []byte("demo"), 0600); e != nil {
-		t.Fatal(e)
+	if e := l.f.App.Import(context.Background(), l.id); e == nil {
+		t.Fatal("wrong kind accepted")
 	}
-	l.f.App.C.LibraryRoots = map[string]map[string]string{"demo": {audiocore.KindMusic: extra}}
-	l.root = extra
 	seed(l)
 	l.gen++
 	m := catalog.Manifest{Version: 1, LibraryID: "demo", MediaKind: audiocore.KindMusic, Generation: l.gen, Complete: true}
@@ -361,11 +358,10 @@ func TestMixedLibrary(t *testing.T) {
 		m.Tracks = append(m.Tracks, l.files[p])
 	}
 	b, _ := json.Marshal(m)
-	if e := os.WriteFile(filepath.Join(l.f.Config.ExchangeDir, catalog.ManifestFile("demo", audiocore.KindMusic, false)), b, 0600); e != nil {
+	if e := os.WriteFile(filepath.Join(l.f.Config.ExchangeDir, "demo.json"), b, 0600); e != nil {
 		t.Fatal(e)
 	}
-	// This test registers no audiobook importer; music still imports.
-	if e := l.f.App.Import(context.Background(), "demo"); e == nil || !strings.Contains(e.Error(), "no importer") || strings.Count(e.Error(), "\n") != 0 {
+	if e := l.f.App.Import(context.Background(), l.id); e != nil {
 		t.Fatal(e)
 	}
 	var albums struct {
@@ -380,7 +376,7 @@ func TestMixedLibrary(t *testing.T) {
 		t.Fatalf("audio %d %s", w.Code, w.Body)
 	}
 	var kind string
-	if e := l.f.App.Read().QueryRow("SELECT count(*) FROM audio_scans").Scan(&kind); e != nil || kind != "0" {
-		t.Fatalf("music wrote the primary scan row: %v %s", e, kind)
+	if e := l.f.App.Read().QueryRow("SELECT count(*) FROM audio_scans").Scan(&kind); e != nil || kind != "1" {
+		t.Fatalf("music did not write the primary scan row: %v %s", e, kind)
 	}
 }

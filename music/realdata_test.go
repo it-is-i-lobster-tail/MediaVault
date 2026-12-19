@@ -67,8 +67,8 @@ func TestRealLibrary(t *testing.T) {
 
 	var mod *Module
 	f := audiocoretest.New(t, func() []audiocore.Module { mod = New(); return []audiocore.Module{mod} })
-	f.App.C.LibraryKinds = map[string]string{"demo": audiocore.KindMusic}
-	f.Config.Libraries["demo"] = root
+
+	f.Config.MediaRoots["demo"] = root
 	if os.Getenv("MEDIAVAULT_TEST_REALDATA_NO_ARTWORK") == "1" {
 		f.App.C.FFmpeg = "/nonexistent/ffmpeg" // catalog only: every resize fails and is skipped
 	}
@@ -246,8 +246,8 @@ func TestRealLibrary(t *testing.T) {
 	// The import again into an empty database with every artwork already
 	// cached: the catalog's share of the first import, without the resizing.
 	g := audiocoretest.New(t, modules)
-	g.App.C.LibraryKinds = map[string]string{"demo": audiocore.KindMusic}
-	g.Config.Libraries["demo"] = root
+
+	g.Config.MediaRoots["demo"] = root
 	if e := os.WriteFile(filepath.Join(g.Config.ExchangeDir, "demo.json"), raw, 0600); e != nil {
 		t.Fatal(e)
 	}

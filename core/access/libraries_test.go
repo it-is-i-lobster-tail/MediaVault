@@ -220,7 +220,7 @@ func TestLibraryNamesPerOwner(t *testing.T) {
 	}
 }
 
-// TestLibraryRoles: an owner, a viewer (whole or through a title) and an
+// TestLibraryRoles: an owner, a whole-library viewer and an
 // admin see a library with their role; anyone else gets ErrNotFound, and
 // a plain list never shows an admin what it does not own or see.
 func TestLibraryRoles(t *testing.T) {
@@ -237,15 +237,20 @@ func TestLibraryRoles(t *testing.T) {
 		role Role
 		dl   bool
 	}{
-		"owner":        {Actor{UserID: owner}, RoleOwner, true},
-		"viewer":       {Actor{UserID: viewer}, RoleViewer, true},
-		"title viewer": {Actor{UserID: titleViewer}, RoleViewer, false},
-		"admin":        {admin, RoleAdmin, false},
+		"owner":  {Actor{UserID: owner}, RoleOwner, true},
+		"viewer": {Actor{UserID: viewer}, RoleViewer, true},
+		"admin":  {admin, RoleAdmin, false},
 	} {
 		l, err := f.s.GetLibrary(f.ctx, c.a, 0, lib)
 		if err != nil || l.Role != c.role || l.CanDownload != c.dl {
 			t.Errorf("%s: %+v %v", name, l, err)
 		}
+	}
+	if _, err := f.s.GetLibrary(f.ctx, Actor{UserID: titleViewer}, 0, lib); !errors.Is(err, ErrNotFound) {
+		t.Errorf("title viewer: %v", err)
+	}
+	if ls, err := f.s.ListLibraries(f.ctx, Actor{UserID: titleViewer}, 0, false); err != nil || len(ls) != 0 {
+		t.Errorf("title viewer list: %d %v", len(ls), err)
 	}
 	if _, err := f.s.GetLibrary(f.ctx, Actor{UserID: stranger}, 0, lib); !errors.Is(err, ErrNotFound) {
 		t.Errorf("stranger: %v", err)

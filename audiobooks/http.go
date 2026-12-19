@@ -80,9 +80,12 @@ func (m *Module) books(w http.ResponseWriter, r *http.Request, p principal) erro
 		}
 		lim = v
 	}
-	query := `SELECT ` + bookCols + ` FROM books b JOIN grants g ON b.library_id=g.library_id
- WHERE g.account_id=? AND b.id>? AND (?='' OR b.library_id=?)`
-	args := []any{p.AccountID, cursor, lib, lib}
+	query := `SELECT ` + bookCols + ` FROM books b WHERE ` + p.VisibleSQL("b.library_id", "b.id") + ` AND b.id>?`
+	args := p.VisibleArgs(cursor)
+	if lib != "" {
+		query += " AND b.library_id=?"
+		args = append(args, lib)
+	}
 	if strings.TrimSpace(q) != "" {
 		// The index holds available books only; the database re-checks
 		// availability and grants for a hit the feeder has not caught up
@@ -138,7 +141,7 @@ func (m *Module) book(w http.ResponseWriter, r *http.Request, p principal) error
 		return e
 	}
 	defer tx.Rollback()
-	v, e := readBook(tx.QueryRowContext(ctx, `SELECT `+bookCols+` FROM books b JOIN grants g ON b.library_id=g.library_id WHERE g.account_id=? AND b.id=?`, p.AccountID, r.PathValue("id")), false)
+	v, e := readBook(tx.QueryRowContext(ctx, `SELECT `+bookCols+` FROM books b WHERE `+p.VisibleSQL("b.library_id", "b.id")+` AND b.id=?`, p.VisibleArgs(r.PathValue("id"))...), false)
 	if e != nil {
 		return e
 	}
@@ -179,8 +182,7 @@ func validatePosition(ctx context.Context, q audiocore.RowQuery, p principal, bo
 	var d string
 	var dur int64
 	var available bool
-	if e := q.QueryRowContext(ctx, `SELECT t.digest,t.duration_ms,t.available FROM tracks t JOIN books b ON b.id=t.book_id JOIN grants g ON b.library_id=g.library_id
- WHERE g.account_id=? AND b.id=? AND t.id=?`, p.AccountID, book, v.TrackID).Scan(&d, &dur, &available); e != nil {
+	if e := q.QueryRowContext(ctx, `SELECT t.digest,t.duration_ms,t.available FROM tracks t JOIN books b ON b.id=t.book_id WHERE `+p.VisibleSQL("b.library_id", "b.id")+` AND b.id=? AND t.id=?`, p.VisibleArgs(book, v.TrackID)...).Scan(&d, &dur, &available); e != nil {
 		return e
 	}
 	if !available || d != v.MediaRevision {
@@ -194,7 +196,7 @@ func validatePosition(ctx context.Context, q audiocore.RowQuery, p principal, bo
 func (m *Module) progress(w http.ResponseWriter, r *http.Request, p principal) error {
 	v := Position{}
 	e := m.app.Read().QueryRowContext(r.Context(), `SELECT p.track_id,p.position_ms,p.media_revision,p.completed,p.revision FROM progress p JOIN books b ON b.id=p.book_id
- JOIN grants g ON g.library_id=b.library_id AND g.account_id=p.account_id WHERE p.account_id=? AND p.book_id=?`, p.AccountID, r.PathValue("id")).Scan(&v.TrackID, &v.MS, &v.MediaRevision, &v.Completed, &v.Revision)
+ WHERE `+p.VisibleSQL("b.library_id", "b.id")+` AND p.account_id=? AND p.book_id=?`, p.VisibleArgs(p.AccountID, r.PathValue("id"))...).Scan(&v.TrackID, &v.MS, &v.MediaRevision, &v.Completed, &v.Revision)
 	if e != nil {
 		return e
 	}
@@ -260,8 +262,7 @@ func (m *Module) putProgress(w http.ResponseWriter, r *http.Request, p principal
 func (m *Module) Continue(ctx context.Context, p principal) (string, any, error) {
 	rows, e := m.app.Read().QueryContext(ctx, `SELECT p.book_id,b.title,p.track_id,p.position_ms,p.media_revision,p.revision,t.available,t.chapters
  FROM progress p JOIN books b ON p.book_id=b.id JOIN tracks t ON t.id=p.track_id
- JOIN grants g ON g.library_id=b.library_id AND g.account_id=p.account_id
- WHERE p.account_id=? AND p.completed=0 ORDER BY p.updated DESC LIMIT 100`, p.AccountID)
+ WHERE `+p.VisibleSQL("b.library_id", "b.id")+` AND p.account_id=? AND p.completed=0 ORDER BY p.updated DESC LIMIT 100`, p.VisibleArgs(p.AccountID)...)
 	if e != nil {
 		return "", nil, e
 	}
@@ -311,7 +312,7 @@ type bookmark struct {
 // creation order (created_seq is a per-table counter assigned on insert).
 func (m *Module) ListBookmarks(ctx context.Context, p principal) (string, any, error) {
 	rows, e := m.app.Read().QueryContext(ctx, `SELECT n.id,n.book_id,n.label,n.track_id,n.position_ms,n.media_revision FROM bookmarks n JOIN books b ON n.book_id=b.id
- JOIN grants g ON g.library_id=b.library_id AND g.account_id=n.account_id WHERE n.account_id=? ORDER BY n.created_seq,n.id LIMIT 500`, p.AccountID)
+ WHERE `+p.VisibleSQL("b.library_id", "b.id")+` AND n.account_id=? ORDER BY n.created_seq,n.id LIMIT 500`, p.VisibleArgs(p.AccountID)...)
 	if e != nil {
 		return "", nil, e
 	}
@@ -370,19 +371,19 @@ func (m *Module) audio(w http.ResponseWriter, r *http.Request, p principal) erro
 	if audiocore.ProfileRequested(r) {
 		return m.app.ServeProfile(w, r, p, audiocore.MediaRef{Kind: audiocore.KindAudiobook, ID: r.PathValue("id")})
 	}
-	return m.app.ServeAudio(w, r, p, func(ctx context.Context) (audiocore.Stream, error) {
+	return m.app.ServeAudio(w, r, p, func(ctx context.Context, p audiocore.Principal) (audiocore.Stream, error) {
 		var lib, path, codec, digest string
 		var size, mtime int64
 		var available bool
 		e := m.app.Read().QueryRowContext(ctx, `SELECT b.library_id,t.path,t.codec,t.digest,t.size,t.mtime_ns,t.available FROM tracks t JOIN books b ON b.id=t.book_id
- JOIN grants g ON g.library_id=b.library_id WHERE t.id=? AND g.account_id=?`, r.PathValue("id"), p.AccountID).Scan(&lib, &path, &codec, &digest, &size, &mtime, &available)
+ WHERE `+p.VisibleSQL("b.library_id", "b.id")+` AND t.id=?`, p.VisibleArgs(r.PathValue("id"))...).Scan(&lib, &path, &codec, &digest, &size, &mtime, &available)
 		if e != nil {
 			return audiocore.Stream{}, e
 		}
-		if !available || m.app.C.Libraries[lib] == "" {
+		if !available || m.app.LibraryRoot(lib, audiocore.KindAudiobook) == "" {
 			return audiocore.Stream{}, audiocore.Problem{Status: 409, Code: "media_unavailable"}
 		}
-		return audiocore.Stream{Root: m.app.C.Libraries[lib], Path: path, Digest: digest, Codec: codec, Size: size, MTimeNS: mtime,
+		return audiocore.Stream{Root: m.app.LibraryRoot(lib, audiocore.KindAudiobook), Path: path, Digest: digest, Codec: codec, Size: size, MTimeNS: mtime,
 			RootFailed: audiocore.Problem{Status: 409, Code: "media_unavailable"}, OpenFailed: audiocore.Problem{Status: 409, Code: "media_revision_changed"}}, nil
 	})
 }
@@ -392,7 +393,7 @@ func (m *Module) audio(w http.ResponseWriter, r *http.Request, p principal) erro
 func (m *Module) ReplayCreation(ctx context.Context, tx *sql.Tx, w http.ResponseWriter, p audiocore.Principal, id string) error {
 	var v bookmark
 	var granted bool
-	err := tx.QueryRowContext(ctx, "SELECT n.id,n.book_id,n.label,n.track_id,n.position_ms,n.media_revision,g.account_id IS NOT NULL FROM bookmarks n JOIN books b ON n.book_id=b.id LEFT JOIN grants g ON g.library_id=b.library_id AND g.account_id=n.account_id WHERE n.account_id=? AND n.id=?", p.AccountID, id).Scan(&v.ID, &v.BookID, &v.Label, &v.TrackID, &v.MS, &v.MediaRevision, &granted)
+	err := tx.QueryRowContext(ctx, "SELECT n.id,n.book_id,n.label,n.track_id,n.position_ms,n.media_revision,"+p.VisibleSQL("b.library_id", "b.id")+" FROM bookmarks n JOIN books b ON n.book_id=b.id  WHERE n.account_id=? AND n.id=?", p.VisibleArgs(p.AccountID, id)...).Scan(&v.ID, &v.BookID, &v.Label, &v.TrackID, &v.MS, &v.MediaRevision, &granted)
 	if err != nil {
 		return err
 	}

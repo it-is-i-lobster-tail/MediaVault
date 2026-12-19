@@ -54,7 +54,7 @@ func (f *fx) addMusic(srcs ...musicSrc) map[string]string {
 			AlbumArtist: "Artist", Album: s.album, Disc: max(s.disc, 1), Number: s.number}
 	}
 	f.musicGen++
-	m := catalog.Manifest{Version: 1, LibraryID: "demo", MediaKind: audiocore.KindMusic, Generation: f.musicGen, Complete: true, Tracks: []catalog.MusicTrack{}}
+	m := catalog.Manifest{Version: 1, LibraryID: "tunes", MediaKind: audiocore.KindMusic, Generation: f.musicGen, Complete: true, Tracks: []catalog.MusicTrack{}}
 	paths := make([]string, 0, len(f.musicTracks))
 	for p := range f.musicTracks {
 		paths = append(paths, p)
@@ -67,10 +67,10 @@ func (f *fx) addMusic(srcs ...musicSrc) map[string]string {
 		f.t.Fatal(e)
 	}
 	b, _ := json.Marshal(m)
-	if e := os.WriteFile(filepath.Join(f.x.Config.ExchangeDir, catalog.ManifestFile("demo", audiocore.KindMusic, false)), b, 0600); e != nil {
+	if e := os.WriteFile(filepath.Join(f.x.Config.ExchangeDir, "tunes.json"), b, 0600); e != nil {
 		f.t.Fatal(e)
 	}
-	if e := f.app.Import(context.Background(), "demo"); e != nil {
+	if e := f.app.Import(context.Background(), "tunes"); e != nil {
 		f.t.Fatal(e)
 	}
 	ids := map[string]string{}

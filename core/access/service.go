@@ -40,10 +40,11 @@ type Change struct {
 
 // Service evaluates and changes access.
 type Service struct {
-	db   *sql.DB
-	q    *accessdb.Queries
-	keys LibraryKeys
-	now  func() time.Time
+	folder func(kind, root, path string) LibraryStep
+	db     *sql.DB
+	q      *accessdb.Queries
+	keys   LibraryKeys
+	now    func() time.Time
 
 	mu       sync.Mutex
 	cache    map[string]Set

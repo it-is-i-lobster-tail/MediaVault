@@ -54,7 +54,7 @@ func transcodeScenarios(t *testing.T, c *contract) {
 	}
 
 	listener := f.x.SignIn(t, "transcode-listener", "listener")
-	s.do(call{cert: op, method: "PUT", target: "/v1/admin/accounts/listener/grants", body: `{"libraries":["demo"]}`}, 200)
+	f.x.Share(t, "listener", "demo", "music", "pods")
 
 	// Media: a fake MP3 book track, podcast episodes (one pending), and an
 	// album of a real 6 s FLAC (when ffmpeg works) and a fake MP3.
@@ -319,7 +319,7 @@ func transcodeScenarios(t *testing.T, c *contract) {
 	s.do(call{cert: listener, method: "GET", target: "/v1/admin/downloads"}, 403)
 
 	// A changed source turns its file stale with a reason.
-	root := f.cfg.LibraryRoots["demo"]["music"]
+	root := f.cfg.MediaRoots["music"]
 	tracks[1].payload = "fake-mp3-bytes, second version"
 	must(t, os.WriteFile(filepath.Join(root, tracks[1].path), []byte(tracks[1].payload), 0600))
 	f.seedMusic(t, 2, nil, tracks...)

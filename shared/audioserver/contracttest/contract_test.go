@@ -426,11 +426,13 @@ func TestContract(t *testing.T) {
 	s.do(call{method: "POST", target: "/v1/artwork/objects", body: `{"images":[{"hash":"` + strings.Repeat("0", 64) + `","size":300}]}`}, 401)
 	s.do(call{cert: listener, method: "POST", target: "/v1/artwork/objects", body: `{"images":[{"hash":"` + strings.Repeat("0", 64) + `","size":300}]}`}, 501)
 	for _, acct := range []string{"listener", "admin"} {
-		s.do(call{cert: op, method: "PUT", target: "/v1/admin/accounts/" + acct + "/grants", body: `{"libraries":["demo"]}`}, 200)
+		f.x.Share(t, acct, "demo", "music", "pods")
 	}
-	s.do(call{cert: listener, method: "PUT", target: "/v1/admin/accounts/listener/grants", body: `{"libraries":["demo"]}`}, 403)
-	s.do(call{cert: op, method: "PUT", target: "/v1/admin/accounts/listener/grants", body: `{"libraries":["nope"]}`}, 400)
-	s.do(call{cert: op, method: "PUT", target: "/v1/admin/accounts/ghost/grants", body: `{"libraries":[]}`}, 404)
+	for _, c := range []*audiocoretest.Caller{listener, op} {
+		if w := f.serve(c, httptest.NewRequest("PUT", "/v1/admin/accounts/listener/grants", nil)); w.Code != 404 {
+			t.Fatalf("removed route: %d", w.Code)
+		}
+	}
 	s.do(call{cert: op, method: "GET", target: "/v1/libraries"}, 200)
 
 	// A signed-out device's token stops working.
@@ -729,7 +731,7 @@ func TestContract(t *testing.T) {
 
 	// --- music and the shared account routes
 	musicScenarios(s, listener)
-	// Removing the last library still allows account-specific deltas.
+	// Removing the last library resets sync but leaves account state available.
 	type pageResult struct {
 		Next string `json:"next_cursor"`
 		More bool   `json:"has_more"`
@@ -748,9 +750,10 @@ func TestContract(t *testing.T) {
 	if page.More || page.Next == "" {
 		t.Fatal("missing completed sync cursor")
 	}
-	s.do(call{cert: op, method: "PUT", target: "/v1/admin/accounts/listener/grants", body: `{"libraries":[]}`}, 200)
-	s.do(call{cert: listener, method: "GET", target: "/v1/sync?limit=500&cursor=" + page.Next}, 200)
-	s.do(call{cert: op, method: "PUT", target: "/v1/admin/accounts/listener/grants", body: `{"libraries":["demo"]}`}, 200)
+	f.x.Share(t, "listener")
+	s.do(call{cert: listener, method: "GET", target: "/v1/sync?limit=500&cursor=" + page.Next}, 410)
+	s.do(call{cert: listener, method: "GET", target: "/v1/sync"}, 200)
+	f.x.Share(t, "listener", "demo", "music", "pods")
 
 	// --- audit log
 	auditScenarios(s, listener)
@@ -824,17 +827,19 @@ func auditScenarios(s *suite, listener *audiocoretest.Caller) {
 		}
 	}
 	// Case-insensitive substring search on operation, actor and target.
-	hit := decode[page](t, s.do(call{cert: op, method: "GET", target: "/v1/admin/audit?q=REPLACE-gr"}, 200))
+	hit := decode[page](t, s.do(call{cert: op, method: "GET", target: "/v1/admin/audit?q=CREATE-sh"}, 200))
 	if len(hit.Entries) == 0 {
-		t.Errorf("q=REPLACE-gr found nothing")
+		t.Errorf("q=CREATE-sh found nothing")
 	}
 	for _, e := range hit.Entries {
-		if e.Operation != "replace-grants" {
-			t.Errorf("q=REPLACE-gr matched %+v", e)
+		if e.Operation != "create-share" {
+			t.Errorf("q=CREATE-sh matched %+v", e)
 		}
 	}
-	if pg := decode[page](t, s.do(call{cert: op, method: "GET", target: "/v1/admin/audit?q=listener"}, 200)); len(pg.Entries) == 0 {
-		t.Errorf("q=listener (target) found nothing")
+	if len(hit.Entries) > 0 {
+		if pg := decode[page](t, s.do(call{cert: op, method: "GET", target: "/v1/admin/audit?q=" + hit.Entries[0].Target}, 200)); len(pg.Entries) == 0 {
+			t.Errorf("share target found nothing")
+		}
 	}
 	if pg := decode[page](t, s.do(call{cert: op, method: "GET", target: "/v1/admin/audit?q=no-such-thing-at-all"}, 200)); len(pg.Entries) != 0 || pg.Next != "" {
 		t.Errorf("unmatched q returned %+v", pg)

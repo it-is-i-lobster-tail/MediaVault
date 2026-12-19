@@ -22,6 +22,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
+	"github.com/it-is-i-lobster-tail/mediavault/core/access/accesstest"
 	"github.com/it-is-i-lobster-tail/mediavault/core/httprange"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore/audiocoretest"
@@ -50,8 +52,8 @@ type lib struct {
 func newLib(t testing.TB) *lib {
 	t.Helper()
 	f := audiocoretest.New(t, modules)
-	f.App.C.LibraryKinds = map[string]string{"demo": audiocore.KindMusic}
-	l := &lib{t: t, f: f, h: f.Handler(), root: f.Config.Libraries["demo"], id: "demo", files: map[string]catalog.MusicTrack{}}
+
+	l := &lib{t: t, f: f, h: f.Handler(), root: f.Config.MediaRoots["demo"], id: "demo", files: map[string]catalog.MusicTrack{}}
 	l.alice, _ = f.Enroll(t, l.h, "alice-phone", "alice")
 	l.bob, _ = f.Enroll(t, l.h, "bob-phone", "bob")
 	l.grant("alice", "demo")
@@ -60,11 +62,7 @@ func newLib(t testing.TB) *lib {
 }
 
 func (l *lib) grant(account string, libs ...string) {
-	l.t.Helper()
-	b, _ := json.Marshal(map[string][]string{"libraries": append([]string{}, libs...)})
-	if w := l.f.Req(l.h, "PUT", "/v1/admin/accounts/"+account+"/grants", string(b), nil); w.Code != 200 {
-		l.t.Fatalf("grant %d %s", w.Code, w.Body)
-	}
+	l.f.Share(l.t, account, libs...)
 }
 
 // add writes a file with payload and records its manifest entry.
@@ -509,6 +507,7 @@ func TestOverflowKeepsTracks(t *testing.T) {
 			Codes    map[string]int `json:"file_error_codes"`
 		} `json:"scans"`
 	}
+	l.f.Share(t, "admin", "demo")
 	w := l.f.Req(l.h, "GET", "/v1/admin/scans", "", nil)
 	if json.Unmarshal(w.Body.Bytes(), &scans) != nil || len(scans.Scans) != 1 || scans.Scans[0].Overflow != 5 ||
 		!maps.Equal(scans.Scans[0].Codes, map[string]int{"special_file": 1, "invalid_path": 1, "unsupported_codec": 1}) {
@@ -562,6 +561,7 @@ func TestUnreadableDirectoryKeepsTracks(t *testing.T) {
 			Codes map[string]int `json:"file_error_codes"`
 		} `json:"scans"`
 	}
+	l.f.Share(t, "admin", "demo")
 	w := l.f.Req(l.h, "GET", "/v1/admin/scans", "", nil)
 	if json.Unmarshal(w.Body.Bytes(), &scans) != nil || len(scans.Scans) != 1 || scans.Scans[0].Codes[catalog.UnreadableDirectory] != 1 {
 		t.Fatalf("%d %s", w.Code, w.Body)
@@ -631,6 +631,8 @@ func TestUnmatchedAndLink(t *testing.T) {
 	var un struct {
 		Tracks []unmatched `json:"tracks"`
 	}
+	l.get(l.f.Admin, "/v1/admin/libraries/demo/unmatched", 404, nil)
+	l.f.Share(t, "admin", "demo")
 	l.get(l.f.Admin, "/v1/admin/libraries/demo/unmatched", 200, &un)
 	if hs := l.search(l.alice, "hush", "&kinds=music_track"); len(hs) != 1 || hs[0].ID != fresh {
 		t.Fatalf("search before the link: %+v", hs)
@@ -750,7 +752,7 @@ func TestPlaylists(t *testing.T) {
 	}
 	var hidden Playlist
 	l.get(l.alice, path, 200, &hidden)
-	if (*hidden.Entries)[0].Available || hidden.DurationMS != 0 {
+	if hidden.Entries == nil || len(*hidden.Entries) != 0 || hidden.ItemCount != 0 || len(hidden.Artwork) != 0 || hidden.DurationMS != 0 {
 		t.Fatalf("revoked entries %+v", hidden)
 	}
 	l.grant("alice", "demo")
@@ -1140,7 +1142,7 @@ func TestSyncFeed(t *testing.T) {
 		Full    bool     `json:"full_snapshot"`
 	}
 	// Every page of a snapshot (no cursor) says full_snapshot; every page
-	// after it, including grant-change re-adds and removals, does not (D2).
+	// after it does not (D2).
 	drain := func(who *audiocoretest.Caller, cursor string) ([]change, string) {
 		var all []change
 		full := cursor == ""
@@ -1184,17 +1186,18 @@ func TestSyncFeed(t *testing.T) {
 	if count(delta, "upsert", "music_track") != 1 || count(delta, "upsert", "album") != 0 || len(delta) > 3 {
 		t.Fatalf("delta %+v", delta)
 	}
-	// Bob gains access: a full add of the library under access_granted.
+	// A view change invalidates the checkpoint in both directions.
 	_, bobCur := drain(l.bob, "")
 	l.grant("bob", "demo")
-	granted, bobCur := drain(l.bob, bobCur)
-	if count(granted, "upsert", "music_track") != 7 || granted[len(granted)-1].Reason != "access_granted" {
-		t.Fatalf("granted %+v", granted)
+	l.get(l.bob, "/v1/sync?cursor="+bobCur, 410, nil)
+	granted, bobCur := drain(l.bob, "")
+	if count(granted, "upsert", "music_track") != 7 {
+		t.Fatal("incomplete grant")
 	}
 	l.grant("bob")
-	revoked, _ := drain(l.bob, bobCur)
-	if count(revoked, "delete", "music_track") != 7 || count(revoked, "upsert", "music_track") != 0 || revoked[0].Reason != "access_revoked" {
-		t.Fatalf("revoked %+v", revoked)
+	l.get(l.bob, "/v1/sync?cursor="+bobCur, 410, nil)
+	if revoked, _ := drain(l.bob, ""); len(revoked) != 0 {
+		t.Fatal("revoked catalog visible")
 	}
 	// Another account's cursor and an empty cursor object are 410 (D11).
 	_, fresh := drain(l.alice, "")
@@ -1265,7 +1268,7 @@ func TestSyncAccountState(t *testing.T) {
 		M map[string]string `json:"m"`
 	}
 	_ = json.Unmarshal(raw[16:], &outer) // after the 16-byte tag
-	if inner, _ := base64.RawURLEncoding.DecodeString(outer.M["music"]); !strings.Contains(string(inner), `"a":true`) || strings.Contains(string(inner), "demo") {
+	if inner, _ := base64.RawURLEncoding.DecodeString(outer.M["music"]); !strings.HasPrefix(string(inner), `{"s":`) || strings.Contains(string(inner), ",") || strings.Contains(string(raw[16:]), "demo") {
 		t.Fatalf("music cursor %s", inner)
 	}
 	if again, _ := drain(l.alice, cur, ""); len(again) != 0 {
@@ -1310,20 +1313,21 @@ func TestSyncAccountState(t *testing.T) {
 			t.Fatalf("bob sees %s", k)
 		}
 	}
-	// Grants: a favourite in a revoked library becomes access_revoked and
-	// returns with the grant.
+	// Hidden favourites are absent from the replacement snapshot.
 	l.do(l.alice, "PUT", "/v1/me/favourites/music_track/"+track, "", nil)
 	_, cur3 = drain(l.alice, cur3, "")
 	l.grant("alice")
-	revoked, cur4 := drain(l.alice, cur3, "")
-	if c := revoked["favourite/"+fav]; c.Op != "delete" || c.Reason != "access_revoked" {
-		t.Fatalf("revoked favourite: %+v", revoked["favourite/"+fav])
+	l.get(l.alice, "/v1/sync?cursor="+cur3, 410, nil)
+	revoked, cur4 := drain(l.alice, "", "")
+	if _, ok := revoked["favourite/"+fav]; ok {
+		t.Fatal("hidden favourite")
 	}
 	if c := revoked["playlist/"+first.ID]; c.Op != "upsert" {
 		t.Fatalf("playlist after revocation: %+v", c)
 	}
 	l.grant("alice", "demo")
-	back, _ := drain(l.alice, cur4, "")
+	l.get(l.alice, "/v1/sync?cursor="+cur4, 410, nil)
+	back, _ := drain(l.alice, "", "")
 	if c := back["favourite/"+fav]; c.Op != "upsert" {
 		t.Fatalf("favourite after re-grant: %+v", c)
 	}
@@ -1464,4 +1468,101 @@ func tinyPNG() []byte {
 	var b bytes.Buffer
 	_ = png.Encode(&b, img)
 	return b.Bytes()
+}
+
+func TestHiddenPlaylistEntry(t *testing.T) {
+	l := newLib(t)
+	seed(l)
+	l.mustPublish()
+	a, b, h := l.trackID("Band/First Album/01 Opening.mp3"), l.trackID("Band/First Album/02 Second.mp3"), l.trackID("Solo/Quiet/01 Hush.wav")
+	w := l.do(l.alice, "POST", "/v1/me/playlists", fmt.Sprintf(`{"name":"Mine","track_ids":["%s","%s","%s"]}`, a, h, b), nil)
+	var pl Playlist
+	if w.Code != 201 || json.Unmarshal(w.Body.Bytes(), &pl) != nil {
+		t.Fatal(w.Code)
+	}
+	path := "/v1/me/playlists/" + pl.ID
+	es := slices.Clone(*pl.Entries)
+	l.grant("alice")
+	var album string
+	if e := l.f.DB.QueryRow("SELECT album_id FROM music_tracks WHERE id=?", a).Scan(&album); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := l.f.App.Access.Share(context.Background(), access.Actor{UserID: accesstest.OwnerID}, access.ShareInput{GranteeID: "alice", Kind: access.KindTitle, Action: access.View, ResourceID: album}); e != nil {
+		t.Fatal(e)
+	}
+	check := func(ids ...string) {
+		t.Helper()
+		l.get(l.alice, path, 200, &pl)
+		if pl.ItemCount != len(ids) || len(*pl.Entries) != len(ids) {
+			t.Fatal("wrong item count")
+		}
+		for i, id := range ids {
+			if (*pl.Entries)[i].TrackID != id {
+				t.Fatalf("wrong track at %d", i)
+			}
+		}
+	}
+	send := func(method, suffix, body string, status int) {
+		t.Helper()
+		w := l.do(l.alice, method, path+suffix, body, map[string]string{"If-Match": httprange.ETag(pl.Revision)})
+		if w.Code != status {
+			t.Fatalf("%s returned %d", suffix, w.Code)
+		}
+		if status == 200 {
+			if strings.Contains(w.Body.String(), h) || json.Unmarshal(w.Body.Bytes(), &pl) != nil {
+				t.Fatal("unsafe playlist")
+			}
+		}
+	}
+	check(a, b)
+	send("PUT", "/items/order", fmt.Sprintf(`{"entry_ids":["%s","%s"]}`, es[2].ID, es[0].ID), 200)
+	check(b, a)
+	send("POST", "/items", fmt.Sprintf(`{"index":2,"track_ids":["%s"]}`, b), 200)
+	check(b, a, b)
+	send("POST", "/items/move", fmt.Sprintf(`{"entry_id":"%s","before":"%s"}`, es[0].ID, es[2].ID), 200)
+	check(a, b, b)
+	for _, id := range []string{es[1].ID, audiocore.NewID()} {
+		send("POST", "/items/move", fmt.Sprintf(`{"entry_id":"%s","before":"%s"}`, id, es[2].ID), 409)
+		send("POST", "/items/move", fmt.Sprintf(`{"entry_id":"%s","after":"%s"}`, es[0].ID, id), 409)
+		send("PUT", "/items/order", fmt.Sprintf(`{"entry_ids":["%s","%s","%s"]}`, es[0].ID, id, es[2].ID), 409)
+		send("POST", "/items/remove", fmt.Sprintf(`{"entry_ids":["%s"]}`, id), 200)
+	}
+	for _, id := range []string{h, audiocore.NewID()} {
+		send("PUT", "", fmt.Sprintf(`{"name":"Mine","description":"","track_ids":["%s"]}`, id), 404)
+	}
+	send("PUT", "", fmt.Sprintf(`{"name":"Mine","description":"","track_ids":["%s","%s"]}`, b, a), 200)
+	check(b, a)
+	l.grant("alice", "demo")
+	check(b, h, a)
+	if (*pl.Entries)[1].ID != es[1].ID {
+		t.Fatal("hidden entry replaced")
+	}
+}
+
+func TestHiddenMusicQueue(t *testing.T) {
+	l := newLib(t)
+	seed(l)
+	l.mustPublish()
+	a := l.trackID("Band/First Album/01 Opening.mp3")
+	const path = "/v1/me/music-queue"
+	w := l.do(l.alice, "PUT", path, fmt.Sprintf(`{"track_ids":[%q],"repeat":"off"}`, a), map[string]string{"If-None-Match": "*"})
+	if w.Code != 200 {
+		t.Fatal(w.Code)
+	}
+	l.grant("alice")
+	headers := map[string]string{"If-Match": w.Header().Get("ETag")}
+	for _, id := range []string{a, audiocore.NewID()} {
+		if got := l.do(l.alice, "PUT", path, fmt.Sprintf(`{"track_ids":[%q],"repeat":"off"}`, id), headers); got.Code != 404 {
+			t.Fatal(got.Code)
+		}
+	}
+	if got := l.do(l.alice, "PUT", path, `{"track_ids":[],"repeat":"off"}`, headers); got.Code != 200 {
+		t.Fatal(got.Code)
+	}
+	l.grant("alice", "demo")
+	var q queueView
+	l.get(l.alice, path, 200, &q)
+	if !slices.Equal(q.TrackIDs, []string{a}) {
+		t.Fatal("hidden queue entry lost")
+	}
 }

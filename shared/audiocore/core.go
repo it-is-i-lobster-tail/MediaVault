@@ -16,9 +16,11 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edge"
 	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
 )
 
 func Decode(r io.Reader, v any, limit int64) error {
@@ -63,9 +65,13 @@ func ValidID(s string) bool {
 // library grants, streaming, manifest imports and the module registry.
 // Accounts, devices and sign-in are the server's own (core/auth).
 type App struct {
-	C       Config
-	Log     *slog.Logger
-	Metrics *Metrics
+	listeners   map[uint64]listener
+	inventoryMu sync.Mutex
+	inventory   atomic.Pointer[map[string]catalog.Folder]
+	Access      *access.Service
+	C           Config
+	Log         *slog.Logger
+	Metrics     *Metrics
 
 	db            *sql.DB
 	lock          *os.File
@@ -85,30 +91,32 @@ type App struct {
 }
 
 // Open attaches the shared audio state to d, the server's database (already
-// migrated by core/db), registers the configured libraries and opens every
+// migrated by core/db), publishes the folder inventory and opens every
 // module, logging to log. The caller keeps ownership of d and closes it
 // after Close.
-func Open(c Config, d *sql.DB, log *slog.Logger, mods ...Module) (*App, error) {
+func Open(c Config, d *sql.DB, acc *access.Service, log *slog.Logger, mods ...Module) (*App, error) {
 	l, e := acquire(c.StateDir)
 	if e != nil {
 		return nil, e
 	}
-	a := &App{C: c, Log: log, Metrics: NewMetrics(), db: d, lock: l, modules: mods, active: map[string]map[uint64]context.CancelFunc{}, scanFailure: map[string]string{}}
+	a := &App{listeners: map[uint64]listener{}, C: c, Access: acc, Log: log, Metrics: NewMetrics(), db: d, lock: l, modules: mods, active: map[string]map[uint64]context.CancelFunc{}, scanFailure: map[string]string{}}
 	fail := func(e error) (*App, error) { a.Close(); return nil, e }
 	ctx := context.Background()
 	if a.syncKey, e = c.SyncCursorKey.Clone(); e != nil {
 		return fail(fmt.Errorf("sync cursor key: %w", e))
 	}
-	if e = a.Write(ctx, func(tx *sql.Tx) error {
-		for lib := range c.Libraries {
-			if _, e := tx.ExecContext(ctx, "INSERT INTO audio_libraries(id) VALUES(?) ON CONFLICT DO NOTHING", lib); e != nil {
-				return e
-			}
-		}
-		return nil
-	}); e != nil {
-		return fail(e)
+	if acc == nil {
+		return fail(errors.New("missing access service"))
 	}
+	a.refresh(ctx)
+	if a.inventory.Load() == nil {
+		return fail(errors.New("read audio inventory"))
+	}
+	acc.RegisterScanFolder(a.folderStep)
+	acc.OnChange(func(ctx context.Context, c access.Change) {
+		a.refresh(context.WithoutCancel(ctx))
+		a.accessChanged(context.WithoutCancel(ctx), c)
+	})
 	for _, m := range mods {
 		if e = m.Open(a); e != nil {
 			return fail(e)
@@ -193,35 +201,16 @@ func serves(ctx context.Context, m Module) bool {
 // Import imports the published manifest of a scanned library with the module
 // for its configured media kind.
 func (a *App) Import(ctx context.Context, lib string) error {
-	kinds := a.C.RootKinds(lib)
-	if len(kinds) == 0 {
+	kind := a.Folders()[lib].Kind
+	if kind == "" {
 		return errors.New("unknown library")
 	}
-	var errs []error
-	missing := 0
-	for _, kind := range kinds {
-		e := a.importKind(ctx, lib, kind)
-		if errors.Is(e, os.ErrNotExist) {
-			missing++
-		} else if e != nil {
-			errs = append(errs, e)
-		}
-	}
-	if len(errs) == 0 && missing == len(kinds) {
-		return os.ErrNotExist
-	}
-	return errors.Join(errs...)
-}
-
-// importKind imports one scan root of a library (a mixed library has an
-// audiobook and a music root, each with its own manifest).
-func (a *App) importKind(ctx context.Context, lib, kind string) error {
 	for _, m := range a.modules {
 		if s, ok := m.(ScanImporter); ok && enabled(m) && s.MediaKind() == kind {
 			return s.ImportLibrary(ctx, lib)
 		}
 	}
-	return a.TrackScan(a.C.ScanKey(lib, kind), func(status *string) error {
+	return a.TrackScan(lib, func(status *string) error {
 		*status = "media_kind_unsupported"
 		return errors.New("no importer for library media kind")
 	})
@@ -258,7 +247,7 @@ func (a *App) TrackScan(lib string, fn func(status *string) error) (err error) {
 // ApproveRemoval records the manifest digest an admin accepts although it
 // removes much of a library.
 func (a *App) ApproveRemoval(ctx context.Context, library, digest string) error {
-	if _, ok := a.C.Libraries[library]; !ok || !HashPattern.MatchString(digest) {
+	if _, ok := a.Folders()[library]; !ok || !HashPattern.MatchString(digest) {
 		return errors.New("invalid library or digest")
 	}
 	return a.Write(ctx, func(tx *sql.Tx) error {

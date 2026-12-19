@@ -43,9 +43,7 @@ func newAtk(t *testing.T) *atkFixture {
 	f := startServer(t)
 	x := &atkFixture{f: f, direct: f.handler, dl: map[edge.Service]string{}, file: map[edge.Service]string{}}
 	x.l = f.x.SignIn(t, "atk-device", "atk")
-	if w := x.send(f.operator, "PUT", "/v1/admin/accounts/atk/grants", `{"libraries":["demo"]}`); w.Code != 200 {
-		t.Fatalf("grant: %d %s", w.Code, w.Body)
-	}
+	f.x.Share(t, "atk", "demo", "music", "pods")
 	f.seedAudiobook(t)
 	f.seedPodcastBatch(t, "first", 1, podEpisode{key: "ep-a", title: "Episode A", audio: "episode a audio"})
 	cover := coverPNG()

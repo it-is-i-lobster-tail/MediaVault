@@ -515,7 +515,7 @@ export interface paths {
         /**
          * The libraries the caller owns or was given, of every product.
          * @description A library is listed when the caller owns it or holds a live share on
-         *     it or on a title in it. An admin passing `all=true` gets every
+         *     the whole library. A title share is listed only by shared-with-me. An admin passing `all=true` gets every
          *     library: its name, kind, owner and mode, never its contents (an
          *     admin sees and plays only what it owns or was given).
          */
@@ -528,6 +528,11 @@ export interface paths {
          *     product's admin routes, or the library takes uploads). An admin may
          *     name its owner (default: the admin); anyone else becomes its owner
          *     and may not name another (403 `forbidden`).
+         *
+         *     An admin may attach a scan folder to music or audiobooks at creation
+         *     by supplying `native_folder` with the default source mode. The folder
+         *     must have an existing .mediavault-library marker. This only configures
+         *     scanning and does not enable native storage.
          *
          *     `source_mode` is fixed here and never changed. `vault` (the
          *     default) keeps everything as encrypted objects; `native` reads the
@@ -559,7 +564,7 @@ export interface paths {
         };
         /**
          * One library.
-         * @description Its owner, anyone with a share in it, and admins (name, kind, owner
+         * @description Its owner, anyone with a whole-library share, and admins (name, kind, owner
          *     and mode only) see it; for anyone else it is 404.
          */
         get: operations["getLibrary"];
@@ -1697,11 +1702,11 @@ export interface components {
             items: components["schemas"]["UserRef"][];
             next_cursor: string | null;
         };
-        /** @description A folder of the owner's files, bound to one native library. */
+        /** @description A folder relative to a configured root, bound to one library. */
         NativeFolder: {
             /** @description A native root's name, as the server's configuration names it. */
             root: string;
-            /** @description Relative to the root, `/`-separated, without `.` or `..` segments. */
+            /** @description Relative to the root, `/`-separated, without `.` or `..` segments. For audio, `.` selects the entire root. */
             path: string;
         };
         Library: {

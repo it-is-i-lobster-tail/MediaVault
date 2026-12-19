@@ -18,15 +18,13 @@ import (
 // "episode" again when read/pin/played/queued/previously_published change,
 // and the state kinds episode_progress (id = episode id), episode_bookmark
 // (id = bookmark id) and episode_queue (id "queue", library "", emitted
-// after every library snapshot because its visible content follows grants).
-// Shows and episodes are never deleted, so a removal is always a revocation
-// (or a deleted bookmark).
+// once after the snapshot).
 
 var feedKinds = []string{"show", "episode", "episode_progress", "episode_bookmark"}
 
 const queueID = "queue"
 
-func snapshotIDs(ctx context.Context, q audiocore.RowQueries, p principal, lib, kind, _ string, after string, limit int) ([]string, error) {
+func snapshotIDs(ctx context.Context, q audiocore.RowQueries, p principal, lib, kind, after string, limit int) ([]string, error) {
 	var query string
 	args := []any{lib, after, limit}
 	switch kind {
@@ -40,6 +38,10 @@ func snapshotIDs(ctx context.Context, q audiocore.RowQueries, p principal, lib, 
 	case "episode_bookmark":
 		query = "SELECT n.id FROM podcast_bookmarks n JOIN podcast_episodes e ON e.id=n.episode JOIN podcast_shows s ON s.id=e.show_id WHERE s.library=?1 AND n.account=?4 AND n.id>?2 ORDER BY n.id LIMIT ?3"
 		args = append(args, p.AccountID)
+	}
+	if id, ok := strings.CutPrefix(lib, "t-"); ok {
+		query = strings.ReplaceAll(query, "library=?1", "id=?1")
+		args[0] = id
 	}
 	return queryIDs(ctx, q, query, args...)
 }
@@ -109,7 +111,7 @@ func (m *Module) resolve(ctx context.Context, q audiocore.RowQueries, p principa
 	case "episode_progress":
 		in, args := inList(ids)
 		rows, e := q.QueryContext(ctx, `SELECT p.episode,p.edition,p.position,p.completed,p.revision,p.updated FROM podcast_progress p JOIN podcast_episodes e ON e.id=p.episode
- JOIN podcast_shows s ON s.id=e.show_id JOIN grants g ON g.library_id=s.library AND g.account_id=p.account WHERE p.account=? AND p.episode IN (`+in+`)`, append([]any{p.AccountID}, args...)...)
+ JOIN podcast_shows s ON s.id=e.show_id WHERE `+p.VisibleSQL("s.library", "s.id")+` AND p.account=? AND p.episode IN (`+in+`)`, append(p.VisibleArgs(p.AccountID), args...)...)
 		if e != nil {
 			return nil, e
 		}
@@ -127,7 +129,7 @@ func (m *Module) resolve(ctx context.Context, q audiocore.RowQueries, p principa
 	case "episode_bookmark":
 		in, args := inList(ids)
 		rows, e := q.QueryContext(ctx, `SELECT n.id,n.episode,n.edition,n.label,n.position FROM podcast_bookmarks n JOIN podcast_episodes e ON e.id=n.episode
- JOIN podcast_shows s ON s.id=e.show_id JOIN grants g ON g.library_id=s.library AND g.account_id=n.account WHERE n.account=? AND n.id IN (`+in+`)`, append([]any{p.AccountID}, args...)...)
+ JOIN podcast_shows s ON s.id=e.show_id WHERE `+p.VisibleSQL("s.library", "s.id")+` AND n.account=? AND n.id IN (`+in+`)`, append(p.VisibleArgs(p.AccountID), args...)...)
 		if e != nil {
 			return nil, e
 		}
@@ -161,11 +163,11 @@ func (m *Module) queueState(ctx context.Context, q audiocore.RowQueries, p princ
 		return v, false, e
 	}
 	v.UpdatedAt = audiocore.Timestamp(at)
-	v.podQueueBody, e = readQueue(ctx, q, p.AccountID)
+	v.podQueueBody, e = readQueue(ctx, q, p)
 	return v, e == nil, e
 }
 
-// finish emits the queue after a library snapshot: its visible episodes follow grants.
+// finish emits the queue after all scopes.
 func (m *Module) finish(ctx context.Context, q audiocore.RowQueries, p principal) (*audiocore.Change, error) {
 	v, ok, e := m.queueState(ctx, q, p)
 	if e != nil || !ok {
@@ -175,18 +177,18 @@ func (m *Module) finish(ctx context.Context, q audiocore.RowQueries, p principal
 }
 
 // ChangesSince implements audiocore.ChangeFeed.
-func (m *Module) ChangesSince(ctx context.Context, p principal, cursor string, limit int) ([]audiocore.Change, string, bool, error) {
-	return m.log.ChangesSince(ctx, m.app, p, cursor, limit)
+func (m *Module) ChangesSince(ctx context.Context, p principal, scopes []string, cursor string, limit int) ([]audiocore.Change, string, bool, error) {
+	return m.log.ChangesSince(ctx, m.app, p, scopes, cursor, limit)
 }
 
 // logEpisode records a change of account's view of episode (account "" for
 // the catalog).
 func (m *Module) logEpisode(ctx context.Context, tx *sql.Tx, account, kind, episode, id string) error {
-	var lib string
-	if e := tx.QueryRowContext(ctx, "SELECT s.library FROM podcast_episodes e JOIN podcast_shows s ON s.id=e.show_id WHERE e.id=?", episode).Scan(&lib); e != nil {
+	var lib, show string
+	if e := tx.QueryRowContext(ctx, "SELECT s.library,s.id FROM podcast_episodes e JOIN podcast_shows s ON s.id=e.show_id WHERE e.id=?", episode).Scan(&lib, &show); e != nil {
 		return e
 	}
-	return m.log.LogChange(ctx, tx, lib, account, kind, id)
+	return m.log.LogChange(ctx, tx, lib, show, account, kind, id)
 }
 
 // printSep separates the fields of a fingerprint: the unit separator, which
@@ -249,7 +251,11 @@ func (m *Module) logCatalog(ctx context.Context, tx *sql.Tx, before *catalogStat
 			continue
 		}
 		parts := strings.SplitN(key, "\x00", 3)
-		if e = m.log.LogChange(ctx, tx, parts[1], "", parts[0], parts[2]); e != nil {
+		title := parts[2]
+		if parts[0] == "episode" {
+			title = after.search[key].show
+		}
+		if e = m.log.LogChange(ctx, tx, parts[1], title, "", parts[0], parts[2]); e != nil {
 			return e
 		}
 	}
@@ -265,7 +271,7 @@ func (m *Module) logShowEpisodes(ctx context.Context, tx *sql.Tx, account, show 
 	if _, e := tx.ExecContext(ctx, `DELETE FROM podcast_changes WHERE account_id=? AND kind='episode' AND item_id IN (SELECT id FROM podcast_episodes WHERE show_id=?)`, account, show); e != nil {
 		return e
 	}
-	_, e := tx.ExecContext(ctx, `INSERT INTO podcast_changes(library_id,account_id,kind,item_id,at_ns) SELECT s.library,?,'episode',e.id,? FROM podcast_episodes e JOIN podcast_shows s ON s.id=e.show_id WHERE e.show_id=? ORDER BY e.seq`,
+	_, e := tx.ExecContext(ctx, `INSERT INTO podcast_changes(title_id,library_id,account_id,kind,item_id,at_ns) SELECT s.id,s.library,?,'episode',e.id,? FROM podcast_episodes e JOIN podcast_shows s ON s.id=e.show_id WHERE e.show_id=? ORDER BY e.seq`,
 		account, nowNS(), show)
 	return e
 }
@@ -276,8 +282,8 @@ func (m *Module) showList(ctx context.Context, q audiocore.RowQueries, p princip
 		return nil, nil
 	}
 	in, args := inList(ids)
-	rows, e := q.QueryContext(ctx, `SELECT `+showCols+` FROM podcast_shows s JOIN grants g ON g.library_id=s.library AND g.account_id=?
- LEFT JOIN podcast_follows f ON f.show_id=s.id AND f.account=g.account_id WHERE s.id IN (`+in+`)`, append([]any{p.AccountID}, args...)...)
+	rows, e := q.QueryContext(ctx, `SELECT `+showCols+` FROM podcast_shows s JOIN (SELECT CAST(? AS TEXT) AS account_id) g ON `+p.VisibleAfter(1, "s.library", "s.id")+`
+ LEFT JOIN podcast_follows f ON f.show_id=s.id AND f.account=g.account_id WHERE s.id IN (`+in+`)`, append([]any{p.AccountID}, p.VisibleArgs(args...)...)...)
 	if e != nil {
 		return nil, e
 	}
@@ -304,9 +310,9 @@ func (m *Module) Home(ctx context.Context, p principal, limit int) ([]audiocore.
 		done        bool
 	}
 	rows, e := db.QueryContext(ctx, `SELECT * FROM (SELECT p.episode,p.edition,p.position,p.updated,p.completed FROM podcast_progress p JOIN podcast_episodes e ON e.id=p.episode JOIN podcast_shows s ON s.id=e.show_id
- JOIN grants g ON g.library_id=s.library AND g.account_id=p.account WHERE p.account=?1 AND p.completed=0 ORDER BY p.updated DESC LIMIT ?2)
+ WHERE `+p.VisibleAfter(2, "s.library", "s.id")+` AND p.account=?1 AND p.completed=0 ORDER BY p.updated DESC LIMIT ?2)
  UNION ALL SELECT * FROM (SELECT p.episode,p.edition,p.position,p.updated,p.completed FROM podcast_progress p JOIN podcast_episodes e ON e.id=p.episode JOIN podcast_shows s ON s.id=e.show_id
- JOIN grants g ON g.library_id=s.library AND g.account_id=p.account WHERE p.account=?1 AND p.completed=1 ORDER BY p.updated DESC LIMIT ?2)`, p.AccountID, limit)
+ WHERE `+p.VisibleAfter(2, "s.library", "s.id")+` AND p.account=?1 AND p.completed=1 ORDER BY p.updated DESC LIMIT ?2)`, append([]any{p.AccountID, limit}, p.VisibleArgs()...)...)
 	if e != nil {
 		return nil, e
 	}
@@ -325,9 +331,9 @@ func (m *Module) Home(ctx context.Context, p principal, limit int) ([]audiocore.
 	if e = rows.Err(); e != nil {
 		return nil, e
 	}
-	added, e := queryIDs(ctx, db, `SELECT e.id FROM podcast_episodes e JOIN podcast_shows s ON s.id=e.show_id JOIN grants g ON g.library_id=s.library AND g.account_id=?
+	added, e := queryIDs(ctx, db, `SELECT e.id FROM podcast_episodes e JOIN podcast_shows s ON s.id=e.show_id JOIN (SELECT CAST(? AS TEXT) AS account_id) g ON `+p.VisibleAfter(1, "s.library", "s.id")+`
  JOIN podcast_follows f ON f.show_id=s.id AND f.account=g.account_id JOIN podcast_editions d ON d.id=e.current_edition JOIN podcast_blobs b ON b.library=s.library AND b.digest=d.digest AND b.present=1
- WHERE e.seq>f.after_seq ORDER BY e.added_ns DESC,e.seq DESC LIMIT ?`, p.AccountID, limit)
+ WHERE e.seq>f.after_seq ORDER BY e.added_ns DESC,e.seq DESC LIMIT ?`, append([]any{p.AccountID}, p.VisibleArgs(limit)...)...)
 	if e != nil {
 		return nil, e
 	}
@@ -368,8 +374,8 @@ func (m *Module) Home(ctx context.Context, p principal, limit int) ([]audiocore.
 // a library granted to p.
 func (m *Module) ArtworkVisible(ctx context.Context, p principal, hash string) (bool, error) {
 	var one int
-	e := m.app.Read().QueryRowContext(ctx, `SELECT 1 FROM podcast_shows s JOIN grants g ON g.library_id=s.library AND g.account_id=?1 WHERE s.artwork=?2
- UNION ALL SELECT 1 FROM podcast_episodes e JOIN podcast_shows s ON s.id=e.show_id JOIN grants g ON g.library_id=s.library AND g.account_id=?1 WHERE e.artwork=?2 LIMIT 1`, p.AccountID, hash).Scan(&one)
+	e := m.app.Read().QueryRowContext(ctx, `SELECT 1 FROM podcast_shows s WHERE `+p.VisibleSQL("s.library", "s.id")+` AND s.artwork=?
+ UNION ALL SELECT 1 FROM podcast_episodes e JOIN podcast_shows s ON s.id=e.show_id WHERE `+p.VisibleSQL("s.library", "s.id")+` AND e.artwork=? LIMIT 1`, p.VisibleArgs(hash, hash)...).Scan(&one)
 	if errors.Is(e, sql.ErrNoRows) {
 		return false, nil
 	}

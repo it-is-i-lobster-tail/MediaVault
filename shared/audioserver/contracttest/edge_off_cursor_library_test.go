@@ -12,19 +12,17 @@ import (
 )
 
 // A library holding only music is absent from /libraries, /me and sync
-// when music is off, and its id is in no sync cursor payload (cursor "g").
+// when music is off, and its id is in no sync cursor payload.
 func TestAtkLibraryOnlyOfAnOffService(t *testing.T) {
 	f := startServerWith(t, func(c *audioserver.Config, d string) {
-		c.Libraries["tunes"] = d + "/tunes"
-		c.LibraryKinds = map[string]string{"tunes": "music"}
+		c.MediaRoots["tunes"] = d + "/tunes"
+
 		must(t, os.Mkdir(d+"/tunes", 0700))
 		must(t, os.WriteFile(d+"/tunes/.mediavault-library", []byte("tunes"), 0600))
 	})
 	x := &atkFixture{f: f, direct: f.handler}
 	l := f.x.SignIn(t, "lib-device", "libuser")
-	if w := x.send(f.operator, "PUT", "/v1/admin/accounts/libuser/grants", `{"libraries":["demo","tunes"]}`); w.Code != 200 {
-		t.Fatalf("grant %d %s", w.Code, w.Body)
-	}
+	f.x.Share(t, "libuser", "demo", "music", "pods", "tunes")
 	directLibs := x.send(l, "GET", "/v1/libraries", "").Body.String()
 	if !strings.Contains(directLibs, `"tunes"`) {
 		t.Fatalf("direct: %s", directLibs)
@@ -43,7 +41,6 @@ func TestAtkLibraryOnlyOfAnOffService(t *testing.T) {
 			raw, e := base64.RawURLEncoding.DecodeString(p.Next)
 			must(t, e)
 			if strings.Contains(string(raw[16:]), "tunes") {
-				// The known open item: the cursor carries every granted library id.
 				t.Errorf("sync cursor names a library only of an off service: %s", raw[16:])
 			}
 		}

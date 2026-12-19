@@ -192,12 +192,12 @@ func TestSharingPersonaMatrix(t *testing.T) {
 			},
 			cat([]want{ok(201), {403, "forbidden"}, {403, "forbidden"}, {403, "forbidden"}, {403, "forbidden"}, ok(201)}, unauth)},
 		{"getLibrary", "GET", func(f fixture) string { return "/core/v1/libraries/" + f.lib }, nil,
-			cat([]want{ok(200), ok(200), ok(200), ok(200), nf, ok(200)}, unauth)},
+			cat([]want{ok(200), ok(200), ok(200), nf, nf, ok(200)}, unauth)},
 		{"updateLibrary", "PATCH", func(f fixture) string { return "/core/v1/libraries/" + f.lib },
 			func(f fixture, i int) any { return map[string]any{"name": fmt.Sprintf("%s Renamed %d", marker, i)} },
-			cat([]want{ok(200), notOwner, notOwner, notOwner, nf, ok(200)}, unauth)},
+			cat([]want{ok(200), notOwner, notOwner, nf, nf, ok(200)}, unauth)},
 		{"deleteLibrary", "DELETE", func(f fixture) string { return "/core/v1/libraries/" + f.lib }, nil,
-			cat([]want{ok(204), notOwner, notOwner, notOwner, nf, ok(204)}, unauth)},
+			cat([]want{ok(204), notOwner, notOwner, nf, nf, ok(204)}, unauth)},
 		{"listShares", "GET", func(fixture) string { return "/core/v1/shares" }, nil, cat(six(200), unauth)},
 		{"createShare", "POST", func(fixture) string { return "/core/v1/shares" },
 			func(f fixture, i int) any {
@@ -353,7 +353,7 @@ func TestSharingListsShowOnlyWhatTheCallerMay(t *testing.T) {
 	if got := ids(w.stranger.AccessToken, "/core/v1/libraries", "id"); len(got) != 0 {
 		t.Errorf("stranger's libraries: %v", got)
 	}
-	if got := ids(w.vtitle.AccessToken, "/core/v1/libraries", "id"); !got[f.lib] || len(got) != 1 {
+	if got := ids(w.vtitle.AccessToken, "/core/v1/libraries", "id"); len(got) != 0 {
 		t.Errorf("title viewer's libraries: %v", got)
 	}
 	if got := ids(w.admin.AccessToken, "/core/v1/libraries", "id"); len(got) != 0 {
@@ -420,9 +420,8 @@ func TestSharingListsShowOnlyWhatTheCallerMay(t *testing.T) {
 	if lib.MyRole != "viewer" || !lib.CanDownload {
 		t.Errorf("download viewer's library: %+v", lib)
 	}
-	e.mustJSON(e.do("GET", "/core/v1/libraries/"+f.lib, w.vtitle.AccessToken, nil), 200, &lib)
-	if lib.MyRole != "viewer" || lib.CanDownload {
-		t.Errorf("title viewer's library: %+v", lib)
+	if r := e.do("GET", "/core/v1/libraries/"+f.lib, w.vtitle.AccessToken, nil); r.status != 404 || strings.Contains(string(r.body), marker) {
+		t.Errorf("title viewer learned about parent library: %d", r.status)
 	}
 }
 

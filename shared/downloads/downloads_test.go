@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/httprange"
 	"github.com/it-is-i-lobster-tail/mediavault/media/audiotranscode"
 	"github.com/it-is-i-lobster-tail/mediavault/media/audiotranscode/transcodetest"
@@ -226,7 +227,7 @@ func TestDedupeHoldsAndCancellation(t *testing.T) {
 	f.fake.Started = make(chan string, 8)
 	f.fake.Gate = make(chan struct{})
 	ctx := context.Background()
-	p := audiocore.Principal{AccountID: "listener"}
+	p := audiocoretest.Principal(f.t, f.app, "listener")
 	ensure := func(track string) (string, func()) {
 		ref := audiocore.MediaRef{Kind: audiocore.KindAudiobook, ID: track}
 		m, e := f.app.ResolveMedia(ctx, p, ref)
@@ -503,6 +504,10 @@ func TestDownloadLifecycle(t *testing.T) {
 	if c.Files[0].ConfirmedAt == nil || c.Files[1].ConfirmedAt != nil || f.svc().Cache.Stats().Pinned != 0 || c.Revision == got.Revision {
 		t.Fatalf("confirm %+v", c)
 	}
+	if strings.Contains(f.op("GET", "/v1/admin/downloads", "", nil).Body.String(), v.ID) {
+		t.Fatal("unshared admin download")
+	}
+	f.x.Share(t, "admin", "demo", "tunes")
 	admin := decode[struct {
 		Downloads []AdminDownload `json:"downloads"`
 		Next      string          `json:"next_cursor"`
@@ -626,13 +631,53 @@ func TestDownloadValidationAndIdempotency(t *testing.T) {
 	f.problem(f.as("DELETE", "/v1/me/downloads/"+c.ID, "", nil), 404, "not_found")
 }
 
+func TestCheckAccessAccounts(t *testing.T) {
+	f := newFx(t, nil, nil)
+	ctx := t.Context()
+	book, _ := f.addBook("Book", mp3(128, 60_000))
+	other, _ := f.x.Enroll(t, f.h, "other", "other")
+	f.x.Share(t, "other", "demo")
+	for _, caller := range []*audiocoretest.Caller{f.leaf, other} {
+		f.mustStatus(f.req(caller, "POST", "/v1/me/downloads", bookItem(book, "original"), nil), 201)
+	}
+	// Simulate missing media for both owners. Only a rechecked file
+	// will turn stale. Read state directly since delivery also rechecks.
+	if err := f.app.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "UPDATE download_files SET item_id='gone'")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		change          access.Change
+		listener, other bool
+	}{
+		{access.Change{}, false, false},
+		{access.Change{UserIDs: []string{"absent", "listener"}}, true, false},
+		{access.Change{Everyone: true}, true, true},
+	} {
+		if err := f.mod.CheckAccess(ctx, tc.change); err != nil {
+			t.Fatal(err)
+		}
+		for user, want := range map[string]bool{"listener": tc.listener, "other": tc.other} {
+			var stale bool
+			if err := f.app.Read().QueryRowContext(ctx, "SELECT f.state='stale' FROM download_files f JOIN audio_downloads d ON d.id=f.download_id WHERE d.account=?", user).Scan(&stale); err != nil {
+				t.Fatal(err)
+			}
+			if stale != want {
+				t.Fatal("wrong set of downloads rechecked")
+			}
+		}
+	}
+}
+
 func TestDownloadAuthorization(t *testing.T) {
 	f := newFx(t, nil, nil)
 	book, _ := f.addBook("Book", mp3(128, 60_000))
 	v := created(t, f.mustStatus(f.as("POST", "/v1/me/downloads", bookItem(book, "original"), nil), 201))
 	file := "/v1/me/downloads/" + v.ID + "/files/" + v.Files[0].FileID
 	other, _ := f.x.Enroll(t, f.h, "other", "other")
-	f.mustStatus(f.op("PUT", "/v1/admin/accounts/other/grants", `{"libraries":["demo"]}`, nil), 200)
+	f.x.Share(t, "other", "demo", "tunes")
 	sibling, _ := f.x.Enroll(t, f.h, "sibling", "listener") // same account, other device
 	for _, path := range []string{"/v1/me/downloads/" + v.ID, file} {
 		f.problem(f.req(other, "GET", path, "", nil), 404, "not_found")
@@ -648,13 +693,13 @@ func TestDownloadAuthorization(t *testing.T) {
 	f.problem(f.req(stranger, "POST", "/v1/me/downloads", bookItem(book, "original"), nil), 404, "not_found")
 	// A removed grant makes the download stale (delete local copies); the
 	// file is no longer served even after the grant returns.
-	f.mustStatus(f.op("PUT", "/v1/admin/accounts/listener/grants", `{"libraries":[]}`, nil), 200)
+	f.x.Share(t, "listener")
 	got := f.dl(v.ID)
 	if got.State != "stale" || str(got.Files[0].FailureCode) != "access_revoked" {
 		t.Fatalf("after grant removal %+v", got)
 	}
 	f.problem(f.as("GET", file, "", nil), 409, "media_revision_changed")
-	f.mustStatus(f.op("PUT", "/v1/admin/accounts/listener/grants", `{"libraries":["demo"]}`, nil), 200)
+	f.x.Share(t, "listener", "demo", "tunes")
 	f.problem(f.as("GET", file, "", nil), 409, "media_revision_changed")
 	// Requesting again makes a fresh download.
 	again := created(t, f.mustStatus(f.as("POST", "/v1/me/downloads", bookItem(book, "original"), nil), 201))
@@ -850,7 +895,7 @@ func TestDurableJobAdmissionAndPromotion(t *testing.T) {
 	ctx := context.Background()
 	submit := func(i int, prio audiotranscode.Priority) (string, error) {
 		ref := audiocore.MediaRef{Kind: audiocore.KindAudiobook, ID: tracks[i]}
-		media, err := f.app.ResolveMedia(ctx, audiocore.Principal{AccountID: "listener"}, ref)
+		media, err := f.app.ResolveMedia(ctx, audiocoretest.Principal(f.t, f.app, "listener"), ref)
 		if err != nil {
 			t.Fatal(err)
 		}

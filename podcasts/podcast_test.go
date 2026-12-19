@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access/accesstest"
 	podfeed "github.com/it-is-i-lobster-tail/mediavault/podcasts/feed"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore/audiocoretest"
@@ -24,7 +25,7 @@ type testApp struct {
 
 func Open(c audiocore.Config) (testApp, error) {
 	m := New()
-	a, e := audiocore.Open(c, audiocoretest.DB(c), audiocoretest.Quiet(), m)
+	a, e := audiocore.Open(c, audiocoretest.DB(c), accesstest.Service(audiocoretest.DB(c)), audiocoretest.Quiet(), m)
 	if e != nil {
 		return testApp{}, e
 	}
@@ -165,11 +166,14 @@ func TestPodcastRetentionProtectsMissingFeedAndPin(t *testing.T) {
 	}
 	defer a.Close()
 	ctx := context.Background()
+	fixture := audiocoretest.On(c, a.Read())
+	fixture.App = a.App
+	fixture.Share(t, "admin", "demo")
 	older := time.Now().Add(-40 * 24 * time.Hour).Unix()
 	l := "demo"
 	size := c.Podcasts.MaxBytes * 90 / 100
 	e = a.Write(ctx, func(tx *sql.Tx) error {
-		if _, e := tx.Exec("INSERT INTO podcast_shows(id,source,library,title,publisher,generation,refreshed) VALUES('show','source','demo','Title','',2,1); INSERT INTO grants VALUES('admin','demo')"); e != nil {
+		if _, e := tx.Exec("INSERT INTO podcast_shows(id,source,library,title,publisher,generation,refreshed) VALUES('show','source','demo','Title','',2,1)"); e != nil {
 			return e
 		}
 		for i := 1; i <= 6; i++ {

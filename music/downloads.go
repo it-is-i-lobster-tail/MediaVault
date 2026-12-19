@@ -21,16 +21,15 @@ func (m *Module) ExpandDownload(ctx context.Context, p audiocore.Principal, kind
 	var args []any
 	switch kind {
 	case "music_track":
-		q = `SELECT t.id FROM music_tracks t JOIN grants g ON g.library_id=t.library_id WHERE t.id=? AND g.account_id=? AND t.available=1`
-		args = []any{id, p.AccountID}
+		q = `SELECT t.id FROM music_tracks t WHERE ` + p.VisibleSQL("t.library_id", "t.album_id") + ` AND t.id=? AND t.available=1`
+		args = p.VisibleArgs(id)
 	case "album":
-		q = `SELECT t.id FROM music_tracks t JOIN music_albums a ON a.id=t.album_id JOIN grants g ON g.library_id=a.library_id
- WHERE a.id=? AND g.account_id=? AND t.available=1 ORDER BY t.disc,t.number,t.sort_title,t.id`
-		args = []any{id, p.AccountID}
+		q = `SELECT t.id FROM music_tracks t JOIN music_albums a ON a.id=t.album_id WHERE ` + p.VisibleSQL("a.library_id", "a.id") + ` AND a.id=? AND t.available=1 ORDER BY t.disc,t.number,t.sort_title,t.id`
+		args = p.VisibleArgs(id)
 	case "playlist":
 		q = `SELECT t.id FROM music_playlist_entries e JOIN music_playlists pl ON pl.id=e.playlist_id JOIN music_tracks t ON t.id=e.track_id
- JOIN grants g ON g.library_id=t.library_id AND g.account_id=pl.account_id WHERE pl.id=? AND pl.account_id=? AND t.available=1 ORDER BY e.ordinal,e.id`
-		args = []any{id, p.AccountID}
+ WHERE ` + p.VisibleSQL("t.library_id", "t.album_id") + ` AND pl.id=? AND pl.account_id=? AND t.available=1 ORDER BY e.ordinal,e.id`
+		args = p.VisibleArgs(id, p.AccountID)
 	default:
 		return nil, sql.ErrNoRows
 	}

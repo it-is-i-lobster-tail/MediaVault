@@ -845,7 +845,11 @@ func (s *Service) Recover(ctx context.Context) {
 	for _, r := range all {
 		ok := false
 		ref := audiocore.MediaRef{Kind: r.kind, ID: r.id}
-		if m, e := s.app.ResolveMedia(ctx, audiocore.Principal{AccountID: r.account}, ref); e == nil {
+		sc, err := s.app.Access.For(ctx, r.account, 0)
+		if err != nil {
+			continue
+		}
+		if m, e := s.app.ResolveMedia(ctx, audiocore.Principal{AccountID: r.account, Scope: sc}, ref); e == nil {
 			if src, plan, e := s.PlanFor(ctx, ref, m); e == nil {
 				if rep, found := Find(plan, r.profile); found && s.Key(src, rep) == r.key {
 					_, _, e = s.Ensure(ctx, ref, r.account, m, src, rep, Priority(r.prio), false)

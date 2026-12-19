@@ -345,18 +345,18 @@ func musicScenarios(s *suite, listener *audiocoretest.Caller) {
 		Tracks []struct {
 			ID string `json:"track_id"`
 		} `json:"tracks"`
-	}](t, s.do(call{cert: op, method: "GET", target: "/v1/admin/libraries/demo/unmatched?limit=10"}, 200)).Tracks
+	}](t, s.do(call{cert: op, method: "GET", target: "/v1/admin/libraries/music/unmatched?limit=10"}, 200)).Tracks
 	if len(un) != 1 {
 		t.Fatalf("unmatched %+v", un)
 	}
-	s.do(call{cert: listener, method: "GET", target: "/v1/admin/libraries/demo/unmatched"}, 403)
+	s.do(call{cert: listener, method: "GET", target: "/v1/admin/libraries/music/unmatched"}, 403)
 	s.do(call{cert: op, method: "GET", target: "/v1/admin/libraries/nope/unmatched"}, 404)
-	s.do(call{cert: op, method: "GET", target: "/v1/admin/libraries/demo/unmatched?cursor=zz", invalid: true}, 400)
+	s.do(call{cert: op, method: "GET", target: "/v1/admin/libraries/music/unmatched?cursor=zz", invalid: true}, 400)
 	link := fmt.Sprintf(`{"track_id":%q,"replaces_track_id":%q}`, un[0].ID, c)
-	s.do(call{cert: op, method: "POST", target: "/v1/admin/libraries/demo/links", body: fmt.Sprintf(`{"track_id":%q,"replaces_track_id":%q}`, un[0].ID, a)}, 409)
-	s.do(call{cert: op, method: "POST", target: "/v1/admin/libraries/demo/links", body: `{"track_id":"x"}`, invalid: true}, 400)
-	s.do(call{cert: op, method: "POST", target: "/v1/admin/libraries/demo/links", body: fmt.Sprintf(`{"track_id":%q,"replaces_track_id":%q}`, hex0, c)}, 404)
-	s.do(call{cert: op, method: "POST", target: "/v1/admin/libraries/demo/links", body: link}, 200)
+	s.do(call{cert: op, method: "POST", target: "/v1/admin/libraries/music/links", body: fmt.Sprintf(`{"track_id":%q,"replaces_track_id":%q}`, un[0].ID, a)}, 409)
+	s.do(call{cert: op, method: "POST", target: "/v1/admin/libraries/music/links", body: `{"track_id":"x"}`, invalid: true}, 400)
+	s.do(call{cert: op, method: "POST", target: "/v1/admin/libraries/music/links", body: fmt.Sprintf(`{"track_id":%q,"replaces_track_id":%q}`, hex0, c)}, 404)
+	s.do(call{cert: op, method: "POST", target: "/v1/admin/libraries/music/links", body: link}, 200)
 	s.do(call{cert: listener, method: "GET", target: "/v1/music/tracks/" + c + "/audio"}, 200)
 
 	// The delta since the snapshot carries the relink.
@@ -374,7 +374,7 @@ func musicScenarios(s *suite, listener *audiocoretest.Caller) {
 	}](t, s.do(call{cert: op, method: "GET", target: "/v1/admin/scans"}, 200)).Scans
 	found := false
 	for _, x := range scans {
-		found = found || (x["root"] == "additional" && x["media_kind"] == "music" && x["last_generation"].(float64) == 2)
+		found = found || (x["root"] == "primary" && x["library_id"] == "music" && x["media_kind"] == "music" && x["last_generation"].(float64) == 2)
 	}
 	if !found {
 		b, _ := json.Marshal(scans)

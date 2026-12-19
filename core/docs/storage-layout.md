@@ -23,7 +23,7 @@ business; this page says what they should be backed by.
 | Audio transcode cache | `transcode.cache_dir` | Transcoded representations, capped by `transcode.cache_max_bytes`, rebuilt on demand. | fast |
 | Worker scratch | `MEDIAVAULT_MEDIA_SCRATCH` (`<dir>/mediavault-media`) | HLS segments being repackaged or transcoded, and the download encode-ahead cache (`MEDIAVAULT_MEDIA_DOWNLOAD_CACHE_BYTES`). Plaintext media, so always a tmpfs (the worker refuses anything else), sized in memory: the HLS total plus the cache plus 512 MiB. Emptied at start-up. | memory |
 | Video media roots | `MEDIAVAULT_MEDIA_ROOTS` | The films, series and videos; read-only to both processes. | cold |
-| Audio libraries | `libraries`, `library_roots` | Music and audiobooks; read-only. | cold |
+| Audio libraries | `media_roots` | Music and audiobooks; read-only. | cold |
 | Podcast store | `podcasts.store` (with `podcasts.staging`, `podcasts.reports`, `podcasts.requests`) | Imported podcast audio by digest, and the collector's hand-over directories. | cold |
 
 The artwork and the caches need no backup: a scan or a request rebuilds

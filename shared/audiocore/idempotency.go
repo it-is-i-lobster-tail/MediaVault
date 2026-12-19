@@ -160,12 +160,12 @@ func storable(status int) bool {
 
 // Idempotent wraps a state-changing handler with Idempotency-Key handling.
 // Requests without the header run unchanged.
-func (a *App) Idempotent(h Handler) Handler { return a.idempotent(h, false) }
+func (a *App) Idempotent(h Handler) Handler { return a.idempotent(h, false, nil) }
 
 // DurableCreate retains only the mapping to the object. Replay rebuilds its
 // current representation with current authorization, even if the 45-day
 // response has expired. Missing objects never authorize a second create.
-func (a *App) DurableCreate(h Handler) Handler { return a.idempotent(h, true) }
+func (a *App) DurableCreate(h Handler) Handler { return a.idempotent(h, true, nil) }
 
 type touchedKey struct{}
 
@@ -203,7 +203,12 @@ type creationReader interface {
 	ReplayCreation(context.Context, *sql.Tx, http.ResponseWriter, Principal, string) error
 }
 
-func (a *App) idempotent(h Handler, durable bool) Handler {
+// CheckedReplay reauthorizes a successful response before returning its
+// stored body. The handler still runs only once for an idempotency key.
+func (a *App) CheckedReplay(h Handler, check func(context.Context, Principal, []byte) error) Handler {
+	return a.idempotent(h, false, check)
+}
+func (a *App) idempotent(h Handler, durable bool, check func(context.Context, Principal, []byte) error) Handler {
 	return func(w http.ResponseWriter, r *http.Request, p Principal) error {
 		key := r.Header.Get("Idempotency-Key")
 		if key == "" && !durable && len(r.Header.Values("Idempotency-Key")) == 0 {
@@ -290,6 +295,11 @@ func (a *App) idempotent(h Handler, durable bool) Handler {
 			return e
 		}
 		if stored != nil {
+			if check != nil && stored.status >= 200 && stored.status < 300 {
+				if err := check(ctx, p, stored.body.Bytes()); err != nil {
+					return err
+				}
+			}
 			for k, v := range stored.header {
 				w.Header()[k] = v
 			}

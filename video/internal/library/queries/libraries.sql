@@ -1,16 +1,16 @@
 -- name: ListVisibleLibraries :many
 SELECT l.id, l.name, l.kind, l.created_at, l.updated_at, l.owner_id, u.display_name AS owner_name
 FROM libraries l JOIN users u ON u.id = l.owner_id
-WHERE (CAST(sqlc.arg(system) AS INTEGER) = 1 OR l.id IN (SELECT value FROM json_each(sqlc.arg(libs))))
+WHERE l.kind IN ('movies','shows','youtube') AND (CAST(sqlc.arg(system) AS INTEGER) = 1 OR l.id IN (SELECT value FROM json_each(sqlc.arg(libs))))
 ORDER BY l.name, l.id;
 
 -- name: GetLibraryWithOwner :one
 SELECT l.id, l.name, l.kind, l.created_at, l.updated_at, l.owner_id, u.display_name AS owner_name
 FROM libraries l JOIN users u ON u.id = l.owner_id
-WHERE l.id = sqlc.arg(id);
+WHERE l.kind IN ('movies','shows','youtube') AND l.id = sqlc.arg(id);
 
 -- name: GetLibraryByID :one
-SELECT id, name, kind, created_at, updated_at FROM libraries WHERE id = ?;
+SELECT id, name, kind, created_at, updated_at FROM libraries WHERE kind IN ('movies','shows','youtube') AND id = ?;
 
 -- name: ListFoldersByLibraries :many
 SELECT id, library_id, root, path FROM library_folders
@@ -29,7 +29,7 @@ SELECT id, library_id, root, path FROM library_folders WHERE library_id <> sqlc.
 SELECT id, library_id, root, path FROM library_folders WHERE library_id = ? ORDER BY root, path;
 
 -- name: DeleteLibrary :execrows
-DELETE FROM libraries WHERE id = ?;
+DELETE FROM libraries WHERE kind IN ('movies','shows','youtube') AND id = ?;
 
 -- name: InsertFolder :exec
 INSERT INTO library_folders (id, library_id, root, path) VALUES (?, ?, ?, ?);

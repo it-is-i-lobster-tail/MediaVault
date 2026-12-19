@@ -39,7 +39,7 @@ sorting folds ASCII only, on both.
 | `state_dir` | The audio side's lock (one server per state directory) and module state that is not in the database. |
 | `exchange_dir` | Library manifests the indexer publishes; the server imports them once a minute. |
 | `scratch_dir` | Temporary files. |
-| `libraries` / `library_roots` | Media, read-only. Each root carries a `.mediavault-library` file with the library's id. |
+| `media_roots` | Read-only absolute paths keyed by root name. Each bound folder must contain an existing nonblank `.mediavault-library` marker (at most 128 bytes). The server records its exact contents when the admin creates the library. |
 | `podcasts.store` | Imported podcast audio, by digest. |
 | `transcode.cache_dir` | Transcoded representations; rebuilt on demand, never backed up. |
 

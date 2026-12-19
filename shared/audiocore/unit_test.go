@@ -188,3 +188,10 @@ func TestSearchScopesThroughTheEdge(t *testing.T) {
 		}
 	}
 }
+
+func TestReplaceVisiblePositions(t *testing.T) {
+	items, positions := ReplaceVisible([]string{"a", "hidden", "b"}, map[string]bool{"a": true, "b": true}, []string{"b", "b", "a"})
+	if !slices.Equal(items, []string{"b", "hidden", "b", "a"}) || !slices.Equal(positions, []int{0, 2, 3}) {
+		t.Fatal("duplicate positions did not follow visible order")
+	}
+}

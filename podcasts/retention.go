@@ -3,6 +3,7 @@ package podcast
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -87,7 +88,10 @@ func (m *Module) reconcilePodcasts(ctx context.Context) error {
 	}); e != nil {
 		return e
 	}
-	for lib := range m.app.C.Libraries {
+	for lib := range m.app.Folders() {
+		if m.app.Folders()[lib].Kind != "podcast" {
+			continue
+		}
 		dir := filepath.Join(p.Store, lib)
 		f, e := root.Open(lib)
 		if errors.Is(e, os.ErrNotExist) {
@@ -159,7 +163,11 @@ func (m *Module) evictPodcast(ctx context.Context, library string, incoming int6
 		size int64
 	}
 	var victims []victim
-	e := m.app.Write(ctx, func(tx *sql.Tx) error {
+	viewers, e := m.viewers(ctx, library)
+	if e != nil {
+		return e
+	}
+	e = m.app.Write(ctx, func(tx *sql.Tx) error {
 		rows, e := tx.QueryContext(ctx, `SELECT digest,size FROM podcast_blobs WHERE library=? AND present=1 ORDER BY mtime,digest LIMIT 1000`, library)
 		if e != nil {
 			return e
@@ -188,12 +196,12 @@ func (m *Module) evictPodcast(ctx context.Context, library string, incoming int6
 			refs, e := tx.QueryContext(ctx, `SELECT s.source,e.id,
     (d.id=e.current_edition AND e.seen_generation=s.generation
     AND (SELECT count(*) FROM podcast_episodes n WHERE n.show_id=e.show_id AND (n.published>e.published OR (n.published=e.published AND n.seq>e.seq)))>=3
-    AND EXISTS(SELECT 1 FROM podcast_states st JOIN grants g ON g.library_id=s.library AND g.account_id=st.account WHERE st.episode=e.id AND st.played=1 AND st.played_at<?)
-    AND NOT EXISTS(SELECT 1 FROM podcast_states st JOIN grants g ON g.library_id=s.library AND g.account_id=st.account WHERE st.episode=e.id AND (st.pin=1 OR (st.played=1 AND st.played_at>=?)))
-    AND NOT EXISTS(SELECT 1 FROM podcast_queue q JOIN grants g ON g.library_id=s.library AND g.account_id=q.account WHERE q.episode=e.id)
-    AND NOT EXISTS(SELECT 1 FROM podcast_progress p JOIN grants g ON g.library_id=s.library AND g.account_id=p.account WHERE p.episode=e.id AND p.completed=0))
+    AND EXISTS(SELECT 1 FROM podcast_states st WHERE (s.id||':'||st.account) IN (SELECT value FROM json_each(?)) AND st.episode=e.id AND st.played=1 AND st.played_at<?)
+    AND NOT EXISTS(SELECT 1 FROM podcast_states st WHERE (s.id||':'||st.account) IN (SELECT value FROM json_each(?)) AND st.episode=e.id AND (st.pin=1 OR (st.played=1 AND st.played_at>=?)))
+    AND NOT EXISTS(SELECT 1 FROM podcast_queue q WHERE (s.id||':'||q.account) IN (SELECT value FROM json_each(?)) AND q.episode=e.id)
+    AND NOT EXISTS(SELECT 1 FROM podcast_progress p WHERE (s.id||':'||p.account) IN (SELECT value FROM json_each(?)) AND p.episode=e.id AND p.completed=0))
     FROM podcast_editions d JOIN podcast_episodes e ON e.id=d.episode JOIN podcast_shows s ON s.id=e.show_id WHERE s.library=? AND d.digest=?`,
-				time.Now().Add(-30*24*time.Hour).Unix(), time.Now().Add(-30*24*time.Hour).Unix(), library, v.d)
+				viewers, time.Now().Add(-30*24*time.Hour).Unix(), viewers, time.Now().Add(-30*24*time.Hour).Unix(), viewers, viewers, library, v.d)
 			if e != nil {
 				return e
 			}
@@ -246,9 +254,46 @@ func (m *Module) logDigest(ctx context.Context, tx *sql.Tx, library, digest stri
 		return e
 	}
 	for _, id := range ids {
-		if e = m.log.LogChange(ctx, tx, library, "", "episode", id); e != nil {
+		if e = m.logEpisode(ctx, tx, "", "episode", id, id); e != nil {
 			return e
 		}
 	}
 	return nil
+}
+
+// Compute the audience outside the write transaction. Retention must not
+// count a former listener's pins or playback against the current audience.
+func (m *Module) viewers(ctx context.Context, lib string) (string, error) {
+	rows, e := m.app.Read().QueryContext(ctx, `SELECT DISTINCT e.show_id,x.account FROM (SELECT account,episode FROM podcast_states UNION SELECT account,episode FROM podcast_queue UNION SELECT account,episode FROM podcast_progress) x JOIN podcast_episodes e ON e.id=x.episode JOIN podcast_shows s ON s.id=e.show_id WHERE s.library=?`, lib)
+	if e != nil {
+		return "", e
+	}
+	byUser := map[string][]string{}
+	for rows.Next() {
+		var show, user string
+		if e = rows.Scan(&show, &user); e != nil {
+			rows.Close()
+			return "", e
+		}
+		byUser[user] = append(byUser[user], show)
+	}
+	rows.Close()
+	if e = rows.Err(); e != nil {
+		return "", e
+	}
+	keys := []string{}
+	for user, shows := range byUser {
+		sc, e := m.app.Access.For(ctx, user, 0)
+		if e != nil {
+			return "", e
+		}
+		p := principal{Scope: sc}
+		for _, show := range shows {
+			if p.CanView(lib, show) {
+				keys = append(keys, show+":"+user)
+			}
+		}
+	}
+	b, e := json.Marshal(keys)
+	return string(b), e
 }

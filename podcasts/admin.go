@@ -16,6 +16,9 @@ func (m *Module) podSources(w http.ResponseWriter, r *http.Request, p principal)
 	ctx := r.Context()
 	out := []map[string]any{}
 	for _, s := range m.app.C.Podcasts.Sources {
+		if !p.CanView(s.Library, "") {
+			continue
+		}
 		var generation, refreshed, blocked, pending, used int64
 		e := m.app.Read().QueryRowContext(ctx, `SELECT coalesce(max(s.generation),0),coalesce(max(s.refreshed),0),
   coalesce(sum(CASE WHEN e.status='blocked' THEN 1 ELSE 0 END),0),coalesce(sum(CASE WHEN e.status='pending' THEN 1 ELSE 0 END),0)
@@ -35,7 +38,7 @@ func (m *Module) podRuns(w http.ResponseWriter, r *http.Request, p principal) er
 	if _, e := audiocore.StrictQuery(r.URL.RawQuery); e != nil {
 		return invalid
 	}
-	rows, e := m.app.Read().QueryContext(r.Context(), "SELECT source,batch,generation,committed FROM podcast_receipts ORDER BY committed DESC,source,generation DESC LIMIT 100")
+	rows, e := m.app.Read().QueryContext(r.Context(), "SELECT source,batch,generation,committed FROM podcast_receipts WHERE source IN (SELECT source FROM podcast_shows WHERE "+p.VisibleSQL("library", "NULL")+") ORDER BY committed DESC,source,generation DESC LIMIT 100", p.VisibleArgs()...)
 	if e != nil {
 		return e
 	}
@@ -71,7 +74,7 @@ func (m *Module) podApproveEdition(w http.ResponseWriter, r *http.Request, p pri
 			return e
 		}
 		var n int
-		e := tx.QueryRowContext(ctx, `SELECT 1 FROM podcast_editions d JOIN podcast_episodes e ON e.id=d.episode JOIN podcast_shows s ON s.id=e.show_id JOIN podcast_blobs b ON b.library=s.library AND b.digest=d.digest WHERE d.id=? AND d.episode=? AND b.present=1`, v.Edition, ep).Scan(&n)
+		e := tx.QueryRowContext(ctx, `SELECT 1 FROM podcast_editions d JOIN podcast_episodes e ON e.id=d.episode JOIN podcast_shows s ON s.id=e.show_id JOIN podcast_blobs b ON b.library=s.library AND b.digest=d.digest WHERE `+p.VisibleSQL("s.library", "s.id")+` AND d.id=? AND d.episode=? AND b.present=1`, p.VisibleArgs(v.Edition, ep)...).Scan(&n)
 		if e != nil {
 			return e
 		}
@@ -105,7 +108,7 @@ type podBookmark struct {
 
 func (m *Module) podBookmarks(ctx context.Context, p principal) ([]podBookmark, error) {
 	rows, e := m.app.Read().QueryContext(ctx, `SELECT n.id,n.episode,n.edition,n.label,n.position FROM podcast_bookmarks n JOIN podcast_episodes e ON e.id=n.episode
- JOIN podcast_shows s ON s.id=e.show_id JOIN grants g ON g.library_id=s.library AND g.account_id=n.account WHERE n.account=? ORDER BY n.created_seq,n.id LIMIT 500`, p.AccountID)
+ JOIN podcast_shows s ON s.id=e.show_id WHERE `+p.VisibleSQL("s.library", "s.id")+` AND n.account=? ORDER BY n.created_seq,n.id LIMIT 500`, p.VisibleArgs(p.AccountID)...)
 	if e != nil {
 		return nil, e
 	}
@@ -152,8 +155,8 @@ func (m *Module) addPodBookmark(w http.ResponseWriter, r *http.Request, p princi
 func (m *Module) podContinue(ctx context.Context, p principal) ([]map[string]any, error) {
 	rows, e := m.app.Read().QueryContext(ctx, `SELECT e.id,e.title,s.id,p.edition,p.position,p.revision,(coalesce(b.present,0)=1 AND p.edition=e.current_edition)
  FROM podcast_progress p JOIN podcast_episodes e ON e.id=p.episode JOIN podcast_shows s ON s.id=e.show_id
- JOIN grants g ON g.library_id=s.library AND g.account_id=p.account LEFT JOIN podcast_editions d ON d.id=e.current_edition
- LEFT JOIN podcast_blobs b ON b.library=s.library AND b.digest=d.digest WHERE p.account=? AND p.completed=0 ORDER BY p.updated DESC LIMIT 100`, p.AccountID)
+ AND `+p.VisibleSQL("s.library", "s.id")+` LEFT JOIN podcast_editions d ON d.id=e.current_edition
+ LEFT JOIN podcast_blobs b ON b.library=s.library AND b.digest=d.digest WHERE p.account=? AND p.completed=0 ORDER BY p.updated DESC LIMIT 100`, p.VisibleArgs(p.AccountID)...)
 	if e != nil {
 		return nil, e
 	}
@@ -181,7 +184,7 @@ func (m *Module) podEditions(w http.ResponseWriter, r *http.Request, p principal
 	}
 	defer tx.Rollback()
 	var n int
-	if e = tx.QueryRowContext(r.Context(), "SELECT 1 FROM podcast_episodes WHERE id=?", r.PathValue("id")).Scan(&n); e != nil {
+	if e = tx.QueryRowContext(r.Context(), "SELECT 1 FROM podcast_episodes e JOIN podcast_shows s ON s.id=e.show_id WHERE "+p.VisibleSQL("s.library", "s.id")+" AND e.id=?", p.VisibleArgs(r.PathValue("id"))...).Scan(&n); e != nil {
 		return e // sql.ErrNoRows: 404
 	}
 	rows, e := tx.QueryContext(r.Context(), `SELECT d.id,d.codec,d.duration,coalesce(b.present,0),CASE WHEN d.id=e.current_edition THEN 1 ELSE 0 END
@@ -213,7 +216,7 @@ func (m *Module) podEditions(w http.ResponseWriter, r *http.Request, p principal
 func (m *Module) ReplayCreation(ctx context.Context, tx *sql.Tx, w http.ResponseWriter, p audiocore.Principal, id string) error {
 	var v podBookmark
 	var granted bool
-	err := tx.QueryRowContext(ctx, "SELECT n.id,n.episode,n.edition,n.label,n.position,g.account_id IS NOT NULL FROM podcast_bookmarks n JOIN podcast_episodes e ON e.id=n.episode JOIN podcast_shows s ON s.id=e.show_id LEFT JOIN grants g ON g.library_id=s.library AND g.account_id=n.account WHERE n.account=? AND n.id=?", p.AccountID, id).Scan(&v.ID, &v.Episode, &v.Edition, &v.Label, &v.MS, &granted)
+	err := tx.QueryRowContext(ctx, "SELECT n.id,n.episode,n.edition,n.label,n.position,"+p.VisibleSQL("s.library", "s.id")+" FROM podcast_bookmarks n JOIN podcast_episodes e ON e.id=n.episode JOIN podcast_shows s ON s.id=e.show_id  WHERE n.account=? AND n.id=?", p.VisibleArgs(p.AccountID, id)...).Scan(&v.ID, &v.Episode, &v.Edition, &v.Label, &v.MS, &granted)
 	if err != nil {
 		return err
 	}

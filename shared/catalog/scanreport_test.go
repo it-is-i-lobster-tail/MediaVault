@@ -66,7 +66,7 @@ func TestScanReportsPathsAndSpecialFiles(t *testing.T) {
 			// Invalid UTF-8 names exist on Linux; macOS refuses to create them.
 			bad := "Bad \xff Name" + ext
 			badOK := os.WriteFile(filepath.Join(root, bad), []byte("x"), 0600) == nil
-			m, e := Scan(context.Background(), ScanOptions{LibraryID: "demo", Root: root, Exchange: exchange, FFprobe: ffprobe, FFmpeg: ffmpeg, Kind: kind, Primary: true})
+			m, e := Scan(context.Background(), ScanOptions{Marker: testMarker(t, root), LibraryID: "demo", Root: root, Exchange: exchange, FFprobe: ffprobe, FFmpeg: ffmpeg, Kind: kind})
 			if e != nil {
 				t.Fatal(e)
 			}
@@ -123,7 +123,7 @@ func TestMusicScanOverflow(t *testing.T) {
 	if e := os.WriteFile(filepath.Join(root, "A/00.wma"), []byte("x"), 0600); e != nil {
 		t.Fatal(e)
 	}
-	m, e := Scan(context.Background(), ScanOptions{LibraryID: "demo", Root: root, Exchange: exchange, FFprobe: ffprobe, FFmpeg: ffmpeg, Kind: "music", Primary: true})
+	m, e := Scan(context.Background(), ScanOptions{Marker: testMarker(t, root), LibraryID: "demo", Root: root, Exchange: exchange, FFprobe: ffprobe, FFmpeg: ffmpeg, Kind: "music"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -203,7 +203,7 @@ func TestMusicScanWalkAtScale(t *testing.T) {
 		}
 	}
 	start := time.Now()
-	m, e := Scan(context.Background(), ScanOptions{LibraryID: "demo", Root: root, Exchange: exchange, FFprobe: "/bin/false", FFmpeg: "/bin/false", Kind: "music", Primary: true})
+	m, e := Scan(context.Background(), ScanOptions{Marker: testMarker(t, root), LibraryID: "demo", Root: root, Exchange: exchange, FFprobe: "/bin/false", FFmpeg: "/bin/false", Kind: "music"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -239,7 +239,7 @@ func TestScanSkipsUnreadableDirectory(t *testing.T) {
 				t.Fatal(e)
 			}
 			t.Cleanup(func() { _ = os.Chmod(locked, 0700) })
-			m, e := Scan(context.Background(), ScanOptions{LibraryID: "demo", Root: root, Exchange: exchange, FFprobe: ffprobe, FFmpeg: ffmpeg, Kind: kind, Primary: true})
+			m, e := Scan(context.Background(), ScanOptions{Marker: testMarker(t, root), LibraryID: "demo", Root: root, Exchange: exchange, FFprobe: ffprobe, FFmpeg: ffmpeg, Kind: kind})
 			if e != nil {
 				t.Fatal(e)
 			}

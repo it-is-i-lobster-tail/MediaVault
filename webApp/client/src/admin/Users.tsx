@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { api, core, unwrap, video, type Video } from '../api/client';
+import { core, unwrap, video, type Video } from '../api/client';
 import { Badge, Confirm, ErrorNote, Field, Loading, Name, Page, ResourceTable, Section } from '../components/ui';
 import { dateTimeMs, relativeMs } from '../format';
 import { useAction, useLoad, usePaged } from '../hooks';
@@ -119,49 +119,6 @@ function Details({ u, self, onChange }: { u: User; self: boolean; onChange: () =
   );
 }
 
-/** Music, audiobook and podcast grants are a separate list, replaced as a whole. */
-function AudioAccess({ u }: { u: User }) {
-  const libs = useLoad(async () => [...new Set(unwrap(await api.GET('/admin/scans')).scans.map((s) => s.library_id))].sort());
-  const [ids, setIds] = useState(() => new Set<string>());
-  const [saved, setSaved] = useState(false);
-  const save = useAction(async () => {
-    unwrap(await api.PUT('/admin/accounts/{id}/grants', { params: { path: { id: u.id } }, body: { libraries: [...ids] } }));
-    setSaved(true);
-  });
-  if (libs.notAvailable) return null;
-  return (
-    <Section title="Music, audiobook and podcast libraries">
-      <ErrorNote error={libs.error} onRetry={libs.reload} />
-      <p className="muted">Saving replaces whatever this user was granted before. The server does not list current grants, so tick everything they should have.</p>
-      {libs.data?.map((id) => (
-        <label className="check" key={id}>
-          <input
-            type="checkbox"
-            checked={ids.has(id)}
-            onChange={(e) => {
-              const next = new Set(ids);
-              if (e.target.checked) next.add(id);
-              else next.delete(id);
-              setIds(next);
-              setSaved(false);
-            }}
-          />{' '}
-          <Name>{id}</Name>
-        </label>
-      ))}
-      <ErrorNote error={save.error} />
-      <button type="button" disabled={save.busy} onClick={() => void save.run()}>
-        Replace grants
-      </button>{' '}
-      {saved && (
-        <span role="status" className="muted">
-          Saved.
-        </span>
-      )}
-    </Section>
-  );
-}
-
 function Devices({ u }: { u: User }) {
   const devices = usePaged(
     async (cursor) => unwrap(await video.GET('/admin/users/{user_id}/devices', { params: { path: { user_id: u.id }, query: { cursor, limit: 200 } } })),
@@ -228,7 +185,6 @@ export function UserDetail({ id }: { id: string }) {
             <Flags u={u} />
           </p>
           <Details key={u.updated_at} u={u} self={self} onChange={user.reload} />
-          <AudioAccess u={u} />
           <Devices u={u} />
           {!self && (
             <Section title="Delete">

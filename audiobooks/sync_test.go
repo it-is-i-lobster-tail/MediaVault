@@ -49,23 +49,20 @@ func newSpoken(t *testing.T) *spoken {
 	s.publish(1, map[string][]string{"Saga": {"Saga/01.mp3", "Saga/02.mp3"}, "Short": {"Short/01.mp3"}})
 	s.a, _ = x.Enroll(t, s.h, "alice", "alice")
 	s.b, _ = x.Enroll(t, s.h, "bob", "bob")
+	s.grant("admin", "demo")
 	s.grant("alice", "demo")
 	s.grant("bob", "demo")
 	return s
 }
 
 func (s *spoken) grant(account string, libs ...string) {
-	s.t.Helper()
-	b, _ := json.Marshal(map[string][]string{"libraries": append([]string{}, libs...)})
-	if w := s.x.Req(s.h, "PUT", "/v1/admin/accounts/"+account+"/grants", string(b), nil); w.Code != 200 {
-		s.t.Fatalf("grant %s: %d %s", account, w.Code, w.Body)
-	}
+	s.x.Share(s.t, account, libs...)
 }
 
 // publish writes the files and a manifest of books -> track paths, then imports it.
 func (s *spoken) publish(gen int64, books map[string][]string) catalog.Manifest {
 	s.t.Helper()
-	root := s.x.Config.Libraries["demo"]
+	root := s.x.Config.MediaRoots["demo"]
 	m := catalog.Manifest{Version: 1, LibraryID: "demo", Generation: gen, Complete: true, Errors: []catalog.FileError{}}
 	for title, paths := range books {
 		b := catalog.Book{Title: title, Author: "Author " + title}
@@ -186,7 +183,7 @@ func TestSyncBooksAndAccountState(t *testing.T) {
 	snap, cur := s.sync(s.a, "", "", 2)
 	snap = spokenOnly(snap)
 	st := state(snap)
-	if len(snap) != 2 || st["book/"+saga].Op != "upsert" || st["book/"+saga].Reason != "access_granted" || st["book/"+short].Op != "upsert" {
+	if len(snap) != 2 || st["book/"+saga].Op != "upsert" || st["book/"+saga].Reason != "changed" || st["book/"+short].Op != "upsert" {
 		t.Fatalf("snapshot: %+v", snap)
 	}
 	var book BookView
@@ -238,21 +235,19 @@ func TestSyncBooksAndAccountState(t *testing.T) {
 		t.Fatalf("bob's delta has alice's writes: %+v", again)
 	}
 
-	// Revoking the grant tombstones books and alice's state; re-granting
-	// delivers them again.
 	s.grant("alice")
-	revoked, cur4 := s.sync(s.a, cur3, "", 1)
-	st = state(revoked)
-	for _, k := range []string{"book/" + saga, "book/" + short, "book_progress/" + saga} {
-		if st[k].Op != "delete" || st[k].Reason != "access_revoked" {
-			t.Fatalf("revocation of %s: %+v", k, revoked)
-		}
+	s.do(s.a, "GET", "/v1/sync?cursor="+cur3, "", nil, 410)
+	revoked, cur4 := s.sync(s.a, "", "", 1)
+	if len(revoked) != 0 {
+		t.Fatal("revoked state retained")
 	}
 	s.do(s.a, "GET", "/v1/books/"+saga, "", nil, 404)
+	s.grant("admin", "demo")
 	s.grant("alice", "demo")
-	back, cur5 := s.sync(s.a, cur4, "", 1)
+	s.do(s.a, "GET", "/v1/sync?cursor="+cur4, "", nil, 410)
+	back, cur5 := s.sync(s.a, "", "", 1)
 	st = state(back)
-	if st["book/"+saga].Reason != "access_granted" || st["book_progress/"+saga].Op != "upsert" || st["book_progress/"+saga].Reason != "access_granted" {
+	if st["book/"+saga].Reason != "changed" || st["book_progress/"+saga].Op != "upsert" || st["book_progress/"+saga].Reason != "changed" {
 		t.Fatalf("re-grant: %+v", back)
 	}
 
@@ -275,7 +270,7 @@ func TestSyncBooksAndAccountState(t *testing.T) {
 func (s *spoken) manifestWithout(m catalog.Manifest, title string) catalog.Manifest {
 	books := map[string][]string{"Saga": {"Saga/01.mp3", "Saga/02.mp3"}, "Short": {"Short/01.mp3"}}
 	delete(books, title)
-	root := s.x.Config.Libraries["demo"]
+	root := s.x.Config.MediaRoots["demo"]
 	out := catalog.Manifest{Version: 1, LibraryID: "demo", Generation: m.Generation, Complete: true, Errors: []catalog.FileError{}}
 	for t, paths := range books {
 		b := catalog.Book{Title: t, Author: "Author " + t}
@@ -399,7 +394,7 @@ func TestBookArtwork(t *testing.T) {
 	}
 	s := newSpoken(t)
 	s.x.App.C.FFmpeg = ffmpeg
-	root := s.x.Config.Libraries["demo"]
+	root := s.x.Config.MediaRoots["demo"]
 	cover := filepath.Join(root, "Saga", "cover.png")
 	if out, e := exec.Command(ffmpeg, "-v", "error", "-nostdin", "-y", "-f", "lavfi", "-i", "color=c=green:s=80x60:d=1", "-frames:v", "1", cover).CombinedOutput(); e != nil {
 		t.Fatalf("%v %s", e, out)

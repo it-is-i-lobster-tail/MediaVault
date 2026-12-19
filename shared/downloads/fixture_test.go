@@ -59,21 +59,22 @@ func newFx(t *testing.T, tune func(*audiocore.TranscodeConfig), run audiotransco
 		tune(tc)
 	}
 	f.x.Config.Transcode = tc
-	f.musicRoot = filepath.Join(filepath.Dir(f.x.Config.Libraries["demo"]), "music")
+	f.musicRoot = filepath.Join(filepath.Dir(f.x.Config.MediaRoots["demo"]), "music")
 	if e := os.Mkdir(f.musicRoot, 0700); e != nil {
 		t.Fatal(e)
 	}
 	if e := os.WriteFile(filepath.Join(f.musicRoot, ".mediavault-library"), []byte("demo"), 0600); e != nil {
 		t.Fatal(e)
 	}
-	f.x.Config.LibraryRoots = map[string]map[string]string{"demo": {audiocore.KindMusic: f.musicRoot}}
+	f.x.Config.MediaRoots["tunes"] = f.musicRoot
+	audiocoretest.SeedLibrary(t, f.x.DB, "tunes", "music", f.musicRoot)
 	f.musicTracks = map[string]catalog.MusicTrack{}
 	if e := f.x.Config.ValidateTranscode(); e != nil {
 		t.Fatal(e)
 	}
 	f.open()
 	f.leaf, f.device = f.x.Enroll(t, f.h, "listener", "listener")
-	f.mustStatus(f.op("PUT", "/v1/admin/accounts/listener/grants", `{"libraries":["demo"]}`, nil), 200)
+	f.x.Share(t, "listener", "demo", "tunes")
 	return f
 }
 
@@ -162,7 +163,7 @@ func (f *fx) addBook(title string, srcs ...audiotranscode.SourceInfo) (string, [
 
 func (f *fx) writeSource(rel string, s audiotranscode.SourceInfo) (string, int64, int64) {
 	f.t.Helper()
-	p := filepath.Join(f.x.Config.Libraries["demo"], rel)
+	p := filepath.Join(f.x.Config.MediaRoots["demo"], rel)
 	b := transcodetest.Source(s)
 	_ = os.Remove(p)
 	if e := os.WriteFile(p, b, 0600); e != nil {
@@ -217,7 +218,7 @@ func (f *fx) eventuallyFor(what string, d time.Duration, cond func() bool) {
 }
 
 func (f *fx) cached(src audiotranscode.SourceInfo, track, profile string) (audiotranscode.Entry, bool) {
-	m, e := f.app.ResolveMedia(f.t.Context(), audiocore.Principal{AccountID: "listener"}, audiocore.MediaRef{Kind: audiocore.KindAudiobook, ID: track})
+	m, e := f.app.ResolveMedia(f.t.Context(), audiocoretest.Principal(f.t, f.app, "listener"), audiocore.MediaRef{Kind: audiocore.KindAudiobook, ID: track})
 	if e != nil {
 		f.t.Fatal(e)
 	}

@@ -82,7 +82,7 @@ func TestSearchScale(t *testing.T) {
 	}
 	ts := signIn(t, vcfg)
 	acfg := audioConfig(t)
-	acfg.Libraries = map[string]string{"music": "", "books": "", "pods": ""}
+	acfg.MediaRoots = nil
 	pod := t.TempDir()
 	acfg.Podcasts = &audioserver.PodcastConfig{Staging: filepath.Join(pod, "staging"), Store: filepath.Join(pod, "store"), MaxBytes: 1 << 30,
 		Sources: []audioserver.PodcastSource{{ID: "scale", Library: "pods", Title: "Scale"}}}
@@ -355,22 +355,8 @@ func fillScale(t *testing.T, ctx context.Context, d *sql.DB, user string, sz sca
 		}
 	}
 
-	// Access to everything.
-	if err := db.Tx(ctx, d, func(tx *sql.Tx) error {
-		for _, l := range []string{"music", "books", "pods"} {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO audio_libraries(id) VALUES(?) ON CONFLICT DO NOTHING`, l); err != nil {
-				return err
-			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO grants(account_id, library_id) VALUES(?, ?)`, user, l); err != nil {
-				return err
-			}
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
 	lib := map[string]string{}
-	for _, kind := range []string{"movies", "shows", "youtube"} {
+	for _, kind := range []string{"movies", "shows", "youtube", "music", "audiobooks", "podcasts"} {
 		l, err := accesstest.CreateLibraryFor(ctx, d, user, kind, kind)
 		if err != nil {
 			t.Fatal(err)
@@ -437,12 +423,12 @@ func fillScale(t *testing.T, ctx context.Context, d *sql.DB, user string, sz sca
 	ins("music_albums", "id,library_id,title,sort_title,artist_id,compilation,year,original_year,mb_release,mb_release_group,artwork,disc_count,track_count,duration_ms,added_ns,available,shuffle,fp", sz.Albums, func(i int) []any {
 		title := v.text(1, 4)
 		m.keep(r, title)
-		return []any{hexID('b', i), "music", title, title, hexID('a', albumArtist(i)), 0, 2000, 2000, "", "", "", 1, 12, 3600000, now, 1, i, ""}
+		return []any{hexID('b', i), lib["music"], title, title, hexID('a', albumArtist(i)), 0, 2000, 2000, "", "", "", 1, 12, 3600000, now, 1, i, ""}
 	})
 	ins("music_tracks", "id,library_id,album_id,title,sort_title,artist_sort,disc,number,year,compilation,mb_recording,mb_track,mb_release,mb_artists,artwork,version,path,size,mtime_ns,codec,container,bitrate_kbps,sample_rate,bit_depth,channels,lossless,duration_ms,added_ns,available,vanished_ns,unmatched,shuffle,fp", sz.Tracks, func(i int) []any {
 		title := v.text(1, 4)
 		m.keep(r, title)
-		return []any{hexID('t', i), "music", hexID('b', i%sz.Albums), title, title, "", 1, i / sz.Albums, 2000, 0, "", "", "", "[]", "", "v", "t/" + strconv.Itoa(i), 1, 1, "flac", "flac", 900, 44100, 16, 2, 1, 240000, now, 1, 0, 0, i, ""}
+		return []any{hexID('t', i), lib["music"], hexID('b', i%sz.Albums), title, title, "", 1, i / sz.Albums, 2000, 0, "", "", "", "[]", "", "v", "t/" + strconv.Itoa(i), 1, 1, "flac", "flac", 900, 44100, 16, 2, 1, 240000, now, 1, 0, 0, i, ""}
 	})
 	// Every tenth track has a second, featured artist.
 	ins("music_track_artists", "track_id,ordinal,artist_id", sz.Tracks+sz.Tracks/10, func(i int) []any {
@@ -480,7 +466,7 @@ func fillScale(t *testing.T, ctx context.Context, d *sql.DB, user string, sz sca
 		if r.Intn(3) == 0 {
 			series = v.text(1, 3)
 		}
-		return []any{hexID('k', i), "books", title, author, names.text(2, 2), series, 1}
+		return []any{hexID('k', i), lib["audiobooks"], title, author, names.text(2, 2), series, 1}
 	})
 
 	// Podcasts: shows and their episodes.
@@ -488,7 +474,7 @@ func fillScale(t *testing.T, ctx context.Context, d *sql.DB, user string, sz sca
 	ins("podcast_shows", "id,source,library,title,publisher", sz.Shows, func(i int) []any {
 		title := v.text(1, 4)
 		p.keep(r, title)
-		return []any{hexID('w', i), "scale/" + strconv.Itoa(i), "pods", title, names.text(1, 3)}
+		return []any{hexID('w', i), "scale/" + strconv.Itoa(i), lib["podcasts"], title, names.text(1, 3)}
 	})
 	ins("podcast_episodes", "id,show_id,source_key,title,notes,published,seen_generation,status", sz.PodEpisodes, func(i int) []any {
 		title := v.text(2, 8)

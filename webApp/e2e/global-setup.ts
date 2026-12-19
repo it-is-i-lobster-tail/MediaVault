@@ -140,7 +140,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
       serverAlive,
     );
 
-    await stockLibraries(base, mail, until);
+    await stockLibraries(base, mail, until, bin, { ...env, ...mediaEnv });
 
     process.env.MV_E2E_BASE_URL = base;
     process.env.MV_E2E_MAIL_DIR = mail;

@@ -84,7 +84,7 @@ paths:
     get:
       operationId: getMe
       tags: [account]
-      summary: Describe the caller's grants and the server's limits and capabilities
+      summary: Describe the caller's libraries and the server's limits and capabilities
       description: |
         `features` lists the enabled modules (`audiobook`, `podcast`, `music`,
         `downloads`) plus `transcoding` when the server can transcode and
@@ -446,12 +446,11 @@ paths:
         Without `cursor` the server returns a full snapshot (every visible item
         as an `upsert`), paged. Continue with `next_cursor` until `has_more` is
         false, store the last `next_cursor`, and pass it next time to receive
-        only changes. Grant changes advance the cursor: losing a library emits
-        `delete` changes with reason `access_revoked` for its items and gaining
-        one emits `upsert` changes with reason `access_granted`. A cursor older
-        than the server's change retention returns `410 cursor_expired`: drop
-        local catalog state and start again without a cursor. Changes for one
-        id may be coalesced; apply them in order.
+        only changes. A change to visible libraries or titles, a change to
+        services available through the edge, or a cursor older than change
+        retention returns `410 cursor_expired`. Drop local catalog state and
+        restart without a cursor. Download-only changes preserve the cursor.
+        Apply changes in order. Repeated changes may be coalesced.
       parameters:
         - {$ref: '#/components/parameters/Cursor'}
         - name: kinds
@@ -470,7 +469,7 @@ paths:
         '400': {$ref: '#/components/responses/InvalidRequest'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '410':
-          description: Cursor too old or from another `kinds` set; resync without a cursor
+          description: Invalid or expired cursor, changed view, services or kinds. Clear local catalog state and resync without a cursor.
           x-mediavault-error-codes: [cursor_expired]
           content:
             application/json:
@@ -1969,6 +1968,12 @@ paths:
               schema: {$ref: '#/components/schemas/DownloadsCreated'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403':
+          description: The caller has view-only access to at least one requested item.
+          x-mediavault-error-codes: [downloads_not_permitted]
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Problem'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
           description: Device download quota reached (500 per device, counting every new download of the request; nothing is created), an item's media is unavailable, or an idempotent replay is in flight
@@ -2257,31 +2262,6 @@ paths:
         '403': {$ref: '#/components/responses/ForbiddenAdmin'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
-  /admin/accounts/{id}/grants:
-    parameters:
-      - {$ref: '#/components/parameters/AccountIdPath'}
-    put:
-      operationId: replaceAccountGrants
-      tags: [admin]
-      summary: Replace an account's library grants
-      description: Interrupts the account's active streams. Every id must be a configured library, without duplicates.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/GrantsReplace'}
-      responses:
-        '200':
-          description: Audit receipt
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/AuditReceipt'}
-        '400': {$ref: '#/components/responses/InvalidRequest'}
-        '401': {$ref: '#/components/responses/Unauthenticated'}
-        '403': {$ref: '#/components/responses/ForbiddenAdmin'}
-        '404': {$ref: '#/components/responses/NotFound'}
-        '429': {$ref: '#/components/responses/RateLimited'}
-        '500': {$ref: '#/components/responses/InternalError'}
   /admin/libraries/{id}/unmatched:
     parameters:
       - {$ref: '#/components/parameters/LibraryIdPath'}
@@ -2564,11 +2544,6 @@ components:
       in: path
       required: true
       schema: {$ref: '#/components/schemas/OpaqueId'}
-    AccountIdPath:
-      name: id
-      in: path
-      required: true
-      schema: {$ref: '#/components/schemas/AccountId'}
     SearchIndexPath:
       name: index
       in: path
@@ -3369,6 +3344,7 @@ components:
         - playlist_item_limit
         - playlist_order_mismatch
         - playlist_entry_missing
+        - downloads_not_permitted
         - download_limit
         - download_not_ready
         - digest_mismatch
@@ -3393,9 +3369,8 @@ components:
       example: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
     LibraryId:
       type: string
-      description: Operator-chosen label
-      pattern: '^[a-z0-9][a-z0-9-]{0,62}$'
-      example: family
+      format: uuid
+      description: Core library identifier
     AccountId:
       type: string
       description: Operator-chosen label
@@ -3504,8 +3479,10 @@ components:
     # ----------------------------------------------------- shared / account
     Library:
       type: object
-      required: [id]
+      required: [id, name, kind, can_download]
       properties:
+        name: {type: string}
+        kind: {type: string, enum: [music, audiobooks, podcasts]}
         id: {$ref: '#/components/schemas/LibraryId'}
         can_download: {type: boolean, description: 'The caller may download from the whole library (it owns it or holds a download share)'}
     LibraryList:
@@ -3513,7 +3490,7 @@ components:
       required: [libraries]
       properties:
         libraries: {type: array, items: {$ref: '#/components/schemas/Library'}}
-      example: {libraries: [{id: family}]}
+      example: {libraries: [{id: 12e44f09-bf10-4099-98ab-61058c912f94, name: Family, kind: music, can_download: false}]}
     AuditReceipt:
       type: object
       required: [audit_id]
@@ -3521,12 +3498,12 @@ components:
         audit_id: {$ref: '#/components/schemas/OpaqueId'}
     Me:
       type: object
-      required: [account_id, device_id, admin, grants, limits, features, transcoding]
+      required: [account_id, device_id, admin, libraries, limits, features, transcoding]
       properties:
         account_id: {$ref: '#/components/schemas/AccountId'}
         device_id: {$ref: '#/components/schemas/AccountId'}
         admin: {type: boolean}
-        grants: {type: array, items: {$ref: '#/components/schemas/MeGrant'}}
+        libraries: {type: array, items: {$ref: '#/components/schemas/Library'}}
         limits: {$ref: '#/components/schemas/MeLimits'}
         features:
           type: array
@@ -3549,16 +3526,6 @@ components:
             audiobook: {type: array, items: {$ref: '#/components/schemas/Profile'}}
             podcast: {type: array, items: {$ref: '#/components/schemas/Profile'}}
             music: {type: array, items: {$ref: '#/components/schemas/Profile'}}
-    MeGrant:
-      type: object
-      required: [library_id, media_kinds]
-      properties:
-        library_id: {$ref: '#/components/schemas/LibraryId'}
-        media_kinds:
-          type: array
-          uniqueItems: true
-          description: Every kind the library serves, the same list as the catalog's Library.media - the primary root's kind, the kind of each additional root, and podcast when a podcast source targets the library.
-          items: {$ref: '#/components/schemas/MediaKind'}
     MeLimits:
       type: object
       required: [requests_per_minute, streams_per_device, max_request_body_bytes]
@@ -3568,7 +3535,7 @@ components:
         max_request_body_bytes: {type: integer, example: 16384}
     LibraryGrant:
       type: object
-      description: A granted library. Libraries are the authorization boundary and may mix media kinds.
+      description: A library visible in full to the caller.
       required: [library_id, name, media]
       properties:
         library_id: {$ref: '#/components/schemas/LibraryId'}
@@ -3787,15 +3754,14 @@ components:
         (catalog kinds, playlists and the spoken-word state kinds), `library`
         or `favourite`. `item` is the `{kind, <member>: object}` wrapper whose
         `kind` equals the change's `kind`. `delete` carries only `kind` and
-        `id` (for `favourite`, `id` is `<kind>:<id>`); `reason` is `deleted`
-        when the item is gone (a removed book, a deleted bookmark) and
-        `access_revoked` when its library is no longer granted.
+        `id` (for `favourite`, `id` is `<kind>:<id>`). A delete can refer to an
+        item that entered and left the visible catalog between polls.
       required: [op, kind, id]
       properties:
         op: {type: string, enum: [upsert, delete]}
         kind: {$ref: '#/components/schemas/SyncKind'}
         id: {type: string, maxLength: 128}
-        reason: {type: string, enum: [changed, deleted, access_granted, access_revoked]}
+        reason: {type: string, enum: [changed, deleted]}
         item: {$ref: '#/components/schemas/SyncItem'}
         library: {$ref: '#/components/schemas/LibraryGrant'}
         favourite: {$ref: '#/components/schemas/Favourite'}
@@ -3944,7 +3910,7 @@ components:
           type: array
           description: 'Present only on `GET /sync` upserts: the available tracks in play order, each with `index` and `start_ms` (see docs/audiobooks.md)'
           items: {$ref: '#/components/schemas/BookTrack'}
-      example: {id: 9f2c4e1a7b3d5f60a1b2c3d4e5f60718, library_id: family, title: Été, author: Author, narrator: '', series: '', available: true, artwork_hash: null, duration_ms: 3600000, track_count: 2}
+      example: {id: 9f2c4e1a7b3d5f60a1b2c3d4e5f60718, library_id: 12e44f09-bf10-4099-98ab-61058c912f94, title: Été, author: Author, narrator: '', series: '', available: true, artwork_hash: null, duration_ms: 3600000, track_count: 2}
     BookDetail:
       type: object
       required: [id, library_id, title, author, narrator, series, available, artwork_hash, duration_ms, track_count]
@@ -4362,7 +4328,7 @@ components:
         entry_id: {$ref: '#/components/schemas/OpaqueId'}
         track_id: {$ref: '#/components/schemas/OpaqueId'}
         added_at: {$ref: '#/components/schemas/Timestamp'}
-        available: {type: boolean, description: False when the track is gone or no longer granted (the entry is kept)}
+        available: {type: boolean, description: False when the track is unavailable. Entries outside view access are omitted.}
     PlaylistsPage:
       type: object
       required: [playlists, next_cursor]
@@ -4741,9 +4707,7 @@ components:
     AdminScan:
       type: object
       description: |
-        One scanned root. A library lists its primary root first, then each
-        additional root (a music root of an audiobook library, see
-        `library_roots` in the server configuration).
+        One scanned folder per music or audiobook library.
       required: [library_id, media_kind, root, last_generation, accepted_at_ns, files, file_errors, file_error_codes, overflow_files, failure_code]
       properties:
         library_id: {$ref: '#/components/schemas/LibraryId'}
@@ -4777,12 +4741,6 @@ components:
           type: string
           description: Failure of the most recent attempt after the last accepted one; empty when none
           enum: ['', manifest_rejected, media_mount_or_content_mismatch, manifest_requires_removal_approval, catalog_database_write_failed]
-    GrantsReplace:
-      type: object
-      additionalProperties: false
-      required: [libraries]
-      properties:
-        libraries: {type: array, maxItems: 32, uniqueItems: true, items: {$ref: '#/components/schemas/LibraryId'}}
     UnmatchedTracksPage:
       type: object
       required: [tracks, next_cursor]
@@ -4979,9 +4937,9 @@ components:
       type: object
       required: [id, actor, operation, target, created_at]
       properties:
-        id: {$ref: '#/components/schemas/OpaqueId'}
+        id: {type: string, pattern: '^([0-9a-f]{32}|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$'}
         actor: {type: string, description: The account id of the admin who did it}
-        operation: {type: string, example: replace-grants}
+        operation: {type: string, example: create-share}
         target: {type: string}
         created_at: {$ref: '#/components/schemas/Timestamp'}
     AuditPage:

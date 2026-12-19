@@ -150,6 +150,7 @@ type MediaRef struct {
 // App.OpenMedia, which confines the open to Root and verifies size, mtime and
 // digest, or with the same checks.
 type MediaFile struct {
+	TitleID    string `json:"-"`
 	Path       string `json:"-"` // absolute path, for diagnostics only
 	Root       string `json:"-"` // confinement root
 	RelPath    string `json:"-"` // slash-separated path below Root
@@ -181,7 +182,7 @@ type Change struct {
 	LibraryID  string `json:"library_id"`
 	Removed    bool   `json:"removed"`
 	Generation int64  `json:"generation"`
-	// Reason is "changed", "deleted", "access_granted" or "access_revoked".
+	// Reason is "changed" or "deleted".
 	Reason string `json:"reason,omitempty"`
 	// Item is the CatalogItem wrapper of an upsert.
 	Item any `json:"-"`
@@ -212,12 +213,10 @@ var ErrCursorExpired = Problem{410, "cursor_expired"}
 // ChangeFeed lists granted catalog changes after a module-defined opaque
 // cursor ("" starts a full snapshot of everything granted), oldest first. It
 // returns the cursor to resume from and whether more changes are ready now.
-// Grant changes must surface as upserts (newly granted) and removals
-// (revoked). A cursor the module can no longer serve returns ErrCursorExpired.
-// Cursors are at most 400 bytes of URL-safe text. limit may be 0: return no
-// changes and the cursor re-encoded (see CompactSynced).
+// Scopes are the module's visible libraries followed by individual titles.
+// With zero room, capture the initial watermark without consuming a row.
 type ChangeFeed interface {
-	ChangesSince(ctx context.Context, p Principal, cursor string, limit int) (changes []Change, next string, more bool, err error)
+	ChangesSince(ctx context.Context, p Principal, scopes []string, cursor string, limit int) (changes []Change, next string, more bool, err error)
 }
 
 // HomeItem is one entry of GET /v1/me/home.

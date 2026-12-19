@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access/accesstest"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore/audiocoretest"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
@@ -30,20 +31,20 @@ type testingApp struct {
 
 func modules() []audiocore.Module { return []audiocore.Module{New()} }
 func Open(c audiocore.Config) (*audiocore.App, error) {
-	return audiocore.Open(c, audiocoretest.DB(c), audiocoretest.Quiet(), modules()...)
+	return audiocore.Open(c, audiocoretest.DB(c), accesstest.Service(audiocoretest.DB(c)), audiocoretest.Quiet(), modules()...)
 }
 func fixture(t *testing.T) testingApp {
 	t.Helper()
 	x := audiocoretest.New(t, modules)
 	f := testingApp{a: x.App, c: x.Config, x: x, payload: []byte("0123456789"), path: "one.mp3"}
-	if e := os.WriteFile(filepath.Join(f.c.Libraries["demo"], f.path), f.payload, 0600); e != nil {
+	if e := os.WriteFile(filepath.Join(f.c.MediaRoots["demo"], f.path), f.payload, 0600); e != nil {
 		t.Fatal(e)
 	}
 	return f
 }
 func (f testingApp) manifest(t *testing.T, n int64) catalog.Manifest {
 	t.Helper()
-	s, e := os.Stat(filepath.Join(f.c.Libraries["demo"], f.path))
+	s, e := os.Stat(filepath.Join(f.c.MediaRoots["demo"], f.path))
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -81,9 +82,7 @@ func TestCatalogAndRanges(t *testing.T) {
 	if w := f.req(h, "HEAD", path, "", nil); w.Code != 404 {
 		t.Fatalf("admin without grant read media: %d", w.Code)
 	}
-	if w := f.req(h, "PUT", "/v1/admin/accounts/admin/grants", `{"libraries":["demo"]}`, nil); w.Code != 200 {
-		t.Fatalf("grant: %d %s", w.Code, w.Body)
-	}
+	f.x.Share(t, "admin", "demo")
 	if e := f.a.CatchUpSearch(context.Background()); e != nil {
 		t.Fatal(e)
 	}
@@ -125,7 +124,7 @@ func TestCatalogAndRanges(t *testing.T) {
 	// Immutable publication by rename preserves the IDs for a unique content match.
 	oldPath := f.path
 	f.path = "moved.mp3"
-	root := f.c.Libraries["demo"]
+	root := f.c.MediaRoots["demo"]
 	if e := os.Rename(filepath.Join(root, oldPath), filepath.Join(root, f.path)); e != nil {
 		t.Fatal(e)
 	}
@@ -182,7 +181,7 @@ func TestImporterRetainsCatalog(t *testing.T) {
 	expect(1)
 	m.Complete = true
 	f.publish(t, m)
-	sentinel := filepath.Join(f.c.Libraries["demo"], ".mediavault-library")
+	sentinel := filepath.Join(f.c.MediaRoots["demo"], ".mediavault-library")
 	if e := os.Remove(sentinel); e != nil {
 		t.Fatal(e)
 	}
@@ -241,10 +240,7 @@ func TestSignOutInterruptsActiveStream(t *testing.T) {
 	}
 	h := f.a.Handler(f.x.Check)
 	listener := f.x.SignIn(t, "listener", "listener")
-	var w *httptest.ResponseRecorder
-	if w = f.req(h, "PUT", "/v1/admin/accounts/listener/grants", `{"libraries":["demo"]}`, nil); w.Code != 200 {
-		t.Fatal(w.Code)
-	}
+	f.x.Share(t, "listener", "demo")
 	var track string
 	if e := f.a.Read().QueryRow("SELECT id FROM tracks").Scan(&track); e != nil {
 		t.Fatal(e)

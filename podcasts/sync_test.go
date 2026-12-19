@@ -67,11 +67,7 @@ func newPods(t *testing.T) *pods {
 }
 
 func (s *pods) grant(account string, libs ...string) {
-	s.t.Helper()
-	b, _ := json.Marshal(map[string][]string{"libraries": append([]string{}, libs...)})
-	if w := s.x.Req(s.h, "PUT", "/v1/admin/accounts/"+account+"/grants", string(b), nil); w.Code != 200 {
-		s.t.Fatalf("grant: %d %s", w.Code, w.Body)
-	}
+	s.x.Share(s.t, account, libs...)
 }
 
 // image stages a small PNG (made by ffmpeg) or arbitrary bytes into the batch.
@@ -183,7 +179,7 @@ func TestPodcastSyncStateSearchHomeArtwork(t *testing.T) {
 	_ = s.x.App.Read().QueryRow("SELECT id FROM podcast_shows").Scan(&show)
 
 	snap, cur := s.sync(s.a, "", 2)
-	if c := snap["show/"+show]; c.Op != "upsert" || c.Reason != "access_granted" || member(c, "show")["artwork_hash"] != cover.Digest {
+	if c := snap["show/"+show]; c.Op != "upsert" || c.Reason != "changed" || member(c, "show")["artwork_hash"] != cover.Digest {
 		t.Fatalf("show snapshot: %+v", snap)
 	}
 	if member(snap["episode/"+pilot], "episode")["artwork_hash"] != own.Digest || member(snap["episode/"+second], "episode")["artwork_hash"] != cover.Digest {
@@ -284,30 +280,34 @@ func TestPodcastSyncStateSearchHomeArtwork(t *testing.T) {
 		s.do(s.a, "GET", "/v1/search?scope=podcasts&q="+url.QueryEscape(q), "", nil, 200)
 	}
 
-	// Revocation tombstones everything of the library; the queue is re-sent
-	// filtered; a re-grant re-delivers.
 	s.grant("alice")
-	gone, cur := s.sync(s.a, cur, 2)
-	for _, k := range []string{"show/" + show, "episode/" + pilot, "episode_progress/" + pilot, "episode_bookmark/" + mark["id"].(string)} {
-		if gone[k].Op != "delete" || gone[k].Reason != "access_revoked" {
-			t.Fatalf("revocation of %s: %+v", k, gone[k])
-		}
+	s.do(s.a, "GET", "/v1/sync?cursor="+cur, "", nil, 410)
+	gone, cur := s.sync(s.a, "", 2)
+	if len(gone) != 1 {
+		t.Fatal("revoked state retained")
 	}
 	if v := member(gone["episode_queue/queue"], "episode_queue"); len(v["episode_ids"].([]any)) != 0 {
 		t.Fatalf("queue after revoke: %v", v)
 	}
+	rev := member(gone["episode_queue/queue"], "episode_queue")["revision"]
+	headers := map[string]string{"If-Match": fmt.Sprintf("%q", rev)}
+	for _, ep := range []string{pilot, audiocore.NewID()} {
+		s.do(s.a, "PUT", "/v1/me/queue", fmt.Sprintf(`{"episode_ids":[%q]}`, ep), headers, 404)
+	}
+	s.do(s.a, "PUT", "/v1/me/queue", `{"episode_ids":[]}`, headers, 200)
 	s.do(s.a, "GET", "/v1/artwork/"+own.Digest, "", nil, 404)
 	if res := string(s.do(s.a, "GET", "/v1/search?scope=podcasts&q=fresh", "", nil, 200)); strings.Contains(res, fresh) {
 		t.Fatalf("revoked search hit: %s", res)
 	}
 	s.grant("alice", "demo")
-	back, _ := s.sync(s.a, cur, 2)
-	if back["episode_progress/"+pilot].Reason != "access_granted" || len(member(back["episode_queue/queue"], "episode_queue")["episode_ids"].([]any)) != 2 {
+	s.do(s.a, "GET", "/v1/sync?cursor="+cur, "", nil, 410)
+	back, _ := s.sync(s.a, "", 2)
+	if back["episode_progress/"+pilot].Reason != "changed" || len(member(back["episode_queue/queue"], "episode_queue")["episode_ids"].([]any)) != 2 {
 		t.Fatalf("re-grant: %+v", back)
 	}
 
 	// The media resolver names the edition, not the digest.
-	f, e := s.m.ResolveMedia(t.Context(), audiocore.Principal{AccountID: "alice"}, audiocore.MediaRef{Kind: audiocore.KindPodcast, ID: pilot})
+	f, e := s.m.ResolveMedia(t.Context(), audiocoretest.Principal(t, s.x.App, "alice"), audiocore.MediaRef{Kind: audiocore.KindPodcast, ID: pilot})
 	if e != nil || f.EditionID != pilotEdition || f.Digest == pilotEdition {
 		t.Fatalf("resolved edition %q (digest %q): %v", f.EditionID, f.Digest, e)
 	}

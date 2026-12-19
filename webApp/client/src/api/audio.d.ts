@@ -29,7 +29,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Describe the caller's grants and the server's limits and capabilities
+         * Describe the caller's libraries and the server's limits and capabilities
          * @description `features` lists the enabled modules (`audiobook`, `podcast`, `music`,
          *     `downloads`) plus `transcoding` when the server can transcode and
          *     `live_transcoding` when uncached profiles and `?t=` stream while
@@ -283,12 +283,11 @@ export interface paths {
          * @description Without `cursor` the server returns a full snapshot (every visible item
          *     as an `upsert`), paged. Continue with `next_cursor` until `has_more` is
          *     false, store the last `next_cursor`, and pass it next time to receive
-         *     only changes. Grant changes advance the cursor: losing a library emits
-         *     `delete` changes with reason `access_revoked` for its items and gaining
-         *     one emits `upsert` changes with reason `access_granted`. A cursor older
-         *     than the server's change retention returns `410 cursor_expired`: drop
-         *     local catalog state and start again without a cursor. Changes for one
-         *     id may be coalesced; apply them in order.
+         *     only changes. A change to visible libraries or titles, a change to
+         *     services available through the edge, or a cursor older than change
+         *     retention returns `410 cursor_expired`. Drop local catalog state and
+         *     restart without a cursor. Download-only changes preserve the cursor.
+         *     Apply changes in order. Repeated changes may be coalesced.
          */
         get: operations["syncChanges"];
         put?: never;
@@ -1416,28 +1415,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/accounts/{id}/grants": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: components["parameters"]["AccountIdPath"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Replace an account's library grants
-         * @description Interrupts the account's active streams. Every id must be a configured library, without duplicates.
-         */
-        put: operations["replaceAccountGrants"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/admin/libraries/{id}/unmatched": {
         parameters: {
             query?: never;
@@ -1788,7 +1765,7 @@ export interface components {
          * @description Every error code defined by this contract (decode `Problem.code` into this with a fallback)
          * @enum {string}
          */
-        ProblemCode: "invalid_request" | "token_expired" | "auth_unavailable" | "not_found" | "service_unavailable_here" | "request_limit" | "stream_limit" | "transcode_limit" | "internal_error" | "single_range_only" | "range_not_satisfiable" | "stream_ended" | "media_unavailable" | "media_revision_changed" | "precondition_required" | "stale_revision" | "bookmark_limit" | "pin_limit" | "episode_audio_unavailable" | "edition_confirmation_required" | "episode_edition_unavailable" | "idempotency_key_reused" | "idempotency_in_progress" | "creation_deleted" | "cursor_expired" | "profile_unavailable" | "representation_not_ready" | "t_requires_transcode" | "start_out_of_range" | "encode_failed" | "output_verification_failed" | "download_too_large" | "favourite_limit" | "playlist_limit" | "playlist_item_limit" | "playlist_order_mismatch" | "playlist_entry_missing" | "download_limit" | "download_not_ready" | "digest_mismatch" | "link_conflict" | "settings_changed" | "unauthenticated" | "forbidden" | "preparing" | "not_implemented" | "delivery_not_accepted" | "delivery_unavailable_here";
+        ProblemCode: "invalid_request" | "token_expired" | "auth_unavailable" | "not_found" | "service_unavailable_here" | "request_limit" | "stream_limit" | "transcode_limit" | "internal_error" | "single_range_only" | "range_not_satisfiable" | "stream_ended" | "media_unavailable" | "media_revision_changed" | "precondition_required" | "stale_revision" | "bookmark_limit" | "pin_limit" | "episode_audio_unavailable" | "edition_confirmation_required" | "episode_edition_unavailable" | "idempotency_key_reused" | "idempotency_in_progress" | "creation_deleted" | "cursor_expired" | "profile_unavailable" | "representation_not_ready" | "t_requires_transcode" | "start_out_of_range" | "encode_failed" | "output_verification_failed" | "download_too_large" | "favourite_limit" | "playlist_limit" | "playlist_item_limit" | "playlist_order_mismatch" | "playlist_entry_missing" | "downloads_not_permitted" | "download_limit" | "download_not_ready" | "digest_mismatch" | "link_conflict" | "settings_changed" | "unauthenticated" | "forbidden" | "preparing" | "not_implemented" | "delivery_not_accepted" | "delivery_unavailable_here";
         /**
          * @description Server-generated opaque id (32 lowercase hex characters)
          * @example 9f2c4e1a7b3d5f60a1b2c3d4e5f60718
@@ -1800,8 +1777,8 @@ export interface components {
          */
         Sha256: string;
         /**
-         * @description Operator-chosen label
-         * @example family
+         * Format: uuid
+         * @description Core library identifier
          */
         LibraryId: string;
         /**
@@ -1905,15 +1882,21 @@ export interface components {
             required?: components["schemas"]["MediaDeliveryKind"];
         };
         Library: {
+            name: string;
+            /** @enum {string} */
+            kind: "music" | "audiobooks" | "podcasts";
             id: components["schemas"]["LibraryId"];
             /** @description The caller may download from the whole library (it owns it or holds a download share) */
-            can_download?: boolean;
+            can_download: boolean;
         };
         /**
          * @example {
          *       "libraries": [
          *         {
-         *           "id": "family"
+         *           "id": "12e44f09-bf10-4099-98ab-61058c912f94",
+         *           "name": "Family",
+         *           "kind": "music",
+         *           "can_download": false
          *         }
          *       ]
          *     }
@@ -1928,7 +1911,7 @@ export interface components {
             account_id: components["schemas"]["AccountId"];
             device_id: components["schemas"]["AccountId"];
             admin: boolean;
-            grants: components["schemas"]["MeGrant"][];
+            libraries: components["schemas"]["Library"][];
             limits: components["schemas"]["MeLimits"];
             /** @description Enabled modules (`audiobook`, `podcast`, `music`, `downloads`) plus `transcoding` and `live_transcoding`; ignore unknown values */
             features: string[];
@@ -1955,11 +1938,6 @@ export interface components {
                 music?: components["schemas"]["Profile"][];
             };
         } | null;
-        MeGrant: {
-            library_id: components["schemas"]["LibraryId"];
-            /** @description Every kind the library serves, the same list as the catalog's Library.media - the primary root's kind, the kind of each additional root, and podcast when a podcast source targets the library. */
-            media_kinds: components["schemas"]["MediaKind"][];
-        };
         MeLimits: {
             /** @example 600 */
             requests_per_minute: number;
@@ -1968,7 +1946,7 @@ export interface components {
             /** @example 16384 */
             max_request_body_bytes: number;
         };
-        /** @description A granted library. Libraries are the authorization boundary and may mix media kinds. */
+        /** @description A library visible in full to the caller. */
         LibraryGrant: {
             library_id: components["schemas"]["LibraryId"];
             name: string;
@@ -2152,9 +2130,8 @@ export interface components {
          *     (catalog kinds, playlists and the spoken-word state kinds), `library`
          *     or `favourite`. `item` is the `{kind, <member>: object}` wrapper whose
          *     `kind` equals the change's `kind`. `delete` carries only `kind` and
-         *     `id` (for `favourite`, `id` is `<kind>:<id>`); `reason` is `deleted`
-         *     when the item is gone (a removed book, a deleted bookmark) and
-         *     `access_revoked` when its library is no longer granted.
+         *     `id` (for `favourite`, `id` is `<kind>:<id>`). A delete can refer to an
+         *     item that entered and left the visible catalog between polls.
          */
         SyncChange: {
             /** @enum {string} */
@@ -2162,7 +2139,7 @@ export interface components {
             kind: components["schemas"]["SyncKind"];
             id: string;
             /** @enum {string} */
-            reason?: "changed" | "deleted" | "access_granted" | "access_revoked";
+            reason?: "changed" | "deleted";
             item?: components["schemas"]["SyncItem"];
             library?: components["schemas"]["LibraryGrant"];
             favourite?: components["schemas"]["Favourite"];
@@ -2304,7 +2281,7 @@ export interface components {
         /**
          * @example {
          *       "id": "9f2c4e1a7b3d5f60a1b2c3d4e5f60718",
-         *       "library_id": "family",
+         *       "library_id": "12e44f09-bf10-4099-98ab-61058c912f94",
          *       "title": "Été",
          *       "author": "Author",
          *       "narrator": "",
@@ -2726,7 +2703,7 @@ export interface components {
             entry_id: components["schemas"]["OpaqueId"];
             track_id: components["schemas"]["OpaqueId"];
             added_at: components["schemas"]["Timestamp"];
-            /** @description False when the track is gone or no longer granted (the entry is kept) */
+            /** @description False when the track is unavailable. Entries outside view access are omitted. */
             available: boolean;
         };
         PlaylistsPage: {
@@ -3104,11 +3081,7 @@ export interface components {
         AdminScanList: {
             scans: components["schemas"]["AdminScan"][];
         };
-        /**
-         * @description One scanned root. A library lists its primary root first, then each
-         *     additional root (a music root of an audiobook library, see
-         *     `library_roots` in the server configuration).
-         */
+        /** @description One scanned folder per music or audiobook library. */
         AdminScan: {
             library_id: components["schemas"]["LibraryId"];
             /**
@@ -3141,9 +3114,6 @@ export interface components {
              * @enum {string}
              */
             failure_code: "" | "manifest_rejected" | "media_mount_or_content_mismatch" | "manifest_requires_removal_approval" | "catalog_database_write_failed";
-        };
-        GrantsReplace: {
-            libraries: components["schemas"]["LibraryId"][];
         };
         UnmatchedTracksPage: {
             tracks: components["schemas"]["UnmatchedTrack"][];
@@ -3339,10 +3309,10 @@ export interface components {
             next_cursor: components["schemas"]["NextCursor"];
         };
         AuditEntry: {
-            id: components["schemas"]["OpaqueId"];
+            id: string;
             /** @description The account id of the admin who did it */
             actor: string;
-            /** @example replace-grants */
+            /** @example create-share */
             operation: string;
             target: string;
             created_at: components["schemas"]["Timestamp"];
@@ -3865,7 +3835,6 @@ export interface components {
     };
     parameters: {
         IdPath: components["schemas"]["OpaqueId"];
-        AccountIdPath: components["schemas"]["AccountId"];
         /** @description The index's name, its product's search scope */
         SearchIndexPath: string;
         LibraryIdPath: components["schemas"]["LibraryId"];
@@ -4541,7 +4510,7 @@ export interface operations {
             };
             400: components["responses"]["InvalidRequest"];
             401: components["responses"]["Unauthenticated"];
-            /** @description Cursor too old or from another `kinds` set; resync without a cursor */
+            /** @description Invalid or expired cursor, changed view, services or kinds. Clear local catalog state and resync without a cursor. */
             410: {
                 headers: {
                     [name: string]: unknown;
@@ -6669,6 +6638,15 @@ export interface operations {
             };
             400: components["responses"]["InvalidRequest"];
             401: components["responses"]["Unauthenticated"];
+            /** @description The caller has view-only access to at least one requested item. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
             404: components["responses"]["NotFound"];
             /** @description Device download quota reached (500 per device, counting every new download of the request; nothing is created), an item's media is unavailable, or an idempotent replay is in flight */
             409: {
@@ -7062,38 +7040,6 @@ export interface operations {
             400: components["responses"]["InvalidRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["ForbiddenAdmin"];
-            429: components["responses"]["RateLimited"];
-            500: components["responses"]["InternalError"];
-        };
-    };
-    replaceAccountGrants: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: components["parameters"]["AccountIdPath"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["GrantsReplace"];
-            };
-        };
-        responses: {
-            /** @description Audit receipt */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AuditReceipt"];
-                };
-            };
-            400: components["responses"]["InvalidRequest"];
-            401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["ForbiddenAdmin"];
-            404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };

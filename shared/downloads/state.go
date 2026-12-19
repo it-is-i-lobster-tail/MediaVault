@@ -219,7 +219,11 @@ func (m *Module) resume(ctx context.Context) {
 		}
 		m.setFile(ctx, r.file, "queued", "", nil, "")
 		ref := audiocore.MediaRef{Kind: r.kind, ID: r.id}
-		m.ensureFile(ctx, audiocore.Principal{AccountID: r.account}, r.file, ref, r.digest, r.profile, r.key)
+		sc, err := m.app.Access.For(ctx, r.account, 0)
+		if err != nil {
+			continue
+		}
+		m.ensureFile(ctx, audiocore.Principal{AccountID: r.account, Scope: sc, Download: true}, r.file, ref, r.digest, r.profile, r.key)
 	}
 }
 

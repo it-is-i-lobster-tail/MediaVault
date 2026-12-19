@@ -12,38 +12,20 @@ schemas, with undeclared fields rejected. Deviations are listed at the end.
 
 ## Configuration
 
-A library's primary root is still `libraries.<id>`. Its kind is `audiobook`
-unless `library_kinds` says `music`. A library with an audiobook primary root
-can also have a music root in `library_roots` (a mixed library: one grant
-covers both):
+Configure `media_roots` in the audio config on both the server and indexer.
+For example, `{"media_roots":{"tunes":"/srv/media/tunes"}}` permits the
+admin to create a music library through `POST /core/v1/libraries` with
+`native_folder` set to `{"root":"tunes","path":"."}`. The folder must
+already have a nonblank `.mediavault-library` marker of 1 to 128 bytes.
+Keep it unchanged. Roots must be absolute and disjoint.
 
-```json
-{
-  "libraries": {"family": "/srv/media/family", "tunes": "/srv/media/tunes"},
-  "library_kinds": {"tunes": "music"},
-  "library_roots": {"family": {"music": "/srv/media/family-music"}},
-  "ffmpeg": "/usr/bin/ffmpeg"
-}
-```
-
-- Only `music` can be an additional root, and only on a library whose primary
-  kind is not music. Roots must be absolute, clean, and must not overlap one
-  another or the service directories.
-- Every root holds its own `.mediavault-library` sentinel naming the library.
 - `ffmpeg` (optional, absolute, default `/usr/bin/ffmpeg`) is used by the API
   to resize artwork and by the indexer (`-ffmpeg`) to extract embedded
   pictures. Both run confined like ffprobe: the file as fd 3, `-protocol_whitelist file`,
   a format whitelist, a clean environment, a timeout and bounded output.
-- The indexer reads the same `library_kinds`/`library_roots` keys from
-  `MEDIAVAULT_AUDIO_CONFIG`, or scans one root with `-library ID -root DIR -kind music`.
-
-Manifests: a primary root publishes `<id>.json`; an additional music root
-publishes `<id>.music.json`. The API imports every root of a library each
-minute; a missing manifest for one root does not block the other.
-`GET /v1/admin/scans` lists each library's primary root (`root: "primary"`)
-followed by its additional roots (`root: "additional"`, `media_kind:
-"music"`), reported by the music module (core `ScanReporter`); failures of a
-music root are tracked under the scan key `<id>.music`.
+- Start the server first. The indexer reads `audio-inventory.json` in the
+  exchange directory on each run and publishes `<library UUID>.json`.
+  The server checks for new manifests once a minute.
 
 Connection limits: the main listener accepts at most `max_connections`
 (default 128) concurrent connections and `max_new_connections_per_second`
@@ -223,11 +205,12 @@ playlist), without resending the order.
 ## Change feed
 
 `GET /v1/sync` without a cursor is a full snapshot: every page of it says
-`full_snapshot: true`, every later page (deltas, grant changes) `false`.
-Cursors are bound to the account (another account's cursor is `410`) and to
-the requested kinds; an empty or partial cursor object is `410`. Cursors are
-at most 2048 characters; the grant list is carried once in the outer cursor
-and a module cursor whose synced libraries equal it does not repeat them.
+`full_snapshot: true`. Later delta pages say `false`. Cursors are at most
+2048 characters and bind the account, kinds, edge services and a digest of
+visible libraries and titles. A changed view, malformed cursor or position
+outside the 180-day log returns `410 cursor_expired`. Discard the local catalog
+and restart without a cursor. A download permission change alone preserves
+the cursor.
 
 The music feed also carries the caller's own playlists and music
 favourites. A `playlist` upsert carries the `PlaylistSummary` (no entries);
@@ -236,21 +219,23 @@ and an admin link re-pointing an entry re-send it, and deleting it is a
 `delete` with reason `deleted`. A `favourite` change has id
 `<kind>:<item id>` (for example `music_track:<id>`); an upsert carries the
 `Favourite` in the `favourite` member, unfavouriting is a `delete` with
-reason `deleted`, and a favourite whose library is no longer granted is a
-`delete` with reason `access_revoked` (re-sent as an upsert when access
-returns). Both are paged into the first snapshot after the libraries and
-again whenever a library is paged in or out, since their visible content
-follows the grants.
+reason `deleted`. Playlists and visible favourites follow the catalog in
+the initial snapshot.
 
-The music part of the opaque cursor
-records the change-log position and the set of libraries already synced. A
-newly granted library is paged in as upserts with reason `access_granted`; a
-revoked one is paged out as deletes with `access_revoked`, except items still
-visible through another library, which stay upserts. Library grants themselves
-appear as `library` changes. Log entries are written by imports and links for
-every changed track and album and the artists and genres linked to them;
-entries are kept 180 days, and an older or malformed cursor is `410
-cursor_expired` (resync from scratch).
+The snapshot pages through whole libraries and then individually shared
+albums. The server replays changes since the start of the snapshot. Imports
+and links record artist and genre changes for changed albums and the
+albums of changed tracks, including credits present before the write.
+If an artist's name, sort name or MusicBrainz ID changes, or a genre is
+renamed, every album linked to that credit before or after the write in
+the imported library receives a change. A whole-library viewer receives a single
+library copy. Each album-specific artist change also refreshes the
+favourite for accounts that hold it. Sync resolves a favourite once per
+page across all visible albums and deletes it from the client when the
+artist leaves the last visible album. An item still visible is an upsert with reason `changed`.
+An item that left the visible catalog is a delete with reason `deleted`.
+A track that entered and left a shared album between polls can produce a
+delete for a random track ID the client never received.
 
 ## Search
 

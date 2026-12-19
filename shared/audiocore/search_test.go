@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access/accesstest"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore/audiocoretest"
@@ -283,7 +284,7 @@ func TestRegisterSearchIndexRefusals(t *testing.T) {
 			x := audiocoretest.New(t, func() []audiocore.Module { return nil })
 			x.App.Close()
 			c := x.Config
-			if _, e := audiocore.Open(c, x.DB, audiocoretest.Quiet(), &opener{reg}); e == nil {
+			if _, e := audiocore.Open(c, x.DB, accesstest.Service(x.DB), audiocoretest.Quiet(), &opener{reg}); e == nil {
 				t.Fatal("opened")
 			}
 		})

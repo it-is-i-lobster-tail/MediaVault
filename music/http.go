@@ -264,6 +264,10 @@ func (m *Module) libraryFilter(l *listQuery, col string) error {
 	return nil
 }
 
+func trackPageSQL(p audiocore.Principal, join, tail string) string {
+	return "SELECT t.id FROM music_tracks t" + join + " WHERE " + p.VisibleSQL("t.library_id", "t.album_id") + tail
+}
+
 func (m *Module) tracks(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	l, e := parseList(r, []string{"title", "name", "artist", "album", "year", "added", "random"}, "title", 100, 50)
 	if e != nil {
@@ -316,24 +320,21 @@ func (m *Module) tracks(w http.ResponseWriter, r *http.Request, p audiocore.Prin
 	}
 	// Page in two steps: the ids of the page from the sort indexes alone,
 	// then the full rows (favourite, rating, artists, genres) for those ids.
-	join, cond, scope, e := m.scope(r.Context(), p, "t")
-	if e != nil {
-		return e
-	}
+	join := ""
 	if l.sort == "album" || l.q.Get("artist") != "" {
 		join += " JOIN music_albums al ON al.id=t.album_id"
 	}
 	var ids []string
 	var keys map[string]int64
 	if l.sort == "random" {
-		ids, keys, e = l.randomPage(r.Context(), m.app.Read(), "SELECT t.id,t.shuffle FROM music_tracks t"+join+" WHERE "+cond+tail, append([]any{scope}, l.args...)...)
+		ids, keys, e = l.randomPage(r.Context(), m.app.Read(), "SELECT t.id,t.shuffle FROM music_tracks t"+join+" WHERE "+p.VisibleSQL("t.library_id", "t.album_id")+tail, p.VisibleArgs(l.args...)...)
 	} else {
-		ids, e = pageIDs(r.Context(), m.app.Read(), "SELECT t.id FROM music_tracks t"+join+" WHERE "+cond+tail, append([]any{scope}, l.args...)...)
+		ids, e = pageIDs(r.Context(), m.app.Read(), trackPageSQL(p, join, tail), p.VisibleArgs(l.args...)...)
 	}
 	if e != nil {
 		return e
 	}
-	ts, e := loadTracks(r.Context(), m.app.Read(), "WHERE t.id IN ("+placeholders(max(1, len(ids)))+")", append([]any{p.AccountID}, idArgs(ids)...)...)
+	ts, e := loadTracks(r.Context(), p, m.app.Read(), "WHERE t.id IN ("+placeholders(max(1, len(ids)))+")", idArgs(ids)...)
 	if e != nil {
 		return e
 	}
@@ -347,31 +348,6 @@ func (m *Module) tracks(w http.ResponseWriter, r *http.Request, p audiocore.Prin
 	})
 	writeJSON(w, r, map[string]any{"tracks": ts[:min(len(ts), l.limit)], "next_cursor": next})
 	return nil
-}
-
-// scope limits a library-scoped table (alias) to the account's grants: a
-// join and a WHERE condition, with one argument between them. With a single
-// granted library it is a plain library_id condition, so a sort index yields
-// the page without sorting the library; otherwise it joins grants.
-func (m *Module) scope(ctx context.Context, p audiocore.Principal, alias string) (join, cond string, arg any, e error) {
-	rows, e := m.app.Read().QueryContext(ctx, "SELECT library_id FROM grants WHERE account_id=? LIMIT 2", p.AccountID)
-	if e != nil {
-		return "", "", nil, e
-	}
-	var libs []string
-	for rows.Next() {
-		var l string
-		if e = rows.Scan(&l); e != nil {
-			rows.Close()
-			return "", "", nil, e
-		}
-		libs = append(libs, l)
-	}
-	rows.Close()
-	if len(libs) == 1 {
-		return "", alias + ".library_id=?", libs[0], nil
-	}
-	return " JOIN grants g ON g.library_id=" + alias + ".library_id AND g.account_id=?", "1=1", p.AccountID, nil
 }
 
 // pageIDs runs a query selecting one id column.
@@ -446,7 +422,7 @@ func (m *Module) track(w http.ResponseWriter, r *http.Request, p audiocore.Princ
 	if !audiocore.ValidID(r.PathValue("id")) {
 		return audiocore.ErrNotFound
 	}
-	ts, e := loadTracks(r.Context(), m.app.Read(), "WHERE t.id=?", p.AccountID, r.PathValue("id"))
+	ts, e := loadTracks(r.Context(), p, m.app.Read(), "WHERE t.id=?", r.PathValue("id"))
 	if e != nil {
 		return e
 	}
@@ -494,24 +470,21 @@ func (m *Module) albums(w http.ResponseWriter, r *http.Request, p audiocore.Prin
 	if e != nil {
 		return e
 	}
-	join, cond, scope, e := m.scope(r.Context(), p, "al")
-	if e != nil {
-		return e
-	}
+	join, cond := "", p.VisibleSQL("al.library_id", "al.id")
 	if l.sort == "artist" {
 		join += " JOIN music_artists aa ON aa.id=al.artist_id"
 	}
 	var ids []string
 	var keys map[string]int64
 	if l.sort == "random" {
-		ids, keys, e = l.randomPage(r.Context(), m.app.Read(), "SELECT al.id,al.shuffle FROM music_albums al"+join+" WHERE "+cond+tail, append([]any{scope}, l.args...)...)
+		ids, keys, e = l.randomPage(r.Context(), m.app.Read(), "SELECT al.id,al.shuffle FROM music_albums al"+join+" WHERE "+cond+tail, p.VisibleArgs(l.args...)...)
 	} else {
-		ids, e = pageIDs(r.Context(), m.app.Read(), "SELECT al.id FROM music_albums al"+join+" WHERE "+cond+tail, append([]any{scope}, l.args...)...)
+		ids, e = pageIDs(r.Context(), m.app.Read(), "SELECT al.id FROM music_albums al"+join+" WHERE "+cond+tail, p.VisibleArgs(l.args...)...)
 	}
 	if e != nil {
 		return e
 	}
-	as, e := loadAlbums(r.Context(), m.app.Read(), "WHERE al.id IN ("+placeholders(max(1, len(ids)))+")", append([]any{p.AccountID}, idArgs(ids)...)...)
+	as, e := loadAlbums(r.Context(), p, m.app.Read(), "WHERE al.id IN ("+placeholders(max(1, len(ids)))+")", idArgs(ids)...)
 	if e != nil {
 		return e
 	}
@@ -538,14 +511,14 @@ func (m *Module) album(w http.ResponseWriter, r *http.Request, p audiocore.Princ
 		return e
 	}
 	defer tx.Rollback()
-	as, e := loadAlbums(ctx, tx, "WHERE al.id=? AND al.available=1", p.AccountID, id)
+	as, e := loadAlbums(ctx, p, tx, "WHERE al.id=? AND al.available=1", id)
 	if e != nil {
 		return e
 	}
 	if len(as) == 0 {
 		return sql.ErrNoRows
 	}
-	ts, e := loadTracks(ctx, tx, "WHERE t.album_id=? AND t.available=1 ORDER BY t.disc,t.number,t.path,t.id", p.AccountID, id)
+	ts, e := loadTracks(ctx, p, tx, "WHERE t.album_id=? AND t.available=1 ORDER BY t.disc,t.number,t.path,t.id", id)
 	if e != nil {
 		return e
 	}
@@ -563,24 +536,24 @@ func (m *Module) artists(w http.ResponseWriter, r *http.Request, p audiocore.Pri
 		return invalid
 	}
 	if lib != "" {
-		l.where(`(EXISTS(SELECT 1 FROM music_albums al WHERE al.artist_id=a.id AND al.available=1 AND al.library_id=?)
- OR EXISTS(SELECT 1 FROM music_track_artists ta JOIN music_tracks t ON t.id=ta.track_id WHERE ta.artist_id=a.id AND t.available=1 AND t.library_id=?))`, lib, lib)
+		l.where(`(EXISTS(SELECT 1 FROM music_albums al WHERE al.artist_id=a.id AND al.available=1 AND `+p.VisibleSQL("al.library_id", "al.id")+` AND al.library_id=?)
+ OR EXISTS(SELECT 1 FROM music_track_artists ta JOIN music_tracks t ON t.id=ta.track_id WHERE ta.artist_id=a.id AND t.available=1 AND `+p.VisibleSQL("t.library_id", "t.album_id")+` AND t.library_id=?))`, lib, lib)
 	}
 	if v, ok, e := l.idParam("genre"); e != nil {
 		return e
 	} else if ok {
 		l.where(`EXISTS(SELECT 1 FROM music_track_artists ta JOIN music_tracks t ON t.id=ta.track_id JOIN music_track_genres tg ON tg.track_id=t.id
- JOIN grants g2 ON g2.library_id=t.library_id AND g2.account_id=?1 WHERE ta.artist_id=a.id AND t.available=1 AND tg.genre_id=?)`, v)
+ WHERE `+p.VisibleSQL("t.library_id", "t.album_id")+` AND ta.artist_id=a.id AND t.available=1 AND tg.genre_id=?)`, v)
 	}
 	if v, ok, e := l.boolParam("favourite"); e != nil {
 		return e
 	} else if ok {
-		l.where("CASE WHEN EXISTS(SELECT 1 FROM music_favourites f WHERE f.account_id=?1 AND f.kind='artist' AND f.item_id=a.id) THEN 1 ELSE 0 END=?", v)
+		l.where("CASE WHEN EXISTS(SELECT 1 FROM music_favourites f WHERE f.account_id=? AND f.kind='artist' AND f.item_id=a.id) THEN 1 ELSE 0 END=?", p.AccountID, v)
 	}
 	switch l.q.Get("role") {
 	case "", "any":
 	case "album_artist":
-		l.where("EXISTS(SELECT 1 FROM music_albums al JOIN grants g2 ON g2.library_id=al.library_id AND g2.account_id=?1 WHERE al.artist_id=a.id AND al.available=1)")
+		l.where("EXISTS(SELECT 1 FROM music_albums al WHERE " + p.VisibleSQL("al.library_id", "al.id") + " AND al.artist_id=a.id AND al.available=1)")
 	default:
 		return invalid
 	}
@@ -591,14 +564,14 @@ func (m *Module) artists(w http.ResponseWriter, r *http.Request, p audiocore.Pri
 	var ids []string
 	var keys map[string]int64
 	if l.sort == "random" {
-		ids, keys, e = l.randomPage(r.Context(), m.app.Read(), "SELECT a.id,a.shuffle FROM music_artists a WHERE "+visibleArtist+tail, append([]any{p.AccountID}, l.args...)...)
+		ids, keys, e = l.randomPage(r.Context(), m.app.Read(), "SELECT a.id,a.shuffle FROM music_artists a WHERE "+visibleArtist(p)+tail, p.VisibleArgs(l.args...)...)
 	} else {
-		ids, e = pageIDs(r.Context(), m.app.Read(), "SELECT a.id FROM music_artists a WHERE "+visibleArtist+tail, append([]any{p.AccountID}, l.args...)...)
+		ids, e = pageIDs(r.Context(), m.app.Read(), "SELECT a.id FROM music_artists a WHERE "+visibleArtist(p)+tail, p.VisibleArgs(l.args...)...)
 	}
 	if e != nil {
 		return e
 	}
-	as, e := loadArtists(r.Context(), m.app.Read(), "AND a.id IN ("+placeholders(max(1, len(ids)))+")", append([]any{p.AccountID}, idArgs(ids)...)...)
+	as, e := loadArtists(r.Context(), p, m.app.Read(), "AND a.id IN ("+placeholders(max(1, len(ids)))+")", idArgs(ids)...)
 	if e != nil {
 		return e
 	}
@@ -625,19 +598,19 @@ func (m *Module) artist(w http.ResponseWriter, r *http.Request, p audiocore.Prin
 		return e
 	}
 	defer tx.Rollback()
-	as, e := loadArtists(ctx, tx, "AND a.id=?", p.AccountID, id)
+	as, e := loadArtists(ctx, p, tx, "AND a.id=?", id)
 	if e != nil {
 		return e
 	}
 	if len(as) == 0 {
 		return sql.ErrNoRows
 	}
-	own, e := loadAlbums(ctx, tx, "WHERE al.artist_id=? AND al.available=1 ORDER BY al.year,lower(al.sort_title),al.id", p.AccountID, id)
+	own, e := loadAlbums(ctx, p, tx, "WHERE al.artist_id=? AND al.available=1 ORDER BY al.year,lower(al.sort_title),al.id", id)
 	if e != nil {
 		return e
 	}
-	appears, e := loadAlbums(ctx, tx, `WHERE al.artist_id<>? AND al.available=1 AND EXISTS(SELECT 1 FROM music_tracks t JOIN music_track_artists ta ON ta.track_id=t.id
- WHERE t.album_id=al.id AND t.available=1 AND ta.artist_id=?) ORDER BY al.year,lower(al.sort_title),al.id`, p.AccountID, id, id)
+	appears, e := loadAlbums(ctx, p, tx, `WHERE al.artist_id<>? AND al.available=1 AND EXISTS(SELECT 1 FROM music_tracks t JOIN music_track_artists ta ON ta.track_id=t.id
+ WHERE t.album_id=al.id AND t.available=1 AND ta.artist_id=?) ORDER BY al.year,lower(al.sort_title),al.id`, id, id)
 	if e != nil {
 		return e
 	}
@@ -658,7 +631,7 @@ func (m *Module) genres(w http.ResponseWriter, r *http.Request, p audiocore.Prin
 	if e != nil {
 		return e
 	}
-	gs, e := loadGenres(r.Context(), m.app.Read(), tail, append([]any{p.AccountID, lib}, l.args...)...)
+	gs, e := loadGenres(r.Context(), p, m.app.Read(), tail, lib, l.args...)
 	if e != nil {
 		return e
 	}

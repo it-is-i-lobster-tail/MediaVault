@@ -34,7 +34,7 @@ non-admin user per media spec file (`viewer-<file>@example.test`, see
 and scans the libraries and waits until both searches answer. The admin
 owns the two common video libraries and shares both with each viewer through
 `POST /core/v1/shares` with download access. The admin and viewers get
-audiobooks through `PUT /v1/admin/accounts/{id}/grants`. Each viewer signs in once and its tests share
+audiobooks through core library shares. Each viewer signs in once and its tests share
 that page; the server starts at most 10 sign-ins per 30 s from one
 address, and `signInByEmail` waits out a 429 as long as Retry-After says.
 

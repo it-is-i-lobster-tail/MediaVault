@@ -22,15 +22,10 @@ type Config struct {
 	// StateDir holds the lock that keeps a second server off the same
 	// libraries; ExchangeDir is where the indexer publishes manifests;
 	// ScratchDir takes short-lived temporary files.
-	StateDir     string            `json:"state_dir"`
-	ExchangeDir  string            `json:"exchange_dir"`
-	ScratchDir   string            `json:"scratch_dir"`
-	Libraries    map[string]string `json:"libraries"`
-	LibraryKinds map[string]string `json:"library_kinds,omitempty"`
-	// LibraryRoots adds roots of another media kind to a library, which stays
-	// one authorization boundary: {"main": {"music": "/srv/media/main-music"}}.
-	// Only a music root can be added, to a library whose primary root is not music.
-	LibraryRoots map[string]map[string]string `json:"library_roots,omitempty"`
+	StateDir    string            `json:"state_dir"`
+	ExchangeDir string            `json:"exchange_dir"`
+	ScratchDir  string            `json:"scratch_dir"`
+	MediaRoots  map[string]string `json:"media_roots"`
 	// FFmpeg is the absolute path of the local ffmpeg used for artwork
 	// (default /usr/bin/ffmpeg); a missing binary only disables artwork.
 	FFmpeg string `json:"ffmpeg,omitempty"`
@@ -72,18 +67,16 @@ func (c Config) LayoutDirs() []storagelayout.Dir {
 	if c.Transcode != nil {
 		dirs = append(dirs, fast("transcode.cache_dir", c.Transcode.CacheDir))
 	}
-	ids := make([]string, 0, len(c.Libraries))
-	for id := range c.Libraries {
+	ids := make([]string, 0, len(c.MediaRoots))
+	for id := range c.MediaRoots {
 		ids = append(ids, id)
 	}
 	slices.Sort(ids)
 	for _, id := range ids {
-		if root := c.Libraries[id]; root != "" {
-			dirs = append(dirs, cold("libraries "+id, root, true))
+		if root := c.MediaRoots[id]; root != "" {
+			dirs = append(dirs, cold("media_roots "+id, root, true))
 		}
-		for kind, root := range c.LibraryRoots[id] {
-			dirs = append(dirs, cold("library_roots "+id+"."+kind, root, true))
-		}
+
 	}
 	if p := c.Podcasts; p != nil {
 		dirs = append(dirs, cold("podcasts.store", p.Store, false), cold("podcasts.staging", p.Staging, false))
@@ -132,8 +125,8 @@ func LoadConfig(path string) (Config, error) {
 	if e = Decode(b, &c, 128<<10); e != nil {
 		return c, e
 	}
-	if len(c.Libraries) == 0 || len(c.Libraries) > 32 {
-		return c, errors.New("invalid library map")
+	if len(c.MediaRoots) == 0 && c.Podcasts == nil || len(c.MediaRoots) > 32 {
+		return c, errors.New("invalid media roots")
 	}
 	dirs := []string{c.StateDir, c.ScratchDir}
 	if c.ExchangeDir != "" || !c.PodcastOnly() {
@@ -145,43 +138,19 @@ func LoadConfig(path string) (Config, error) {
 		}
 	}
 	roots := map[string]bool{}
-	for id, root := range c.Libraries {
-		if root == "" && LabelPattern.MatchString(id) && c.Podcasts != nil {
-			continue
-		}
+	for id, root := range c.MediaRoots {
 		if !LabelPattern.MatchString(id) || !filepath.IsAbs(root) || filepath.Clean(root) != root || root == "/" || roots[root] {
-			return c, errors.New("invalid library map")
+			return c, errors.New("invalid media roots")
+		}
+		for other := range roots {
+			if strings.HasPrefix(other, root+"/") || strings.HasPrefix(root, other+"/") {
+				return c, errors.New("overlapping media roots")
+			}
 		}
 		roots[root] = true
 		for _, d := range []string{c.StateDir, c.ExchangeDir, c.ScratchDir} {
 			if d == root || strings.HasPrefix(d, root+"/") || strings.HasPrefix(root, d+"/") {
 				return c, errors.New("library overlaps service storage")
-			}
-		}
-	}
-	for id, kind := range c.LibraryKinds {
-		if c.Libraries[id] == "" || (kind != KindAudiobook && kind != KindMusic) {
-			return c, errors.New("invalid library media kind")
-		}
-	}
-	for id, extra := range c.LibraryRoots {
-		if c.Libraries[id] == "" || len(extra) == 0 {
-			return c, errors.New("invalid additional library root")
-		}
-		for kind, root := range extra {
-			if kind != KindMusic || c.LibraryKind(id) == KindMusic || !filepath.IsAbs(root) || filepath.Clean(root) != root || root == "/" {
-				return c, errors.New("invalid additional library root")
-			}
-			for other := range roots {
-				if other == root || strings.HasPrefix(other, root+"/") || strings.HasPrefix(root, other+"/") {
-					return c, errors.New("library roots overlap")
-				}
-			}
-			roots[root] = true
-			for _, d := range []string{c.StateDir, c.ExchangeDir, c.ScratchDir} {
-				if d == root || strings.HasPrefix(d, root+"/") || strings.HasPrefix(root, d+"/") {
-					return c, errors.New("library overlaps service storage")
-				}
 			}
 		}
 	}
@@ -244,7 +213,7 @@ func (c Config) ValidateTranscode() error {
 		return errors.New("invalid transcode lossless row")
 	}
 	other := []string{c.StateDir, c.ExchangeDir, c.ScratchDir}
-	for _, d := range c.Libraries {
+	for _, d := range c.MediaRoots {
 		other = append(other, d)
 	}
 	if p := c.Podcasts; p != nil {
@@ -256,49 +225,6 @@ func (c Config) ValidateTranscode() error {
 		}
 	}
 	return nil
-}
-
-// LibraryKind is the media kind of a library's scanned root: audiobook unless
-// configured otherwise, or "" for a library without a scanned root.
-func (c Config) LibraryKind(id string) string {
-	if c.Libraries[id] == "" {
-		return ""
-	}
-	if k := c.LibraryKinds[id]; k != "" {
-		return k
-	}
-	return KindAudiobook
-}
-
-// LibraryRoot is the root of a library's scanned media of kind: the primary
-// root when kind is its LibraryKind, else an additional root, else "".
-func (c Config) LibraryRoot(id, kind string) string {
-	if k := c.LibraryKind(id); k != "" && k == kind {
-		return c.Libraries[id]
-	}
-	return c.LibraryRoots[id][kind]
-}
-
-// RootKinds lists the media kinds scanned for a library, primary first.
-func (c Config) RootKinds(id string) []string {
-	k := c.LibraryKind(id)
-	if k == "" {
-		return nil
-	}
-	out := []string{k}
-	if c.LibraryRoots[id][KindMusic] != "" {
-		out = append(out, KindMusic)
-	}
-	return out
-}
-
-// ScanKey names a scan root for failure tracking: the library ID for the
-// primary root, "ID.KIND" for an additional root.
-func (c Config) ScanKey(id, kind string) string {
-	if kind == c.LibraryKind(id) {
-		return id
-	}
-	return id + "." + kind
 }
 
 // FFmpegPath is the configured or default ffmpeg path.
@@ -314,7 +240,7 @@ func (c Config) PodcastOnly() bool {
 	if c.Podcasts == nil {
 		return false
 	}
-	for _, r := range c.Libraries {
+	for _, r := range c.MediaRoots {
 		if r != "" {
 			return false
 		}
@@ -347,7 +273,7 @@ func (c Config) ValidatePodcasts() error {
 		paths = append(paths, p.Requests)
 	}
 	other := []string{c.StateDir, c.ExchangeDir, c.ScratchDir}
-	for _, d := range c.Libraries {
+	for _, d := range c.MediaRoots {
 		other = append(other, d)
 	}
 	for _, d := range paths {
@@ -360,7 +286,7 @@ func (c Config) ValidatePodcasts() error {
 	seen := map[string]bool{}
 	mode := p.Sources[0].Online
 	for _, s := range p.Sources {
-		_, ok := c.Libraries[s.Library]
+		ok := LabelPattern.MatchString(s.Library)
 		if s.Online != mode || !ok || !LabelPattern.MatchString(s.ID) || seen[s.ID] || strings.TrimSpace(s.Title) == "" || len(s.Title) > 200 || (s.Online && p.Requests == "") {
 			return errors.New("invalid podcast source")
 		}

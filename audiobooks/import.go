@@ -30,8 +30,8 @@ func (m *Module) Import(ctx context.Context, lib string) error {
 }
 func (m *Module) importManifest(ctx context.Context, lib string, status *string) error {
 	a := m.app
-	rootPath, ok := a.C.Libraries[lib]
-	if !ok || a.C.LibraryKind(lib) != audiocore.KindAudiobook {
+	rootPath := a.LibraryRoot(lib, audiocore.KindAudiobook)
+	if rootPath == "" {
 		return errors.New("unknown library")
 	}
 	exchange, e := os.OpenRoot(a.C.ExchangeDir)
@@ -72,7 +72,7 @@ func (m *Module) importManifest(ctx context.Context, lib string, status *string)
 	}
 	defer root.Close()
 	*status = "media_mount_or_content_mismatch"
-	if e = catalog.CheckSentinel(root, lib); e != nil {
+	if e = catalog.CheckSentinel(root, a.Folders()[lib].Marker); e != nil {
 		return e
 	}
 	rows, e := a.Read().QueryContext(ctx, `SELECT t.id,t.book_id,t.path,t.digest,t.size,t.mtime_ns,t.available
@@ -145,7 +145,7 @@ func (m *Module) importManifest(ctx context.Context, lib string, status *string)
 			}
 		}
 	}
-	if e = catalog.CheckSentinel(root, lib); e != nil {
+	if e = catalog.CheckSentinel(root, a.Folders()[lib].Marker); e != nil {
 		return e
 	}
 	type planTrack struct {
@@ -218,6 +218,12 @@ func (m *Module) importManifest(ctx context.Context, lib string, status *string)
 	*status = "catalog_database_write_failed"
 	now := time.Now().UnixNano()
 	return a.Write(ctx, func(tx *sql.Tx) error {
+		if e := a.VerifyLibrary(ctx, tx, lib, audiocore.KindAudiobook); e != nil {
+			return e
+		}
+		if e := catalog.CheckSentinel(root, a.Folders()[lib].Marker); e != nil {
+			return e
+		}
 		before, e := bookPrints(ctx, tx, lib)
 		if e != nil {
 			return e
@@ -274,7 +280,7 @@ func (m *Module) importManifest(ctx context.Context, lib string, status *string)
 		// so the search changes recorded here are all there are.
 		for id, fp := range after {
 			if before[id] != fp {
-				if e = m.log.LogChange(ctx, tx, lib, "", "book", id); e != nil {
+				if e = m.log.LogChange(ctx, tx, lib, id, "", "book", id); e != nil {
 					return e
 				}
 				if e = searchChanged(ctx, tx, id); e != nil {

@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore/audiocoretest"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
 )
@@ -72,8 +71,9 @@ func (l *lib) addLibrary(id string) *lib {
 	if e := os.WriteFile(root+"/.mediavault-library", []byte(id), 0600); e != nil {
 		l.t.Fatal(e)
 	}
-	l.f.Config.Libraries[id] = root
-	l.f.Config.LibraryKinds = map[string]string{"demo": audiocore.KindMusic, id: audiocore.KindMusic}
+	l.f.Config.MediaRoots[id] = root
+	audiocoretest.SeedLibrary(l.t, l.f.DB, id, "music", root)
+
 	l.restart()
 	return &lib{t: l.t, f: l.f, h: l.h, root: root, id: id, files: map[string]catalog.MusicTrack{}, alice: l.alice, bob: l.bob}
 }
@@ -83,10 +83,7 @@ func (l *lib) restart() {
 	l.t.Helper()
 	l.f.App.Close()
 	l.f.App = l.f.Open(l.t)
-	l.f.App.C.LibraryKinds = l.f.Config.LibraryKinds
-	if l.f.App.C.LibraryKinds == nil {
-		l.f.App.C.LibraryKinds = map[string]string{"demo": audiocore.KindMusic}
-	}
+
 	l.h = l.f.Handler()
 	l.catchUp()
 }

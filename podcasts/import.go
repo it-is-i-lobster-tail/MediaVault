@@ -269,6 +269,9 @@ func (m *Module) importPodcastBatch(ctx context.Context, input *os.Root, b podfe
 		}
 	}()
 	e = m.app.Write(ctx, func(tx *sql.Tx) error {
+		if e := m.app.VerifyLibrary(ctx, tx, src.Library, audiocore.KindPodcast); e != nil {
+			return e
+		}
 		before, err := catalogPrints(ctx, tx, "s.source=?", src.ID)
 		if err != nil {
 			return err
@@ -468,10 +471,14 @@ func (m *Module) issuePodcastReservations(ctx context.Context) error {
 		}
 		free := max(0, int64(audiocore.FreeBytes(p.Store))-(64<<20))
 		capacity := max(0, min((p.MaxBytes-used)/count[s.Library], free/totalSources, 2*maxPodcastObject))
+		viewers, e := m.viewers(ctx, s.Library)
+		if e != nil {
+			return e
+		}
 		rows, e := m.app.Read().QueryContext(ctx, `SELECT DISTINCT ep.source_key FROM podcast_episodes ep JOIN podcast_shows s ON s.id=ep.show_id
- JOIN podcast_states st ON st.episode=ep.id AND st.pin=1 JOIN grants g ON g.account_id=st.account AND g.library_id=s.library
+ JOIN podcast_states st ON st.episode=ep.id AND st.pin=1 AND (s.id||':'||st.account) IN (SELECT value FROM json_each(?))
  LEFT JOIN podcast_editions d ON d.id=ep.current_edition LEFT JOIN podcast_blobs b ON b.library=s.library AND b.digest=d.digest
- WHERE s.source=? AND coalesce(b.present,0)=0 ORDER BY ep.source_key LIMIT 50`, s.ID)
+ WHERE s.source=? AND coalesce(b.present,0)=0 ORDER BY ep.source_key LIMIT 50`, viewers, s.ID)
 		if e != nil {
 			return e
 		}

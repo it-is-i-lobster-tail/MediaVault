@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +17,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
+	"github.com/it-is-i-lobster-tail/mediavault/core/access/accessdb"
+	"github.com/it-is-i-lobster-tail/mediavault/core/access/accesstest"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
@@ -45,25 +49,35 @@ type Fixture struct {
 func New(t testing.TB, mods func() []audiocore.Module) *Fixture {
 	t.Helper()
 	d := t.TempDir()
-	c := audiocore.Config{StateDir: d + "/state", ExchangeDir: d + "/exchange", ScratchDir: d + "/scratch", Libraries: map[string]string{"demo": d + "/media"},
+	c := audiocore.Config{StateDir: d + "/state", ExchangeDir: d + "/exchange", ScratchDir: d + "/scratch", MediaRoots: map[string]string{"demo": d + "/media"},
 		SyncCursorKey: SyncCursorKey(t, vault.GenerateKeyFile())}
-	for _, p := range []string{c.StateDir, c.ExchangeDir, c.ScratchDir, c.Libraries["demo"]} {
+	for _, p := range []string{c.StateDir, c.ExchangeDir, c.ScratchDir, c.MediaRoots["demo"]} {
 		if e := os.Mkdir(p, 0700); e != nil {
 			t.Fatal(e)
 		}
 	}
-	if e := os.WriteFile(c.Libraries["demo"]+"/.mediavault-library", []byte("demo"), 0600); e != nil {
+	if e := os.WriteFile(c.MediaRoots["demo"]+"/.mediavault-library", []byte("demo"), 0600); e != nil {
 		t.Fatal(e)
 	}
 	database, e := db.OpenTest(context.Background(), d+"/state/mediavault.db")
 	if e != nil {
 		t.Fatal(e)
 	}
+	kind := "audiobooks"
+	if ms := mods(); len(ms) == 1 {
+		switch ms[0].Name() {
+		case "music":
+			kind = "music"
+		case "podcast":
+			kind = "podcasts"
+		}
+	}
+	SeedLibrary(t, database, "demo", kind, c.MediaRoots["demo"])
 	databases.Store(c.StateDir, database)
 	t.Cleanup(func() { databases.Delete(c.StateDir); database.Close() })
 	f := &Fixture{Config: c, DB: database, Modules: mods, callers: map[string]*Caller{}}
 	f.Open(t)
-	if same, e := audiocore.Open(c, database, Quiet(), mods()...); e == nil {
+	if same, e := audiocore.Open(c, database, accesstest.Service(database), Quiet(), mods()...); e == nil {
 		same.Close()
 		t.Fatal("accepted a second server on the state directory")
 	}
@@ -84,7 +98,7 @@ func DB(c audiocore.Config) *sql.DB {
 // at cleanup.
 func (f *Fixture) Open(t testing.TB) *audiocore.App {
 	t.Helper()
-	a, e := audiocore.Open(f.Config, f.DB, Quiet(), f.Modules()...)
+	a, e := audiocore.Open(f.Config, f.DB, accesstest.Service(f.DB), Quiet(), f.Modules()...)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -245,4 +259,58 @@ func FailingTrigger(d *sql.DB, name, on, when, msg string) (create, drop []strin
 		when = " WHEN " + when
 	}
 	return []string{"CREATE TRIGGER " + name + " " + on + when + " BEGIN SELECT RAISE(ABORT,'" + msg + "'); END"}, []string{"DROP TRIGGER " + name}
+}
+
+// SeedLibrary uses a stable fixture id so published manifests can name it.
+func SeedLibrary(t testing.TB, d *sql.DB, id, kind, dir string) {
+	t.Helper()
+	ctx := context.Background()
+	if e := db.Tx(ctx, d, func(tx *sql.Tx) error {
+		if e := accesstest.InsertOwner(ctx, tx); e != nil {
+			return e
+		}
+		if e := accessdb.New(tx).InsertLibrary(ctx, accessdb.InsertLibraryParams{ID: id, Name: id, Kind: kind, OwnerID: accesstest.OwnerID, SourceMode: "vault"}); e != nil {
+			return e
+		}
+		if dir == "" || kind == "podcasts" {
+			return nil
+		}
+		marker, e := os.ReadFile(dir + "/.mediavault-library")
+		if e != nil {
+			return e
+		}
+		_, e = tx.ExecContext(ctx, "INSERT INTO library_folders(id,library_id,root,path,marker) VALUES(?,?,?,'.',?)", db.NewID(), id, id, base64.StdEncoding.EncodeToString(marker))
+		return e
+	}); e != nil {
+		t.Fatal(e)
+	}
+}
+func (f *Fixture) Share(t testing.TB, user string, libs ...string) {
+	t.Helper()
+	a := f.App.Access
+	ctx := context.Background()
+	owner := access.Actor{UserID: accesstest.OwnerID}
+	old, e := a.ListShares(ctx, owner, access.ShareFilter{GranteeID: user})
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, s := range old {
+		if e = a.Revoke(ctx, owner, s.ID); e != nil {
+			t.Fatal(e)
+		}
+	}
+	for _, lib := range libs {
+		if _, e := a.Share(ctx, owner, access.ShareInput{Kind: access.KindLibrary, ResourceID: lib, GranteeID: user, Action: access.Download}); e != nil {
+			t.Fatal(e)
+		}
+	}
+}
+
+func Principal(t testing.TB, a *audiocore.App, user string) audiocore.Principal {
+	t.Helper()
+	sc, e := a.Access.For(context.Background(), user, 0)
+	if e != nil {
+		t.Fatal(e)
+	}
+	return audiocore.Principal{AccountID: user, Scope: sc}
 }

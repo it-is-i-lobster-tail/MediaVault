@@ -30,7 +30,7 @@ func (f *fx) addRealBook(src string, durationMS int64, codec string) (string, st
 		f.t.Fatal(e)
 	}
 	rel := audiocore.NewID() + filepath.Ext(src)
-	p := filepath.Join(f.x.Config.Libraries["demo"], rel)
+	p := filepath.Join(f.x.Config.MediaRoots["demo"], rel)
 	if e := os.WriteFile(p, b, 0600); e != nil {
 		f.t.Fatal(e)
 	}

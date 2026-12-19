@@ -113,20 +113,18 @@ async function makeMedia(dir: string): Promise<{ roots: string; audioConfig: str
       state_dir: join(audio, 'state'),
       exchange_dir: join(audio, 'exchange'),
       scratch_dir: join(audio, 'scratch'),
-      libraries: { books },
-      library_kinds: { books: 'audiobook' },
+      media_roots: { books },
     }),
   );
   return { roots: `films=${films},shows=${shows},private=${privateRoot}`, audioConfig };
 }
 
 type Start = (name: string, cmd: string, args: string[], env: NodeJS.ProcessEnv) => () => void;
-type Until = (what: string, ok: () => Promise<boolean>, alive: () => void) => Promise<void>;
+type Until = (what: string, ok: () => Promise<boolean>, alive: () => void, ms?: number) => Promise<void>;
 
 /**
  * Builds the media worker and the audiobook indexer, writes the fixture
- * library, indexes the audiobooks (the server imports the manifest as it
- * starts) and starts the worker on port. Returns the server's settings
+ * library and starts the worker on port. Returns the server's settings
  * for all of it.
  */
 export async function startMedia(repo: string, dir: string, bin: string, env: NodeJS.ProcessEnv, start: Start, until: Until, port: number): Promise<NodeJS.ProcessEnv> {
@@ -136,10 +134,6 @@ export async function startMedia(repo: string, dir: string, bin: string, env: No
     execFileSync('go', ['build', '-o', bin, `./${cmd}`], { cwd: repo, stdio: 'inherit', env });
   }
   const { roots, audioConfig } = await makeMedia(dir);
-  execFileSync(join(bin, 'mediavault-catalog-indexer'), ['-ffprobe', ffprobePath, '-ffmpeg', ffmpegPath], {
-    env: { ...env, MEDIAVAULT_AUDIO_CONFIG: audioConfig },
-    stdio: ['ignore', 'ignore', 'inherit'],
-  });
   const scratch = join(dir, 'worker-scratch');
   mkdirSync(scratch, { recursive: true });
   const url = `http://127.0.0.1:${port}`;
@@ -177,7 +171,7 @@ async function call(base: string, token: string, method: string, path: string, b
  * both searches find the fixture titles. The admin's session is signed
  * out at the end.
  */
-export async function stockLibraries(base: string, mail: string, until: Until): Promise<void> {
+export async function stockLibraries(base: string, mail: string, until: Until, bin: string, env: NodeJS.ProcessEnv): Promise<void> {
   const start = await fetch(`${base}/core/v1/auth/email/start`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: ADMIN_EMAIL }) });
   const { request_id } = (await start.json()) as { request_id: string };
   const codeFile = join(mail, 'codes', ADMIN_EMAIL);
@@ -199,7 +193,14 @@ export async function stockLibraries(base: string, mail: string, until: Until): 
       const u = (await api('POST', '/api/v1/admin/users', { display_name: `Viewer ${v}`, email: viewerEmail(v), is_admin: false })) as { id: string };
       ids.push(u.id);
     }
-    for (const id of ids) await api('PUT', `/v1/admin/accounts/${id}/grants`, { libraries: ['books'] });
+    const books = (await api('POST', '/core/v1/libraries', { name: 'Books', kind: 'audiobooks', native_folder: { root: 'books', path: '.' } })) as { id: string };
+    for (const id of ids.slice(1)) {
+      await api('POST', '/core/v1/shares', { resource: { kind: 'library', id: books.id }, grantee: { kind: 'user', user_id: id }, action: 'download' });
+    }
+    execFileSync(join(bin, 'mediavault-catalog-indexer'), ['-ffprobe', executable('ffprobe', env), '-ffmpeg', executable('ffmpeg', env)], {
+      env,
+      stdio: ['ignore', 'ignore', 'inherit'],
+    });
     const owner = (await api('POST', '/api/v1/admin/users', { ...sharingOwner, is_admin: false })) as { id: string };
     await api('POST', '/api/v1/admin/users', { ...sharingRecipient, is_admin: false });
     for (const [name, kind, root, owner_id] of [
@@ -231,6 +232,7 @@ export async function stockLibraries(base: string, mail: string, until: Until): 
       'the audiobook import and search',
       async () => ((await api('GET', `/v1/search?q=${q(FIXTURE.longBook)}&scope=audiobooks`)) as { results: unknown[] }).results.length > 0,
       () => {},
+      90_000, // The server checks for manifests once a minute.
     );
   } finally {
     await fetch(`${base}/core/v1/auth/sign-out`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } }).catch(() => undefined);

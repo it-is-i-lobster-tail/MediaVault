@@ -15,14 +15,14 @@ func podcastApp(t *testing.T) (*App, *audiocoretest.Fixture) {
 	f := audiocoretest.New(t, Modules)
 	f.App.Close()
 	d := t.TempDir()
-	f.Config.Libraries["pods"] = ""
+	audiocoretest.SeedLibrary(t, f.DB, "pods", "podcasts", "")
 	f.Config.Podcasts = &PodcastConfig{Staging: d + "/in", Reports: d + "/reports", Store: d + "/store", MaxBytes: 512 << 20, Sources: []PodcastSource{{ID: "source", Library: "pods", Title: "Fixture"}}}
 	for _, p := range []string{d + "/in", d + "/reports", d + "/store"} {
 		if e := os.Mkdir(p, 0700); e != nil {
 			t.Fatal(e)
 		}
 	}
-	a, e := Open(f.Config, f.DB, audiocoretest.Quiet())
+	a, e := Open(f.Config, f.DB, f.App.Access, audiocoretest.Quiet())
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -61,13 +61,20 @@ func TestAdminScansOrderedByLibrary(t *testing.T) {
 	f := audiocoretest.New(t, Modules)
 	f.App.Close()
 	for _, lib := range []string{"zeta", "alpha", "mid", "beta", "omega"} {
-		f.Config.Libraries[lib] = t.TempDir()
+		dir := t.TempDir()
+		if err := os.WriteFile(dir+"/.mediavault-library", []byte("disk"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		f.Config.MediaRoots[lib] = dir
+		audiocoretest.SeedLibrary(t, f.DB, lib, "audiobooks", dir)
 	}
-	a, e := Open(f.Config, f.DB, audiocoretest.Quiet())
+	a, e := Open(f.Config, f.DB, f.App.Access, audiocoretest.Quiet())
 	if e != nil {
 		t.Fatal(e)
 	}
 	defer a.Close()
+	f.App = a.App
+	f.Share(t, "admin", "demo", "alpha", "beta", "mid", "omega", "zeta")
 	h := a.Handler(f.Check)
 	for range 5 {
 		w := f.Req(h, "GET", "/v1/admin/scans", "", nil)

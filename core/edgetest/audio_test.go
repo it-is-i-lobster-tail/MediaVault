@@ -29,8 +29,7 @@ func TestSharedAudioRouteThroughTheEdge(t *testing.T) {
 	}
 	cfg, _ := json.Marshal(map[string]any{
 		"state_dir": dirs["state"], "exchange_dir": dirs["exchange"], "scratch_dir": dirs["scratch"],
-		"libraries":     map[string]string{"books": dirs["books"], "tunes": dirs["tunes"]},
-		"library_kinds": map[string]string{"tunes": "music"},
+		"media_roots": map[string]string{"books": dirs["books"], "tunes": dirs["tunes"]},
 	})
 	path := filepath.Join(audio, "audio.json")
 	if err := os.WriteFile(path, cfg, 0o600); err != nil {
@@ -40,37 +39,38 @@ func TestSharedAudioRouteThroughTheEdge(t *testing.T) {
 	h.coreEnv = append(h.coreEnv, "MEDIAVAULT_AUDIO_CONFIG="+path)
 	h.StartCore()
 	tok := h.Admin.Token
-	h.Direct().Call("PUT", "/v1/admin/accounts/"+h.Admin.UserID+"/grants", tok, map[string]any{"libraries": []string{"books", "tunes"}}).Want(t, 200, nil)
+	for root, kind := range map[string]string{"books": "audiobooks", "tunes": "music"} {
+		h.Direct().Call("POST", "/core/v1/libraries", tok, map[string]any{"name": root, "kind": kind, "native_folder": map[string]string{"root": root, "path": "."}}).Want(t, 201, nil)
+	}
 	h.Enrol()
 
 	type me struct {
-		Grants []struct {
-			LibraryID  string   `json:"library_id"`
-			MediaKinds []string `json:"media_kinds"`
-		} `json:"grants"`
-		Features []string `json:"features"`
+		Libraries []struct{ Name string } `json:"libraries"`
+		Features  []string                `json:"features"`
 	}
 	check := func(c *Client, label string, libs []string, music bool) {
 		t.Helper()
 		var l struct {
-			Libraries []struct{ ID string } `json:"libraries"`
+			Libraries []struct{ Name string } `json:"libraries"`
 		}
 		c.Call("GET", "/v1/libraries", tok, nil).Want(t, 200, &l)
 		var got []string
 		for _, x := range l.Libraries {
-			got = append(got, x.ID)
+			got = append(got, x.Name)
 		}
+		slices.Sort(got)
 		if !slices.Equal(got, libs) {
 			t.Errorf("%s: libraries %v, want %v", label, got, libs)
 		}
 		var m me
 		c.Call("GET", "/v1/me", tok, nil).Want(t, 200, &m)
 		got = got[:0]
-		for _, g := range m.Grants {
-			got = append(got, g.LibraryID)
+		for _, g := range m.Libraries {
+			got = append(got, g.Name)
 		}
+		slices.Sort(got)
 		if !slices.Equal(got, libs) || slices.Contains(m.Features, "music") != music {
-			t.Errorf("%s: /v1/me grants %v features %v", label, got, m.Features)
+			t.Errorf("%s: /v1/me libraries %v features %v", label, got, m.Features)
 		}
 		// Music's own route that the route table counts as spanning
 		// services: as on a server without music.

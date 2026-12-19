@@ -436,7 +436,7 @@ func scanMusic(ctx context.Context, opt ScanOptions, root, exchange *os.Root, na
 		entries++
 		m.Tracks = append(m.Tracks, t)
 	}
-	if err = CheckSentinel(root, opt.LibraryID); err != nil {
+	if err = CheckSentinel(root, opt.Marker); err != nil {
 		return m, errors.New("library sentinel changed; previous generation not replaced")
 	}
 	if err = ctx.Err(); err != nil {
