@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/playback/playbackdb"
@@ -670,7 +671,7 @@ func (s *Service) openMedia(root, folder, rel string) (*os.File, os.FileInfo, er
 	}
 	r, err := os.OpenRoot(dir)
 	if err != nil {
-		return nil, nil, fmt.Errorf("%w: open media root %q: %w", ErrNotFound, root, err)
+		return nil, nil, fmt.Errorf("%w: open media root %q: %w", ErrNotFound, root, logging.Pathless(err))
 	}
 	defer r.Close() // files opened through r stay open
 	return openRegular(r, rootPath(folder, rel))
@@ -678,11 +679,12 @@ func (s *Service) openMedia(root, folder, rel string) (*os.File, os.FileInfo, er
 
 // openRegular opens name in r without blocking (see openReadFlags), then
 // requires the opened file itself (fstat, not a second lookup) to be a
-// regular file. Any failure is ErrNotFound.
+// regular file. Any failure is ErrNotFound. Errors carry no path, so a
+// caller that logs one names no file.
 func openRegular(r *os.Root, name string) (*os.File, os.FileInfo, error) {
 	f, err := r.OpenFile(name, openReadFlags, 0)
 	if err != nil {
-		return nil, nil, fmt.Errorf("%w: open file: %w", ErrNotFound, err)
+		return nil, nil, fmt.Errorf("%w: open file: %w", ErrNotFound, logging.Pathless(err))
 	}
 	st, err := f.Stat()
 	if err != nil || !st.Mode().IsRegular() {
