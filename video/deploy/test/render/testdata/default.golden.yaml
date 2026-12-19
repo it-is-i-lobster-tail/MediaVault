@@ -180,6 +180,8 @@ metadata:
 data:
   MEDIAVAULT_LISTEN: ":8080"
   MEDIAVAULT_DATA_DIR: "/data/mediavault"
+  MEDIAVAULT_STORE: "fs"
+  MEDIAVAULT_STORE_DIR: "/data/store"
   MEDIAVAULT_DATABASE: "sqlite"
   MEDIAVAULT_POSTGRES_URL_FILE: ""
   MEDIAVAULT_POSTGRES_PQC: ""
@@ -387,7 +389,7 @@ spec:
         app.kubernetes.io/managed-by: "Helm"
         helm.sh/chart: "mediavault-0.1.0"
       annotations:
-        checksum/config: 11a03c66177657c1d71813692c95555ca9fc369155853848914210716c5b3727
+        checksum/config: 2c45a408b2c0d64faa84cf5712104487ad4b5ae5617496d1780fe2d65879c87c
     spec:
       serviceAccountName: "cm-mediavault"
       automountServiceAccountToken: false

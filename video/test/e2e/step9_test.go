@@ -59,6 +59,8 @@ func (st *stack) opEnv(tmp string, over map[string]string) []string {
 	m := map[string]string{
 		"MEDIAVAULT_DATA_DIR":    filepath.Join(tmp, "data"),
 		"MEDIAVAULT_KEY_FILE":    st.keyFile,
+		"MEDIAVAULT_STORE":       "fs",
+		"MEDIAVAULT_STORE_DIR":   filepath.Join(tmp, "store"),
 		"MEDIAVAULT_LISTEN":      "127.0.0.1:0",
 		"MEDIAVAULT_MEDIA_ROOTS": "fx=" + fxDir,
 	}
@@ -86,6 +88,9 @@ func stepOperatorErrors(t *testing.T, st *stack) {
 	_ = os.WriteFile(emptySecret, []byte("\n"), 0o600)
 	noRead := filepath.Join(tmp, "secret-noread")
 	_ = os.WriteFile(noRead, []byte(fileSecret), 0o000)
+	wideStore := filepath.Join(tmp, "store-wide")
+	_ = os.Mkdir(wideStore, 0o700)
+	_ = os.Chmod(wideStore, 0o770)
 	busy, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -151,6 +156,9 @@ func stepOperatorErrors(t *testing.T, st *stack) {
 		{name: "smtp username without password", over: smtp(map[string]string{"MEDIAVAULT_SMTP_USERNAME": "u"}), want: "MEDIAVAULT_SMTP_USERNAME"},
 		{name: "smtp ca file relative", over: smtp(map[string]string{"MEDIAVAULT_SMTP_CA_FILE": "ca.pem"}), want: "MEDIAVAULT_SMTP_CA_FILE"},
 		{name: "no key file", over: map[string]string{"MEDIAVAULT_KEY_FILE": "-"}, want: "MEDIAVAULT_KEY_FILE: required"},
+		{name: "no store", over: map[string]string{"MEDIAVAULT_STORE": "-"}, want: "MEDIAVAULT_STORE: required"},
+		{name: "store dir group-writable", over: map[string]string{"MEDIAVAULT_STORE_DIR": wideStore}, want: "MEDIAVAULT_STORE_DIR"},
+		{name: "s3 without its settings", over: map[string]string{"MEDIAVAULT_STORE": "s3", "MEDIAVAULT_STORE_DIR": "-"}, want: "MEDIAVAULT_S3_SECRET_KEY_FILE"},
 		{name: "apple app id malformed", over: map[string]string{"MEDIAVAULT_APPLE_APP_IDS": "app.mediavault.test"}, want: "MEDIAVAULT_APPLE_APP_IDS"},
 		{name: "watch mode unknown", over: map[string]string{"MEDIAVAULT_VIDEO_WATCH": "inotify"}, want: "MEDIAVAULT_VIDEO_WATCH"},
 		{name: "watch poll interval too short", over: map[string]string{"MEDIAVAULT_VIDEO_WATCH_POLL_INTERVAL": "10ms"}, want: "MEDIAVAULT_VIDEO_WATCH_POLL_INTERVAL"},

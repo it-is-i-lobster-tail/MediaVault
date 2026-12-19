@@ -339,6 +339,8 @@ func (st *stack) serverEnv() []string {
 	env := append(baseEnv(st.dir),
 		"MEDIAVAULT_DATA_DIR="+st.dataDir,
 		"MEDIAVAULT_KEY_FILE="+st.keyFile,
+		"MEDIAVAULT_STORE=fs",
+		"MEDIAVAULT_STORE_DIR="+filepath.Join(st.dir, "store"),
 		fmt.Sprintf("MEDIAVAULT_LISTEN=127.0.0.1:%d", st.serverPort),
 		"MEDIAVAULT_PUBLIC_URL="+st.pub,
 		"MEDIAVAULT_MEDIA_ROOTS=fx="+fxDir+",bulk="+st.bulkDir,

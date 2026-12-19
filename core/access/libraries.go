@@ -17,6 +17,10 @@ import (
 // Library kinds, as the schema and the API name them.
 var libraryKinds = []string{"movies", "shows", "youtube", "music", "audiobooks", "podcasts"}
 
+// LibraryKinds returns every library kind: a deleter that concerns every
+// library (the blob catalog's) registers for all of them.
+func LibraryKinds() []string { return slices.Clone(libraryKinds) }
+
 // Source modes: where a library's originals live, fixed at create.
 const (
 	SourceVault  = "vault"

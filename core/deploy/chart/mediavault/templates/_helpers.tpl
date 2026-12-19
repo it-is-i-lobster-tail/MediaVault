@@ -220,6 +220,8 @@ roots never share a claim. Call with (dict "ctx" $ "root" .).
 {{/* Fixed paths inside the server pod. */}}
 {{- define "mediavault.dataMount" -}}/data{{- end -}}
 {{- define "mediavault.dataDir" -}}/data/mediavault{{- end -}}
+{{- /* The fs object store, on the data claim beside (not inside) the data directory. */ -}}
+{{- define "mediavault.storeDir" -}}/data/store{{- end -}}
 {{- define "mediavault.secretsDir" -}}/run/secrets/mediavault{{- end -}}
 {{- define "mediavault.caDir" -}}/etc/mediavault/ca{{- end -}}
 {{/* Paths no media mount may be, contain or sit under. */}}

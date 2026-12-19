@@ -30,7 +30,7 @@ func TestSetupSignIn(t *testing.T) {
 	data := t.TempDir()
 	cfg, err := config.LoadServer(func(k string) string {
 		return map[string]string{
-			"MEDIAVAULT_DATA_DIR": data, "MEDIAVAULT_KEY_FILE": testKeyFile(t), "MEDIAVAULT_PUBLIC_URL": "https://media.example.com",
+			"MEDIAVAULT_DATA_DIR": data, "MEDIAVAULT_KEY_FILE": testKeyFile(t), "MEDIAVAULT_STORE": "fs", "MEDIAVAULT_STORE_DIR": t.TempDir(), "MEDIAVAULT_PUBLIC_URL": "https://media.example.com",
 			"MEDIAVAULT_SMTP_ADDR": srv.Addr, "MEDIAVAULT_SMTP_FROM": "noreply@example.com", "MEDIAVAULT_SMTP_CA_FILE": ca,
 		}[k]
 	})
