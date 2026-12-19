@@ -20,13 +20,6 @@ type Artwork struct {
 	UpdatedAt int64
 }
 
-type LibraryFolder struct {
-	ID        string
-	LibraryID string
-	Root      string
-	Path      string
-}
-
 type Scan struct {
 	ID           string
 	LibraryID    string

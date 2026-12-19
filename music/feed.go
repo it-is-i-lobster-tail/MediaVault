@@ -42,7 +42,19 @@ func logAccount(ctx context.Context, tx *sql.Tx, account, kind, id string) error
 	if _, e := tx.ExecContext(ctx, "DELETE FROM music_changes WHERE account_id=? AND kind=? AND item_id=?", account, kind, id); e != nil {
 		return e
 	}
-	_, e := tx.ExecContext(ctx, "INSERT INTO music_changes(library_id,account_id,kind,item_id,generation,at_ns) VALUES('',?,?,?,0,?)", account, kind, id, time.Now().UnixNano())
+	var title string
+	if kind == "favourite" {
+		fk, item, _ := strings.Cut(id, ":")
+		switch fk {
+		case "album":
+			title = item
+		case "music_track":
+			if e := tx.QueryRowContext(ctx, "SELECT album_id FROM music_tracks WHERE id=?", item).Scan(&title); e != nil && !errors.Is(e, sql.ErrNoRows) {
+				return e
+			}
+		}
+	}
+	_, e := tx.ExecContext(ctx, "INSERT INTO music_changes(title_id,library_id,account_id,kind,item_id,generation,at_ns) VALUES(?,'',?,?,?,0,?)", title, account, kind, id, time.Now().UnixNano())
 	return e
 }
 
@@ -256,7 +268,7 @@ func (m *Module) ChangesSince(ctx context.Context, p audiocore.Principal, raw st
 			}
 			kind := feedKinds[s.Kind]
 			var ids []string
-			if s.Mode == "del" && audiocore.TrackedSync(ctx) {
+			if s.Mode == "del" {
 				ids, e = audiocore.SeenIDs(ctx, tx, p, s.Library, kind, s.After, room)
 			} else {
 				ids, e = snapshotIDs(ctx, tx, s.Library, kind, s.Mode, s.After, room)
@@ -326,12 +338,12 @@ func (m *Module) ChangesSince(ctx context.Context, p audiocore.Principal, raw st
 		}
 		// Catalog rows of the synced libraries and the account's own rows.
 		visible := p.VisibleSQL("library_id", "title_id")
-		// Credits may belong to several albums. Resolve them against the current
-		// visible tracks; a removal also needs evidence of a previous upsert.
+		// A shared credit may disappear from its last visible album. Include
+		// previous upserts as well as current membership before applying LIMIT.
 		if len(p.Scope.View.Titles) > 0 {
-			visible = "(" + visible + " OR kind IN ('artist','genre'))"
+			visible = "(" + visible + ` OR (kind IN ('artist','genre') AND (EXISTS(SELECT 1 FROM audio_sync_seen v WHERE v.account_id=?2 AND v.kind=c.kind AND v.item_id=c.item_id) OR EXISTS(` + creditTitles(p, "") + `))))`
 		}
-		rows, e := tx.QueryContext(ctx, "SELECT seq,kind,item_id,account_id<>'',library_id,title_id FROM music_changes WHERE seq>? AND ((account_id='' AND "+visible+") OR account_id=?) ORDER BY seq LIMIT ?", c.Seq, p.AccountID, room)
+		rows, e := tx.QueryContext(ctx, "SELECT seq,kind,item_id,account_id<>'',library_id,title_id FROM music_changes c WHERE seq>?1 AND ((account_id='' AND "+visible+") OR account_id=?2) ORDER BY seq LIMIT ?3", c.Seq, p.AccountID, room)
 		if e != nil {
 			return nil, "", false, e
 		}
@@ -372,6 +384,26 @@ func (m *Module) ChangesSince(ctx context.Context, p audiocore.Principal, raw st
 					scope = "t-" + x.title
 				}
 				changes[i].Scope = scope
+				if !changes[i].Removed && (x.kind == "artist" || x.kind == "genre") && len(p.Scope.View.Titles) > 0 {
+					rows, err := tx.QueryContext(ctx, "WITH c AS (SELECT CAST(? AS TEXT) AS kind,CAST(? AS TEXT) AS item_id) "+creditTitles(p, " CROSS JOIN c"), x.kind, x.id)
+					if err != nil {
+						return nil, "", false, err
+					}
+					for rows.Next() {
+						var album string
+						if err = rows.Scan(&album); err != nil {
+							rows.Close()
+							return nil, "", false, err
+						}
+						if slices.Contains(p.Scope.View.Titles, album) {
+							changes[i].Also = append(changes[i].Also, "t-"+album)
+						}
+					}
+					rows.Close()
+					if err = rows.Err(); err != nil {
+						return nil, "", false, err
+					}
+				}
 			}
 			out = append(out, changes...)
 		}
@@ -389,6 +421,15 @@ func (m *Module) ChangesSince(ctx context.Context, p audiocore.Principal, raw st
 	c.Synced, c.All = audiocore.CompactSynced(ctx, c.Synced)
 	b, _ := json.Marshal(c)
 	return out, base64.RawURLEncoding.EncodeToString(b), more, nil
+}
+
+// creditTitles returns the visible albums of a changed artist or genre.
+// c is the music_changes row, or a single bound credit.
+func creditTitles(p audiocore.Principal, join string) string {
+	return `SELECT al.id FROM music_albums al` + join + ` WHERE c.kind='artist' AND al.artist_id=c.item_id AND al.available=1 AND ` + p.VisibleSQL("al.library_id", "al.id") + `
+ UNION SELECT t.album_id FROM music_tracks t` + join + ` WHERE t.available=1 AND ` + p.VisibleSQL("t.library_id", "t.album_id") + ` AND (
+ (c.kind='artist' AND EXISTS(SELECT 1 FROM music_track_artists a WHERE a.track_id=t.id AND a.artist_id=c.item_id))
+ OR (c.kind='genre' AND EXISTS(SELECT 1 FROM music_track_genres g WHERE g.track_id=t.id AND g.genre_id=c.item_id)))`
 }
 
 // Home lists recently played tracks and recently added albums.

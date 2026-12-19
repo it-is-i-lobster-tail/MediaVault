@@ -223,7 +223,7 @@ func (l *ChangeLog) ChangesSince(ctx context.Context, app *App, p Principal, raw
 			}
 			kind := l.Kinds[s.Kind]
 			var ids []string
-			if s.Mode == "del" && TrackedSync(ctx) {
+			if s.Mode == "del" {
 				ids, e = SeenIDs(ctx, tx, p, s.Library, kind, s.After, room)
 			} else {
 				ids, e = l.Snapshot(ctx, tx, p, s.Library, kind, s.Mode, s.After, room)
@@ -308,9 +308,6 @@ func (l *ChangeLog) ChangesSince(ctx context.Context, app *App, p Principal, raw
 	b, _ := json.Marshal(c)
 	return out, base64.RawURLEncoding.EncodeToString(b), len(out) >= limit, nil
 }
-
-// TrackedSync distinguishes the signed HTTP feed from direct module readers.
-func TrackedSync(ctx context.Context) bool { return ctx.Value(syncGrantsKey{}) != nil }
 
 // SeenIDs pages the last known membership even after a library was deleted.
 // Resolving these IDs again preserves items still visible under another share.

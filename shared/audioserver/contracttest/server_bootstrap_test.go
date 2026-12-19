@@ -16,7 +16,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/access/accesstest"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
@@ -48,6 +50,10 @@ func startServer(t *testing.T) *fixture {
 // startServerWith is startServer with a hook that adjusts the configuration
 // (d is the fixture's state directory) before the server opens.
 func startServerWith(t *testing.T, tune func(c *audioserver.Config, d string)) *fixture {
+	t.Helper()
+	return serverWithClock(t, tune, nil)
+}
+func serverWithClock(t *testing.T, tune func(c *audioserver.Config, d string), now func() time.Time) *fixture {
 	t.Helper()
 	d := t.TempDir()
 	c := audioserver.Config{
@@ -83,7 +89,7 @@ func startServerWith(t *testing.T, tune func(c *audioserver.Config, d string)) *
 		audiocoretest.SeedLibrary(t, database, id, k, dir)
 	}
 	audiocoretest.SeedLibrary(t, database, "pods", "podcasts", "")
-	a, e := audioserver.Open(c, database, accesstest.Service(database), audiocoretest.Quiet())
+	a, e := audioserver.Open(c, database, access.New(database, accesstest.Keys{}, now), audiocoretest.Quiet())
 	must(t, e)
 	t.Cleanup(a.Close)
 	x := audiocoretest.On(c, database)

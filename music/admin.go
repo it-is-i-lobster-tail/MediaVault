@@ -63,7 +63,7 @@ func score(u unmatched, c candidate) float64 {
 
 func (m *Module) unmatched(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	lib := r.PathValue("id")
-	if m.app.LibraryRoot(lib, audiocore.KindMusic) == "" {
+	if !p.CanView(lib, "") || m.app.LibraryRoot(lib, audiocore.KindMusic) == "" {
 		return audiocore.ErrNotFound
 	}
 	l, e := parseList(r, []string{"path"}, "path", 100, 50)
@@ -121,7 +121,7 @@ func (m *Module) unmatched(w http.ResponseWriter, r *http.Request, p audiocore.P
 
 func (m *Module) link(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	lib := r.PathValue("id")
-	if m.app.LibraryRoot(lib, audiocore.KindMusic) == "" {
+	if !p.CanView(lib, "") || m.app.LibraryRoot(lib, audiocore.KindMusic) == "" {
 		return audiocore.ErrNotFound
 	}
 	var b struct {
@@ -135,11 +135,12 @@ func (m *Module) link(w http.ResponseWriter, r *http.Request, p audiocore.Princi
 	var version string
 	e := m.app.Write(ctx, func(tx *sql.Tx) error {
 		var fresh, old bool
+		var title, previous string
 		var gen int64
-		if e := tx.QueryRowContext(ctx, "SELECT available FROM music_tracks WHERE id=? AND library_id=?", b.TrackID, lib).Scan(&fresh); e != nil {
+		if e := tx.QueryRowContext(ctx, "SELECT available,album_id FROM music_tracks WHERE id=? AND library_id=?", b.TrackID, lib).Scan(&fresh, &title); e != nil {
 			return e
 		}
-		if e := tx.QueryRowContext(ctx, "SELECT available FROM music_tracks WHERE id=? AND library_id=?", b.Replaces, lib).Scan(&old); e != nil {
+		if e := tx.QueryRowContext(ctx, "SELECT available,album_id FROM music_tracks WHERE id=? AND library_id=?", b.Replaces, lib).Scan(&old, &previous); e != nil {
 			return e
 		}
 		if !fresh || old {
@@ -157,8 +158,12 @@ func (m *Module) link(w http.ResponseWriter, r *http.Request, p audiocore.Princi
 			return e
 		}
 		now := time.Now().UnixNano()
-		for _, id := range []string{b.TrackID, b.Replaces} {
-			if _, e := tx.ExecContext(ctx, "INSERT INTO music_changes(title_id,library_id,kind,item_id,generation,at_ns) VALUES(coalesce((SELECT album_id FROM music_tracks WHERE id=?),?),?,?,?,?,?)", id, "", lib, "music_track", id, gen, now); e != nil {
+		changes := [][2]string{{title, b.TrackID}, {title, b.Replaces}}
+		if previous != title {
+			changes = append(changes, [2]string{previous, b.Replaces})
+		}
+		for _, change := range changes {
+			if _, e := tx.ExecContext(ctx, "INSERT INTO music_changes(title_id,library_id,kind,item_id,generation,at_ns) VALUES(?,?, 'music_track',?,?,?)", change[0], lib, change[1], gen, now); e != nil {
 				return e
 			}
 		}

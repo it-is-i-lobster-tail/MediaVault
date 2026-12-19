@@ -126,7 +126,7 @@ func LoadConfig(path string) (Config, error) {
 		return c, e
 	}
 	if len(c.MediaRoots) == 0 && c.Podcasts == nil || len(c.MediaRoots) > 32 {
-		return c, errors.New("invalid library map")
+		return c, errors.New("invalid media roots")
 	}
 	dirs := []string{c.StateDir, c.ScratchDir}
 	if c.ExchangeDir != "" || !c.PodcastOnly() {
@@ -140,7 +140,12 @@ func LoadConfig(path string) (Config, error) {
 	roots := map[string]bool{}
 	for id, root := range c.MediaRoots {
 		if !LabelPattern.MatchString(id) || !filepath.IsAbs(root) || filepath.Clean(root) != root || root == "/" || roots[root] {
-			return c, errors.New("invalid library map")
+			return c, errors.New("invalid media roots")
+		}
+		for other := range roots {
+			if strings.HasPrefix(other, root+"/") || strings.HasPrefix(root, other+"/") {
+				return c, errors.New("overlapping media roots")
+			}
 		}
 		roots[root] = true
 		for _, d := range []string{c.StateDir, c.ExchangeDir, c.ScratchDir} {

@@ -92,16 +92,6 @@ type Artwork struct {
 	MTimeNS  int64  `json:"mtime_ns"`
 }
 
-// ManifestFile names a scan root's manifest in the exchange directory: the
-// library's primary root keeps LIBRARY.json, an additional root of another
-// media kind publishes LIBRARY.KIND.json.
-func ManifestFile(library, kind string, primary bool) string {
-	if primary || kind == "" {
-		return library + ".json"
-	}
-	return library + "." + kind + ".json"
-}
-
 func validGain(v *float64, limit float64, nonNegative bool) bool {
 	return v == nil || (!math.IsNaN(*v) && !math.IsInf(*v, 0) && math.Abs(*v) <= limit && (!nonNegative || *v >= 0))
 }

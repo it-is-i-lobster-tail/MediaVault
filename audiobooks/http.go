@@ -192,7 +192,7 @@ func validatePosition(ctx context.Context, q audiocore.RowQuery, p principal, bo
 func (m *Module) progress(w http.ResponseWriter, r *http.Request, p principal) error {
 	v := Position{}
 	e := m.app.Read().QueryRowContext(r.Context(), `SELECT p.track_id,p.position_ms,p.media_revision,p.completed,p.revision FROM progress p JOIN books b ON b.id=p.book_id
- JOIN (SELECT 1 AS ok) scope_filter ON `+p.VisibleSQL("b.library_id", "b.id")+` WHERE p.account_id=? AND p.book_id=?`, p.AccountID, r.PathValue("id")).Scan(&v.TrackID, &v.MS, &v.MediaRevision, &v.Completed, &v.Revision)
+ WHERE `+p.VisibleSQL("b.library_id", "b.id")+` AND p.account_id=? AND p.book_id=?`, p.AccountID, r.PathValue("id")).Scan(&v.TrackID, &v.MS, &v.MediaRevision, &v.Completed, &v.Revision)
 	if e != nil {
 		return e
 	}
@@ -258,8 +258,7 @@ func (m *Module) putProgress(w http.ResponseWriter, r *http.Request, p principal
 func (m *Module) Continue(ctx context.Context, p principal) (string, any, error) {
 	rows, e := m.app.Read().QueryContext(ctx, `SELECT p.book_id,b.title,p.track_id,p.position_ms,p.media_revision,p.revision,t.available,t.chapters
  FROM progress p JOIN books b ON p.book_id=b.id JOIN tracks t ON t.id=p.track_id
- JOIN (SELECT 1 AS ok) scope_filter ON `+p.VisibleSQL("b.library_id", "b.id")+`
- WHERE p.account_id=? AND p.completed=0 ORDER BY p.updated DESC LIMIT 100`, p.AccountID)
+ WHERE `+p.VisibleSQL("b.library_id", "b.id")+` AND p.account_id=? AND p.completed=0 ORDER BY p.updated DESC LIMIT 100`, p.AccountID)
 	if e != nil {
 		return "", nil, e
 	}
@@ -309,7 +308,7 @@ type bookmark struct {
 // creation order (created_seq is a per-table counter assigned on insert).
 func (m *Module) ListBookmarks(ctx context.Context, p principal) (string, any, error) {
 	rows, e := m.app.Read().QueryContext(ctx, `SELECT n.id,n.book_id,n.label,n.track_id,n.position_ms,n.media_revision FROM bookmarks n JOIN books b ON n.book_id=b.id
- JOIN (SELECT 1 AS ok) scope_filter ON `+p.VisibleSQL("b.library_id", "b.id")+` WHERE n.account_id=? ORDER BY n.created_seq,n.id LIMIT 500`, p.AccountID)
+ WHERE `+p.VisibleSQL("b.library_id", "b.id")+` AND n.account_id=? ORDER BY n.created_seq,n.id LIMIT 500`, p.AccountID)
 	if e != nil {
 		return "", nil, e
 	}

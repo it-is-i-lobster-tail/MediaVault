@@ -281,9 +281,16 @@ const getFolder = `-- name: GetFolder :one
 SELECT id, library_id, root, path FROM library_folders WHERE id = ?
 `
 
-func (q *Queries) GetFolder(ctx context.Context, id string) (LibraryFolder, error) {
+type GetFolderRow struct {
+	ID        string
+	LibraryID string
+	Root      string
+	Path      string
+}
+
+func (q *Queries) GetFolder(ctx context.Context, id string) (GetFolderRow, error) {
 	row := q.db.QueryRowContext(ctx, getFolder, id)
-	var i LibraryFolder
+	var i GetFolderRow
 	err := row.Scan(
 		&i.ID,
 		&i.LibraryID,

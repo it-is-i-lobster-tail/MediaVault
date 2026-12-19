@@ -1041,7 +1041,7 @@ type LibraryCreate struct {
 	Kind LibraryKind `json:"kind"`
 	Name string      `json:"name"`
 
-	// NativeFolder A folder of the owner's files, bound to one native library.
+	// NativeFolder A folder relative to a configured root, bound to one library.
 	NativeFolder *NativeFolder `json:"native_folder,omitempty"`
 
 	// OwnerID The owner (admins only); the caller when absent.
@@ -1092,9 +1092,9 @@ type LibrarySourceMode string
 // `MediaVault-Deliveries` request header.
 type MediaDeliveryKind string
 
-// NativeFolder A folder of the owner's files, bound to one native library.
+// NativeFolder A folder relative to a configured root, bound to one library.
 type NativeFolder struct {
-	// Path Relative to the root, `/`-separated, without `.` or `..` segments.
+	// Path Relative to the root, `/`-separated, without `.` or `..` segments. For audio, `.` selects the entire root.
 	Path string `json:"path"`
 
 	// Root A native root's name, as the server's configuration names it.
@@ -2555,7 +2555,7 @@ type ClientInterface interface {
 	// ListLibraries The libraries the caller owns or was given, of every product.
 	//
 	// A library is listed when the caller owns it or holds a live share on
-	// it or on a title in it. An admin passing `all=true` gets every
+	// the whole library. A title share is listed only by shared-with-me. An admin passing `all=true` gets every
 	// library: its name, kind, owner and mode, never its contents (an
 	// admin sees and plays only what it owns or was given).
 	//
@@ -2569,6 +2569,11 @@ type ClientInterface interface {
 	// product's admin routes, or the library takes uploads). An admin may
 	// name its owner (default: the admin); anyone else becomes its owner
 	// and may not name another (403 `forbidden`).
+	//
+	// An admin may attach a scan folder to music or audiobooks at creation
+	// by supplying `native_folder` with the default source mode. The folder
+	// must have an existing .mediavault-library marker. This only configures
+	// scanning and does not enable native storage.
 	//
 	// `source_mode` is fixed here and never changed. `vault` (the
 	// default) keeps everything as encrypted objects; `native` reads the
@@ -2594,6 +2599,11 @@ type ClientInterface interface {
 	// product's admin routes, or the library takes uploads). An admin may
 	// name its owner (default: the admin); anyone else becomes its owner
 	// and may not name another (403 `forbidden`).
+	//
+	// An admin may attach a scan folder to music or audiobooks at creation
+	// by supplying `native_folder` with the default source mode. The folder
+	// must have an existing .mediavault-library marker. This only configures
+	// scanning and does not enable native storage.
 	//
 	// `source_mode` is fixed here and never changed. `vault` (the
 	// default) keeps everything as encrypted objects; `native` reads the
@@ -2623,7 +2633,7 @@ type ClientInterface interface {
 
 	// GetLibrary One library.
 	//
-	// Its owner, anyone with a share in it, and admins (name, kind, owner
+	// Its owner, anyone with a whole-library share, and admins (name, kind, owner
 	// and mode only) see it; for anyone else it is 404.
 	//
 	// Corresponds with GET /libraries/{library_id} (the `GetLibrary` operationId).
@@ -3914,7 +3924,7 @@ func (c *Client) SignOut(ctx context.Context, reqEditors ...RequestEditorFn) (*h
 // ListLibraries The libraries the caller owns or was given, of every product.
 //
 // A library is listed when the caller owns it or holds a live share on
-// it or on a title in it. An admin passing `all=true` gets every
+// the whole library. A title share is listed only by shared-with-me. An admin passing `all=true` gets every
 // library: its name, kind, owner and mode, never its contents (an
 // admin sees and plays only what it owns or was given).
 //
@@ -3938,6 +3948,11 @@ func (c *Client) ListLibraries(ctx context.Context, params *ListLibrariesParams,
 // product's admin routes, or the library takes uploads). An admin may
 // name its owner (default: the admin); anyone else becomes its owner
 // and may not name another (403 `forbidden`).
+//
+// An admin may attach a scan folder to music or audiobooks at creation
+// by supplying `native_folder` with the default source mode. The folder
+// must have an existing .mediavault-library marker. This only configures
+// scanning and does not enable native storage.
 //
 // `source_mode` is fixed here and never changed. `vault` (the
 // default) keeps everything as encrypted objects; `native` reads the
@@ -3973,6 +3988,11 @@ func (c *Client) CreateLibraryWithBody(ctx context.Context, contentType string, 
 // product's admin routes, or the library takes uploads). An admin may
 // name its owner (default: the admin); anyone else becomes its owner
 // and may not name another (403 `forbidden`).
+//
+// An admin may attach a scan folder to music or audiobooks at creation
+// by supplying `native_folder` with the default source mode. The folder
+// must have an existing .mediavault-library marker. This only configures
+// scanning and does not enable native storage.
 //
 // `source_mode` is fixed here and never changed. `vault` (the
 // default) keeps everything as encrypted objects; `native` reads the
@@ -4022,7 +4042,7 @@ func (c *Client) DeleteLibrary(ctx context.Context, libraryID LibraryIDPath, req
 
 // GetLibrary One library.
 //
-// Its owner, anyone with a share in it, and admins (name, kind, owner
+// Its owner, anyone with a whole-library share, and admins (name, kind, owner
 // and mode only) see it; for anyone else it is 404.
 //
 // Corresponds with GET /libraries/{library_id} (the `GetLibrary` operationId).
@@ -7491,7 +7511,7 @@ type ClientWithResponsesInterface interface {
 	// ListLibrariesWithResponse The libraries the caller owns or was given, of every product.
 	//
 	// A library is listed when the caller owns it or holds a live share on
-	// it or on a title in it. An admin passing `all=true` gets every
+	// the whole library. A title share is listed only by shared-with-me. An admin passing `all=true` gets every
 	// library: its name, kind, owner and mode, never its contents (an
 	// admin sees and plays only what it owns or was given).
 	//
@@ -7507,6 +7527,11 @@ type ClientWithResponsesInterface interface {
 	// product's admin routes, or the library takes uploads). An admin may
 	// name its owner (default: the admin); anyone else becomes its owner
 	// and may not name another (403 `forbidden`).
+	//
+	// An admin may attach a scan folder to music or audiobooks at creation
+	// by supplying `native_folder` with the default source mode. The folder
+	// must have an existing .mediavault-library marker. This only configures
+	// scanning and does not enable native storage.
 	//
 	// `source_mode` is fixed here and never changed. `vault` (the
 	// default) keeps everything as encrypted objects; `native` reads the
@@ -7532,6 +7557,11 @@ type ClientWithResponsesInterface interface {
 	// product's admin routes, or the library takes uploads). An admin may
 	// name its owner (default: the admin); anyone else becomes its owner
 	// and may not name another (403 `forbidden`).
+	//
+	// An admin may attach a scan folder to music or audiobooks at creation
+	// by supplying `native_folder` with the default source mode. The folder
+	// must have an existing .mediavault-library marker. This only configures
+	// scanning and does not enable native storage.
 	//
 	// `source_mode` is fixed here and never changed. `vault` (the
 	// default) keeps everything as encrypted objects; `native` reads the
@@ -7563,7 +7593,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetLibraryWithResponse One library.
 	//
-	// Its owner, anyone with a share in it, and admins (name, kind, owner
+	// Its owner, anyone with a whole-library share, and admins (name, kind, owner
 	// and mode only) see it; for anyone else it is 404.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -12108,7 +12138,7 @@ func (c *ClientWithResponses) SignOutWithResponse(ctx context.Context, reqEditor
 // ListLibrariesWithResponse The libraries the caller owns or was given, of every product.
 //
 // A library is listed when the caller owns it or holds a live share on
-// it or on a title in it. An admin passing `all=true` gets every
+// the whole library. A title share is listed only by shared-with-me. An admin passing `all=true` gets every
 // library: its name, kind, owner and mode, never its contents (an
 // admin sees and plays only what it owns or was given).
 //
@@ -12130,6 +12160,11 @@ func (c *ClientWithResponses) ListLibrariesWithResponse(ctx context.Context, par
 // product's admin routes, or the library takes uploads). An admin may
 // name its owner (default: the admin); anyone else becomes its owner
 // and may not name another (403 `forbidden`).
+//
+// An admin may attach a scan folder to music or audiobooks at creation
+// by supplying `native_folder` with the default source mode. The folder
+// must have an existing .mediavault-library marker. This only configures
+// scanning and does not enable native storage.
 //
 // `source_mode` is fixed here and never changed. `vault` (the
 // default) keeps everything as encrypted objects; `native` reads the
@@ -12161,6 +12196,11 @@ func (c *ClientWithResponses) CreateLibraryWithBodyWithResponse(ctx context.Cont
 // product's admin routes, or the library takes uploads). An admin may
 // name its owner (default: the admin); anyone else becomes its owner
 // and may not name another (403 `forbidden`).
+//
+// An admin may attach a scan folder to music or audiobooks at creation
+// by supplying `native_folder` with the default source mode. The folder
+// must have an existing .mediavault-library marker. This only configures
+// scanning and does not enable native storage.
 //
 // `source_mode` is fixed here and never changed. `vault` (the
 // default) keeps everything as encrypted objects; `native` reads the
@@ -12204,7 +12244,7 @@ func (c *ClientWithResponses) DeleteLibraryWithResponse(ctx context.Context, lib
 
 // GetLibraryWithResponse One library.
 //
-// Its owner, anyone with a share in it, and admins (name, kind, owner
+// Its owner, anyone with a whole-library share, and admins (name, kind, owner
 // and mode only) see it; for anyone else it is 404.
 //
 // Returns a wrapper object for the known response body format(s).

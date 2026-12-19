@@ -85,7 +85,7 @@ func (m *Module) Register(r *audiocore.Router) {
 	r.Handle("GET", "/music/tracks/{id}/representations", audiocore.Listener, m.trackRepresentations)
 	r.Handle("GET", "/episodes/{id}/representations", audiocore.Listener, m.episodeRepresentations)
 	r.Handle("GET", "/books/{id}/representations", audiocore.Listener, m.bookRepresentations)
-	r.Handle("POST", "/me/downloads", audiocore.Listener, m.app.Idempotent(m.create))
+	r.Handle("POST", "/me/downloads", audiocore.Listener, m.app.CheckedReplay(m.create, m.checkReplay))
 	r.Handle("GET", "/me/downloads", audiocore.Listener, m.list)
 	r.Handle("GET", "/me/downloads/{id}", audiocore.Listener, m.get)
 	r.Handle("GET", "/me/downloads/{id}/files/{file}", audiocore.Listener, m.file)

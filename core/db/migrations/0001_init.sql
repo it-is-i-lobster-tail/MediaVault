@@ -786,8 +786,8 @@ CREATE TABLE music_ratings(account_id TEXT NOT NULL REFERENCES users(id) ON DELE
 CREATE TABLE music_queues(account_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,revision TEXT NOT NULL,state TEXT NOT NULL,updated_ns INTEGER NOT NULL,device_id TEXT NOT NULL);
 CREATE TABLE music_plays(account_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,play_id TEXT NOT NULL,track_id TEXT NOT NULL REFERENCES music_tracks ON DELETE CASCADE,started_ns INTEGER NOT NULL,played_ms INTEGER NOT NULL,completed INTEGER NOT NULL,fingerprint TEXT NOT NULL,received_ns INTEGER NOT NULL,PRIMARY KEY(account_id,play_id));
 CREATE INDEX music_plays_recent ON music_plays(account_id,started_ns);
-CREATE TABLE music_genre_stats(library_id TEXT NOT NULL,genre_id TEXT NOT NULL,album_count INTEGER NOT NULL,track_count INTEGER NOT NULL,PRIMARY KEY(library_id,genre_id)) WITHOUT ROWID;
-CREATE TABLE music_artist_stats(library_id TEXT NOT NULL,artist_id TEXT NOT NULL,album_count INTEGER NOT NULL,track_count INTEGER NOT NULL,
+CREATE TABLE music_genre_stats(library_id TEXT NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,genre_id TEXT NOT NULL,album_count INTEGER NOT NULL,track_count INTEGER NOT NULL,PRIMARY KEY(library_id,genre_id)) WITHOUT ROWID;
+CREATE TABLE music_artist_stats(library_id TEXT NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,artist_id TEXT NOT NULL,album_count INTEGER NOT NULL,track_count INTEGER NOT NULL,
  artwork TEXT NOT NULL,artwork_year INTEGER NOT NULL,artwork_album TEXT NOT NULL,PRIMARY KEY(library_id,artist_id)) WITHOUT ROWID;
 CREATE INDEX music_artist_stats_by_artist ON music_artist_stats(artist_id);
 CREATE INDEX music_tracks_page_id ON music_tracks(library_id,available,id);
@@ -815,7 +815,7 @@ CREATE TABLE audio_downloads(id TEXT PRIMARY KEY,account TEXT NOT NULL REFERENCE
  profile TEXT NOT NULL,state TEXT NOT NULL,revision TEXT NOT NULL,created_ns INTEGER NOT NULL,updated_ns INTEGER NOT NULL);
 CREATE INDEX audio_downloads_by_device ON audio_downloads(device,kind,item_id,profile);
 CREATE INDEX audio_downloads_by_account ON audio_downloads(account,created_ns);
-CREATE TABLE download_files(id TEXT PRIMARY KEY,download_id TEXT NOT NULL REFERENCES audio_downloads(id) ON DELETE CASCADE,ordinal INTEGER NOT NULL,kind TEXT NOT NULL,
+CREATE TABLE download_files(title_id TEXT NOT NULL,id TEXT PRIMARY KEY,download_id TEXT NOT NULL REFERENCES audio_downloads(id) ON DELETE CASCADE,ordinal INTEGER NOT NULL,kind TEXT NOT NULL,
  media_kind TEXT NOT NULL,item_id TEXT NOT NULL,library_id TEXT NOT NULL,source_digest TEXT NOT NULL,profile TEXT NOT NULL,codec TEXT NOT NULL,container TEXT NOT NULL,
  mime TEXT NOT NULL,bitrate_kbps INTEGER NOT NULL,estimated_bytes INTEGER NOT NULL,cache_key TEXT NOT NULL,
  state TEXT NOT NULL CHECK(state IN ('queued','transcoding','ready','failed','stale')),failure_code TEXT NOT NULL DEFAULT '',bytes INTEGER NOT NULL DEFAULT 0,

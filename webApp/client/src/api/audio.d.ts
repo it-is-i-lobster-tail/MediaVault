@@ -283,9 +283,10 @@ export interface paths {
          * @description Without `cursor` the server returns a full snapshot (every visible item
          *     as an `upsert`), paged. Continue with `next_cursor` until `has_more` is
          *     false, store the last `next_cursor`, and pass it next time to receive
-         *     only changes. Grant changes advance the cursor: losing a library emits
-         *     `delete` changes with reason `access_revoked` for its items and gaining
-         *     one emits `upsert` changes with reason `access_granted`. A cursor older
+         *     only changes. Losing library or title access emits `delete` changes with
+         *     reason `access_revoked` for previously visible items. Gaining access
+         *     emits `upsert` changes with reason `access_granted`. Download-only
+         *     changes preserve the current snapshot. A cursor older
          *     than the server's change retention returns `410 cursor_expired`: drop
          *     local catalog state and start again without a cursor. Changes for one
          *     id may be coalesced; apply them in order.
@@ -2705,7 +2706,7 @@ export interface components {
             entry_id: components["schemas"]["OpaqueId"];
             track_id: components["schemas"]["OpaqueId"];
             added_at: components["schemas"]["Timestamp"];
-            /** @description False when the track is gone or no longer granted (the entry is kept) */
+            /** @description False when the track is unavailable. Entries outside view access are omitted. */
             available: boolean;
         };
         PlaylistsPage: {

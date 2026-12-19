@@ -48,7 +48,7 @@ func TestCorpus(t *testing.T) {
 	if e := f.App.RefreshInventory(t.Context()); e != nil {
 		t.Fatal(e)
 	}
-	m, e := catalog.Scan(context.Background(), catalog.ScanOptions{Marker: f.App.Folders()[id].Marker, LibraryID: id, Root: root, Exchange: f.Config.ExchangeDir, FFprobe: ffprobe, FFmpeg: ffmpeg, Kind: audiocore.KindMusic, Primary: true})
+	m, e := catalog.Scan(context.Background(), catalog.ScanOptions{Marker: f.App.Folders()[id].Marker, LibraryID: id, Root: root, Exchange: f.Config.ExchangeDir, FFprobe: ffprobe, FFmpeg: ffmpeg, Kind: audiocore.KindMusic})
 	if e != nil {
 		t.Fatal(e)
 	}

@@ -726,8 +726,8 @@ CREATE TABLE music_ratings(account_id TEXT COLLATE "C" NOT NULL REFERENCES users
 CREATE TABLE music_queues(account_id TEXT COLLATE "C" PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,revision TEXT COLLATE "C" NOT NULL,state TEXT COLLATE "C" NOT NULL,updated_ns BIGINT NOT NULL,device_id TEXT COLLATE "C" NOT NULL);
 CREATE TABLE music_plays(account_id TEXT COLLATE "C" NOT NULL REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,play_id TEXT COLLATE "C" NOT NULL,track_id TEXT COLLATE "C" NOT NULL REFERENCES music_tracks ON DELETE CASCADE DEFERRABLE,started_ns BIGINT NOT NULL,played_ms BIGINT NOT NULL,completed BIGINT NOT NULL,fingerprint TEXT COLLATE "C" NOT NULL,received_ns BIGINT NOT NULL,PRIMARY KEY(account_id,play_id));
 CREATE INDEX music_plays_recent ON music_plays(account_id,started_ns);
-CREATE TABLE music_genre_stats(library_id TEXT COLLATE "C" NOT NULL,genre_id TEXT COLLATE "C" NOT NULL,album_count BIGINT NOT NULL,track_count BIGINT NOT NULL,PRIMARY KEY(library_id,genre_id));
-CREATE TABLE music_artist_stats(library_id TEXT COLLATE "C" NOT NULL,artist_id TEXT COLLATE "C" NOT NULL,album_count BIGINT NOT NULL,track_count BIGINT NOT NULL,
+CREATE TABLE music_genre_stats(library_id TEXT COLLATE "C" NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,genre_id TEXT COLLATE "C" NOT NULL,album_count BIGINT NOT NULL,track_count BIGINT NOT NULL,PRIMARY KEY(library_id,genre_id));
+CREATE TABLE music_artist_stats(library_id TEXT COLLATE "C" NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,artist_id TEXT COLLATE "C" NOT NULL,album_count BIGINT NOT NULL,track_count BIGINT NOT NULL,
  artwork TEXT COLLATE "C" NOT NULL,artwork_year BIGINT NOT NULL,artwork_album TEXT COLLATE "C" NOT NULL,PRIMARY KEY(library_id,artist_id));
 CREATE INDEX music_artist_stats_by_artist ON music_artist_stats(artist_id);
 CREATE INDEX music_tracks_page_id ON music_tracks(library_id,available,id);
@@ -755,7 +755,7 @@ CREATE TABLE audio_downloads(id TEXT COLLATE "C" PRIMARY KEY,account TEXT COLLAT
  profile TEXT COLLATE "C" NOT NULL,state TEXT COLLATE "C" NOT NULL,revision TEXT COLLATE "C" NOT NULL,created_ns BIGINT NOT NULL,updated_ns BIGINT NOT NULL);
 CREATE INDEX audio_downloads_by_device ON audio_downloads(device,kind,item_id,profile);
 CREATE INDEX audio_downloads_by_account ON audio_downloads(account,created_ns);
-CREATE TABLE download_files(id TEXT COLLATE "C" PRIMARY KEY,download_id TEXT COLLATE "C" NOT NULL REFERENCES audio_downloads(id) ON DELETE CASCADE DEFERRABLE,ordinal BIGINT NOT NULL,kind TEXT COLLATE "C" NOT NULL,
+CREATE TABLE download_files(title_id TEXT NOT NULL,id TEXT COLLATE "C" PRIMARY KEY,download_id TEXT COLLATE "C" NOT NULL REFERENCES audio_downloads(id) ON DELETE CASCADE DEFERRABLE,ordinal BIGINT NOT NULL,kind TEXT COLLATE "C" NOT NULL,
  media_kind TEXT COLLATE "C" NOT NULL,item_id TEXT COLLATE "C" NOT NULL,library_id TEXT COLLATE "C" NOT NULL,source_digest TEXT COLLATE "C" NOT NULL,profile TEXT COLLATE "C" NOT NULL,codec TEXT COLLATE "C" NOT NULL,container TEXT COLLATE "C" NOT NULL,
  mime TEXT COLLATE "C" NOT NULL,bitrate_kbps BIGINT NOT NULL,estimated_bytes BIGINT NOT NULL,cache_key TEXT COLLATE "C" NOT NULL,
  state TEXT COLLATE "C" NOT NULL CHECK(state IN ('queued','transcoding','ready','failed','stale')),failure_code TEXT COLLATE "C" NOT NULL DEFAULT '',bytes BIGINT NOT NULL DEFAULT 0,

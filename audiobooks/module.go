@@ -75,8 +75,7 @@ func (m *Module) ResolveMedia(ctx context.Context, p audiocore.Principal, ref au
 func (m *Module) BookmarkSelectors() []string { return nil }
 func (m *Module) DeleteBookmark(ctx context.Context, tx *sql.Tx, p audiocore.Principal, id string) (bool, error) {
 	var lib, book string
-	e := tx.QueryRowContext(ctx, `SELECT b.library_id,b.id FROM bookmarks n JOIN books b ON b.id=n.book_id JOIN (SELECT 1 AS ok) scope_filter ON `+p.VisibleSQL("b.library_id", "b.id")+`
- WHERE n.account_id=? AND n.id=?`, p.AccountID, id).Scan(&lib, &book)
+	e := tx.QueryRowContext(ctx, `SELECT b.library_id,b.id FROM bookmarks n JOIN books b ON b.id=n.book_id WHERE `+p.VisibleSQL("b.library_id", "b.id")+` AND n.account_id=? AND n.id=?`, p.AccountID, id).Scan(&lib, &book)
 	if errors.Is(e, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -149,6 +148,6 @@ func (m *Module) ScanStatus(ctx context.Context, lib, kind string) (audiocore.Sc
 }
 
 // MediaCounts reports per-library book counts for GET /v1/admin/system.
-func (m *Module) MediaCounts(ctx context.Context, rd *sql.DB) ([]audiocore.MediaCount, error) {
-	return audiocore.CountRows(ctx, rd, "books", "SELECT library_id,count(*) FROM books GROUP BY library_id")
+func (m *Module) MediaCounts(ctx context.Context, rd *sql.DB, p audiocore.Principal) ([]audiocore.MediaCount, error) {
+	return audiocore.CountRows(ctx, rd, "books", "SELECT library_id,count(*) FROM books WHERE "+p.VisibleSQL("library_id", "NULL")+" GROUP BY library_id")
 }

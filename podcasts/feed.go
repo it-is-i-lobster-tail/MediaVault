@@ -113,7 +113,7 @@ func (m *Module) resolve(ctx context.Context, q audiocore.RowQueries, p principa
 	case "episode_progress":
 		in, args := inList(ids)
 		rows, e := q.QueryContext(ctx, `SELECT p.episode,p.edition,p.position,p.completed,p.revision,p.updated FROM podcast_progress p JOIN podcast_episodes e ON e.id=p.episode
- JOIN podcast_shows s ON s.id=e.show_id JOIN (SELECT 1 AS ok) scope_filter ON `+p.VisibleSQL("s.library", "s.id")+` WHERE p.account=? AND p.episode IN (`+in+`)`, append([]any{p.AccountID}, args...)...)
+ JOIN podcast_shows s ON s.id=e.show_id WHERE `+p.VisibleSQL("s.library", "s.id")+` AND p.account=? AND p.episode IN (`+in+`)`, append([]any{p.AccountID}, args...)...)
 		if e != nil {
 			return nil, e
 		}
@@ -131,7 +131,7 @@ func (m *Module) resolve(ctx context.Context, q audiocore.RowQueries, p principa
 	case "episode_bookmark":
 		in, args := inList(ids)
 		rows, e := q.QueryContext(ctx, `SELECT n.id,n.episode,n.edition,n.label,n.position FROM podcast_bookmarks n JOIN podcast_episodes e ON e.id=n.episode
- JOIN podcast_shows s ON s.id=e.show_id JOIN (SELECT 1 AS ok) scope_filter ON `+p.VisibleSQL("s.library", "s.id")+` WHERE n.account=? AND n.id IN (`+in+`)`, append([]any{p.AccountID}, args...)...)
+ JOIN podcast_shows s ON s.id=e.show_id WHERE `+p.VisibleSQL("s.library", "s.id")+` AND n.account=? AND n.id IN (`+in+`)`, append([]any{p.AccountID}, args...)...)
 		if e != nil {
 			return nil, e
 		}
@@ -312,9 +312,9 @@ func (m *Module) Home(ctx context.Context, p principal, limit int) ([]audiocore.
 		done        bool
 	}
 	rows, e := db.QueryContext(ctx, `SELECT * FROM (SELECT p.episode,p.edition,p.position,p.updated,p.completed FROM podcast_progress p JOIN podcast_episodes e ON e.id=p.episode JOIN podcast_shows s ON s.id=e.show_id
- JOIN (SELECT 1 AS ok) scope_filter ON `+p.VisibleSQL("s.library", "s.id")+` WHERE p.account=?1 AND p.completed=0 ORDER BY p.updated DESC LIMIT ?2)
+ WHERE `+p.VisibleSQL("s.library", "s.id")+` AND p.account=?1 AND p.completed=0 ORDER BY p.updated DESC LIMIT ?2)
  UNION ALL SELECT * FROM (SELECT p.episode,p.edition,p.position,p.updated,p.completed FROM podcast_progress p JOIN podcast_episodes e ON e.id=p.episode JOIN podcast_shows s ON s.id=e.show_id
- JOIN (SELECT 1 AS ok) scope_filter ON `+p.VisibleSQL("s.library", "s.id")+` WHERE p.account=?1 AND p.completed=1 ORDER BY p.updated DESC LIMIT ?2)`, p.AccountID, limit)
+ WHERE `+p.VisibleSQL("s.library", "s.id")+` AND p.account=?1 AND p.completed=1 ORDER BY p.updated DESC LIMIT ?2)`, p.AccountID, limit)
 	if e != nil {
 		return nil, e
 	}

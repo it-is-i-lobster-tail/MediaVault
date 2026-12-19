@@ -280,7 +280,7 @@ func libraryFor(actor Actor, set Set, r accessdb.GetLibraryInfoRow) (Library, er
 	switch {
 	case r.OwnerID == actor.UserID:
 		l.Role, l.CanDownload = RoleOwner, true
-	case set.SeesLibrary(r.ID):
+	case set.Can(View, Ref{LibraryID: r.ID}):
 		_, dl := slices.BinarySearch(set.Download.Libraries, r.ID)
 		l.Role, l.CanDownload = RoleViewer, dl
 	case actor.IsAdmin:
@@ -540,7 +540,7 @@ func (s *Service) libraryRefusal(ctx context.Context, actor Actor, id string) er
 	if err != nil {
 		return err
 	}
-	if set.SeesLibrary(id) {
+	if set.Can(View, Ref{LibraryID: id}) {
 		return ErrNotOwner
 	}
 	return ErrNotFound

@@ -629,6 +629,8 @@ func TestUnmatchedAndLink(t *testing.T) {
 	var un struct {
 		Tracks []unmatched `json:"tracks"`
 	}
+	l.get(l.f.Admin, "/v1/admin/libraries/demo/unmatched", 404, nil)
+	l.f.Share(t, "admin", "demo")
 	l.get(l.f.Admin, "/v1/admin/libraries/demo/unmatched", 200, &un)
 	if hs := l.search(l.alice, "hush", "&kinds=music_track"); len(hs) != 1 || hs[0].ID != fresh {
 		t.Fatalf("search before the link: %+v", hs)
@@ -748,7 +750,7 @@ func TestPlaylists(t *testing.T) {
 	}
 	var hidden Playlist
 	l.get(l.alice, path, 200, &hidden)
-	if (*hidden.Entries)[0].Available || hidden.DurationMS != 0 {
+	if hidden.Entries == nil || len(*hidden.Entries) != 0 || hidden.ItemCount != 0 || len(hidden.Artwork) != 0 || hidden.DurationMS != 0 {
 		t.Fatalf("revoked entries %+v", hidden)
 	}
 	l.grant("alice", "demo")

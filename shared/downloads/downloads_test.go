@@ -503,6 +503,10 @@ func TestDownloadLifecycle(t *testing.T) {
 	if c.Files[0].ConfirmedAt == nil || c.Files[1].ConfirmedAt != nil || f.svc().Cache.Stats().Pinned != 0 || c.Revision == got.Revision {
 		t.Fatalf("confirm %+v", c)
 	}
+	if strings.Contains(f.op("GET", "/v1/admin/downloads", "", nil).Body.String(), v.ID) {
+		t.Fatal("unshared admin download")
+	}
+	f.x.Share(t, "admin", "demo", "tunes")
 	admin := decode[struct {
 		Downloads []AdminDownload `json:"downloads"`
 		Next      string          `json:"next_cursor"`

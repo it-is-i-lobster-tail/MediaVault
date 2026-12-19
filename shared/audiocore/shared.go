@@ -233,8 +233,12 @@ func (a *App) sync(w http.ResponseWriter, r *http.Request, p Principal) error {
 	for _, lib := range granted {
 		if !slices.Contains(cur.Grants, lib) && want("library") {
 			media, _ := a.visibleMedia(ctx, lib)
+			var name string
+			if err := a.db.QueryRowContext(ctx, "SELECT name FROM libraries WHERE id=?", lib).Scan(&name); err != nil {
+				return err
+			}
 			changes = append(changes, map[string]any{"op": "upsert", "kind": "library", "id": lib, "reason": "access_granted",
-				"library": map[string]any{"library_id": lib, "name": lib, "media": media}})
+				"library": map[string]any{"library_id": lib, "name": name, "media": media}})
 		}
 	}
 	ctx = context.WithValue(ctx, syncGrantsKey{}, syncGrants{prev: cur.Grants, next: granted})
@@ -274,6 +278,11 @@ func (a *App) sync(w http.ResponseWriter, r *http.Request, p Principal) error {
 				v["op"] = "delete"
 			} else if c.Item != nil {
 				seen = append(seen, c)
+				for _, scope := range c.Also {
+					extra := c
+					extra.Scope = scope
+					seen = append(seen, extra)
+				}
 				member := c.Member
 				if member == "" {
 					member = "item"

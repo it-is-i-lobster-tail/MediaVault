@@ -57,9 +57,9 @@ func readManifest(a *audiocore.App, name string) (catalog.Manifest, string, erro
 
 type oldTrack struct {
 	Existing
-	fp      string
-	artists []string
-	genres  []string
+	fp, album string
+	artists   []string
+	genres    []string
 }
 
 // plan is the catalog a manifest implies, before it is written.
@@ -78,8 +78,8 @@ func (m *Module) importManifest(ctx context.Context, lib string, status *string)
 	if rootPath == "" {
 		return errors.New("unknown music library")
 	}
-	primary := true
-	mf, manifestDigest, e := readManifest(a, catalog.ManifestFile(lib, audiocore.KindMusic, primary))
+
+	mf, manifestDigest, e := readManifest(a, lib+".json")
 	if errors.Is(e, os.ErrNotExist) {
 		return e
 	}
@@ -135,13 +135,13 @@ func (m *Module) importManifest(ctx context.Context, lib string, status *string)
 	}
 	old := map[string]*oldTrack{}
 	var existing []Existing
-	rows, e = a.Read().QueryContext(ctx, `SELECT id,mb_recording,mb_release,available,fp FROM music_tracks WHERE library_id=? ORDER BY id`, lib)
+	rows, e = a.Read().QueryContext(ctx, `SELECT id,mb_recording,mb_release,available,fp,album_id FROM music_tracks WHERE library_id=? ORDER BY id`, lib)
 	if e != nil {
 		return e
 	}
 	for rows.Next() {
 		t := &oldTrack{}
-		if e = rows.Scan(&t.ID, &t.Recording, &t.Release, &t.Available, &t.fp); e != nil {
+		if e = rows.Scan(&t.ID, &t.Recording, &t.Release, &t.Available, &t.fp, &t.album); e != nil {
 			rows.Close()
 			return e
 		}
@@ -303,11 +303,10 @@ func (m *Module) importManifest(ctx context.Context, lib string, status *string)
 			lib, mf.Generation, manifestDigest, time.Now().UnixNano(), len(mf.Tracks), len(mf.Errors), mf.Overflow, string(codesJSON), cum, top); e != nil {
 			return e
 		}
-		if primary {
-			if _, e = tx.ExecContext(ctx, `INSERT INTO audio_scans(library_id,generation,digest,accepted_ns,files,errors,media_kind) VALUES(?,?,?,?,?,?,'music') ON CONFLICT(library_id) DO UPDATE SET generation=excluded.generation,digest=excluded.digest,accepted_ns=excluded.accepted_ns,files=excluded.files,errors=excluded.errors,media_kind=excluded.media_kind`,
-				lib, mf.Generation, manifestDigest, time.Now().UnixNano(), len(mf.Tracks), len(mf.Errors)); e != nil {
-				return e
-			}
+
+		if _, e = tx.ExecContext(ctx, `INSERT INTO audio_scans(library_id,generation,digest,accepted_ns,files,errors,media_kind) VALUES(?,?,?,?,?,?,'music') ON CONFLICT(library_id) DO UPDATE SET generation=excluded.generation,digest=excluded.digest,accepted_ns=excluded.accepted_ns,files=excluded.files,errors=excluded.errors,media_kind=excluded.media_kind`,
+			lib, mf.Generation, manifestDigest, time.Now().UnixNano(), len(mf.Tracks), len(mf.Errors)); e != nil {
+			return e
 		}
 		if needsApproval {
 			if _, e = tx.ExecContext(ctx, "DELETE FROM removal_approvals WHERE library_id=? AND digest=?", lib, manifestDigest); e != nil {
@@ -684,8 +683,14 @@ func (m *Module) logChanges(ctx context.Context, tx *sql.Tx, rec *searchRecorder
 				genres[g] = true
 			}
 		}
-		if _, e = tx.ExecContext(ctx, "UPDATE music_tracks SET fp=? WHERE id=?", fp, id); e != nil {
+		var album string
+		if e = tx.QueryRowContext(ctx, "UPDATE music_tracks SET fp=? WHERE id=? RETURNING album_id", fp, id).Scan(&album); e != nil {
 			return e
+		}
+		if prior := old[id]; prior != nil && prior.album != album {
+			if _, e = tx.ExecContext(ctx, "INSERT INTO music_changes(title_id,library_id,kind,item_id,generation,at_ns) VALUES(?,?,'music_track',?,?,?)", prior.album, lib, id, gen, now); e != nil {
+				return e
+			}
 		}
 		if e = log("music_track", id); e != nil {
 			return e

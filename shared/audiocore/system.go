@@ -51,7 +51,7 @@ type MediaCount struct {
 // MediaCounter is an optional Module interface: per-library item counts for
 // GET /v1/admin/system.
 type MediaCounter interface {
-	MediaCounts(ctx context.Context, rd *sql.DB) ([]MediaCount, error)
+	MediaCounts(ctx context.Context, rd *sql.DB, p Principal) ([]MediaCount, error)
 }
 
 // SystemTranscode describes the transcode service for GET /v1/admin/system.
@@ -135,7 +135,7 @@ func (a *App) system(w http.ResponseWriter, r *http.Request, p Principal) error 
 			continue
 		}
 		if c, ok := m.(MediaCounter); ok {
-			counts, e := c.MediaCounts(ctx, a.db)
+			counts, e := c.MediaCounts(ctx, a.db, p)
 			if e != nil {
 				return e
 			}

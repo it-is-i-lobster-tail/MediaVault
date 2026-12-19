@@ -31,7 +31,7 @@ func (m *Module) Open(app *audiocore.App) error {
 		"music_track": "SELECT id FROM music_tracks WHERE library_id=?",
 		"artist":      "SELECT artist_id||'@'||library_id FROM music_artist_stats WHERE library_id=?",
 		"genre":       "SELECT genre_id||'@'||library_id FROM music_genre_stats WHERE library_id=?",
-	}, "DELETE FROM music_artist_stats WHERE library_id=?", "DELETE FROM music_genre_stats WHERE library_id=?",
+	},
 		"DELETE FROM music_favourites WHERE (kind='album' AND item_id IN (SELECT id FROM music_albums WHERE library_id=?1)) OR (kind='music_track' AND item_id IN (SELECT id FROM music_tracks WHERE library_id=?1))",
 		"DELETE FROM music_ratings WHERE (kind='album' AND item_id IN (SELECT id FROM music_albums WHERE library_id=?1)) OR (kind='music_track' AND item_id IN (SELECT id FROM music_tracks WHERE library_id=?1))")
 	return m.openSearch(app)
@@ -159,11 +159,11 @@ var _ interface {
 } = (*Module)(nil)
 
 // MediaCounts reports per-library album and track counts for GET /v1/admin/system.
-func (m *Module) MediaCounts(ctx context.Context, rd *sql.DB) ([]audiocore.MediaCount, error) {
-	tracks, e := audiocore.CountRows(ctx, rd, "music_tracks", "SELECT library_id,count(*) FROM music_tracks GROUP BY library_id")
+func (m *Module) MediaCounts(ctx context.Context, rd *sql.DB, p audiocore.Principal) ([]audiocore.MediaCount, error) {
+	tracks, e := audiocore.CountRows(ctx, rd, "music_tracks", "SELECT library_id,count(*) FROM music_tracks WHERE "+p.VisibleSQL("library_id", "NULL")+" GROUP BY library_id")
 	if e != nil {
 		return nil, e
 	}
-	albums, e := audiocore.CountRows(ctx, rd, "music_albums", "SELECT library_id,count(*) FROM music_albums GROUP BY library_id")
+	albums, e := audiocore.CountRows(ctx, rd, "music_albums", "SELECT library_id,count(*) FROM music_albums WHERE "+p.VisibleSQL("library_id", "NULL")+" GROUP BY library_id")
 	return append(tracks, albums...), e
 }

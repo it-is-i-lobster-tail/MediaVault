@@ -378,7 +378,7 @@ type podPosition struct {
 
 func (m *Module) podGetProgress(w http.ResponseWriter, r *http.Request, p principal) error {
 	var x podPosition
-	e := m.app.Read().QueryRowContext(r.Context(), `SELECT p.edition,p.position,p.completed,p.revision FROM podcast_progress p JOIN podcast_episodes e ON e.id=p.episode JOIN podcast_shows s ON s.id=e.show_id JOIN (SELECT 1 AS ok) scope_filter ON `+p.VisibleSQL("s.library", "s.id")+` WHERE p.account=? AND p.episode=?`, p.AccountID, r.PathValue("id")).Scan(&x.Edition, &x.MS, &x.Completed, &x.Revision)
+	e := m.app.Read().QueryRowContext(r.Context(), `SELECT p.edition,p.position,p.completed,p.revision FROM podcast_progress p JOIN podcast_episodes e ON e.id=p.episode JOIN podcast_shows s ON s.id=e.show_id WHERE `+p.VisibleSQL("s.library", "s.id")+` AND p.account=? AND p.episode=?`, p.AccountID, r.PathValue("id")).Scan(&x.Edition, &x.MS, &x.Completed, &x.Revision)
 	if e != nil {
 		return e
 	}
@@ -469,7 +469,7 @@ func readQueue(ctx context.Context, tx audiocore.RowQueries, p principal) (podQu
 	account := p.AccountID
 	x := podQueueBody{IDs: []string{}}
 	rows, e := tx.QueryContext(ctx, `SELECT q.episode,coalesce(b.present,0),coalesce(st.played,0) FROM podcast_queue q JOIN podcast_episodes e ON e.id=q.episode JOIN podcast_shows s ON s.id=e.show_id
-  JOIN (SELECT 1 AS ok) scope_filter ON `+p.VisibleSQL("s.library", "s.id")+` LEFT JOIN podcast_editions d ON d.id=e.current_edition
+  AND `+p.VisibleSQL("s.library", "s.id")+` LEFT JOIN podcast_editions d ON d.id=e.current_edition
   LEFT JOIN podcast_blobs b ON b.library=s.library AND b.digest=d.digest LEFT JOIN podcast_states st ON st.account=q.account AND st.episode=q.episode WHERE q.account=? ORDER BY q.ordinal`, account)
 	if e != nil {
 		return x, e

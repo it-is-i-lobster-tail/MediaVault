@@ -515,7 +515,7 @@ export interface paths {
         /**
          * The libraries the caller owns or was given, of every product.
          * @description A library is listed when the caller owns it or holds a live share on
-         *     it or on a title in it. An admin passing `all=true` gets every
+         *     the whole library. A title share is listed only by shared-with-me. An admin passing `all=true` gets every
          *     library: its name, kind, owner and mode, never its contents (an
          *     admin sees and plays only what it owns or was given).
          */
@@ -564,7 +564,7 @@ export interface paths {
         };
         /**
          * One library.
-         * @description Its owner, anyone with a share in it, and admins (name, kind, owner
+         * @description Its owner, anyone with a whole-library share, and admins (name, kind, owner
          *     and mode only) see it; for anyone else it is 404.
          */
         get: operations["getLibrary"];

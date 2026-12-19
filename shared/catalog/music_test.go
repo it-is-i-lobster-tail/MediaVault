@@ -219,7 +219,7 @@ func TestScanEveryFormat(t *testing.T) {
 	if len(made) < 5 {
 		t.Fatalf("only %d formats generated", len(made))
 	}
-	m, e := Scan(context.Background(), ScanOptions{Marker: testMarker(t, root), LibraryID: "demo", Root: root, Exchange: exchange, FFprobe: ffprobe, FFmpeg: ffmpeg, Kind: "music", Primary: true})
+	m, e := Scan(context.Background(), ScanOptions{Marker: testMarker(t, root), LibraryID: "demo", Root: root, Exchange: exchange, FFprobe: ffprobe, FFmpeg: ffmpeg, Kind: "music"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -245,7 +245,7 @@ func TestScanEveryFormat(t *testing.T) {
 	if e := os.WriteFile(filepath.Join(dir, "08 Fake.flac"), []byte("not audio"), 0600); e != nil {
 		t.Fatal(e)
 	}
-	m, e = Scan(context.Background(), ScanOptions{Marker: testMarker(t, root), LibraryID: "demo", Root: root, Exchange: exchange, FFprobe: ffprobe, FFmpeg: ffmpeg, Kind: "music", Primary: true})
+	m, e = Scan(context.Background(), ScanOptions{Marker: testMarker(t, root), LibraryID: "demo", Root: root, Exchange: exchange, FFprobe: ffprobe, FFmpeg: ffmpeg, Kind: "music"})
 	if e != nil || len(m.Errors) != 1 || len(m.Tracks) != len(made) {
 		t.Fatalf("%v %+v", e, m.Errors)
 	}

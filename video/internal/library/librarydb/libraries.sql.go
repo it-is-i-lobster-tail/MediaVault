@@ -113,7 +113,7 @@ func (q *Queries) DeleteFolder(ctx context.Context, id string) error {
 }
 
 const deleteLibrary = `-- name: DeleteLibrary :execrows
-DELETE FROM libraries WHERE id = ?
+DELETE FROM libraries WHERE kind IN ('movies','shows','youtube') AND id = ?
 `
 
 func (q *Queries) DeleteLibrary(ctx context.Context, id string) (int64, error) {
@@ -125,7 +125,7 @@ func (q *Queries) DeleteLibrary(ctx context.Context, id string) (int64, error) {
 }
 
 const getLibraryByID = `-- name: GetLibraryByID :one
-SELECT id, name, kind, created_at, updated_at FROM libraries WHERE id = ?
+SELECT id, name, kind, created_at, updated_at FROM libraries WHERE kind IN ('movies','shows','youtube') AND id = ?
 `
 
 type GetLibraryByIDRow struct {
@@ -152,7 +152,7 @@ func (q *Queries) GetLibraryByID(ctx context.Context, id string) (GetLibraryByID
 const getLibraryWithOwner = `-- name: GetLibraryWithOwner :one
 SELECT l.id, l.name, l.kind, l.created_at, l.updated_at, l.owner_id, u.display_name AS owner_name
 FROM libraries l JOIN users u ON u.id = l.owner_id
-WHERE l.id = ?1
+WHERE l.kind IN ('movies','shows','youtube') AND l.id = ?1
 `
 
 type GetLibraryWithOwnerRow struct {
@@ -205,15 +205,22 @@ const listFolders = `-- name: ListFolders :many
 SELECT id, library_id, root, path FROM library_folders WHERE library_id = ? ORDER BY root, path
 `
 
-func (q *Queries) ListFolders(ctx context.Context, libraryID string) ([]LibraryFolder, error) {
+type ListFoldersRow struct {
+	ID        string
+	LibraryID string
+	Root      string
+	Path      string
+}
+
+func (q *Queries) ListFolders(ctx context.Context, libraryID string) ([]ListFoldersRow, error) {
 	rows, err := q.db.QueryContext(ctx, listFolders, libraryID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []LibraryFolder{}
+	items := []ListFoldersRow{}
 	for rows.Next() {
-		var i LibraryFolder
+		var i ListFoldersRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.LibraryID,
@@ -239,15 +246,22 @@ WHERE library_id IN (SELECT value FROM json_each(?1))
 ORDER BY library_id, root, path
 `
 
-func (q *Queries) ListFoldersByLibraries(ctx context.Context, libraryIds interface{}) ([]LibraryFolder, error) {
+type ListFoldersByLibrariesRow struct {
+	ID        string
+	LibraryID string
+	Root      string
+	Path      string
+}
+
+func (q *Queries) ListFoldersByLibraries(ctx context.Context, libraryIds interface{}) ([]ListFoldersByLibrariesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listFoldersByLibraries, libraryIds)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []LibraryFolder{}
+	items := []ListFoldersByLibrariesRow{}
 	for rows.Next() {
-		var i LibraryFolder
+		var i ListFoldersByLibrariesRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.LibraryID,
@@ -298,15 +312,22 @@ const listOtherFolders = `-- name: ListOtherFolders :many
 SELECT id, library_id, root, path FROM library_folders WHERE library_id <> ?1
 `
 
-func (q *Queries) ListOtherFolders(ctx context.Context, libraryID string) ([]LibraryFolder, error) {
+type ListOtherFoldersRow struct {
+	ID        string
+	LibraryID string
+	Root      string
+	Path      string
+}
+
+func (q *Queries) ListOtherFolders(ctx context.Context, libraryID string) ([]ListOtherFoldersRow, error) {
 	rows, err := q.db.QueryContext(ctx, listOtherFolders, libraryID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []LibraryFolder{}
+	items := []ListOtherFoldersRow{}
 	for rows.Next() {
-		var i LibraryFolder
+		var i ListOtherFoldersRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.LibraryID,
@@ -329,7 +350,7 @@ func (q *Queries) ListOtherFolders(ctx context.Context, libraryID string) ([]Lib
 const listVisibleLibraries = `-- name: ListVisibleLibraries :many
 SELECT l.id, l.name, l.kind, l.created_at, l.updated_at, l.owner_id, u.display_name AS owner_name
 FROM libraries l JOIN users u ON u.id = l.owner_id
-WHERE (CAST(?1 AS INTEGER) = 1 OR l.id IN (SELECT value FROM json_each(?2)))
+WHERE l.kind IN ('movies','shows','youtube') AND (CAST(?1 AS INTEGER) = 1 OR l.id IN (SELECT value FROM json_each(?2)))
 ORDER BY l.name, l.id
 `
 

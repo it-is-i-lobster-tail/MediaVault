@@ -81,7 +81,7 @@ func (m *Module) resolve(ctx context.Context, q audiocore.RowQueries, p audiocor
 	case "book_progress":
 		in, args := inList(ids)
 		rows, e := q.QueryContext(ctx, `SELECT p.book_id,p.track_id,p.position_ms,p.media_revision,p.completed,p.revision,p.updated FROM progress p JOIN books b ON b.id=p.book_id
- JOIN (SELECT 1 AS ok) scope_filter ON `+p.VisibleSQL("b.library_id", "b.id")+` WHERE p.account_id=? AND p.book_id IN (`+in+`)`, append([]any{p.AccountID}, args...)...)
+ WHERE `+p.VisibleSQL("b.library_id", "b.id")+` AND p.account_id=? AND p.book_id IN (`+in+`)`, append([]any{p.AccountID}, args...)...)
 		if e != nil {
 			return nil, e
 		}
@@ -100,7 +100,7 @@ func (m *Module) resolve(ctx context.Context, q audiocore.RowQueries, p audiocor
 	case "book_bookmark":
 		in, args := inList(ids)
 		rows, e := q.QueryContext(ctx, `SELECT n.id,n.book_id,n.label,n.track_id,n.position_ms,n.media_revision FROM bookmarks n JOIN books b ON b.id=n.book_id
- JOIN (SELECT 1 AS ok) scope_filter ON `+p.VisibleSQL("b.library_id", "b.id")+` WHERE n.account_id=? AND n.id IN (`+in+`)`, append([]any{p.AccountID}, args...)...)
+ WHERE `+p.VisibleSQL("b.library_id", "b.id")+` AND n.account_id=? AND n.id IN (`+in+`)`, append([]any{p.AccountID}, args...)...)
 		if e != nil {
 			return nil, e
 		}
@@ -142,9 +142,9 @@ func (m *Module) Home(ctx context.Context, p audiocore.Principal, limit int) ([]
 		done        bool
 	}
 	rows, e := db.QueryContext(ctx, `SELECT * FROM (SELECT p.book_id,p.track_id,p.position_ms,p.updated,p.completed FROM progress p JOIN books b ON b.id=p.book_id
- JOIN (SELECT 1 AS ok) scope_filter ON `+p.VisibleSQL("b.library_id", "b.id")+` WHERE p.account_id=?1 AND p.completed=0 AND b.available=1 ORDER BY p.updated DESC LIMIT ?2)
+ WHERE `+p.VisibleSQL("b.library_id", "b.id")+` AND p.account_id=?1 AND p.completed=0 AND b.available=1 ORDER BY p.updated DESC LIMIT ?2)
  UNION ALL SELECT * FROM (SELECT p.book_id,p.track_id,p.position_ms,p.updated,p.completed FROM progress p JOIN books b ON b.id=p.book_id
- JOIN (SELECT 1 AS ok) scope_filter ON `+p.VisibleSQL("b.library_id", "b.id")+` WHERE p.account_id=?1 AND p.completed=1 AND b.available=1 ORDER BY p.updated DESC LIMIT ?2)`, p.AccountID, limit)
+ WHERE `+p.VisibleSQL("b.library_id", "b.id")+` AND p.account_id=?1 AND p.completed=1 AND b.available=1 ORDER BY p.updated DESC LIMIT ?2)`, p.AccountID, limit)
 	if e != nil {
 		return nil, e
 	}

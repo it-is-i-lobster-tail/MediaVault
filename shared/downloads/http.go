@@ -3,6 +3,7 @@ package downloads
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -293,6 +294,7 @@ func (m *Module) reconcile(ctx context.Context, p audiocore.Principal, id string
 		return e
 	}
 	owner := p
+	owner.Download = false
 	if account != p.AccountID {
 		owner.AccountID = account
 		owner.Scope, e = m.app.Access.For(ctx, account, 0)
@@ -540,6 +542,40 @@ func (m *Module) createAll(ctx context.Context, p audiocore.Principal, items []i
 
 // plan finds the device's active download of the item, or expands and plans
 // a new one without writing anything.
+// Recheck every file of the original snapshot, including playlist entries
+// that might no longer appear in a fresh expansion.
+func (m *Module) checkReplay(ctx context.Context, p audiocore.Principal, body []byte) error {
+	var result struct {
+		Downloads []Download `json:"downloads"`
+	}
+	if err := json.Unmarshal(body, &result); err != nil {
+		return err
+	}
+	for _, d := range result.Downloads {
+		if err := m.checkFiles(ctx, p, d.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (m *Module) checkFiles(ctx context.Context, p audiocore.Principal, id string) error {
+	files, err := m.files(ctx, id)
+	if err != nil {
+		return err
+	}
+	if len(files) == 0 {
+		return audiocore.ErrNotFound
+	}
+	p.Download = true
+	for _, file := range files {
+		if _, err = m.app.ResolveMedia(ctx, p, audiocore.MediaRef{Kind: file.mediaKind, ID: file.ItemID}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (m *Module) plan(ctx context.Context, p audiocore.Principal, it itemRequest) (*plannedDownload, error) {
 	pd := &plannedDownload{it: it}
 	if slices.Contains(m.app.DownloadKindsOff(ctx), it.Kind) {
@@ -550,6 +586,10 @@ func (m *Module) plan(ctx context.Context, p audiocore.Principal, it itemRequest
 	e := m.app.Read().QueryRowContext(ctx, "SELECT id FROM audio_downloads WHERE account=? AND device=? AND kind=? AND item_id=? AND profile=? AND state NOT IN ('failed','stale') ORDER BY created_ns DESC LIMIT 1",
 		p.AccountID, p.DeviceID, it.Kind, it.ID, it.Profile).Scan(&pd.id)
 	if e == nil {
+		// An existing plan may predate a share change or the expiry sweep.
+		if err := m.checkFiles(ctx, p, pd.id); err != nil {
+			return nil, err
+		}
 		pd.existing = true
 		return pd, nil
 	} else if !errors.Is(e, sql.ErrNoRows) {
@@ -595,8 +635,8 @@ func (m *Module) insert(ctx context.Context, tx *sql.Tx, p audiocore.Principal, 
 			state, size, digest = "ready", f.m.Size, f.m.Digest
 		}
 		pd.fileIDs[i] = audiocore.NewID()
-		if _, e := tx.ExecContext(ctx, `INSERT INTO download_files(id,download_id,ordinal,kind,media_kind,item_id,library_id,source_digest,profile,codec,container,mime,
- bitrate_kbps,estimated_bytes,cache_key,state,bytes,sha256,edition_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, pd.fileIDs[i], pd.id, i, audiotranscode.FileKind(f.ref.Kind), f.ref.Kind,
+		if _, e := tx.ExecContext(ctx, `INSERT INTO download_files(title_id,id,download_id,ordinal,kind,media_kind,item_id,library_id,source_digest,profile,codec,container,mime,
+ bitrate_kbps,estimated_bytes,cache_key,state,bytes,sha256,edition_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, f.m.TitleID, pd.fileIDs[i], pd.id, i, audiotranscode.FileKind(f.ref.Kind), f.ref.Kind,
 			f.ref.ID, f.m.LibraryID, f.m.Digest, f.rep.Profile, apiCodec(f.rep.Codec), f.rep.Container, f.rep.MIME, (f.rep.BitRate+500)/1000, f.rep.EstimatedBytes,
 			f.key, state, size, digest, f.m.EditionID); e != nil {
 			return e
@@ -1057,7 +1097,7 @@ func (m *Module) adminDownloads(w http.ResponseWriter, r *http.Request, p audioc
 	if e != nil {
 		return e
 	}
-	where := "SELECT d.id,d.created_ns FROM audio_downloads d WHERE 1=1"
+	where := "SELECT d.id,d.created_ns FROM audio_downloads d WHERE NOT EXISTS(SELECT 1 FROM download_files f WHERE f.download_id=d.id AND NOT (" + p.VisibleSQL("f.library_id", "f.title_id") + "))"
 	var args []any
 	for _, f := range []struct{ param, col string }{{"account", "d.account"}, {"device", "d.device"}, {"state", "d.state"}} {
 		if s := q.Get(f.param); s != "" {

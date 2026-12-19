@@ -91,7 +91,7 @@ type App struct {
 }
 
 // Open attaches the shared audio state to d, the server's database (already
-// migrated by core/db), registers the configured libraries and opens every
+// migrated by core/db), publishes the folder inventory and opens every
 // module, logging to log. The caller keeps ownership of d and closes it
 // after Close.
 func Open(c Config, d *sql.DB, acc *access.Service, log *slog.Logger, mods ...Module) (*App, error) {

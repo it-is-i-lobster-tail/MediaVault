@@ -39,10 +39,7 @@ type ScanOptions struct {
 	Root      string
 	Exchange  string
 	FFprobe   string
-	// Kind is "" or "audiobook", or "music". Primary is false for an
-	// additional root of a mixed library (see ManifestFile).
-	Kind    string
-	Primary bool
+	Kind      string
 	// FFmpeg extracts embedded music and audiobook artwork; optional.
 	FFmpeg string
 }
@@ -383,7 +380,7 @@ func Scan(ctx context.Context, opt ScanOptions) (Manifest, error) {
 	if opt.Kind != "" && opt.Kind != "audiobook" && opt.Kind != "music" {
 		return m, errors.New("invalid media kind")
 	}
-	name := ManifestFile(opt.LibraryID, opt.Kind, opt.Primary || opt.Kind == "")
+	name := opt.LibraryID + ".json"
 	previous, err := loadPrevious(exchange, name, opt.LibraryID)
 	if err != nil {
 		return m, err

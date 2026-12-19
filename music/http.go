@@ -532,8 +532,8 @@ func (m *Module) artists(w http.ResponseWriter, r *http.Request, p audiocore.Pri
 		return invalid
 	}
 	if lib != "" {
-		l.where(`(EXISTS(SELECT 1 FROM music_albums al WHERE al.artist_id=a.id AND al.available=1 AND al.library_id=?)
- OR EXISTS(SELECT 1 FROM music_track_artists ta JOIN music_tracks t ON t.id=ta.track_id WHERE ta.artist_id=a.id AND t.available=1 AND t.library_id=?))`, lib, lib)
+		l.where(`(EXISTS(SELECT 1 FROM music_albums al WHERE al.artist_id=a.id AND al.available=1 AND `+p.VisibleSQL("al.library_id", "al.id")+` AND al.library_id=?)
+ OR EXISTS(SELECT 1 FROM music_track_artists ta JOIN music_tracks t ON t.id=ta.track_id WHERE ta.artist_id=a.id AND t.available=1 AND `+p.VisibleSQL("t.library_id", "t.album_id")+` AND t.library_id=?))`, lib, lib)
 	}
 	if v, ok, e := l.idParam("genre"); e != nil {
 		return e

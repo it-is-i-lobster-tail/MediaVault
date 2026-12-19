@@ -69,7 +69,7 @@ func run(ctx context.Context, log *slog.Logger) int {
 		if ctx.Err() != nil {
 			return 1
 		}
-		m, err := catalog.Scan(ctx, catalog.ScanOptions{LibraryID: r.ID, Root: dir, Exchange: cfg.Exchange, FFprobe: *ffprobe, FFmpeg: *ffmpeg, Kind: r.Kind, Primary: true, Marker: r.Marker})
+		m, err := catalog.Scan(ctx, catalog.ScanOptions{LibraryID: r.ID, Root: dir, Exchange: cfg.Exchange, FFprobe: *ffprobe, FFmpeg: *ffmpeg, Kind: r.Kind, Marker: r.Marker})
 		if err != nil {
 			// Never leak raw paths or media properties through shared workload logs.
 			log.Error("catalog scan failed; inspect mount marker, exchange state, scanner availability and limits", "library_id", r.ID, "kind", r.Kind)

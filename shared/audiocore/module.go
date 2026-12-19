@@ -177,12 +177,13 @@ type MediaResolver interface {
 // Change is one catalog change for GET /v1/sync: an upsert of the item as
 // the principal now sees it, or a removal (deleted, or no longer granted).
 type Change struct {
-	Scope      string `json:"-"`
-	Kind       string `json:"kind"`
-	ID         string `json:"id"`
-	LibraryID  string `json:"library_id"`
-	Removed    bool   `json:"removed"`
-	Generation int64  `json:"generation"`
+	Also       []string `json:"-"`
+	Scope      string   `json:"-"`
+	Kind       string   `json:"kind"`
+	ID         string   `json:"id"`
+	LibraryID  string   `json:"library_id"`
+	Removed    bool     `json:"removed"`
+	Generation int64    `json:"generation"`
 	// Reason is "changed", "deleted", "access_granted" or "access_revoked".
 	Reason string `json:"reason,omitempty"`
 	// Item is the CatalogItem wrapper of an upsert.

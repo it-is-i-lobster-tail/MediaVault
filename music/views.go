@@ -329,6 +329,16 @@ func loadAlbums(ctx context.Context, p audiocore.Principal, q querier, where str
 // Artist visibility and counts are computed over the account's granted
 // libraries only.
 func artistCols(p audiocore.Principal) string {
+	// Library totals include unshared albums. Derive counts and cover from
+	// the visible credits when the viewer has individual titles.
+	if len(p.Scope.View.Titles) > 0 {
+		albums := " FROM music_albums al WHERE al.artist_id=a.id AND al.available=1 AND " + p.VisibleSQL("al.library_id", "al.id")
+		return `a.id,a.name,a.sort_name,a.mbid,
+ (SELECT al.artwork` + albums + ` AND al.artwork<>'' ORDER BY al.year DESC,al.id LIMIT 1),
+ (SELECT count(*)` + albums + `),
+ (SELECT count(DISTINCT t.id) FROM music_tracks t JOIN music_track_artists ta ON ta.track_id=t.id WHERE ta.artist_id=a.id AND t.available=1 AND ` + p.VisibleSQL("t.library_id", "t.album_id") + `),
+ EXISTS(SELECT 1 FROM music_favourites f WHERE f.account_id=?1 AND f.kind='artist' AND f.item_id=a.id)`
+	}
 	return `a.id,a.name,a.sort_name,a.mbid,
  (SELECT s.artwork FROM music_artist_stats s JOIN (SELECT CAST(?1 AS TEXT) AS account_id) g ON ` + p.VisibleSQL("s.library_id", "NULL") + ` WHERE s.artist_id=a.id AND s.artwork<>'' ORDER BY s.artwork_year DESC,s.artwork_album LIMIT 1),
  (SELECT coalesce(sum(s.album_count),0) FROM music_artist_stats s JOIN (SELECT CAST(?1 AS TEXT) AS account_id) g ON ` + p.VisibleSQL("s.library_id", "NULL") + ` WHERE s.artist_id=a.id),
@@ -340,6 +350,10 @@ func artistCols(p audiocore.Principal) string {
 // album artist of an available album or a credit on an available track in a
 // granted library (music_artist_stats keeps exactly those rows).
 func visibleArtist(p audiocore.Principal) string {
+	if len(p.Scope.View.Titles) > 0 {
+		return `(CAST(?1 AS TEXT) IS NOT NULL AND (EXISTS(SELECT 1 FROM music_albums al WHERE al.artist_id=a.id AND al.available=1 AND ` + p.VisibleSQL("al.library_id", "al.id") + `)
+ OR EXISTS(SELECT 1 FROM music_tracks t JOIN music_track_artists ta ON ta.track_id=t.id WHERE ta.artist_id=a.id AND t.available=1 AND ` + p.VisibleSQL("t.library_id", "t.album_id") + `)))`
+	}
 	return `EXISTS(SELECT 1 FROM music_artist_stats s JOIN (SELECT CAST(?1 AS TEXT) AS account_id) g ON ` + p.VisibleSQL("s.library_id", "NULL") + ` WHERE s.artist_id=a.id)`
 }
 
@@ -368,6 +382,10 @@ func loadArtists(ctx context.Context, p audiocore.Principal, q querier, where st
 // genreRows(p) lists genres with visible tracks and their counts from
 // music_genre_stats; ?1 account, ?2 library or ”.
 func genreRows(p audiocore.Principal) string {
+	if len(p.Scope.View.Titles) > 0 {
+		return `SELECT ge.id,ge.name,count(DISTINCT t.album_id) AS albums,count(*) AS tracks FROM music_genres ge JOIN music_track_genres tg ON tg.genre_id=ge.id JOIN music_tracks t ON t.id=tg.track_id
+ WHERE CAST(?1 AS TEXT) IS NOT NULL AND t.available=1 AND (?2='' OR t.library_id=?2) AND ` + p.VisibleSQL("t.library_id", "t.album_id") + ` GROUP BY ge.id`
+	}
 	return `SELECT ge.id,ge.name,sum(s.album_count) AS albums,sum(s.track_count) AS tracks FROM music_genres ge JOIN music_genre_stats s ON s.genre_id=ge.id
  JOIN (SELECT CAST(?1 AS TEXT) AS account_id) g ON ` + p.VisibleSQL("s.library_id", "NULL") + ` WHERE (?2='' OR s.library_id=?2) GROUP BY ge.id`
 }

@@ -129,7 +129,7 @@ func (m *Module) AddBookmark(w http.ResponseWriter, r *http.Request, p principal
 func (m *Module) DeleteBookmark(ctx context.Context, tx *sql.Tx, p principal, id string) (bool, error) {
 	var episode string
 	e := tx.QueryRowContext(ctx, `SELECT n.episode FROM podcast_bookmarks n JOIN podcast_episodes ep ON ep.id=n.episode JOIN podcast_shows s ON s.id=ep.show_id
- JOIN (SELECT 1 AS ok) scope_filter ON `+p.VisibleSQL("s.library", "s.id")+` WHERE n.id=? AND n.account=?`, id, p.AccountID).Scan(&episode)
+ WHERE `+p.VisibleSQL("s.library", "s.id")+` AND n.id=? AND n.account=?`, id, p.AccountID).Scan(&episode)
 	if errors.Is(e, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -199,11 +199,11 @@ var _ interface {
 } = (*Module)(nil)
 
 // MediaCounts reports per-library show and episode counts for GET /v1/admin/system.
-func (m *Module) MediaCounts(ctx context.Context, rd *sql.DB) ([]audiocore.MediaCount, error) {
-	shows, e := audiocore.CountRows(ctx, rd, "podcast_shows", "SELECT library,count(*) FROM podcast_shows GROUP BY library")
+func (m *Module) MediaCounts(ctx context.Context, rd *sql.DB, p audiocore.Principal) ([]audiocore.MediaCount, error) {
+	shows, e := audiocore.CountRows(ctx, rd, "podcast_shows", "SELECT library,count(*) FROM podcast_shows WHERE "+p.VisibleSQL("library", "NULL")+" GROUP BY library")
 	if e != nil {
 		return nil, e
 	}
-	eps, e := audiocore.CountRows(ctx, rd, "podcast_episodes", "SELECT s.library,count(*) FROM podcast_episodes e JOIN podcast_shows s ON s.id=e.show_id GROUP BY s.library")
+	eps, e := audiocore.CountRows(ctx, rd, "podcast_episodes", "SELECT s.library,count(*) FROM podcast_episodes e JOIN podcast_shows s ON s.id=e.show_id WHERE "+p.VisibleSQL("s.library", "NULL")+" GROUP BY s.library")
 	return append(shows, eps...), e
 }

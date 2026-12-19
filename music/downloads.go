@@ -28,7 +28,7 @@ func (m *Module) ExpandDownload(ctx context.Context, p audiocore.Principal, kind
 		args = []any{id, p.AccountID}
 	case "playlist":
 		q = `SELECT t.id FROM music_playlist_entries e JOIN music_playlists pl ON pl.id=e.playlist_id JOIN music_tracks t ON t.id=e.track_id
- JOIN (SELECT 1 AS ok) scope_filter ON ` + p.VisibleSQL("t.library_id", "t.album_id") + ` WHERE pl.id=? AND pl.account_id=? AND t.available=1 ORDER BY e.ordinal,e.id`
+ WHERE ` + p.VisibleSQL("t.library_id", "t.album_id") + ` AND pl.id=? AND pl.account_id=? AND t.available=1 ORDER BY e.ordinal,e.id`
 		args = []any{id, p.AccountID}
 	default:
 		return nil, sql.ErrNoRows
