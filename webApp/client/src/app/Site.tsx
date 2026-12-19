@@ -7,6 +7,7 @@ import { NotFound, Shell } from '../shell';
 import { Albums, Artist, Books, Shows, VideoLibraries, VideoLibrary } from './Browse';
 import { Album, Book, Show, VideoItem } from './Media';
 import { Search } from './Search';
+import { SharedWithMe } from './Sharing';
 
 configureSession('app');
 
@@ -16,6 +17,7 @@ export const nav = [
   { to: '/music', label: 'Music' },
   { to: '/audiobooks', label: 'Audiobooks' },
   { to: '/podcasts', label: 'Podcasts' },
+  { to: '/shared', label: 'Shared with me' },
   { to: '/search', label: 'Search' },
   { to: '/account', label: 'Your account' },
 ];
@@ -53,6 +55,7 @@ export function route(path: string) {
   if (path === '/podcasts') return <Shows />;
   if (path === '/video') return <VideoLibraries />;
   if (path === '/search') return <Search />;
+  if (path === '/shared') return <SharedWithMe />;
   const pages: [string, (id: string) => ReactNode][] = [
     ['/music/libraries/', (id) => <Albums library={id} />],
     ['/music/albums/', (id) => <Album id={id} />],
