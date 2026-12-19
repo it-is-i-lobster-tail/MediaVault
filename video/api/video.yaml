@@ -1757,6 +1757,11 @@ paths:
       security:
         - adminAuth: []
       summary: Create a library.
+      description: |
+        The library belongs to `owner_id` (the calling admin when absent)
+        and is created through the core API's one create path: audited,
+        with its key, and the access revision moved on. 409 when the owner
+        already has a library of that name, or a folder overlaps one in use.
       requestBody:
         required: true
         content:
@@ -1809,6 +1814,10 @@ paths:
       security:
         - adminAuth: []
       summary: Rename a library or replace its folders. The kind cannot change.
+      description: |
+        A rename is audited and moves the access revision on, as the core
+        API's library update does. The name must be unique among the
+        owner's libraries (409 otherwise).
       requestBody:
         required: true
         content:
@@ -3806,14 +3815,23 @@ components:
 
     AdminLibrary:
       type: object
-      description: A library as admins see it, with its folders.
-      required: [id, name, kind, folders, created_at, updated_at]
+      description: |
+        A library as admins see it, with its owner and folders. Names are
+        unique per owner, not per server, so the owner tells two libraries
+        of one name apart.
+      required: [id, name, kind, owner_id, owner_name, folders, created_at, updated_at]
       properties:
         id:
           type: string
           format: uuid
         name:
           type: string
+        owner_id:
+          type: string
+          format: uuid
+        owner_name:
+          type: string
+          description: The owner's display name.
         kind:
           $ref: '#/components/schemas/LibraryKind'
         folders:
@@ -3847,6 +3865,11 @@ components:
           type: string
           minLength: 1
           maxLength: 100
+          description: Unique among the owner's libraries.
+        owner_id:
+          type: string
+          format: uuid
+          description: The owner, an enabled user; the calling admin when absent.
         kind:
           $ref: '#/components/schemas/LibraryKind'
         folders:

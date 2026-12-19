@@ -2,10 +2,10 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"testing"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/access"
+	"github.com/it-is-i-lobster-tail/mediavault/core/access/accesstest"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edge"
 )
@@ -19,26 +19,15 @@ func TestLibraryPlacements(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	// Libraries come through core/access, the only writer of the table,
-	// acting as an admin.
-	admin := db.NewID()
-	err = db.Tx(ctx, d, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO users (id, display_name, is_admin, created_at, updated_at) VALUES (?, 'admin', 1, 1, 1)`, admin)
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	a := access.New(d, noKeys{}, nil)
-	create := func(name, kind string) string {
-		lib, err := a.CreateLibrary(ctx, access.Actor{UserID: admin, IsAdmin: true}, access.LibraryInput{Name: name, Kind: kind})
+	mk := func(name, kind string) string {
+		l, err := accesstest.CreateLibrary(ctx, d, name, kind, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return lib.ID
+		return l.ID
 	}
-	films, songs := create("Films", "movies"), create("Songs", "music")
-	lp := libraryPlacements{a}
+	films, songs := mk("Films", "movies"), mk("Songs", "music")
+	lp := libraryPlacements{access.New(d, nil, nil)}
 	for _, c := range []struct {
 		p  edge.Placement
 		ok bool
@@ -55,9 +44,3 @@ func TestLibraryPlacements(t *testing.T) {
 		}
 	}
 }
-
-// noKeys is a library key hook that makes no keys.
-type noKeys struct{}
-
-func (noKeys) Ensure(context.Context, *sql.Tx, string) error { return nil }
-func (noKeys) PutObject(context.Context, string) error       { return nil }

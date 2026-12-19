@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
+	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
 )
 
 var allSorts = []string{library.SortByTitle, library.SortByAdded, library.SortByYear, library.SortByPremiered, library.SortByRating}
@@ -306,7 +307,7 @@ VALUES (?, ?, 'movie', ?, 'Alpha', 'alpha', 1990, '2000-01-01', 7.5, '{}', 3000,
 func TestListItemsTiesAndNulls(t *testing.T) {
 	ctx := context.Background()
 	d, s, _ := newStore(t)
-	lib, err := s.CreateLibrary(ctx, "L", library.KindMovies, []library.Folder{{Root: "r", Path: "."}})
+	lib, err := librarytest.CreateLibrary(ctx, s, "L", library.KindMovies, []library.Folder{{Root: "r", Path: "."}})
 	xMust(t, err)
 	xMust(t, s.Write(ctx, func(w *library.Writer) error {
 		for i := 0; i < 60; i++ {
@@ -408,7 +409,7 @@ func TestListItemsTiesAndNulls(t *testing.T) {
 func TestListItemsNullPlacementIsConsistentAcrossSorts(t *testing.T) {
 	ctx := context.Background()
 	_, s, _ := newStore(t)
-	lib, err := s.CreateLibrary(ctx, "L", library.KindMovies, []library.Folder{{Root: "r", Path: "."}})
+	lib, err := librarytest.CreateLibrary(ctx, s, "L", library.KindMovies, []library.Folder{{Root: "r", Path: "."}})
 	xMust(t, err)
 	xMust(t, s.Write(ctx, func(w *library.Writer) error {
 		_, _, err := w.UpsertItem(ctx, library.ItemInput{LibraryID: lib.ID, Kind: "movie", ScanKey: "a", Title: "a", Year: xInt(2000), Premiered: "2000-01-01", CommunityRating: xF64(5)})
@@ -438,7 +439,7 @@ func TestListItemsNullPlacementIsConsistentAcrossSorts(t *testing.T) {
 func TestListItemsSortTitleIsNotDiacriticAware(t *testing.T) {
 	ctx := context.Background()
 	_, s, _ := newStore(t)
-	lib, err := s.CreateLibrary(ctx, "L", library.KindMovies, []library.Folder{{Root: "r", Path: "."}})
+	lib, err := librarytest.CreateLibrary(ctx, s, "L", library.KindMovies, []library.Folder{{Root: "r", Path: "."}})
 	xMust(t, err)
 	xMust(t, s.Write(ctx, func(w *library.Writer) error {
 		for _, ti := range []string{"Zebra", "Élan", "Alpha"} {
@@ -676,7 +677,7 @@ func TestInjectionStringsAreInert(t *testing.T) {
 		ok("CreateScan", in, err)
 	}
 	// Names that contain SQL are stored and read back as data.
-	lib, err := r.Store.CreateLibrary(ctx, injections[0], library.KindMovies, []library.Folder{{Root: "r", Path: "x"}})
+	lib, err := librarytest.CreateLibrary(ctx, r.Store, injections[0], library.KindMovies, []library.Folder{{Root: "r", Path: "x"}})
 	xMust(t, err)
 	if lib.Name != injections[0] {
 		t.Errorf("name = %q", lib.Name)

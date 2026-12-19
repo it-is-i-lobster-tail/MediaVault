@@ -105,7 +105,7 @@ func TestConcurrencyReadersDuringLongWrite(t *testing.T) {
 func TestConcurrencyWritersQueue(t *testing.T) {
 	ctx := context.Background()
 	d, s, _ := xOpenFile(t)
-	lib, err := s.CreateLibrary(ctx, "L", library.KindMovies, []library.Folder{{Root: "r", Path: "."}})
+	lib, err := librarytest.CreateLibrary(ctx, s, "L", library.KindMovies, []library.Folder{{Root: "r", Path: "."}})
 	xMust(t, err)
 	const hold = 250 * time.Millisecond
 	start := time.Now()

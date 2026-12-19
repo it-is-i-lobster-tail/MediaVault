@@ -20,6 +20,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/events"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
+	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/playback"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/scan"
 )
@@ -60,7 +61,7 @@ func TestWatchWiring(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	store := library.New(d, nil)
+	store := librarytest.NewStore(d, nil)
 	authSvc, err := auth.New(d, AuthConfig(cfg), nil, log)
 	if err != nil {
 		t.Fatal(err)
@@ -112,7 +113,7 @@ func TestWatchWiring(t *testing.T) {
 	defer sub.Close()
 
 	// A library created while the server runs, scanned once by an admin.
-	lib, err := store.CreateLibrary(ctx, "Films", library.KindMovies, []library.Folder{{Root: "m", Path: "films"}})
+	lib, err := librarytest.CreateLibrary(ctx, store, "Films", library.KindMovies, []library.Folder{{Root: "m", Path: "films"}})
 	if err != nil {
 		t.Fatal(err)
 	}

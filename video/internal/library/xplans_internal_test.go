@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access/accesstest"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 )
 
@@ -76,6 +77,14 @@ func TestReportQueryPlans(t *testing.T) {
 		nMovies, nSeries = 600, 40
 	}
 	rnd := rand.New(rand.NewPCG(5, 5))
+	mkLib := func(name string) string {
+		l, err := accesstest.CreateLibrary(ctx, d, name, KindShows, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l.ID
+	}
+	libA, libB := mkLib("libA"), mkLib("libB")
 	tx, err := d.BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -88,10 +97,7 @@ func TestReportQueryPlans(t *testing.T) {
 	for _, id := range []string{"u1", "u2"} {
 		must(tx.Exec(`INSERT INTO users (id, display_name, created_at, updated_at) VALUES (?, ?, 0, 0)`, id, id))
 	}
-	for _, l := range []string{"libA", "libB"} {
-		must(tx.Exec(`INSERT INTO libraries (id, name, kind, created_at, updated_at) VALUES (?, ?, 'shows', 0, 0)`, l, l))
-	}
-	must(tx.Exec(`INSERT INTO user_library_access VALUES ('u1', 'libA')`))
+	must(tx.Exec(`INSERT INTO user_library_access VALUES ('u1', ?)`, libA))
 	for g := 0; g < 20; g++ {
 		must(tx.Exec(`INSERT INTO genres (id, name, name_key) VALUES (?, ?, ?)`, fmt.Sprint("g", g), fmt.Sprint("genre", g), fmt.Sprint("genre", g)))
 	}
@@ -109,7 +115,7 @@ func TestReportQueryPlans(t *testing.T) {
 		return id
 	}
 	var firstSeries, firstSeason string
-	for _, lib := range []string{"libA", "libB"} {
+	for _, lib := range []string{libA, libB} {
 		for i := 0; i < nMovies; i++ {
 			id := item(lib, "movie", "", "", 0, 0)
 			if rnd.IntN(3) == 0 {
@@ -120,7 +126,7 @@ func TestReportQueryPlans(t *testing.T) {
 		for i := 0; i < nSeries; i++ {
 			s := item(lib, "series", "", "", 0, 0)
 			se := item(lib, "season", s, s, 0, 1)
-			if firstSeries == "" && lib == "libA" {
+			if firstSeries == "" && lib == libA {
 				firstSeries, firstSeason = s, se
 			}
 			for e := 1; e <= 6; e++ {
@@ -151,7 +157,7 @@ func TestReportQueryPlans(t *testing.T) {
 	}
 	yes := true
 	y := 1990
-	add("browse library by title (default)", ItemFilter{LibraryID: "libA"}, Page{}, false)
+	add("browse library by title (default)", ItemFilter{LibraryID: libA}, Page{}, false)
 	add("browse all libraries by title", ItemFilter{}, Page{}, false)
 	add("browse by title, deep page (cursor)", ItemFilter{}, Page{}, true)
 	add("browse movies by year desc", ItemFilter{Kinds: []string{"movie"}, Sort: SortByYear, Desc: true}, Page{}, false)
@@ -168,7 +174,7 @@ func TestReportQueryPlans(t *testing.T) {
 		shapes = append(shapes, shape{"home: " + name, namedQuery(t, "userdata.sql", name), []any{sqlNamed("user_id", "u1"), sqlNamed("all_libraries", 0), sqlNamed("lim", 20)}})
 	}
 	shapes = append(shapes,
-		shape{"home: LatestIDs", namedQuery(t, "userdata.sql", "LatestIDs"), []any{sqlNamed("library_id", "libA"), sqlNamed("lim", 16)}},
+		shape{"home: LatestIDs", namedQuery(t, "userdata.sql", "LatestIDs"), []any{sqlNamed("library_id", libA), sqlNamed("lim", 16)}},
 		shape{"genres list", namedQuery(t, "people.sql", "ListGenres"), []any{sqlNamed("library_id", ""), sqlNamed("all_libraries", 0), sqlNamed("user_id", "u1")}},
 		shape{"people list", namedQuery(t, "people.sql", "ListPeople"), []any{sqlNamed("library_id", ""), sqlNamed("all_libraries", 0), sqlNamed("user_id", "u1"), sqlNamed("q", ""), sqlNamed("after_id", ""), sqlNamed("after_sort", ""), sqlNamed("lim", 51)}},
 		shape{"episode neighbours", namedQuery(t, "items.sql", "GetEpisodeNeighbours"), []any{sqlNamed("series_id", firstSeries), sqlNamed("id", "i0000003")}},

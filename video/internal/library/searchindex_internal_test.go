@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"testing"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access/accesstest"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/search"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/search/feed"
@@ -27,14 +28,19 @@ func TestSearchScopesAreTheFirstLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = x.Close() })
-	seen, err := s.CreateLibrary(ctx, "Seen", KindMovies, []Folder{{Root: "a", Path: "."}})
-	if err != nil {
-		t.Fatal(err)
+	// librarytest imports this package, so its helper is out of reach
+	// here; accesstest is the one under it.
+	create := func(name, root string) Library {
+		t.Helper()
+		l, err := accesstest.CreateLibrary(ctx, d, name, KindMovies, func(ctx context.Context, tx *sql.Tx, id string) (func(context.Context), error) {
+			return nil, s.CreateLibraryIn(ctx, tx, id, []Folder{{Root: root, Path: "."}})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return Library{ID: l.ID, Name: l.Name}
 	}
-	hidden, err := s.CreateLibrary(ctx, "Hidden", KindMovies, []Folder{{Root: "b", Path: "."}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	seen, hidden := create("Seen", "a"), create("Hidden", "b")
 	if err := db.Tx(ctx, d, func(tx *sql.Tx) error {
 		if _, err := tx.Exec(`INSERT INTO users (id, display_name, all_libraries, created_at, updated_at) VALUES ('u', 'u', 0, 0, 0)`); err != nil {
 			return err

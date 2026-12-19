@@ -6,15 +6,9 @@ import (
 	"testing"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/access"
+	"github.com/it-is-i-lobster-tail/mediavault/core/access/accesstest"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 )
-
-// noKeys is a library key hook that makes no keys: these tests read no
-// library's contents.
-type noKeys struct{}
-
-func (noKeys) Ensure(context.Context, *sql.Tx, string) error { return nil }
-func (noKeys) PutObject(context.Context, string) error       { return nil }
 
 // libraryMaker creates libraries through core/access, the only writer of
 // the libraries table, acting as an admin of its own.
@@ -26,13 +20,13 @@ type libraryMaker struct {
 }
 
 // newLibraryMaker creates through a, or through an access service of its
-// own when a is nil (a must have a key hook: noKeys).
+// own when a is nil (a must have a key hook: accesstest.Keys).
 func newLibraryMaker(t *testing.T, d *sql.DB, a *access.Service) *libraryMaker {
 	t.Helper()
 	admin := db.NewID()
 	exec(t, d, `INSERT INTO users (id, display_name, is_admin, created_at, updated_at) VALUES (?, 'library maker', 1, 1, 1)`, admin)
 	if a == nil {
-		a = access.New(d, noKeys{}, nil)
+		a = access.New(d, accesstest.Keys{}, nil)
 	}
 	return &libraryMaker{t: t, d: d, a: a, admin: access.Actor{UserID: admin, IsAdmin: true}}
 }

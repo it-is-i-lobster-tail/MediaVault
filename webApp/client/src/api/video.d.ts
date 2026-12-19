@@ -866,7 +866,13 @@ export interface paths {
         /** Every library with its folders, regardless of the admin's own access. */
         get: operations["adminListLibraries"];
         put?: never;
-        /** Create a library. */
+        /**
+         * Create a library.
+         * @description The library belongs to `owner_id` (the calling admin when absent)
+         *     and is created through the core API's one create path: audited,
+         *     with its key, and the access revision moved on. 409 when the owner
+         *     already has a library of that name, or a folder overlaps one in use.
+         */
         post: operations["adminCreateLibrary"];
         delete?: never;
         options?: never;
@@ -891,7 +897,12 @@ export interface paths {
         delete: operations["adminDeleteLibrary"];
         options?: never;
         head?: never;
-        /** Rename a library or replace its folders. The kind cannot change. */
+        /**
+         * Rename a library or replace its folders. The kind cannot change.
+         * @description A rename is audited and moves the access revision on, as the core
+         *     API's library update does. The name must be unique among the
+         *     owner's libraries (409 otherwise).
+         */
         patch: operations["adminUpdateLibrary"];
         trace?: never;
     };
@@ -2042,11 +2053,19 @@ export interface components {
             root: string;
             path: string;
         };
-        /** @description A library as admins see it, with its folders. */
+        /**
+         * @description A library as admins see it, with its owner and folders. Names are
+         *     unique per owner, not per server, so the owner tells two libraries
+         *     of one name apart.
+         */
         AdminLibrary: {
             /** Format: uuid */
             id: string;
             name: string;
+            /** Format: uuid */
+            owner_id: string;
+            /** @description The owner's display name. */
+            owner_name: string;
             kind: components["schemas"]["LibraryKind"];
             folders: components["schemas"]["LibraryFolder"][];
             /** Format: int64 */
@@ -2059,7 +2078,13 @@ export interface components {
             next_cursor: string | null;
         };
         CreateLibraryRequest: {
+            /** @description Unique among the owner's libraries. */
             name: string;
+            /**
+             * Format: uuid
+             * @description The owner, an enabled user; the calling admin when absent.
+             */
+            owner_id?: string;
             kind: components["schemas"]["LibraryKind"];
             folders: components["schemas"]["LibraryFolderInput"][];
         };

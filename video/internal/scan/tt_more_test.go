@@ -10,6 +10,7 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
+	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
 )
 
 func (e *ttEnv) mkMultiLib(name, kind string, paths ...string) library.Library {
@@ -18,7 +19,7 @@ func (e *ttEnv) mkMultiLib(name, kind string, paths ...string) library.Library {
 	for _, p := range paths {
 		fs = append(fs, library.Folder{Root: "m", Path: p})
 	}
-	l, err := e.st.CreateLibrary(context.Background(), name, kind, fs)
+	l, err := librarytest.CreateLibrary(context.Background(), e.st, name, kind, fs)
 	if err != nil {
 		e.t.Fatal(err)
 	}

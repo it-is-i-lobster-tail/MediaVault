@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/access"
+	"github.com/it-is-i-lobster-tail/mediavault/core/access/accesstest"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/blobs"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
@@ -44,7 +45,7 @@ func newTixEnv(t *testing.T) *tixEnv {
 	e := &tixEnv{kr: kr, sess: mintSessions{}}
 	var le *linkEnv
 	le = newLinkEnv(t, func(d *Deps) {
-		e.acc = access.New(d.DB, noKeys{}, func() time.Time { return le.now })
+		e.acc = access.New(d.DB, accesstest.Keys{}, func() time.Time { return le.now })
 		d.Keys, d.Catalog, d.Rights, d.Sessions, d.PublicURL = kr, blobs.New(d.DB, nil, nil, nil), e.acc, e.sess, coreOrigin
 	})
 	r := le.enrol(le.addEdge(edgeA))

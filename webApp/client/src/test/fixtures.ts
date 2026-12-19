@@ -16,7 +16,7 @@ export const device: Core['Device'] = { id: '33333333-3333-4333-8333-33333333333
 export const adminRow: Video['AdminUser'] = { ...adminUser, disabled: false, library_ids: [], identities: [{ issuer: 'https://id.example.test/realms/home', subject: 'avery' }], updated_at: nowMs };
 export const viewerRow: Video['AdminUser'] = { ...viewerUser, email: 'vic@example.test', disabled: false, library_ids: ['44444444-4444-4444-8444-444444444444'], identities: [], updated_at: nowMs };
 
-export const films: Video['AdminLibrary'] = { id: '44444444-4444-4444-8444-444444444444', name: 'Films', kind: 'movies', folders: [{ id: '55555555-5555-4555-8555-555555555555', root: 'films', path: '' }], created_at: nowMs, updated_at: nowMs };
+export const films: Video['AdminLibrary'] = { id: '44444444-4444-4444-8444-444444444444', name: 'Films', owner_id: adminUser.id, owner_name: adminUser.display_name, kind: 'movies', folders: [{ id: '55555555-5555-4555-8555-555555555555', root: 'films', path: '' }], created_at: nowMs, updated_at: nowMs };
 
 export const adminRef: Core['UserRef'] = { id: adminUser.id, display_name: adminUser.display_name };
 export const viewerRef: Core['UserRef'] = { id: viewerUser.id, display_name: viewerUser.display_name };

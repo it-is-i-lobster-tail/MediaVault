@@ -23,7 +23,7 @@ FROM libraries l JOIN users u ON u.id = l.owner_id
 WHERE l.owner_id = sqlc.arg(user_id) AND u.disabled = 0;
 
 -- name: GetLibrary :one
-SELECT id, kind, owner_id FROM libraries WHERE id = ?;
+SELECT id, kind, owner_id, name FROM libraries WHERE id = ?;
 
 -- name: GetUserDisabled :one
 SELECT disabled FROM users WHERE id = ?;

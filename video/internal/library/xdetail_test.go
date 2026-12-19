@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
+	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
 )
 
 // showLib builds a shows library with the given episodes, returning ids by
@@ -27,7 +28,7 @@ func newShow(t testing.TB, eps []epSpec) (*world, *showFix) {
 	ctx := context.Background()
 	d, s, clock := newStore(t)
 	w := &world{D: d, S: s, Clock: clock}
-	lib, err := s.CreateLibrary(ctx, "TV", library.KindShows, []library.Folder{{Root: "tv", Path: "."}})
+	lib, err := librarytest.CreateLibrary(ctx, s, "TV", library.KindShows, []library.Folder{{Root: "tv", Path: "."}})
 	xMust(t, err)
 	f := &showFix{S: s, Lib: lib, Season: map[int]string{}, Ep: map[string]string{}}
 	xMust(t, s.Write(ctx, func(wr *library.Writer) error {
@@ -199,7 +200,7 @@ func TestDetailNeighboursWithMissingSeasonNumberAndSameIndex(t *testing.T) {
 func TestDetailVersionsPartsSubtitlesProbeExtras(t *testing.T) {
 	ctx := context.Background()
 	d, s, _ := newStore(t)
-	lib, err := s.CreateLibrary(ctx, "Films", library.KindMovies, []library.Folder{{Root: "f", Path: "."}})
+	lib, err := librarytest.CreateLibrary(ctx, s, "Films", library.KindMovies, []library.Folder{{Root: "f", Path: "."}})
 	xMust(t, err)
 	bigProbe := `{"streams":[{"n":12345678901234567890,"f":1.0e300,"u":"héllo \u0000 \"q\"","nested":{"a":[1,2,{"b":null}]}}],  "z":0,"a":1}`
 	var movie, bare, extra string
@@ -320,7 +321,7 @@ func TestDetailVersionsPartsSubtitlesProbeExtras(t *testing.T) {
 func TestDetailPeopleOrderingAndFields(t *testing.T) {
 	ctx := context.Background()
 	_, s, _ := newStore(t)
-	lib, _ := s.CreateLibrary(ctx, "Films", library.KindMovies, []library.Folder{{Root: "f", Path: "."}})
+	lib, _ := librarytest.CreateLibrary(ctx, s, "Films", library.KindMovies, []library.Folder{{Root: "f", Path: "."}})
 	var id string
 	xMust(t, s.Write(ctx, func(w *library.Writer) error {
 		id, _, _ = w.UpsertItem(ctx, library.ItemInput{LibraryID: lib.ID, Kind: "movie", ScanKey: "m", Title: "M", ExternalIDs: map[string]string{"imdb": "tt1", "tmdb": "2"},

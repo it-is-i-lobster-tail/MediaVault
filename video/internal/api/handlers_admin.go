@@ -4,8 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
+	"net/http"
 	"os"
 	"path"
 	"path/filepath"
@@ -310,8 +312,15 @@ func quoteShort(s string) string {
 	return `"` + strings.ToValidUTF8(s, "?") + `"`
 }
 
-// AdminCreateLibrary creates a library.
+// AdminCreateLibrary creates a library through core/access, the one
+// create path (audited, keyed, the access revision moved on), attaching
+// its folders in that transaction. The media roots are read before it
+// starts: no file I/O while the writer gate is held.
 func (s *Server) AdminCreateLibrary(ctx context.Context, req apigen.AdminCreateLibraryRequestObject) (apigen.AdminCreateLibraryResponseObject, error) {
+	p, err := httpapi.RequirePrincipal(ctx)
+	if err != nil {
+		return nil, err
+	}
 	b := req.Body
 	if !b.Kind.Valid() {
 		return nil, badRequest("kind must be movies, shows or youtube")
@@ -322,11 +331,32 @@ func (s *Server) AdminCreateLibrary(ctx context.Context, req apigen.AdminCreateL
 	if err := s.checkFolders(b.Folders); err != nil {
 		return nil, err
 	}
-	l, err := s.d.Library.CreateLibrary(ctx, b.Name, string(b.Kind), fromFolders(b.Folders))
+	in := coreaccess.LibraryInput{
+		Name: b.Name, Kind: string(b.Kind),
+		Step: func(ctx context.Context, tx *sql.Tx, id string) (func(context.Context), error) {
+			if err := s.d.Library.CreateLibraryIn(ctx, tx, id, fromFolders(b.Folders)); err != nil {
+				return nil, err
+			}
+			return func(context.Context) { s.d.Library.LibrariesChanged() }, nil
+		},
+	}
+	if b.OwnerID != nil {
+		in.OwnerID = *b.OwnerID
+	}
+	l, err := s.d.Access.CreateLibrary(ctx, actorOf(p), in)
+	if errors.Is(err, coreaccess.ErrKeyObject) {
+		// The library exists; a start-up sync stores the key's object.
+		s.log.WarnContext(ctx, "api: store library key object", "library_id", l.ID, "err", err)
+		err = nil
+	}
+	if err != nil {
+		return nil, fromAccess(err)
+	}
+	lib, err := s.d.Library.GetLibrary(ctx, library.SystemAccess, l.ID)
 	if err != nil {
 		return nil, err
 	}
-	return apigen.AdminCreateLibrary201JSONResponse(toAdminLibrary(l)), nil
+	return apigen.AdminCreateLibrary201JSONResponse(toAdminLibrary(lib)), nil
 }
 
 // AdminGetLibrary returns one library with its folders.
@@ -338,16 +368,15 @@ func (s *Server) AdminGetLibrary(ctx context.Context, req apigen.AdminGetLibrary
 	return apigen.AdminGetLibrary200JSONResponse(toAdminLibrary(l)), nil
 }
 
-// AdminUpdateLibrary renames a library or replaces its folders.
+// AdminUpdateLibrary renames a library or replaces its folders, through
+// core/access's update (a rename is audited and moves the access revision
+// on), the folder change in the same transaction.
 func (s *Server) AdminUpdateLibrary(ctx context.Context, req apigen.AdminUpdateLibraryRequestObject) (apigen.AdminUpdateLibraryResponseObject, error) {
-	cur, err := s.d.Library.GetLibrary(ctx, library.SystemAccess, req.LibraryID)
+	p, err := httpapi.RequirePrincipal(ctx)
 	if err != nil {
 		return nil, err
 	}
-	name, folders := cur.Name, cur.Folders
-	if req.Body.Name != nil {
-		name = *req.Body.Name
-	}
+	patch := coreaccess.LibraryPatch{Name: req.Body.Name}
 	if req.Body.Folders != nil {
 		if len(*req.Body.Folders) == 0 {
 			return nil, badRequest("a library needs at least one folder")
@@ -355,13 +384,25 @@ func (s *Server) AdminUpdateLibrary(ctx context.Context, req apigen.AdminUpdateL
 		if err := s.checkFolders(*req.Body.Folders); err != nil {
 			return nil, err
 		}
-		folders = fromFolders(*req.Body.Folders)
+		folders := fromFolders(*req.Body.Folders)
+		patch.Step = func(ctx context.Context, tx *sql.Tx, id string) (func(context.Context), error) {
+			removed, err := s.d.Library.ReplaceFoldersIn(ctx, tx, id, folders)
+			if err != nil {
+				return nil, err
+			}
+			return func(ctx context.Context) {
+				s.removeArtwork(ctx, removed)
+				s.d.Library.LibrariesChanged()
+			}, nil
+		}
 	}
-	l, removed, err := s.d.Library.UpdateLibrary(ctx, req.LibraryID, name, folders)
+	if _, err := s.d.Access.UpdateLibrary(ctx, actorOf(p), req.LibraryID, patch); err != nil {
+		return nil, fromAccess(err)
+	}
+	l, err := s.d.Library.GetLibrary(ctx, library.SystemAccess, req.LibraryID)
 	if err != nil {
 		return nil, err
 	}
-	s.removeArtwork(ctx, removed)
 	return apigen.AdminUpdateLibrary200JSONResponse(toAdminLibrary(l)), nil
 }
 
@@ -373,14 +414,32 @@ func (s *Server) AdminDeleteLibrary(ctx context.Context, req apigen.AdminDeleteL
 	if err != nil {
 		return nil, err
 	}
-	err = s.d.Access.DeleteLibrary(ctx, coreaccess.Actor{UserID: p.UserID, IsAdmin: p.IsAdmin}, req.LibraryID)
-	if errors.Is(err, coreaccess.ErrNotFound) {
-		return nil, library.ErrNotFound
-	}
-	if err != nil {
-		return nil, err
+	if err := s.d.Access.DeleteLibrary(ctx, actorOf(p), req.LibraryID); err != nil {
+		return nil, fromAccess(err)
 	}
 	return apigen.AdminDeleteLibrary204Response{}, nil
+}
+
+func actorOf(p auth.Principal) coreaccess.Actor {
+	return coreaccess.Actor{UserID: p.UserID, IsAdmin: p.IsAdmin}
+}
+
+// fromAccess turns core/access's refusals into the video API's own. Its
+// name clash is within one owner's libraries, so the answer tells an
+// admin nothing about anyone else's.
+func fromAccess(err error) error {
+	switch {
+	case errors.Is(err, coreaccess.ErrNotFound):
+		return library.ErrNotFound
+	case errors.Is(err, coreaccess.ErrNameTaken):
+		return fmt.Errorf("%w: the owner already has a library of that name", library.ErrConflict)
+	case errors.Is(err, coreaccess.ErrInvalid):
+		// Its messages name the field, never a value.
+		return &library.InvalidError{Msg: strings.TrimPrefix(strings.TrimPrefix(err.Error(), coreaccess.ErrInvalid.Error()), ": ")}
+	case errors.Is(err, coreaccess.ErrForbidden), errors.Is(err, coreaccess.ErrNotOwner):
+		return &httpapi.Error{Status: http.StatusForbidden, Code: httpapi.CodeForbidden}
+	}
+	return err
 }
 
 // deleteLibraryIn removes a video library's catalog in the core API's

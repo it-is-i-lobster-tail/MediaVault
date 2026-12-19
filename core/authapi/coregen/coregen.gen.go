@@ -2637,7 +2637,8 @@ type ClientInterface interface {
 
 	// UpdateLibraryWithBody Rename a library, or give it another owner.
 	//
-	// The owner or an admin renames it. Only an admin names a new owner
+	// The owner or an admin renames it (audited); a name is unique among
+	// the owner's libraries, 409 otherwise. Only an admin names a new owner
 	// (audited; the new owner's own share on it goes, and the former owner
 	// keeps nothing). Someone who sees the library but does not own it
 	// gets 403 `not_owner`; someone who does not see it, 404. The mode
@@ -2650,7 +2651,8 @@ type ClientInterface interface {
 
 	// UpdateLibrary Rename a library, or give it another owner.
 	//
-	// The owner or an admin renames it. Only an admin names a new owner
+	// The owner or an admin renames it (audited); a name is unique among
+	// the owner's libraries, 409 otherwise. Only an admin names a new owner
 	// (audited; the new owner's own share on it goes, and the former owner
 	// keeps nothing). Someone who sees the library but does not own it
 	// gets 403 `not_owner`; someone who does not see it, 404. The mode
@@ -4044,7 +4046,8 @@ func (c *Client) GetLibrary(ctx context.Context, libraryID LibraryIDPath, reqEdi
 
 // UpdateLibraryWithBody Rename a library, or give it another owner.
 //
-// The owner or an admin renames it. Only an admin names a new owner
+// The owner or an admin renames it (audited); a name is unique among
+// the owner's libraries, 409 otherwise. Only an admin names a new owner
 // (audited; the new owner's own share on it goes, and the former owner
 // keeps nothing). Someone who sees the library but does not own it
 // gets 403 `not_owner`; someone who does not see it, 404. The mode
@@ -4067,7 +4070,8 @@ func (c *Client) UpdateLibraryWithBody(ctx context.Context, libraryID LibraryIDP
 
 // UpdateLibrary Rename a library, or give it another owner.
 //
-// The owner or an admin renames it. Only an admin names a new owner
+// The owner or an admin renames it (audited); a name is unique among
+// the owner's libraries, 409 otherwise. Only an admin names a new owner
 // (audited; the new owner's own share on it goes, and the former owner
 // keeps nothing). Someone who sees the library but does not own it
 // gets 403 `not_owner`; someone who does not see it, 404. The mode
@@ -7575,7 +7579,8 @@ type ClientWithResponsesInterface interface {
 
 	// UpdateLibraryWithBodyWithResponse Rename a library, or give it another owner.
 	//
-	// The owner or an admin renames it. Only an admin names a new owner
+	// The owner or an admin renames it (audited); a name is unique among
+	// the owner's libraries, 409 otherwise. Only an admin names a new owner
 	// (audited; the new owner's own share on it goes, and the former owner
 	// keeps nothing). Someone who sees the library but does not own it
 	// gets 403 `not_owner`; someone who does not see it, 404. The mode
@@ -7588,7 +7593,8 @@ type ClientWithResponsesInterface interface {
 
 	// UpdateLibraryWithResponse Rename a library, or give it another owner.
 	//
-	// The owner or an admin renames it. Only an admin names a new owner
+	// The owner or an admin renames it (audited); a name is unique among
+	// the owner's libraries, 409 otherwise. Only an admin names a new owner
 	// (audited; the new owner's own share on it goes, and the former owner
 	// keeps nothing). Someone who sees the library but does not own it
 	// gets 403 `not_owner`; someone who does not see it, 404. The mode
@@ -12220,7 +12226,8 @@ func (c *ClientWithResponses) GetLibraryWithResponse(ctx context.Context, librar
 
 // UpdateLibraryWithBodyWithResponse Rename a library, or give it another owner.
 //
-// The owner or an admin renames it. Only an admin names a new owner
+// The owner or an admin renames it (audited); a name is unique among
+// the owner's libraries, 409 otherwise. Only an admin names a new owner
 // (audited; the new owner's own share on it goes, and the former owner
 // keeps nothing). Someone who sees the library but does not own it
 // gets 403 `not_owner`; someone who does not see it, 404. The mode
@@ -12239,7 +12246,8 @@ func (c *ClientWithResponses) UpdateLibraryWithBodyWithResponse(ctx context.Cont
 
 // UpdateLibraryWithResponse Rename a library, or give it another owner.
 //
-// The owner or an admin renames it. Only an admin names a new owner
+// The owner or an admin renames it (audited); a name is unique among
+// the owner's libraries, 409 otherwise. Only an admin names a new owner
 // (audited; the new owner's own share on it goes, and the former owner
 // keeps nothing). Someone who sees the library but does not own it
 // gets 403 `not_owner`; someone who does not see it, 404. The mode
