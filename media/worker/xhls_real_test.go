@@ -56,7 +56,7 @@ func xReal(t *testing.T, mod func(*mediaworker.Config)) *xRealEnv {
 	os.WriteFile(filepath.Join(root, "cut.mkv"), b[:len(b)/3], 0o644)
 	os.WriteFile(filepath.Join(root, "junk.mkv"), bytes.Repeat([]byte{7, 9, 1}, 5000), 0o644)
 	cfg := mediaworker.Config{
-		Roots: map[string]string{"films": root}, ScratchDir: scratch,
+		Roots: map[string]string{"films": root}, ScratchDir: scratch, ScratchOnDisk: true,
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
 	if mod != nil {

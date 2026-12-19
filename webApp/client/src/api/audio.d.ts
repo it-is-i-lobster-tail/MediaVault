@@ -1906,6 +1906,8 @@ export interface components {
         };
         Library: {
             id: components["schemas"]["LibraryId"];
+            /** @description The caller may download from the whole library (it owns it or holds a download share) */
+            can_download?: boolean;
         };
         /**
          * @example {
@@ -2352,6 +2354,8 @@ export interface components {
             track_count: number;
             /** @description Available tracks first, in play order (each with `index` and `start_ms`), then unavailable ones; omitted when the book has no tracks */
             tracks?: components["schemas"]["BookTrack"][];
+            /** @description The caller may download this book (a download share on it or its library, or ownership) */
+            can_download?: boolean;
         };
         BookTrack: {
             id: components["schemas"]["OpaqueId"];
@@ -2492,6 +2496,8 @@ export interface components {
             /** @description Show cover for `GET /artwork/{hash}` (fetched by a public-mode collector); null when none */
             artwork_hash: string | null;
             catch_up?: components["schemas"]["Episode"][];
+            /** @description The caller may download this show's episodes (a download share on it or its library, or ownership) */
+            can_download?: boolean;
         };
         EpisodesPage: {
             episodes: components["schemas"]["Episode"][];
@@ -2603,6 +2609,8 @@ export interface components {
             added_at: components["schemas"]["Timestamp"];
             favourite: boolean;
             rating: number | null;
+            /** @description The caller may download this album (a download share on it or its library, or ownership) */
+            can_download?: boolean;
         };
         AlbumReplayGain: {
             gain_db: number | null;

@@ -93,8 +93,11 @@ Build tools are `tool` lines in go.mod and run as `go tool sqlc`,
   a Postgres migration.
 - There is one query set, written in SQLite's dialect for sqlc. On Postgres
   the connector in `core/db/postgres.go` rewrites only spelling (`?`,
-  `?NNN`, `@name` to `$N`; `INTEGER` to `BIGINT`; `BLOB` to `BYTEA`;
-  `x'..'` blob literals; `json_each` to `cm_json_each`) and maps booleans
+  `?NNN`, `@name` to `$N`; the types `INTEGER` to `BIGINT` and `BLOB`
+  to `BYTEA`, only where they are types: in a `CAST`, a column's type in
+  `CREATE TABLE` (`ALTER TABLE` is left alone: nothing uses it), so a column or alias named
+  `integer` or `blob` stays; `x'..'` blob literals; `json_each` to
+  `cm_json_each`; each statement's rewrite is cached, bounded) and maps booleans
   in results to 0/1; parameters are numbered as SQLite numbers them (a
   plain `?` after `?1` is argument 2) and a pointer argument is its value
   or NULL. Write queries both databases read the same way:
@@ -143,7 +146,20 @@ Build tools are `tool` lines in go.mod and run as `go tool sqlc`,
   file agree. On Postgres the gate stays, and each write Tx also takes a
   transaction-level advisory lock (`pg_advisory_xact_lock`, keyed by the
   schema) with a 5 s `lock_timeout`, so writers in other processes (a
-  second server, an admin subcommand) take turns as well.
+  second server, an admin subcommand) take turns as well; the
+  timeout and the lock are one round trip, and a lock not had in time is
+  `db.ErrWriterLockTimeout`. Postgres connections live at most 30 min
+  and the server ends a session idle in a transaction for 60 s
+  (`idle_in_transaction_session_timeout`); there is no
+  `statement_timeout` (a context deadline bounds a query). The pool
+  pings a connection before reuse when it has been idle over a second or
+  the server has sent it something unasked (a socket peek), so after a
+  restart dead connections are dropped, not handed out. A migration step
+  that waits out the lock timeout (a reader of the previous release)
+  fails, says so, and applies at the next start. The failure-path tests
+  are in `core/db/pgfail_test.go`; the restart one needs a Postgres
+  container of its own (`MEDIAVAULT_TEST_POSTGRES_RESTART_URL`,
+  `MEDIAVAULT_TEST_POSTGRES_RESTART_CONTAINER`).
 
 ### API
 - `api/video.yaml` (OpenAPI 3.0) is the source of truth, written before the

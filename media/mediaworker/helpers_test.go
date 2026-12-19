@@ -65,7 +65,7 @@ func newEnv(t *testing.T, mod func(*Config)) *env {
 	}
 	cfg := Config{
 		Roots:      map[string]string{"films": e.root},
-		ScratchDir: filepath.Dir(e.scratch),
+		ScratchDir: filepath.Dir(e.scratch), ScratchOnDisk: true,
 		// No render node: a GPU test never reaches the machine's own.
 		DRIDir: t.TempDir(),
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),

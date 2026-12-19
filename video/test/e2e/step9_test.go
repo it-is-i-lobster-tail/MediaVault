@@ -202,34 +202,53 @@ func stepOperatorErrors(t *testing.T, st *stack) {
 	})
 
 	t.Run("worker configuration errors", func(t *testing.T) {
+		// The scratch is a directory of the test's, which is rarely a
+		// tmpfs: every case but the one about that rule carries the
+		// override the harness's worker has, so it reaches its own error.
+		scratch := filepath.Join(tmp, "worker-scratch")
+		if err := os.MkdirAll(scratch, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		fx := "fx=" + fxDir
 		for _, c := range []struct {
-			name string
-			env  map[string]string
-			want string
+			name   string
+			env    map[string]string
+			want   []string
+			onDisk bool // started without MEDIAVAULT_MEDIA_SCRATCH_ON_DISK
 		}{
-			{"no roots", map[string]string{}, "MEDIAVAULT_MEDIA_ROOTS"},
-			{"bad roots", map[string]string{"MEDIAVAULT_MEDIA_ROOTS": "x"}, "MEDIAVAULT_MEDIA_ROOTS"},
-			{"bad concurrency", map[string]string{"MEDIAVAULT_MEDIA_ROOTS": "fx=" + fxDir, "MEDIAVAULT_MEDIA_MAX_CONCURRENT": "zero"}, "MEDIAVAULT_MEDIA_MAX_CONCURRENT"},
-			{"port in use", map[string]string{"MEDIAVAULT_MEDIA_ROOTS": "fx=" + fxDir, "MEDIAVAULT_MEDIA_LISTEN": busy.Addr().String()}, "MEDIAVAULT_MEDIA_LISTEN"},
-			{"ffmpeg missing", map[string]string{"MEDIAVAULT_MEDIA_ROOTS": "fx=" + fxDir, "MEDIAVAULT_MEDIA_FFMPEG": "/no/such/ffmpeg"}, "MEDIAVAULT_MEDIA_FFMPEG"},
-			{"ffprobe missing", map[string]string{"MEDIAVAULT_MEDIA_ROOTS": "fx=" + fxDir, "MEDIAVAULT_MEDIA_FFPROBE": "/no/such/ffprobe"}, "MEDIAVAULT_MEDIA_FFPROBE"},
+			{name: "no roots", env: map[string]string{}, want: []string{"MEDIAVAULT_MEDIA_ROOTS"}},
+			{name: "bad roots", env: map[string]string{"MEDIAVAULT_MEDIA_ROOTS": "x"}, want: []string{"MEDIAVAULT_MEDIA_ROOTS"}},
+			{name: "bad concurrency", env: map[string]string{"MEDIAVAULT_MEDIA_ROOTS": fx, "MEDIAVAULT_MEDIA_MAX_CONCURRENT": "zero"}, want: []string{"MEDIAVAULT_MEDIA_MAX_CONCURRENT"}},
+			{name: "port in use", env: map[string]string{"MEDIAVAULT_MEDIA_ROOTS": fx, "MEDIAVAULT_MEDIA_LISTEN": busy.Addr().String()}, want: []string{"MEDIAVAULT_MEDIA_LISTEN"}},
+			{name: "ffmpeg missing", env: map[string]string{"MEDIAVAULT_MEDIA_ROOTS": fx, "MEDIAVAULT_MEDIA_FFMPEG": "/no/such/ffmpeg"}, want: []string{"MEDIAVAULT_MEDIA_FFMPEG"}},
+			{name: "ffprobe missing", env: map[string]string{"MEDIAVAULT_MEDIA_ROOTS": fx, "MEDIAVAULT_MEDIA_FFPROBE": "/no/such/ffprobe"}, want: []string{"MEDIAVAULT_MEDIA_FFPROBE"}},
+			{name: "scratch on disk", env: map[string]string{"MEDIAVAULT_MEDIA_ROOTS": fx}, want: []string{"MEDIAVAULT_MEDIA_SCRATCH:", "MEDIAVAULT_MEDIA_SCRATCH_ON_DISK"}, onDisk: true},
 		} {
-			env := baseEnv(tmp)
-			for k, v := range c.env {
-				env = append(env, k+"="+v)
-			}
-			r := runBin("mediavault-media", env, 8*time.Second)
-			t.Logf("%s: exit %d: %s", c.name, r.code, strings.ReplaceAll(strings.TrimSpace(r.err), "\n", " | "))
-			if r.timedOut || r.code == 0 {
-				t.Errorf("%s: exit %d timedOut=%t", c.name, r.code, r.timedOut)
-				continue
-			}
-			if !strings.Contains(r.err, c.want) {
-				t.Errorf("%s: message does not name %s", c.name, c.want)
-			}
-			if stackTraceRE.MatchString(r.err) {
-				t.Errorf("%s: stack trace in the output", c.name)
-			}
+			t.Run(c.name, func(t *testing.T) {
+				if c.onDisk && onTmpfs(scratch) {
+					t.Skip("environment: the test's temporary directory is a tmpfs, so the scratch rule cannot refuse it")
+				}
+				env := append(baseEnv(tmp), "MEDIAVAULT_MEDIA_SCRATCH="+scratch)
+				if !c.onDisk {
+					env = append(env, "MEDIAVAULT_MEDIA_SCRATCH_ON_DISK=allow")
+				}
+				for k, v := range c.env {
+					env = append(env, k+"="+v)
+				}
+				r := runBin("mediavault-media", env, 8*time.Second)
+				t.Logf("exit %d: %s", r.code, strings.ReplaceAll(strings.TrimSpace(r.err), "\n", " | "))
+				if r.timedOut || r.code == 0 {
+					t.Fatalf("exit %d timedOut=%t", r.code, r.timedOut)
+				}
+				for _, w := range c.want {
+					if !strings.Contains(r.err, w) {
+						t.Errorf("message does not name %s", w)
+					}
+				}
+				if stackTraceRE.MatchString(r.err) {
+					t.Error("stack trace in the output")
+				}
+			})
 		}
 	})
 

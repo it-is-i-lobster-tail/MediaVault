@@ -64,6 +64,7 @@ func run(log *slog.Logger) error {
 	srv, err := mediaworker.New(ctx, mediaworker.Config{
 		Roots:                 cfg.RootMap(),
 		ScratchDir:            cfg.ScratchDir,
+		ScratchOnDisk:         cfg.ScratchOnDisk,
 		FFmpegPath:            cfg.FFmpeg,
 		FFprobePath:           cfg.FFprobe,
 		MaxConcurrent:         cfg.MaxConcurrent,
@@ -94,6 +95,9 @@ func run(log *slog.Logger) error {
 		return startupErr(err)
 	}
 	defer srv.Close()
+	if !srv.ScratchTmpfs() {
+		log.Warn("mediavault-media scratch is not a tmpfs: segments and encodes may reach a disk; MEDIAVAULT_MEDIA_SCRATCH_ON_DISK is for tests and development only")
+	}
 
 	roots := make([]string, 0, len(cfg.Roots))
 	for _, r := range cfg.Roots {
@@ -116,9 +120,9 @@ func run(log *slog.Logger) error {
 		"hwaccel", cfg.HWAccel,
 		"gpu_encoder", srv.HWEncoder(),
 	)
-	// The scratch directory holds HLS segments, transcodes and the
-	// download encode-ahead cache: fast-tier, and best not on a media
-	// disk the same jobs read from.
+	// The scratch directory is a tmpfs (checked by New), logged as fast
+	// so that only an override's disk scratch sharing a device with the
+	// media is warned about.
 	layout := []storagelayout.Dir{{Setting: "MEDIAVAULT_MEDIA_SCRATCH", Path: cfg.ScratchDir, Tier: storagelayout.Fast}}
 	for _, r := range cfg.Roots {
 		layout = append(layout, storagelayout.Dir{Setting: "MEDIAVAULT_MEDIA_ROOTS " + r.Name, Path: r.Path, Tier: storagelayout.Cold, Media: true})
@@ -169,6 +173,12 @@ func startupErr(err error) error {
 		var ge *mediaworker.GPUError
 		msg := e.Error()
 		switch {
+		case errors.Is(e, mediaworker.ErrScratchNotTmpfs):
+			lines = append(lines, &config.Error{Var: "MEDIAVAULT_MEDIA_SCRATCH", Msg: "not a tmpfs; the worker keeps plaintext media only in memory: mount a tmpfs there, or set MEDIAVAULT_MEDIA_SCRATCH_ON_DISK=allow for tests and development only"})
+		case errors.Is(e, mediaworker.ErrScratchTooSmall):
+			lines = append(lines, &config.Error{Var: "MEDIAVAULT_MEDIA_SCRATCH", Msg: "too small for MEDIAVAULT_MEDIA_HLS_TOTAL_SCRATCH_BYTES plus MEDIAVAULT_MEDIA_DOWNLOAD_CACHE_BYTES plus 512 MiB for segments being written: grow the tmpfs (Compose: MEDIAVAULT_MEDIA_SCRATCH_SIZE) or lower the caps (" + e.Error() + ")"})
+		case errors.Is(e, mediaworker.ErrCacheOverScratch):
+			lines = append(lines, &config.Error{Var: "MEDIAVAULT_MEDIA_DOWNLOAD_CACHE_BYTES", Msg: "at most MEDIAVAULT_MEDIA_HLS_TOTAL_SCRATCH_BYTES; the cache is held beside that total, so the scratch tmpfs needs room for both (" + e.Error() + ")"})
 		case errors.As(e, &ge):
 			lines = append(lines, &config.Error{Var: "MEDIAVAULT_MEDIA_HWACCEL", Msg: "nvidia: " + ge.Err.Error()})
 		case errors.As(e, &te):

@@ -27,4 +27,12 @@ makes, Playwright's results included, is in one temporary directory
 (`MV_E2E_DIR`), removed at the end and on SIGINT or SIGTERM.
 
 Tests run one at a time against the one server. Helpers live in `lib.ts`
-(`test` with the server's base URL, `signInByEmail`).
+(`test` with the server's base URL, `signInByEmail`, which waits out the
+server's per-address limit on email sign-ins, as its `Retry-After` says:
+a full run waits about two minutes in all).
+
+In CI the suite is the `web-e2e` job (`.github/workflows/web-e2e.yml`),
+on every pull request and every push to main, with no path filter, since
+any server change can break the web app. It installs Playwright's
+Chromium for the pinned version and uploads nothing: the job's log
+(the list reporter's test names and errors) is the whole record.

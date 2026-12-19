@@ -445,7 +445,7 @@ func TestLibraryFoldersAndScans(t *testing.T) {
 	if err != nil || c.Libraries != 3 || c.ItemsByKind["movie"] != 3 || c.ItemsByKind["episode"] != 0 || c.Files != 6 {
 		t.Errorf("counts = %+v, %v", c, err)
 	}
-	if _, err := s.DeleteLibrary(ctx, f.Films.ID); err != nil {
+	if _, err := s.DeleteLibraryForTest(ctx, f.Films.ID); err != nil {
 		t.Fatal(err)
 	}
 	librarytest.CatchUpSearch(t, s)

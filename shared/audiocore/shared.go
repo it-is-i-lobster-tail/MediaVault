@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -18,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/httprange"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/warmcache"
 )
@@ -461,15 +463,27 @@ func (a *App) artwork(w http.ResponseWriter, r *http.Request, p Principal) error
 		return ErrNotFound
 	}
 	defer f.Close()
-	w.Header().Set("ETag", RevETag(hash+"-"+strconv.Itoa(size)))
+	st, e := f.Stat()
+	if e != nil {
+		return e
+	}
 	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
 	w.Header().Set("Content-Type", "image/jpeg")
-	// Renditions are small and immutable: always whole (200 or 304), never
-	// partial, so Range and If-Range are ignored.
+	// Renditions are small and immutable: always whole (200 or 304, the
+	// only answers the spec gives them), never partial, so Range,
+	// If-Range and If-Match are ignored.
 	r = r.Clone(r.Context())
 	r.Header.Del("Range")
 	r.Header.Del("If-Range")
-	http.ServeContent(w, r, "", time.Time{}, f)
+	r.Header.Del("If-Match")
+	e = httprange.ServeRange(w, r, st.Size(), httprange.ETag(hash+"-"+strconv.Itoa(size)), httprange.RangeOptions{}, func(httprange.ByteRange) (io.ReadCloser, error) {
+		return io.NopCloser(f), nil
+	})
+	if e != nil && r.Context().Err() == nil {
+		// Only a failure after the status line is left: abort rather than
+		// end a truncated 200 cleanly. A client that left needs nothing.
+		panic(http.ErrAbortHandler)
+	}
 	return nil
 }
 

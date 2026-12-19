@@ -140,6 +140,9 @@ func (s *Service) Share(ctx context.Context, actor Actor, in ShareInput) (Share,
 		if err != nil {
 			return err
 		}
+		if err := s.audit(ctx, q, actor, "create-share", sh.ID); err != nil {
+			return err
+		}
 		rev, err = Bump(ctx, tx)
 		return err
 	})
@@ -209,7 +212,7 @@ func (s *Service) UpdateShare(ctx context.Context, actor Actor, id string, revis
 			return err
 		}
 		if row.OwnerID.String != actor.UserID || !row.OwnerID.Valid {
-			return refuseOnShare(actor, row)
+			return refuseOnShare(actor, row, now)
 		}
 		sh = toShare(row)
 		if p.Action != nil {
@@ -234,6 +237,9 @@ func (s *Service) UpdateShare(ctx context.Context, actor Actor, id string, revis
 			return ErrConflict
 		}
 		sh.Revision, sh.UpdatedAt = revision+1, now
+		if err := s.audit(ctx, q, actor, "update-share", id); err != nil {
+			return err
+		}
 		rev, err = Bump(ctx, tx)
 		return err
 	})
@@ -244,8 +250,8 @@ func (s *Service) UpdateShare(ctx context.Context, actor Actor, id string, revis
 	return sh, nil
 }
 
-// Revoke deletes a share. The library's owner may, and so may an admin
-// (audited), whoever owns the library.
+// Revoke deletes a share. The library's owner may, and so may an admin,
+// whoever owns the library.
 func (s *Service) Revoke(ctx context.Context, actor Actor, id string) error {
 	var (
 		sh  Share
@@ -265,16 +271,14 @@ func (s *Service) Revoke(ctx context.Context, actor Actor, id string) error {
 		}
 		owner := row.OwnerID.Valid && row.OwnerID.String == actor.UserID
 		if !owner && !actor.IsAdmin {
-			return refuseOnShare(actor, row)
+			return refuseOnShare(actor, row, s.nowMS())
 		}
 		sh = toShare(row)
 		if _, err := q.DeleteShare(ctx, id); err != nil {
 			return err
 		}
-		if !owner {
-			if err := s.audit(ctx, q, actor, "revoke-share", id); err != nil {
-				return err
-			}
+		if err := s.audit(ctx, q, actor, "revoke-share", id); err != nil {
+			return err
 		}
 		rev, err = Bump(ctx, tx)
 		return err
@@ -286,69 +290,10 @@ func (s *Service) Revoke(ctx context.Context, actor Actor, id string) error {
 	return nil
 }
 
-// TransferLibrary makes newOwnerID the owner of a library. Only an admin
-// may, and it is audited: an admin could make itself the owner, so the
-// record says who did.
-func (s *Service) TransferLibrary(ctx context.Context, actor Actor, libraryID, newOwnerID string) error {
-	if !actor.IsAdmin {
-		return ErrForbidden
-	}
-	if len(newOwnerID) > maxIDLen || newOwnerID == "" {
-		return fmt.Errorf("%w: owner id", ErrInvalid)
-	}
-	var (
-		c     Change
-		moved bool
-	)
-	err := db.Tx(ctx, s.db, func(tx *sql.Tx) error {
-		q := s.q.WithTx(tx)
-		if err := activeActor(ctx, q, actor); err != nil {
-			return err
-		}
-		lib, err := q.GetLibrary(ctx, libraryID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
-		}
-		if err != nil {
-			return err
-		}
-		if lib.OwnerID.Valid && lib.OwnerID.String == newOwnerID {
-			return nil
-		}
-		if err := enabledUser(ctx, q, newOwnerID); err != nil {
-			return err
-		}
-		if err := q.DeleteGranteeShares(ctx, accessdb.DeleteGranteeSharesParams{LibraryID: libraryID, GranteeID: nullString(newOwnerID)}); err != nil {
-			return err
-		}
-		if _, err := q.SetLibraryOwner(ctx, accessdb.SetLibraryOwnerParams{OwnerID: nullString(newOwnerID), UpdatedAt: s.nowMS(), ID: libraryID}); err != nil {
-			return err
-		}
-		if err := s.audit(ctx, q, actor, "transfer-library", libraryID); err != nil {
-			return err
-		}
-		rev, err := Bump(ctx, tx)
-		if err != nil {
-			return err
-		}
-		c = Change{Revision: rev, LibraryID: libraryID, UserIDs: []string{newOwnerID}}
-		if lib.OwnerID.Valid {
-			c.UserIDs = append(c.UserIDs, lib.OwnerID.String)
-		}
-		moved = true
-		return nil
-	})
-	if err != nil {
-		return wrap("transfer library", err)
-	}
-	if moved {
-		s.changed(ctx, c)
-	}
-	return nil
-}
-
-// audit records an admin's change in the audit log, in the change's
-// transaction. created is unix seconds, as the log's other writers write.
+// audit records a change of access in the audit log, in the change's
+// transaction: who, what, which library or share id, and when. Never a
+// name or a path. created is unix seconds, as the log's other writers
+// write.
 func (s *Service) audit(ctx context.Context, q *accessdb.Queries, actor Actor, operation, target string) error {
 	return q.InsertAudit(ctx, accessdb.InsertAuditParams{
 		ID: db.NewID(), Actor: actor.UserID, Operation: operation, Target: target, Created: s.now().Unix(),
@@ -356,10 +301,10 @@ func (s *Service) audit(ctx context.Context, q *accessdb.Queries, actor Actor, o
 }
 
 // refuseOnShare is why a caller who does not own a share's library may
-// not change it: its grantee learns it is not the owner, anyone else that
-// there is no such share.
-func refuseOnShare(actor Actor, row accessdb.GetShareRow) error {
-	if actor.IsAdmin || row.GranteeID.Valid && row.GranteeID.String == actor.UserID {
+// not change it: one who may see it (seesShare) learns it is not the
+// owner, anyone else that there is no such share.
+func refuseOnShare(actor Actor, row accessdb.GetShareRow, now int64) error {
+	if seesShare(actor, row, now) {
 		return ErrNotOwner
 	}
 	return ErrNotFound
@@ -411,7 +356,8 @@ func toShare(r accessdb.GetShareRow) Share {
 // wrap adds context to an unexpected error and passes the package's own
 // errors through for errors.Is.
 func wrap(op string, err error) error {
-	for _, e := range []error{ErrNotFound, ErrNotOwner, ErrReshareNotAllowed, ErrForbidden, ErrShareExists, ErrConflict, ErrInvalid} {
+	for _, e := range []error{ErrNotFound, ErrNotOwner, ErrReshareNotAllowed, ErrForbidden, ErrShareExists, ErrConflict, ErrInvalid,
+		ErrNameTaken, ErrSourceModeNotAllowed, ErrNativeAdminOnly, ErrNativeDisabled} {
 		if errors.Is(err, e) {
 			return err
 		}

@@ -355,6 +355,7 @@ func (e DownloadUnavailableReason) Valid() bool {
 
 // Defines values for EventType.
 const (
+	EventTypeAccessChanged    EventType = "access.changed"
 	EventTypeDownloadChanged  EventType = "download.changed"
 	EventTypeError            EventType = "error"
 	EventTypeHello            EventType = "hello"
@@ -369,6 +370,8 @@ const (
 // Valid indicates whether the value is a known member of the EventType enum.
 func (e EventType) Valid() bool {
 	switch e {
+	case EventTypeAccessChanged:
+		return true
 	case EventTypeDownloadChanged:
 		return true
 	case EventTypeError:
@@ -1684,6 +1687,11 @@ type DownloadVideoOption struct {
 	Width   int32   `json:"width"`
 }
 
+// EventAccessChanged The user's access changed; `revision` is the server's access revision after it.
+type EventAccessChanged struct {
+	Revision int64 `json:"revision"`
+}
+
 // EventDownloadChanged The state of one of the user's download grants changed.
 type EventDownloadChanged struct {
 	// DeviceID The device the grant belongs to.
@@ -1844,9 +1852,12 @@ type ItemDetail struct {
 	AddedAt int64 `json:"added_at"`
 
 	// Artwork Each kind is absent when the item has none.
-	Artwork         ItemArtwork `json:"artwork"`
-	ChildCount      int32       `json:"child_count"`
-	CommunityRating *float64    `json:"community_rating,omitempty"`
+	Artwork ItemArtwork `json:"artwork"`
+
+	// CanDownload The caller may download this item (a download share on it or its library, or ownership).
+	CanDownload     *bool    `json:"can_download,omitempty"`
+	ChildCount      int32    `json:"child_count"`
+	CommunityRating *float64 `json:"community_rating,omitempty"`
 
 	// Ended ISO date a series ended, YYYY-MM-DD.
 	Ended *string `json:"ended,omitempty"`
@@ -1974,11 +1985,13 @@ type ItemSummary struct {
 
 // Library defines model for Library.
 type Library struct {
-	CreatedAt int64       `json:"created_at"`
-	ID        string      `json:"id"`
-	Kind      LibraryKind `json:"kind"`
-	Name      string      `json:"name"`
-	UpdatedAt int64       `json:"updated_at"`
+	// CanDownload The caller may download from the whole library (it owns it or holds a download share).
+	CanDownload *bool       `json:"can_download,omitempty"`
+	CreatedAt   int64       `json:"created_at"`
+	ID          string      `json:"id"`
+	Kind        LibraryKind `json:"kind"`
+	Name        string      `json:"name"`
+	UpdatedAt   int64       `json:"updated_at"`
 }
 
 // LibraryFolder defines model for LibraryFolder.
@@ -2546,7 +2559,8 @@ type Problem struct {
 	//   allows; `download_ended`: the download grant has ended and
 	//   cannot be renewed; `delivery_unavailable_here`: a native
 	//   original with no publication was asked for through the
-	//   edge, where it is never streamed.
+	//   edge, where it is never streamed; `owner_has_libraries`: the
+	//   user to delete owns libraries (transfer them first).
 	// - 413 `body_too_large`: the request body is over 1 MiB.
 	// - 422 `playback_unsupported`: the file's video can be neither
 	//   copied nor transcoded for the client, or direct play was
@@ -3818,6 +3832,9 @@ type ClientInterface interface {
 	//   one of the user's download grants changed (on any of the user's
 	//   devices; `device_id` says whose), except a change to `expired`,
 	//   which is not announced. Deleting a grant sends nothing.
+	// - `access.changed`: `EventAccessChanged`, when what the user may
+	//   see or download changed (a share made, changed or revoked, a
+	//   library given another owner or deleted). Refetch what is shown.
 	// - `session.revoked`: `EventSessionRevoked`; the device was signed
 	//   out or revoked, or the user was disabled or deleted. The server
 	//   then closes the stream; do not reconnect without signing in again.
@@ -4912,6 +4929,9 @@ func (c *Client) RenewDownload(ctx context.Context, downloadID DownloadIDPath, r
 //     one of the user's download grants changed (on any of the user's
 //     devices; `device_id` says whose), except a change to `expired`,
 //     which is not announced. Deleting a grant sends nothing.
+//   - `access.changed`: `EventAccessChanged`, when what the user may
+//     see or download changed (a share made, changed or revoked, a
+//     library given another owner or deleted). Refetch what is shown.
 //   - `session.revoked`: `EventSessionRevoked`; the device was signed
 //     out or revoked, or the user was disabled or deleted. The server
 //     then closes the stream; do not reconnect without signing in again.
@@ -8894,6 +8914,9 @@ type ClientWithResponsesInterface interface {
 	//   one of the user's download grants changed (on any of the user's
 	//   devices; `device_id` says whose), except a change to `expired`,
 	//   which is not announced. Deleting a grant sends nothing.
+	// - `access.changed`: `EventAccessChanged`, when what the user may
+	//   see or download changed (a share made, changed or revoked, a
+	//   library given another owner or deleted). Refetch what is shown.
 	// - `session.revoked`: `EventSessionRevoked`; the device was signed
 	//   out or revoked, or the user was disabled or deleted. The server
 	//   then closes the stream; do not reconnect without signing in again.
@@ -13328,6 +13351,9 @@ func (c *ClientWithResponses) RenewDownloadWithResponse(ctx context.Context, dow
 //     one of the user's download grants changed (on any of the user's
 //     devices; `device_id` says whose), except a change to `expired`,
 //     which is not announced. Deleting a grant sends nothing.
+//   - `access.changed`: `EventAccessChanged`, when what the user may
+//     see or download changed (a share made, changed or revoked, a
+//     library given another owner or deleted). Refetch what is shown.
 //   - `session.revoked`: `EventSessionRevoked`; the device was signed
 //     out or revoked, or the user was disabled or deleted. The server
 //     then closes the stream; do not reconnect without signing in again.

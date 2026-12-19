@@ -84,6 +84,17 @@ func (q *Queries) BumpRevision(ctx context.Context) error {
 	return err
 }
 
+const countOwned = `-- name: CountOwned :one
+SELECT COUNT(*) FROM libraries WHERE owner_id = ?
+`
+
+func (q *Queries) CountOwned(ctx context.Context, ownerID sql.NullString) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countOwned, ownerID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteExpiredShare = `-- name: DeleteExpiredShare :execrows
 DELETE FROM shares
 WHERE resource_kind = ?1 AND resource_id = ?2
@@ -167,6 +178,23 @@ func (q *Queries) EditShare(ctx context.Context, arg EditShareParams) (int64, er
 	return result.RowsAffected()
 }
 
+const getActor = `-- name: GetActor :one
+SELECT disabled, is_admin, may_create_libraries FROM users WHERE id = ?
+`
+
+type GetActorRow struct {
+	Disabled           int64
+	IsAdmin            int64
+	MayCreateLibraries int64
+}
+
+func (q *Queries) GetActor(ctx context.Context, id string) (GetActorRow, error) {
+	row := q.db.QueryRowContext(ctx, getActor, id)
+	var i GetActorRow
+	err := row.Scan(&i.Disabled, &i.IsAdmin, &i.MayCreateLibraries)
+	return i, err
+}
+
 const getLibrary = `-- name: GetLibrary :one
 SELECT id, kind, owner_id FROM libraries WHERE id = ?
 `
@@ -181,6 +209,40 @@ func (q *Queries) GetLibrary(ctx context.Context, id string) (GetLibraryRow, err
 	row := q.db.QueryRowContext(ctx, getLibrary, id)
 	var i GetLibraryRow
 	err := row.Scan(&i.ID, &i.Kind, &i.OwnerID)
+	return i, err
+}
+
+const getLibraryInfo = `-- name: GetLibraryInfo :one
+SELECT l.id, l.name, l.kind, l.source_mode, l.owner_id, COALESCE(u.display_name, '') AS owner_name,
+       l.created_at, l.updated_at
+FROM libraries l LEFT JOIN users u ON u.id = l.owner_id
+WHERE l.id = ?
+`
+
+type GetLibraryInfoRow struct {
+	ID         string
+	Name       string
+	Kind       string
+	SourceMode string
+	OwnerID    sql.NullString
+	OwnerName  string
+	CreatedAt  int64
+	UpdatedAt  int64
+}
+
+func (q *Queries) GetLibraryInfo(ctx context.Context, id string) (GetLibraryInfoRow, error) {
+	row := q.db.QueryRowContext(ctx, getLibraryInfo, id)
+	var i GetLibraryInfoRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Kind,
+		&i.SourceMode,
+		&i.OwnerID,
+		&i.OwnerName,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
 	return i, err
 }
 
@@ -271,6 +333,34 @@ func (q *Queries) InsertAudit(ctx context.Context, arg InsertAuditParams) error 
 	return err
 }
 
+const insertLibrary = `-- name: InsertLibrary :exec
+INSERT INTO libraries (id, name, kind, created_at, updated_at, owner_id, source_mode)
+VALUES (?, ?, ?, ?, ?, ?, ?)
+`
+
+type InsertLibraryParams struct {
+	ID         string
+	Name       string
+	Kind       string
+	CreatedAt  int64
+	UpdatedAt  int64
+	OwnerID    sql.NullString
+	SourceMode string
+}
+
+func (q *Queries) InsertLibrary(ctx context.Context, arg InsertLibraryParams) error {
+	_, err := q.db.ExecContext(ctx, insertLibrary,
+		arg.ID,
+		arg.Name,
+		arg.Kind,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+		arg.OwnerID,
+		arg.SourceMode,
+	)
+	return err
+}
+
 const insertShare = `-- name: InsertShare :exec
 INSERT INTO shares (id, library_id, resource_kind, resource_id, grantee_id, action, expires_at,
                     revision, created_by, created_at, updated_at)
@@ -304,6 +394,302 @@ func (q *Queries) InsertShare(ctx context.Context, arg InsertShareParams) error 
 		arg.UpdatedAt,
 	)
 	return err
+}
+
+const listAllShares = `-- name: ListAllShares :many
+SELECT s.id, s.library_id, s.resource_kind, s.resource_id, s.grantee_id, s.action, s.expires_at,
+       s.revision, s.created_by, s.created_at, s.updated_at, l.owner_id
+FROM shares s JOIN libraries l ON l.id = s.library_id
+ORDER BY s.created_at, s.id
+`
+
+type ListAllSharesRow struct {
+	ID           string
+	LibraryID    string
+	ResourceKind string
+	ResourceID   string
+	GranteeID    sql.NullString
+	Action       string
+	ExpiresAt    sql.NullInt64
+	Revision     int64
+	CreatedBy    string
+	CreatedAt    int64
+	UpdatedAt    int64
+	OwnerID      sql.NullString
+}
+
+func (q *Queries) ListAllShares(ctx context.Context) ([]ListAllSharesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAllShares)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAllSharesRow{}
+	for rows.Next() {
+		var i ListAllSharesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.LibraryID,
+			&i.ResourceKind,
+			&i.ResourceID,
+			&i.GranteeID,
+			&i.Action,
+			&i.ExpiresAt,
+			&i.Revision,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.OwnerID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listEnabledUsers = `-- name: ListEnabledUsers :many
+SELECT id, display_name FROM users WHERE disabled = 0 AND id <> ? ORDER BY display_name, id
+`
+
+type ListEnabledUsersRow struct {
+	ID          string
+	DisplayName string
+}
+
+func (q *Queries) ListEnabledUsers(ctx context.Context, id string) ([]ListEnabledUsersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listEnabledUsers, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListEnabledUsersRow{}
+	for rows.Next() {
+		var i ListEnabledUsersRow
+		if err := rows.Scan(&i.ID, &i.DisplayName); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLibraryInfo = `-- name: ListLibraryInfo :many
+SELECT l.id, l.name, l.kind, l.source_mode, l.owner_id, COALESCE(u.display_name, '') AS owner_name,
+       l.created_at, l.updated_at
+FROM libraries l LEFT JOIN users u ON u.id = l.owner_id
+ORDER BY l.name, l.id
+`
+
+type ListLibraryInfoRow struct {
+	ID         string
+	Name       string
+	Kind       string
+	SourceMode string
+	OwnerID    sql.NullString
+	OwnerName  string
+	CreatedAt  int64
+	UpdatedAt  int64
+}
+
+func (q *Queries) ListLibraryInfo(ctx context.Context) ([]ListLibraryInfoRow, error) {
+	rows, err := q.db.QueryContext(ctx, listLibraryInfo)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLibraryInfoRow{}
+	for rows.Next() {
+		var i ListLibraryInfoRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Kind,
+			&i.SourceMode,
+			&i.OwnerID,
+			&i.OwnerName,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOwnedShares = `-- name: ListOwnedShares :many
+SELECT s.id, s.library_id, s.resource_kind, s.resource_id, s.grantee_id, s.action, s.expires_at,
+       s.revision, s.created_by, s.created_at, s.updated_at, l.owner_id
+FROM shares s JOIN libraries l ON l.id = s.library_id
+WHERE l.owner_id = ?
+ORDER BY s.created_at, s.id
+`
+
+type ListOwnedSharesRow struct {
+	ID           string
+	LibraryID    string
+	ResourceKind string
+	ResourceID   string
+	GranteeID    sql.NullString
+	Action       string
+	ExpiresAt    sql.NullInt64
+	Revision     int64
+	CreatedBy    string
+	CreatedAt    int64
+	UpdatedAt    int64
+	OwnerID      sql.NullString
+}
+
+func (q *Queries) ListOwnedShares(ctx context.Context, ownerID sql.NullString) ([]ListOwnedSharesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listOwnedShares, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOwnedSharesRow{}
+	for rows.Next() {
+		var i ListOwnedSharesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.LibraryID,
+			&i.ResourceKind,
+			&i.ResourceID,
+			&i.GranteeID,
+			&i.Action,
+			&i.ExpiresAt,
+			&i.Revision,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.OwnerID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSharedWith = `-- name: ListSharedWith :many
+SELECT s.id, s.library_id, s.resource_kind, s.resource_id, s.action, s.expires_at, s.created_at,
+       l.name AS library_name, l.kind AS library_kind, l.owner_id, COALESCE(u.display_name, '') AS owner_name
+FROM shares s
+JOIN libraries l ON l.id = s.library_id
+LEFT JOIN users u ON u.id = l.owner_id
+WHERE (s.grantee_id = ?1 OR s.grantee_id IS NULL)
+  AND (s.expires_at IS NULL OR s.expires_at > CAST(?2 AS INTEGER))
+  AND (l.owner_id IS NULL OR l.owner_id <> ?1)
+ORDER BY s.created_at DESC, s.id DESC
+`
+
+type ListSharedWithParams struct {
+	UserID sql.NullString
+	Now    int64
+}
+
+type ListSharedWithRow struct {
+	ID           string
+	LibraryID    string
+	ResourceKind string
+	ResourceID   string
+	Action       string
+	ExpiresAt    sql.NullInt64
+	CreatedAt    int64
+	LibraryName  string
+	LibraryKind  string
+	OwnerID      sql.NullString
+	OwnerName    string
+}
+
+// Live shares to the user or to everyone, on libraries the user does not own.
+func (q *Queries) ListSharedWith(ctx context.Context, arg ListSharedWithParams) ([]ListSharedWithRow, error) {
+	rows, err := q.db.QueryContext(ctx, listSharedWith, arg.UserID, arg.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSharedWithRow{}
+	for rows.Next() {
+		var i ListSharedWithRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.LibraryID,
+			&i.ResourceKind,
+			&i.ResourceID,
+			&i.Action,
+			&i.ExpiresAt,
+			&i.CreatedAt,
+			&i.LibraryName,
+			&i.LibraryKind,
+			&i.OwnerID,
+			&i.OwnerName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const removeLibrary = `-- name: RemoveLibrary :execrows
+DELETE FROM libraries WHERE id = ?
+`
+
+func (q *Queries) RemoveLibrary(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, removeLibrary, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const renameLibrary = `-- name: RenameLibrary :execrows
+UPDATE libraries SET name = ?, updated_at = ? WHERE id = ?
+`
+
+type RenameLibraryParams struct {
+	Name      string
+	UpdatedAt int64
+	ID        string
+}
+
+func (q *Queries) RenameLibrary(ctx context.Context, arg RenameLibraryParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renameLibrary, arg.Name, arg.UpdatedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const setLibraryOwner = `-- name: SetLibraryOwner :execrows

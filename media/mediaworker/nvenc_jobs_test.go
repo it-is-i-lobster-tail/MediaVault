@@ -192,7 +192,7 @@ exec `+f.bin+` "$@"
 	t.Run("nvidia without a working GPU", func(t *testing.T) {
 		f := newFakeGPU(t)
 		f.set("gpu-off", true)
-		_, err := New(context.Background(), Config{Roots: map[string]string{"films": t.TempDir()}, ScratchDir: t.TempDir(),
+		_, err := New(context.Background(), Config{Roots: map[string]string{"films": t.TempDir()}, ScratchDir: t.TempDir(), ScratchOnDisk: true,
 			FFmpegPath: f.bin, HWAccel: HWAccelNVIDIA, DRIDir: t.TempDir()})
 		var ge *GPUError
 		if !errors.As(err, &ge) || !strings.Contains(err.Error(), "does not work") {
@@ -220,7 +220,7 @@ exec `+f.bin+` "$@"
 			{HWAccel: HWAccelAuto, GPUEnv: []string{"CUDA_VISIBLE_DEVICES"}},
 			{HWAccel: HWAccelAuto, GPUEnv: []string{"CUDA_VISIBLE_DEVICES=0\n1"}},
 		} {
-			c.Roots, c.ScratchDir = map[string]string{"films": t.TempDir()}, t.TempDir()
+			c.Roots, c.ScratchDir, c.ScratchOnDisk = map[string]string{"films": t.TempDir()}, t.TempDir(), true
 			if _, err := New(context.Background(), c); err == nil {
 				t.Errorf("%+v accepted", c)
 			}

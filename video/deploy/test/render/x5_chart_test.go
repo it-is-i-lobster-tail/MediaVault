@@ -241,7 +241,7 @@ func TestX5NullValues(t *testing.T) {
 		"server.publicURL", "server.serverName", "server.logLevel", "server.logFormat", "server.trustedProxies",
 		"server.oidc.issuer", "server.oidc.clientID", "server.oidc.scopes", "server.oidc.redirects", "server.oidc.adminGroup",
 		"server.oidc.groupsClaim", "server.oidc.autoProvision", "server.oidc.clientSecret", "server.keyFile", "server.caBundle",
-		"worker.scratch.medium", "worker.scratch.sizeLimit", "worker.resources", "server.resources", "worker.gpu", "worker.nodeSelector",
+		"worker.scratch.sizeLimit", "worker.resources", "server.resources", "worker.gpu", "worker.nodeSelector",
 		"server.tolerations", "networkPolicy.extraEgress", "networkPolicy.extraIngressFrom", "networkPolicy.oidc.cidrs", "networkPolicy.smtp",
 		"networkPolicy.dns", "networkPolicy.ingressController", "ingress.annotations", "ingress.className",
 		"persistence.data.storageClass", "imagePullSecrets", "commonLabels", "server.service.annotations", "server.image.tag", "worker.image.tag",
@@ -310,10 +310,16 @@ func TestX5GOMEMLIMIT(t *testing.T) {
 	for _, q := range []string{"2Gi", "1G", "512Mi", "1500Mi", "1073741824", "1Ti", "3G", "100M", "64Ki", "8Gi", "1500m", "1.5Gi", "0", "9999999999T", "9223372036854775807", "-1", "1e9", "2 Gi", "Gi", "", "1E"} {
 		t.Run(q, func(t *testing.T) {
 			// An empty server.goMemLimit derives the server's from its limit too.
-			r := x5Run(t, tb, "cm", "worker.resources.limits.memory="+q, "server.resources.limits.memory="+q, "server.goMemLimit=")
+			r := x5Run(t, tb, "cm", "worker.resources.limits.memory="+q, "server.resources.limits.memory="+q, "server.goMemLimit=", "worker.scratch.sizeLimit=576Mi")
 			exp, valid := x5Expect(q)
+			// The worker's memory scratch counts against its limit, so a
+			// limit under the smallest scratch is refused for that.
+			underScratch := valid && exp.Cmp(big.NewInt(576<<20)) < 0
 			if valid && exp.Sign() > 0 {
 				exp.Mul(exp, big.NewInt(9)).Div(exp, big.NewInt(10))
+			}
+			if r.err != "" && underScratch && strings.Contains(r.err, "worker.scratch.sizeLimit: the memory scratch") {
+				return
 			}
 			if r.err != "" {
 				if valid && q != "0" && exp.IsInt64() && exp.Sign() > 0 && q != "9999999999T" {
@@ -355,19 +361,21 @@ func TestX5ScratchCaps(t *testing.T) {
 		wantPerJob int64
 		wantConc   string
 	}{
-		{"20Gi", "4", 17179869184, 4294967296, "2"},
-		{"1G", "500m", 800000000, 800000000, "1"},
-		{"80Mi", "6500m", 64 * mi, 64 * mi, "3"},
-		{"79Mi", "", 0, 0, ""},
-		{"6Gi", "2.5", 6442450944 * 8 / 10, 4294967296, "1"},
-		{"5Ti", "16", 5 * (1 << 40) / 10 * 8, 4294967296, "8"},
-		{"100000000000", "8000m", 80000000000, 4294967296, "4"},
+		{"20Gi", "4", 2048 * mi, 512 * mi, "2"},
+		{"3Gi", "4", 2048 * mi, 512 * mi, "2"},
+		{"1G", "500m", 1000000000 - 512*mi, 1000000000 - 512*mi, "1"},
+		{"576Mi", "6500m", 64 * mi, 64 * mi, "3"},
+		{"575Mi", "", 0, 0, ""},
+		{"2560Mi", "2.5", 2048 * mi, 512 * mi, "1"},
+		{"2559Mi", "2.5", 2047 * mi, 512 * mi, "1"},
+		{"5Ti", "16", 2048 * mi, 512 * mi, "8"},
 		{"0", "", 0, 0, ""},
 		{"9999999Ti", "", 0, 0, ""},
-		{"20Gi", "0", 17179869184, 4294967296, "1"},
+		{"20Gi", "0", 2048 * mi, 512 * mi, "1"},
 	} {
 		t.Run(tc.scratch+"/"+tc.cpu, func(t *testing.T) {
-			set := []string{"worker.scratch.sizeLimit=" + tc.scratch}
+			// A memory limit large enough that only the caps decide.
+			set := []string{"worker.scratch.sizeLimit=" + tc.scratch, "worker.resources.limits.memory=8Ti"}
 			if tc.cpu != "" {
 				set = append(set, "worker.resources.limits.cpu="+tc.cpu)
 			}
@@ -389,11 +397,29 @@ func TestX5ScratchCaps(t *testing.T) {
 			}
 		})
 	}
-	// A scratch in memory counts against the memory limit: a scratch cap
-	// far above the limit is an evicted pod.
-	r := x5Run(t, tb, "cm", "worker.scratch.medium=Memory", "worker.scratch.sizeLimit=20Gi", "worker.resources.limits.memory=1Gi")
-	if r.err == "" {
-		t.Log("a 20Gi memory-backed scratch with a 1Gi memory limit is accepted")
+	// The scratch is in memory and counts against the memory limit: it may
+	// reach the limit, not pass it.
+	if r := x5Run(t, tb, "cm", "worker.scratch.sizeLimit=3Gi", "worker.resources.limits.memory=3Gi"); r.err != "" {
+		t.Errorf("scratch equal to the memory limit: %.300s", r.err)
+	}
+	if r := x5Run(t, tb, "cm", "worker.scratch.sizeLimit=3221225473", "worker.resources.limits.memory=3Gi"); !strings.Contains(r.err, "worker.scratch.sizeLimit: the memory scratch") {
+		t.Errorf("scratch one byte over the memory limit: want a refusal, got %.300q", r.err)
+	}
+	// The cache is held beside the total: total, cache and 512Mi of
+	// segments in flight fit the scratch exactly, and a byte less does not.
+	fit := []string{"worker.scratch.sizeLimit=3584Mi", "worker.config.hlsTotalScratchBytes=2Gi", "worker.config.downloadCacheBytes=1Gi"}
+	if r := x5Run(t, tb, "cm", fit...); r.err != "" {
+		t.Errorf("total, cache and 512Mi equal to the scratch: %.300s", r.err)
+	}
+	if r := x5Run(t, tb, "cm", append(fit[1:], "worker.scratch.sizeLimit=3758096383")...); !strings.Contains(r.err, "exceeds worker.scratch.sizeLimit") {
+		t.Errorf("one byte over: want a refusal, got %.300q", r.err)
+	}
+	// The cache may equal the total, not pass it (the worker's own rule).
+	if r := x5Run(t, tb, "cm", "worker.scratch.sizeLimit=6Gi", "worker.config.hlsTotalScratchBytes=2Gi", "worker.config.downloadCacheBytes=2Gi"); r.err != "" {
+		t.Errorf("cache equal to the total: %.300s", r.err)
+	}
+	if r := x5Run(t, tb, "cm", "worker.scratch.sizeLimit=6Gi", "worker.config.hlsTotalScratchBytes=2Gi", "worker.config.downloadCacheBytes=2147483649"); !strings.Contains(r.err, "exceeds hlsTotalScratchBytes") {
+		t.Errorf("cache one byte over the total: want a refusal, got %.300q", r.err)
 	}
 }
 
@@ -501,7 +527,7 @@ func TestX5RestrictedPSSEveryCombination(t *testing.T) {
 	for k, v := range x5Scenarios {
 		combos[k] = v
 	}
-	combos["gpu+memory scratch"] = []string{"json:worker.gpu.enabled=true", "worker.scratch.medium=Memory", "worker.scratch.sizeLimit=2Gi", "worker.config.hwaccel=none"}
+	combos["gpu, small scratch"] = []string{"json:worker.gpu.enabled=true", "worker.scratch.sizeLimit=2Gi", "worker.config.hwaccel=none"}
 	combos["pull secrets, labels, annotations"] = []string{`json:imagePullSecrets=[{"name":"a"}]`, `json:commonLabels={"x":"y"}`, `json:server.podAnnotations={"a":"b"}`, `json:worker.nodeSelector={"k":"v"}`,
 		`json:worker.tolerations=[{"operator":"Exists"}]`, "server.priorityClassName=high", `json:server.affinity={}`}
 	combos["digests"] = []string{"server.image.digest=sha256:" + strings.Repeat("a", 64), "worker.image.digest=sha256:" + strings.Repeat("b", 64), "server.image.tag=zzz"}
@@ -745,7 +771,7 @@ func TestX5GPU(t *testing.T) {
 	r := x5Run(t, tb, "cm", "json:worker.gpu.enabled=true", "json:worker.replicas=3", "json:worker.gpu.count=2", "json:worker.gpu.allowMultipleReplicas=true",
 		"json:worker.gpu.nodeSelector={\"gpu\":\"yes\"}", "json:worker.nodeSelector={\"gpu\":\"override\",\"os\":\"linux\"}",
 		`json:worker.gpu.tolerations=[{"key":"nvidia.com/gpu","operator":"Exists"}]`, `json:worker.tolerations=[{"key":"x","operator":"Exists"}]`,
-		"worker.config.maxGPUTranscodes=4", "worker.config.nvencPreset=p4", "worker.resources.limits.memory=2Gi")
+		"worker.config.maxGPUTranscodes=4", "worker.config.nvencPreset=p4", "worker.resources.limits.memory=2Gi", "worker.scratch.sizeLimit=1Gi")
 	if r.err != "" {
 		t.Fatal(r.err)
 	}
@@ -1096,7 +1122,8 @@ func TestX5SchemaStrictness(t *testing.T) {
 		{"hwaccel", "worker.config.hwaccel=cuda", "hwaccel"},
 		{"preset", "worker.config.x264Preset=ultra", "x264Preset"},
 		{"gpu count text", "json:worker.gpu.count=two", "count"},
-		{"scratch medium", "worker.scratch.medium=Disk", "medium"},
+		{"scratch medium", "worker.scratch.medium=Memory", "medium"},
+		{"scratch claim", "worker.scratch.existingClaim=fast", "existingClaim"},
 		{"mount base", "media.mountBase=media", "mountBase"},
 		{"mount base slash", "media.mountBase=/", "mountBase"},
 		{"mount base dotdot", "media.mountBase=/a/../etc", ""},
@@ -1298,25 +1325,23 @@ func TestFrontDoor(t *testing.T) {
 	}
 }
 
-// The worker's scratch can be a claim (fast storage) instead of the
-// node's emptyDir.
-func TestWorkerScratchClaim(t *testing.T) {
+// The worker's scratch holds plaintext media, so it is always a memory
+// emptyDir: the worker refuses a scratch that is not a tmpfs.
+func TestWorkerScratchInMemory(t *testing.T) {
 	tb := newToolbox(t)
-	r := x5Run(t, tb, "cm", "worker.scratch.existingClaim=fast-scratch")
+	r := x5Run(t, tb, "cm")
 	if r.err != "" {
 		t.Fatal(r.err)
 	}
 	found := false
 	for _, v := range list(get(r.find("Deployment", "cm-mediavault-media"), "spec", "template", "spec"), "volumes") {
 		if str(v, "name") == "scratch" {
-			found = str(get(v, "persistentVolumeClaim"), "claimName") == "fast-scratch" && get(v, "emptyDir") == nil
+			e := get(v, "emptyDir")
+			found = e != nil && str(e, "medium") == "Memory" && str(e, "sizeLimit") == "3Gi" && get(v, "persistentVolumeClaim") == nil
 		}
 	}
 	if !found {
-		t.Error("the scratch volume is not the named claim")
-	}
-	if r := x5Run(t, tb, "cm", "worker.scratch.existingClaim=fast-scratch", "worker.scratch.medium=Memory"); r.err == "" || !strings.Contains(r.err, "worker.scratch.medium") {
-		t.Errorf("claim with a Memory medium: want a refusal, got %.200q", r.err)
+		t.Error("the scratch volume is not a 3Gi memory emptyDir")
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/httprange"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 )
 
@@ -149,4 +150,4 @@ func dataETag(b []byte) string {
 }
 
 // etagOf spells a hash as a strong entity tag of 32 hex digits.
-func etagOf(sum []byte) string { return `"` + hex.EncodeToString(sum[:16]) + `"` }
+func etagOf(sum []byte) string { return httprange.ETag(hex.EncodeToString(sum[:16])) }

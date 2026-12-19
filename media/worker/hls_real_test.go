@@ -43,7 +43,7 @@ func realWorker(t *testing.T) *worker.Client {
 	}
 	os.WriteFile(filepath.Join(root, "clip.srt"), []byte("1\n00:00:01,000 --> 00:00:02,000\nhi\n\n"), 0o644)
 	s, err := mediaworker.New(context.Background(), mediaworker.Config{
-		Roots: map[string]string{"films": root}, ScratchDir: scratch,
+		Roots: map[string]string{"films": root}, ScratchDir: scratch, ScratchOnDisk: true,
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	if err != nil {

@@ -38,7 +38,19 @@ async function emailedCode(email: string): Promise<string> {
 export async function signInByEmail(page: Page, email: string): Promise<void> {
   rmSync(join(process.env.MV_E2E_MAIL_DIR ?? '', 'codes', email), { force: true });
   await page.getByLabel('Email address').fill(email);
-  await page.getByRole('button', { name: 'Email me a sign-in code' }).click();
+  // The suite starts more email sign-ins from 127.0.0.1 than the server's
+  // per-address start limit lets through at once: wait as it says, never
+  // raise the limit for the tests.
+  for (let attempt = 0; ; attempt++) {
+    const started = page.waitForResponse((r) => r.url().endsWith('/core/v1/auth/email/start'));
+    await page.getByRole('button', { name: 'Email me a sign-in code' }).click();
+    const res = await started;
+    if (res.status() !== 429 || attempt === 5) break;
+    const secs = Number(res.headers()['retry-after'] ?? '30') || 30;
+    console.log(`email start limited (429): waiting ${secs} s`);
+    base.info().setTimeout(base.info().timeout + secs * 1000 + 5000);
+    await page.waitForTimeout(secs * 1000 + 250);
+  }
   await page.getByLabel('Sign-in code').fill(await emailedCode(email));
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();

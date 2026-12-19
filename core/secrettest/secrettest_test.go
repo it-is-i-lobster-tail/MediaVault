@@ -28,6 +28,15 @@ func (r *recorder) Errorf(format string, args ...any) {
 	r.errors = append(r.errors, fmt.Sprintf(format, args...))
 }
 
+// refused is what Fatalf panics with, so a test can stop NeverPrinted where
+// the real one would end the test.
+type refused struct{}
+
+func (r *recorder) Fatalf(format string, args ...any) {
+	r.Errorf(format, args...)
+	panic(refused{})
+}
+
 func (r *recorder) has(sub string) bool {
 	for _, e := range r.errors {
 		if strings.Contains(e, sub) {
@@ -155,5 +164,163 @@ func TestOnlyTestsImport(t *testing.T) {
 	}
 	if checked < 100 {
 		t.Fatalf("checked only %d files", checked)
+	}
+}
+
+// addressPrinter prints what %p or %v of a pointer prints: hex digits that
+// spell "abcd", "bcde" and "cdef" without holding any key bytes.
+type addressPrinter struct{}
+
+func (addressPrinter) Format(f fmt.State, _ rune) { f.Write([]byte("0xc0000abcdef0")) }
+
+func seqBytes(start byte, n int) []byte {
+	b := make([]byte, n)
+	for i := range b {
+		b[i] = start + byte(i)
+	}
+	return b
+}
+
+// TestHexDigitWindowsHaveNoRawForm: the needle that failed in core/vault by
+// chance of the heap's address (bytes 0x50..0x6f, which hold "abcdef")
+// keeps every form but the raw one of the windows an address can spell.
+func TestHexDigitWindowsHaveNoRawForm(t *testing.T) {
+	needle := seqBytes(0x50, 32)
+	fs, noRaw := forms(needle)
+	if len(noRaw) != 0 {
+		t.Fatalf("noRaw = %v", noRaw)
+	}
+	has := func(kind, text string) bool {
+		for _, f := range fs {
+			if f.kind == kind && f.text == text {
+				return true
+			}
+		}
+		return false
+	}
+	for _, w := range []string{"abcd", "bcde", "cdef"} {
+		if has("raw", w) {
+			t.Errorf("raw window %q is still looked for", w)
+		}
+		if !has("decimal", fmt.Sprintf("%d %d %d %d", w[0], w[1], w[2], w[3])) {
+			t.Errorf("window %q lost its decimal form", w)
+		}
+	}
+	for _, w := range []string{"abcde", "bcdef"} {
+		if !has("hex", fmt.Sprintf("%x", w)) {
+			t.Errorf("hex window %q is not looked for", w)
+		}
+	}
+	if !has("raw", "PQRS") {
+		t.Error("a window with a non-hex byte lost its raw form")
+	}
+
+	// Today's failure as a fixed case: an address prints no leak, and a raw
+	// print of the whole needle is still found through its other windows.
+	r := &recorder{TB: t}
+	NeverPrinted(r, "x", addressPrinter{}, needle)
+	if len(r.errors) != 0 {
+		t.Errorf("an address matched: %q", r.errors)
+	}
+	r = &recorder{TB: t}
+	NeverPrinted(r, "x", leakRaw{string(needle)}, needle)
+	if !r.has("(raw)") {
+		t.Errorf("a raw leak was not found: %q", r.errors)
+	}
+}
+
+// TestHexOnlyNeedleRefused: a needle with no window an address cannot
+// spell is refused before anything is printed, naming its index, not its
+// bytes.
+func TestHexOnlyNeedleRefused(t *testing.T) {
+	for _, n := range [][]byte{[]byte("cafe1234deadbeef"), []byte("ab12"), []byte("abc"), []byte("20260101")} {
+		r := &recorder{TB: t}
+		func() {
+			defer func() {
+				if p := recover(); p != nil {
+					if _, ok := p.(refused); !ok {
+						panic(p)
+					}
+				}
+			}()
+			NeverPrinted(r, "x", struct{}{}, secret, n)
+			t.Errorf("a needle of %d bytes not refused", len(n))
+		}()
+		if !r.has("needle 1 is only ASCII hex digits") {
+			t.Errorf("failure does not name needle 1: %q", r.errors)
+		}
+		for _, e := range r.errors {
+			if strings.Contains(e, string(n)) {
+				t.Errorf("failure holds the needle: %q", e)
+			}
+		}
+	}
+}
+
+// digitsPrinter prints what % x prints for the text "0123456789" in a path.
+type digitsPrinter struct{}
+
+func (digitsPrinter) Format(f fmt.State, _ rune) { f.Write([]byte("30 31 32 33 34 35 36 37 38 39")) }
+
+// TestDigitTextIsNotDecimalLeak: spaced hex of digit text equals the
+// decimal form of bytes 30 to 39 and the octal form of bytes 24 to 31, and failed one run in a hundred in
+// core/vault through a temporary directory's name. The neighbouring
+// windows keep their decimal form, so a printed byte slice is still found.
+func TestDigitTextIsNotDecimalLeak(t *testing.T) {
+	needle := seqBytes(0x10, 32)
+	r := &recorder{TB: t}
+	NeverPrinted(r, "x", digitsPrinter{}, needle)
+	if len(r.errors) != 0 {
+		t.Errorf("digit text matched: %q", r.errors)
+	}
+	r = &recorder{TB: t}
+	NeverPrinted(r, "x", leakDecimal{needle}, needle)
+	if !r.has("(decimal)") {
+		t.Errorf("a printed byte slice was not found: %q", r.errors)
+	}
+}
+
+// TestSeparatedForms: the forms fmt prints a byte array in under %#v, % x,
+// %o, %b and %q are found; they went unseen while only the decimal form
+// with its brackets was looked for.
+func TestSeparatedForms(t *testing.T) {
+	needle := seqBytes(0xa0, 32)
+	var a [32]byte
+	copy(a[:], needle)
+	for _, verb := range []string{"%#v", "% x", "% X", "%#x", "%o", "%b", "%q", "%08b", "% #x"} {
+		out := fmt.Sprintf(verb, a)
+		fs, _ := forms(needle)
+		if _, ok := newMatcher(fs).find(out); !ok {
+			t.Errorf("%s of a byte array is not found: %.60q", verb, out)
+		}
+	}
+}
+
+// TestFourByteFingerprintStandingAlone: eight hex digits of a needle count
+// when no hex digit touches them, at either end of a text too, and not
+// inside a longer run such as a 12-digit address; a whole key in hex is
+// found through its 5-byte windows.
+func TestFourByteFingerprintStandingAlone(t *testing.T) {
+	needle := seqBytes(0xa0, 32)
+	fs, _ := forms(needle)
+	m := newMatcher(fs)
+	fp := fmt.Sprintf("%x", needle[:4])
+	for _, tc := range []struct {
+		name, text string
+		found      bool
+	}{
+		{"in a call", "Key(" + fp + ")", true},
+		{"at the start", fp + " is the id", true},
+		{"at the end", "id " + fp, true},
+		{"alone", fp, true},
+		{"upper case", "Key(" + strings.ToUpper(fp) + ")", true},
+		{"inside an address", "0x" + fp + "0123", false},
+		{"after address digits", "0xc0" + fp, false},
+		{"before address digits", fp + "9f", false},
+		{"whole key in hex", fmt.Sprintf("%x", needle), true},
+	} {
+		if _, ok := m.find(tc.text); ok != tc.found {
+			t.Errorf("%s: found = %v, want %v: %q", tc.name, ok, tc.found, tc.text)
+		}
 	}
 }

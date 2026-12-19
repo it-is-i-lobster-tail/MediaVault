@@ -240,7 +240,7 @@ func TestParseProfile(t *testing.T) {
 	}
 }
 
-func TestParseStartAndRange(t *testing.T) {
+func TestParseStart(t *testing.T) {
 	good := map[string]int64{"0": 0, "12": 12000, "12.5": 12500, "12.05": 12050, "12.005": 12005, "999999.999": 999999999}
 	for s, want := range good {
 		if got, e := ParseStart(s); e != nil || got != want {
@@ -252,27 +252,10 @@ func TestParseStartAndRange(t *testing.T) {
 			t.Errorf("ParseStart(%q) accepted", s)
 		}
 	}
-	h := func(v ...string) map[string][]string { return map[string][]string{"Range": v} }
-	cases := []struct {
-		h    map[string][]string
-		want int64
-		err  bool
-	}{
-		{nil, -1, false}, {h("bytes=0-"), 0, false}, {h("bytes=0-1"), 0, false}, {h("bytes=100-"), 100, false},
-		{h("bytes=-500"), 1, false}, {h("items=1-2"), -1, false}, {h("bytes=x-"), -1, false},
-		{h("bytes=0-1,5-6"), 0, true}, {h("bytes=0-1", "bytes=2-3"), 0, true},
-		{h("bytes=-0"), 0, true}, {h("bytes=-00"), 0, true}, // zero-length suffix: 416
-	}
-	for _, c := range cases {
-		got, e := RangeStart(c.h)
-		if (e != nil) != c.err || (!c.err && got != c.want) {
-			t.Errorf("RangeStart(%v) = %d, %v", c.h, got, e)
-		}
-	}
 }
 
 func FuzzParseQuery(f *testing.F) {
-	for _, s := range []string{"96", "flac", "original", "12.5", "bytes=0-", "bytes=10-20", "bytes=-5"} {
+	for _, s := range []string{"96", "flac", "original", "12.5"} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, s string) {
@@ -283,9 +266,6 @@ func FuzzParseQuery(f *testing.F) {
 		}
 		if ms, e := ParseStart(s); e == nil && (ms < 0 || ms > 999999999) {
 			t.Fatalf("start %q -> %d", s, ms)
-		}
-		if n, e := RangeStart(map[string][]string{"Range": {s}}); e == nil && n < -1 {
-			t.Fatalf("range %q -> %d", s, n)
 		}
 	})
 }

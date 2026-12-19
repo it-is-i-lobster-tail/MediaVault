@@ -13,6 +13,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore"
@@ -169,7 +170,7 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, ed
 	}
 
 	srv, err := api.New(api.Deps{
-		Auth: authSvc, Library: store, Scans: scans, Worker: wc, Playback: pb, Events: hub,
+		Auth: authSvc, Access: access.New(d, noLibraryKeys{}, nil), Library: store, Scans: scans, Worker: wc, Playback: pb, Events: hub,
 		Roots: cfg.Roots, DataDir: cfg.DataDir, ServerName: cfg.ServerName, Version: version,
 		OIDCEnabled: cfg.OIDC.Issuer != "", TrustedProxies: cfg.TrustedProxies,
 		AppleAppIDs:   cfg.SignIn.AppleAppIDs,
@@ -363,3 +364,11 @@ const (
 	// sweepInterval is how often idle and over-age play sessions are ended.
 	sweepInterval = time.Minute
 )
+
+// noLibraryKeys makes no library keys. librarykeys.New replaces it in
+// MV-150, because that is where the server builds its object store.
+type noLibraryKeys struct{}
+
+func (noLibraryKeys) Ensure(context.Context, *sql.Tx, string) error { return nil }
+
+func (noLibraryKeys) PutObject(context.Context, string) error { return nil }

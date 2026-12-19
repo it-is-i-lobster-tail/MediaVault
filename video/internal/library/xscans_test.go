@@ -259,7 +259,7 @@ func TestScanEntriesPagingFilterAndBatches(t *testing.T) {
 		t.Logf("note: AddScanEntries for an unknown scan returns a foreign key error (%v), not ErrNotFound", err)
 	}
 	// Deleting the library deletes its entries.
-	if _, err := s.DeleteLibrary(ctx, lib.ID); err != nil {
+	if _, err := s.DeleteLibraryForTest(ctx, lib.ID); err != nil {
 		t.Fatal(err)
 	}
 	if n := xCount(t, d, `SELECT COUNT(*) FROM scan_entries WHERE scan_id = ?`, sc.ID); n != 0 {

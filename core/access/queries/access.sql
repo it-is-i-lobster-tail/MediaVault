@@ -63,3 +63,59 @@ DELETE FROM shares
 WHERE resource_kind = sqlc.arg(resource_kind) AND resource_id = sqlc.arg(resource_id)
   AND COALESCE(grantee_id, '') = CAST(sqlc.arg(grantee_id) AS TEXT)
   AND expires_at IS NOT NULL AND expires_at <= CAST(sqlc.arg(now) AS INTEGER);
+
+-- name: GetLibraryInfo :one
+SELECT l.id, l.name, l.kind, l.source_mode, l.owner_id, COALESCE(u.display_name, '') AS owner_name,
+       l.created_at, l.updated_at
+FROM libraries l LEFT JOIN users u ON u.id = l.owner_id
+WHERE l.id = ?;
+
+-- name: ListLibraryInfo :many
+SELECT l.id, l.name, l.kind, l.source_mode, l.owner_id, COALESCE(u.display_name, '') AS owner_name,
+       l.created_at, l.updated_at
+FROM libraries l LEFT JOIN users u ON u.id = l.owner_id
+ORDER BY l.name, l.id;
+
+-- name: GetActor :one
+SELECT disabled, is_admin, may_create_libraries FROM users WHERE id = ?;
+
+-- name: InsertLibrary :exec
+INSERT INTO libraries (id, name, kind, created_at, updated_at, owner_id, source_mode)
+VALUES (?, ?, ?, ?, ?, ?, ?);
+
+-- name: RenameLibrary :execrows
+UPDATE libraries SET name = ?, updated_at = ? WHERE id = ?;
+
+-- name: RemoveLibrary :execrows
+DELETE FROM libraries WHERE id = ?;
+
+-- name: ListAllShares :many
+SELECT s.id, s.library_id, s.resource_kind, s.resource_id, s.grantee_id, s.action, s.expires_at,
+       s.revision, s.created_by, s.created_at, s.updated_at, l.owner_id
+FROM shares s JOIN libraries l ON l.id = s.library_id
+ORDER BY s.created_at, s.id;
+
+-- name: ListOwnedShares :many
+SELECT s.id, s.library_id, s.resource_kind, s.resource_id, s.grantee_id, s.action, s.expires_at,
+       s.revision, s.created_by, s.created_at, s.updated_at, l.owner_id
+FROM shares s JOIN libraries l ON l.id = s.library_id
+WHERE l.owner_id = ?
+ORDER BY s.created_at, s.id;
+
+-- Live shares to the user or to everyone, on libraries the user does not own.
+-- name: ListSharedWith :many
+SELECT s.id, s.library_id, s.resource_kind, s.resource_id, s.action, s.expires_at, s.created_at,
+       l.name AS library_name, l.kind AS library_kind, l.owner_id, COALESCE(u.display_name, '') AS owner_name
+FROM shares s
+JOIN libraries l ON l.id = s.library_id
+LEFT JOIN users u ON u.id = l.owner_id
+WHERE (s.grantee_id = sqlc.arg(user_id) OR s.grantee_id IS NULL)
+  AND (s.expires_at IS NULL OR s.expires_at > CAST(sqlc.arg(now) AS INTEGER))
+  AND (l.owner_id IS NULL OR l.owner_id <> sqlc.arg(user_id))
+ORDER BY s.created_at DESC, s.id DESC;
+
+-- name: CountOwned :one
+SELECT COUNT(*) FROM libraries WHERE owner_id = ?;
+
+-- name: ListEnabledUsers :many
+SELECT id, display_name FROM users WHERE disabled = 0 AND id <> ? ORDER BY display_name, id;
