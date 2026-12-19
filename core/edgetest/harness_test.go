@@ -42,6 +42,7 @@ type Harness struct {
 	mail           *mailtest.Server
 	coreEnv        []string
 	codeFile       string
+	coreDSN        string // the core's Postgres schema, "" on SQLite
 
 	mu   sync.Mutex
 	core *Proc
@@ -135,6 +136,7 @@ func New(t *testing.T) *Harness {
 			t.Fatal(err)
 		}
 		t.Cleanup(drop)
+		h.coreDSN = dsn
 		h.coreEnv = append(h.coreEnv, "MEDIAVAULT_DATABASE=postgres",
 			"MEDIAVAULT_POSTGRES_URL_FILE="+write("postgres-url", []byte(dsn)))
 	}

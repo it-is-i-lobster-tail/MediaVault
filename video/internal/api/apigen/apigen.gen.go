@@ -2547,6 +2547,9 @@ type Problem struct {
 	//   expired or already decided;
 	//   `play_session_ended`: the caller's own play session has ended
 	//   while its sign-in session still exists (create a new one);
+	//   `service_unavailable_here`: the request came through the edge
+	//   and video (or, for an admin operation, any admin route) is not
+	//   offered there;
 	//   `downloads_disabled`: downloads are turned off on this server.
 	// - 409 `conflict`: the change clashes with current state (a
 	//   duplicate library name, an overlapping folder, a scan already

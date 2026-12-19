@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"os"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/blobs"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore"
+	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
 	"github.com/it-is-i-lobster-tail/mediavault/core/librarykeys"
 	"github.com/it-is-i-lobster-tail/mediavault/core/objectstore"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
@@ -66,6 +68,8 @@ type Server struct {
 	handler http.Handler
 	hub     *events.Hub
 	edges   *edgecore.Service // nil: no edge link
+	trusted []netip.Prefix
+	routes  httpapi.RouteTable
 	scans   *scanfw.Service
 	pb      *playback.Service
 	search  *library.SearchIndex
@@ -278,7 +282,8 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, ed
 		}
 	}()
 
-	return &Server{db: d, auth: authSvc, handler: srv.Handler(), hub: hub, edges: edgeSvc, scans: scans, pb: pb, search: searchIx, log: log,
+	return &Server{db: d, auth: authSvc, handler: srv.Handler(), hub: hub, edges: edgeSvc,
+		trusted: cfg.TrustedProxies, routes: srv.Routes(), scans: scans, pb: pb, search: searchIx, log: log,
 		waitBg:  func() { waitWatch(); waitWarm(); <-bg; <-bg; <-bg },
 		objects: objects, keys: keys, blobs: blobSvc, retireGrace: cfg.Store.RetireGrace}, nil
 }
@@ -287,12 +292,30 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, ed
 // /.well-known/apple-app-site-association.
 func (s *Server) Handler() http.Handler { return s.handler }
 
+// EdgeGate wraps the whole server's handler (this service's, and in the
+// one server the audio APIs and the web pages too): a request that came
+// through the edge reaches h only if the active edge's policy lets it
+// (edgecore.Enforce). Without an edge link nothing passes through the
+// edge.
+func (s *Server) EdgeGate(h http.Handler) http.Handler {
+	return edgecore.Enforce(s.edges, s.trusted, s.log, h)
+}
+
+// Routes is the route table of Handler, for route walks in tests.
+func (s *Server) Routes() httpapi.RouteTable { return s.routes }
+
 // Auth is the account directory the video service signs users in with.
 func (s *Server) Auth() *auth.Service { return s.auth }
 
 // DB is the server's database: the products that run beside video in the
 // one server use the same handle. It closes with the server.
 func (s *Server) DB() *sql.DB { return s.db }
+
+// Edges is the core's half of the edge link, nil without one.
+func (s *Server) Edges() *edgecore.Service { return s.edges }
+
+// SearchFeeder is video's search index feeder, for the edge link's copy.
+func (s *Server) SearchFeeder() *feed.Feeder { return s.search.Feeder() }
 
 // Store is the object store, checked at start-up; its Ready is the
 // readiness probe's answer for it.

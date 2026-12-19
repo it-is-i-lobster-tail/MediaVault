@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/edge"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/search"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/search/feed"
 )
@@ -124,7 +125,7 @@ func (a *App) RegisterSearchIndex(scope string, ix SearchIndex) error {
 func (a *App) startSearch() error {
 	a.searchStarted = true
 	for _, f := range a.searchFeeds {
-		if a.searcher(f.scope) == nil {
+		if a.searcher(context.Background(), f.scope) == nil {
 			continue
 		}
 		opt := f.ix.Options
@@ -158,6 +159,15 @@ func (a *App) searchFeed(scope string) *searchFeed {
 		if f.scope == scope && f.feeder != nil {
 			return f
 		}
+	}
+	return nil
+}
+
+// SearchFeeder is scope's running feeder, nil when the scope runs no
+// index, for the edge link's copy of it.
+func (a *App) SearchFeeder(scope string) *feed.Feeder {
+	if f := a.searchFeed(scope); f != nil {
+		return f.feeder
 	}
 	return nil
 }
@@ -294,14 +304,27 @@ func (a *App) CatchUpSearch(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// searcher is the enabled module that answers searches for scope.
-func (a *App) searcher(scope string) Searcher {
+// searcher is the module that answers searches for scope and serves the
+// request of ctx.
+func (a *App) searcher(ctx context.Context, scope string) Searcher {
 	for _, m := range a.modules {
-		if s, ok := m.(Searcher); ok && enabled(m) && s.SearchScope() == scope {
+		if s, ok := m.(Searcher); ok && serves(ctx, m) && s.SearchScope() == scope {
 			return s
 		}
 	}
 	return nil
+}
+
+// searchHere reports whether the core answers scope's search for the
+// request of ctx: always directly; through the edge only while that
+// service's search there is at the core (at the edge the app asks the
+// edge, off nowhere). Scopes are named as the edge's services.
+func searchHere(ctx context.Context, scope string) bool {
+	if !edge.Via(ctx) {
+		return true
+	}
+	e, ok := edge.EntryOf(ctx)
+	return ok && e.Policy.SearchAt(edge.Service(scope)) == edge.SearchCore
 }
 
 // search serves GET /v1/search: one scope, its module's kinds only.
@@ -315,7 +338,7 @@ func (a *App) search(w http.ResponseWriter, r *http.Request, p Principal) error 
 	if e != nil {
 		return e
 	}
-	s := a.searcher(scope)
+	s := a.searcher(r.Context(), scope)
 	if s == nil {
 		return ErrNotFound // the product is not enabled, as its own routes
 	}
@@ -338,12 +361,14 @@ func (a *App) search(w http.ResponseWriter, r *http.Request, p Principal) error 
 
 // searchScopes runs q in every scope and merges the hits best first. The
 // route asks one scope today; a search over several would call this with
-// each, its kinds checked against the modules of all of them.
+// each, its kinds checked against the modules of all of them. A scope the
+// core does not answer for the request (its module off, or through the
+// edge its search not at the core) is left out before anything is merged.
 func (a *App) searchScopes(ctx context.Context, p Principal, scopes []string, q SearchQuery) ([]scoredItem, error) {
 	var hits []SearchHit
 	for _, scope := range scopes {
-		s := a.searcher(scope)
-		if s == nil {
+		s := a.searcher(ctx, scope)
+		if s == nil || !searchHere(ctx, scope) {
 			continue
 		}
 		if f := a.searchFeed(scope); f != nil && errors.Is(f.feeder.Check(), feed.ErrPreparing) {

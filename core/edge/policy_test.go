@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -153,9 +154,9 @@ func TestPolicyHelpers(t *testing.T) {
 	if sp := p.Service(Video); sp.OnMiss != OnMissFetch || sp.Search != SearchCore || sp.Upload != UploadPass || sp.Artwork != ArtworkPlaced || sp.Index != "" {
 		t.Errorf("video defaults: %+v", sp)
 	}
-	p.Services.Video = &ServicePolicy{Mode: ModePass, Search: SearchEdge}
-	if sp := p.Service(Video); sp.Index != IndexAll || sp.OnMiss != "" || p.SearchAt(Video) != SearchEdge {
-		t.Errorf("video pass with edge search: %+v", sp)
+	p.Services.Video = &ServicePolicy{Mode: ModeServe, Search: SearchEdge}
+	if sp := p.Service(Video); sp.Index != IndexAll || p.SearchAt(Video) != SearchEdge {
+		t.Errorf("video with edge search: %+v", sp)
 	}
 	if p.Available("photos") || p.SearchAt("photos") != SearchOff {
 		t.Error("an unknown service is available")
@@ -179,6 +180,7 @@ func TestPolicyValidation(t *testing.T) {
 		{`"music": {"mode": "off"}`, `"music": {"mode": "off", "search": "core"}`, "services.music"},
 		{`"on_miss": "fetch"`, `"on_miss": "maybe"`, "services.video.on_miss"},
 		{`"search": "edge"`, `"search": "local"`, "services.video.search"},
+		{`"search": "core", "upload": "off"`, `"search": "edge", "upload": "off"`, "services.audiobooks.search"},
 		{`"search": "edge", "index": "placed"`, `"search": "core", "index": "placed"`, "services.video.index"},
 		{`"index": "placed"`, `"index": "some"`, "services.video.index"},
 		{`"index_seq": 2`, `"index_seq": -2`, "services.video.index_seq"},
@@ -252,5 +254,32 @@ func TestPolicyPlacementLimit(t *testing.T) {
 	p.Placements = p.Placements[:MaxPlacements]
 	if err := p.Validate(); err != nil {
 		t.Fatalf("1000 placements: %v", err)
+	}
+}
+
+// TestSearchEdgeNeedsServe: search at the edge under pass is a field
+// problem naming that service's search, shaped like every other (an off
+// service is refused sooner: it takes only mode).
+func TestSearchEdgeNeedsServe(t *testing.T) {
+	for _, sv := range []string{"video", "music", "audiobooks"} {
+		p := Default()
+		sp := &ServicePolicy{Mode: ModePass, Search: SearchEdge, Upload: UploadOff}
+		switch sv {
+		case "video":
+			p.Services.Video = sp
+		case "music":
+			p.Services.Music = sp
+		case "audiobooks":
+			p.Services.Audiobooks = sp
+		}
+		var ve *ValidationError
+		if !errors.As(p.Validate(), &ve) {
+			t.Errorf("%s: accepted", sv)
+			continue
+		}
+		want := Problem{Field: "services." + sv + ".search", Message: "edge applies only under serve"}
+		if !slices.Contains(ve.Problems, want) {
+			t.Errorf("%s: problems %v, want %v", sv, ve.Problems, want)
+		}
 	}
 }

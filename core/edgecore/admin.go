@@ -28,21 +28,24 @@ import (
 
 // Audit actions.
 const (
-	AuditCreate    = "edge.create"
-	AuditUpdate    = "edge.update"
-	AuditPolicy    = "edge.policy"
-	AuditPurge     = "edge.purge"
-	AuditEnrolCode = "edge.enrolment_code"
-	AuditDelete    = "edge.delete"
-	AuditRotate    = "edge.credential_rotate"
-	AuditPromote   = "edge.credential_promote"
-	AuditRevoke    = "edge.revoke"
+	AuditCreate        = "edge.create"
+	AuditUpdate        = "edge.update"
+	AuditPolicy        = "edge.policy"
+	AuditPurge         = "edge.purge"
+	AuditEnrolCode     = "edge.enrolment_code"
+	AuditDelete        = "edge.delete"
+	AuditRotate        = "edge.credential_rotate"
+	AuditPromote       = "edge.credential_promote"
+	AuditRevoke        = "edge.revoke"
+	AuditSearchRebuild = "edge.search_rebuild"
+	AuditSearchDrop    = "edge.search_drop"
 )
 
 var (
 	errEdgeLimit        = &httpapi.Error{Status: http.StatusConflict, Code: "edge_limit", Detail: "an edge that is not revoked exists; this version has one edge"}
 	errRevoked          = &httpapi.Error{Status: http.StatusConflict, Code: httpapi.CodeConflict, Detail: "the edge is revoked: delete it and create a new one"}
 	errRevisionMismatch = &httpapi.Error{Status: http.StatusPreconditionFailed, Code: "revision_mismatch", Detail: "the policy changed since that revision"}
+	errNoEdgeSearch     = &httpapi.Error{Status: http.StatusConflict, Code: httpapi.CodeConflict, Detail: "the service's search is not at the edge: there is no index to rebuild"}
 	errRevisionRequired = &httpapi.Error{Status: http.StatusPreconditionRequired, Code: "revision_required", Detail: `If-Match must name the current revision, as "7"`}
 )
 
@@ -208,6 +211,7 @@ func (s *Service) UpdateEdge(ctx context.Context, r coregen.UpdateEdgeRequestObj
 	if n != 1 {
 		return nil, httpapi.ErrNotFound
 	}
+	s.entries.invalidate() // the objects URL is where search on the edge lives
 	s.record(ctx, AuditUpdate, e.ID)
 	e, err = s.find(ctx, e.ID)
 	if err != nil {
@@ -227,7 +231,7 @@ func (s *Service) DeleteEdge(ctx context.Context, r coregen.DeleteEdgeRequestObj
 	if n != 1 {
 		return nil, httpapi.ErrNotFound
 	}
-	s.waiters.wake()
+	s.changed()
 	s.record(ctx, AuditDelete, r.EdgeID)
 	s.log.InfoContext(ctx, "edge deleted", "edge_id", r.EdgeID)
 	return coregen.DeleteEdge204Response{}, nil
@@ -269,7 +273,7 @@ func (s *Service) CreateEdgeEnrolmentCode(ctx context.Context, r coregen.CreateE
 	if n != 1 {
 		return nil, errRevoked // revoked between the read and the write
 	}
-	s.waiters.wake()
+	s.changed()
 	s.recordMove(ctx, AuditEnrolCode, newID, e.ID)
 	s.log.InfoContext(ctx, "new edge enrolment code: the edge has a new id and ticket key, its credential is revoked",
 		"edge_id", newID, "previous_edge_id", e.ID)
@@ -340,7 +344,7 @@ func (s *Service) PutEdgePolicy(ctx context.Context, r coregen.PutEdgePolicyRequ
 	if n != 1 {
 		return nil, s.whyNotStored(ctx, r.EdgeID)
 	}
-	s.waiters.wake()
+	s.changed()
 	s.record(ctx, AuditPolicy, r.EdgeID)
 	out, err := apiPolicy(string(stored))
 	if err != nil {
@@ -353,21 +357,24 @@ func (s *Service) PutEdgePolicy(ctx context.Context, r coregen.PutEdgePolicyRequ
 // PurgeEdge raises the policy's purge_seq (a new revision); the edge
 // drops its unpinned hot objects on its next poll.
 func (s *Service) PurgeEdge(ctx context.Context, r coregen.PurgeEdgeRequestObject) (coregen.PurgeEdgeResponseObject, error) {
-	n, err := s.bumpPurge(ctx, r.EdgeID)
+	_, err := s.editPolicy(ctx, r.EdgeID, func(p *edge.Policy) (bool, error) {
+		p.PurgeSeq++
+		return true, nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	if n != 1 {
-		return nil, s.whyNotStored(ctx, r.EdgeID)
-	}
-	s.waiters.wake()
+	s.changed()
 	s.record(ctx, AuditPurge, r.EdgeID)
 	return coregen.PurgeEdge202Response{}, nil
 }
 
-// bumpPurge reads and rewrites the policy in one transaction, so no PUT
-// can come between: the writer gate orders them.
-func (s *Service) bumpPurge(ctx context.Context, id string) (n int64, err error) {
+// editPolicy reads the policy, lets edit change it and stores it under
+// the next revision, in one transaction, so no PUT can come between: the
+// writer gate orders them. edit reports whether it changed anything;
+// nothing is stored when it did not. A revoked edge is errRevoked and an
+// unknown one ErrNotFound.
+func (s *Service) editPolicy(ctx context.Context, id string, edit func(p *edge.Policy) (bool, error)) (changed bool, err error) {
 	err = db.Tx(ctx, s.db, func(tx *sql.Tx) error {
 		q := s.q.WithTx(tx)
 		e, err := q.GetEdge(ctx, id)
@@ -377,20 +384,28 @@ func (s *Service) bumpPurge(ctx context.Context, id string) (n int64, err error)
 		if err != nil {
 			return fmt.Errorf("edgecore: read edge: %w", err)
 		}
+		if e.State == string(coregen.EdgeStateRevoked) {
+			return errRevoked
+		}
 		var p edge.Policy
 		if err := json.Unmarshal([]byte(e.Policy), &p); err != nil {
 			return fmt.Errorf("edgecore: stored policy: %w", err)
 		}
-		p.PurgeSeq++
+		if changed, err = edit(&p); err != nil || !changed {
+			return err
+		}
 		p.Revision = e.PolicyRevision + 1
 		stored, err := json.Marshal(p)
 		if err != nil {
 			return fmt.Errorf("edgecore: policy: %w", err)
 		}
-		n, err = q.UpdateEdgePolicy(ctx, edgedb.UpdateEdgePolicyParams{Policy: string(stored), NextRevision: p.Revision, ID: e.ID, Revision: e.PolicyRevision})
+		n, err := q.UpdateEdgePolicy(ctx, edgedb.UpdateEdgePolicyParams{Policy: string(stored), NextRevision: p.Revision, ID: e.ID, Revision: e.PolicyRevision})
+		if err == nil && n != 1 {
+			err = errors.New("edgecore: the policy changed inside its own transaction")
+		}
 		return err
 	})
-	return n, err
+	return changed, err
 }
 
 func (s *Service) rename(ctx context.Context, p edgedb.UpdateEdgeParams) (n int64, err error) {
@@ -438,14 +453,57 @@ func (s *Service) whyNotStored(ctx context.Context, id string) error {
 	return errRevisionMismatch
 }
 
-// RebuildEdgeSearch is not built yet (the edge's search index item).
-func (s *Service) RebuildEdgeSearch(context.Context, coregen.RebuildEdgeSearchRequestObject) (coregen.RebuildEdgeSearchResponseObject, error) {
-	return nil, errNotBuilt
+// RebuildEdgeSearch raises the service's index_seq (a new revision), so
+// the edge builds the index anew from a fresh snapshot. Only a service
+// whose search is at the edge has an index to rebuild.
+func (s *Service) RebuildEdgeSearch(ctx context.Context, r coregen.RebuildEdgeSearchRequestObject) (coregen.RebuildEdgeSearchResponseObject, error) {
+	sv := edge.Service(r.Service)
+	if !heldService(edgegen.EdgeService(sv)) {
+		return nil, httpapi.BadRequest("service: video, music, audiobooks or podcasts")
+	}
+	changed, err := s.editPolicy(ctx, r.EdgeID, func(p *edge.Policy) (bool, error) {
+		m := p.Services.Member(sv)
+		if m == nil || p.SearchAt(sv) != edge.SearchEdge {
+			return false, errNoEdgeSearch
+		}
+		m.IndexSeq++
+		return true, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if changed {
+		s.changed()
+		s.record(ctx, AuditSearchRebuild, r.EdgeID)
+	}
+	return coregen.RebuildEdgeSearch202Response{}, nil
 }
 
-// DropEdgeSearch is not built yet (the edge's search index item).
-func (s *Service) DropEdgeSearch(context.Context, coregen.DropEdgeSearchRequestObject) (coregen.DropEdgeSearchResponseObject, error) {
-	return nil, errNotBuilt
+// DropEdgeSearch sets the service's search to core (a new revision): the
+// edge frees its index and apps search at the core. index goes too, as
+// it applies only to search at the edge. A service whose search is not
+// at the edge has no index, and nothing changes.
+func (s *Service) DropEdgeSearch(ctx context.Context, r coregen.DropEdgeSearchRequestObject) (coregen.DropEdgeSearchResponseObject, error) {
+	sv := edge.Service(r.Service)
+	if !heldService(edgegen.EdgeService(sv)) {
+		return nil, httpapi.BadRequest("service: video, music, audiobooks or podcasts")
+	}
+	changed, err := s.editPolicy(ctx, r.EdgeID, func(p *edge.Policy) (bool, error) {
+		m := p.Services.Member(sv)
+		if m == nil || p.SearchAt(sv) != edge.SearchEdge {
+			return false, nil
+		}
+		m.Search, m.Index = edge.SearchCore, ""
+		return true, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if changed {
+		s.changed()
+		s.record(ctx, AuditSearchDrop, r.EdgeID)
+	}
+	return coregen.DropEdgeSearch204Response{}, nil
 }
 
 // placeableScopes refuses placements of a single collection or item: the

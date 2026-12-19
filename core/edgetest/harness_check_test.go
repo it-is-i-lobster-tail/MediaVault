@@ -108,6 +108,9 @@ func TestHarnessEdgeEnvironmentHoldsNoCoreSecret(t *testing.T) {
 func TestHarnessViaEdgeIsABooleanOfTheBind(t *testing.T) {
 	h := New(t)
 	h.Enrol()
+	// Account routes pass through the edge only while a service is on
+	// there.
+	h.SetPolicy(func(p map[string]any) { p["services"] = map[string]any{"video": map[string]any{"mode": "serve"}} })
 	cases := []struct {
 		name   string
 		c      *Client
@@ -166,6 +169,9 @@ func TestHarnessParallelC(t *testing.T) { t.Parallel(); parallelBody(t) }
 func parallelBody(t *testing.T) {
 	h := New(t)
 	h.Enrol()
+	// Account routes pass through the edge only while a service is on
+	// there.
+	h.SetPolicy(func(p map[string]any) { p["services"] = map[string]any{"video": map[string]any{"mode": "serve"}} })
 	h.Direct().Call("GET", "/core/v1/admin/edges/"+h.EdgeID, h.Admin.Token, nil).Want(t, 200, nil)
 	if h.ThroughEdge().Call("GET", "/core/v1/me", h.Admin.Token, nil).Status != 200 {
 		t.Error("through the edge")

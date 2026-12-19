@@ -97,13 +97,23 @@ type Client struct {
 	minPart, unknownPart int64
 }
 
-// New checks cfg and returns a client.
-func New(cfg Config) (*Client, error) {
-	u, err := url.Parse(cfg.Endpoint)
+// parseEndpoint reads a store's base URL: http(s), without credentials,
+// query or fragment.
+func parseEndpoint(v string) (*url.URL, error) {
+	u, err := url.Parse(v)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return nil, errors.New("objectstore: the endpoint is not an http(s) base URL without credentials or query")
 	}
 	u.Path = strings.TrimSuffix(u.Path, "/")
+	return u, nil
+}
+
+// New checks cfg and returns a client.
+func New(cfg Config) (*Client, error) {
+	u, err := parseEndpoint(cfg.Endpoint)
+	if err != nil {
+		return nil, err
+	}
 	if cfg.Region == "" || cfg.AccessKey == nil || cfg.SecretKey == nil || cfg.AccessKey.Reveal() == "" || cfg.SecretKey.Reveal() == "" {
 		return nil, errors.New("objectstore: region, access key and secret key are required")
 	}

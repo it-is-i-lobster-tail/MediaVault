@@ -17,11 +17,13 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/core/blobs"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edge"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore/edgedb"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore/edgegen"
 	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
 	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
+	"github.com/it-is-i-lobster-tail/mediavault/core/objectstore"
 	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 )
 
@@ -31,12 +33,15 @@ const BaseURL = "/edge/v1"
 // CodeTTL is how long an enrolment code is valid.
 const CodeTTL = 24 * time.Hour
 
-// TicketKeys derives an edge's ticket key (vault.Keyring). There is no
-// generation: the key follows from the edge id alone (ruling 18.11), and
-// a new enrolment code gives the edge a new id, so the key changes with
-// it.
+// TicketKeys derives the ticket keys (vault.Keyring): an edge's, the
+// core-only key of every ticket's core MAC and the core's second key for
+// its own tickets. There is no generation: an edge's key follows from its
+// id alone (ruling 18.11), and a new enrolment code gives the edge a new
+// id, so the key changes with it.
 type TicketKeys interface {
 	EdgeTicketKey(edgeID string) (vault.Key, error)
+	CoreTicketKey() (vault.Key, error)
+	CoreAudienceTicketKey() (vault.Key, error)
 }
 
 // Revisions reads the current global access revision (core/access).
@@ -61,6 +66,15 @@ type Placements interface {
 	CheckPlacement(ctx context.Context, p edge.Placement) (problem string, err error)
 }
 
+// Catalog lists the blob catalog's committed, sound blobs and the vault
+// libraries they may come from (core/blobs): the inventory reads it and
+// nothing else, never a store listing. Tickets read one blob's row.
+type Catalog interface {
+	Get(ctx context.Context, id string) (blobs.Blob, error)
+	ListVaultLibraries(ctx context.Context, ids, kinds []string) ([]blobs.Library, error)
+	ListSound(ctx context.Context, q blobs.SoundQuery) ([]blobs.Sound, error)
+}
+
 // Audit records one admin change of an edge: an action name
 // ("edge.create", "edge.policy", ...) and the edge id, nothing else.
 // previousID is the edge's id before the change when the change gave it
@@ -78,7 +92,19 @@ type Deps struct {
 	Sessions Sessions
 	// Placements nil refuses every placement: none can be checked.
 	Placements Placements
-	Audit      Audit
+	// Catalog nil answers the inventory 503: an empty list would tell the
+	// edge to delete what it holds.
+	Catalog Catalog
+	// Objects is the origin store the inventory's objects are read from,
+	// as stored: the link never decrypts or publishes. nil answers the
+	// object route 503.
+	Objects objectstore.Store
+	// Rights nil mints no ticket: no right can be checked.
+	Rights Rights
+	// PublicURL is the server's own origin (and path prefix), the base of
+	// core-audience ticket URLs.
+	PublicURL string
+	Audit     Audit
 	// EnrolLimit limits enrolment per client IP (nil: DefaultEnrolLimit).
 	EnrolLimit *auth.Limiter
 	Now        func() time.Time
@@ -93,18 +119,27 @@ func DefaultEnrolLimit(now func() time.Time) *auth.Limiter {
 
 // Service is the core's half of the edge link.
 type Service struct {
-	db     *sql.DB
-	q      *edgedb.Queries
-	keys   TicketKeys
-	access Revisions
-	sess   Sessions
-	places Placements
-	audit  Audit
-	limit  *auth.Limiter
-	now    func() time.Time
-	log    *slog.Logger
+	db      *sql.DB
+	q       *edgedb.Queries
+	keys    TicketKeys
+	access  Revisions
+	sess    Sessions
+	places  Placements
+	blobs   Catalog
+	objects objectstore.Store
+	rights  Rights
+	audit   Audit
+	limit   *auth.Limiter
+	now     func() time.Time
+	log     *slog.Logger
+
+	publicURL string
+
+	searchMu sync.RWMutex
+	search   map[edge.Service]SearchIndex // SetSearchIndex
 
 	waiters wakeup      // the waiting policy polls
+	entries entryCache  // the active edge, for requests through it
 	ending  atomic.Bool // EndWaits was called
 
 	pollMu  sync.Mutex
@@ -125,7 +160,7 @@ func New(d Deps) (*Service, error) {
 	if d.EnrolLimit == nil {
 		d.EnrolLimit = DefaultEnrolLimit(d.Now)
 	}
-	return &Service{db: d.DB, q: edgedb.New(d.DB), keys: d.Keys, access: d.Access, sess: d.Sessions, polling: map[string]int{}, places: d.Placements, audit: d.Audit, limit: d.EnrolLimit, now: d.Now, log: d.Logger}, nil
+	return &Service{db: d.DB, q: edgedb.New(d.DB), keys: d.Keys, access: d.Access, sess: d.Sessions, polling: map[string]int{}, places: d.Placements, blobs: d.Catalog, objects: d.Objects, rights: d.Rights, publicURL: d.PublicURL, audit: d.Audit, limit: d.EnrolLimit, now: d.Now, log: d.Logger}, nil
 }
 
 // Scope is the route class the generated link wrapper marked on ctx.
@@ -163,9 +198,12 @@ func (s *Service) Mount(h *httpapi.Host) error {
 	if err := h.Limit("POST "+BaseURL+"/enrol", s.limit, true); err != nil {
 		return fmt.Errorf("edgecore: %w", err)
 	}
-	// The long poll waits up to 30 s, the host's handler deadline.
-	if err := h.Streaming("GET " + BaseURL + "/policy"); err != nil {
-		return fmt.Errorf("edgecore: %w", err)
+	// The long poll waits up to 30 s, the host's handler deadline; an
+	// object takes as long as its size needs.
+	for _, p := range []string{"GET " + BaseURL + "/policy", "GET " + BaseURL + "/inventory/objects/{object_id}"} {
+		if err := h.Streaming(p); err != nil {
+			return fmt.Errorf("edgecore: %w", err)
+		}
 	}
 	return nil
 }

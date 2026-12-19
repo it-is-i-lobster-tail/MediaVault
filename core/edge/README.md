@@ -96,10 +96,14 @@ and unused trailing bits zero, so each value has one spelling.
   revoked share stops working at once: the client asks the core again). A
   newer access revision than the verifier knows is accepted (an edge that
   has not synced yet).
-- Minting (the core): the expiry is the earliest of the ticket lifetime
-  setting (at most 24 hours), the end of the sign-in session and the
-  expiry of the share that allowed the access; the access revision is
-  `core/access`'s global revision at the time. `EncodeTicket` refuses an
+- Minting (the core, `core/edgecore`'s `Service.Ticket`): only for a
+  committed, sound blob the caller may view, after the session is
+  checked live; the expiry is the earliest of 24 hours and the access
+  set's `ValidUntil` (the earliest share expiry in it); the access
+  revision is that set's own (read with its rows in one statement). The
+  audience is the edge only for a request through it, for a service in
+  `serve` mode whose placements (artwork: its `artwork` setting) cover
+  the blob's vault library. `EncodeTicket` refuses an
   expiry outside (now, now + 24 h].
 - An object URL is `<base>/o/v1/<ticket>`: under 140 characters for a base
   of up to 23 characters (`https://objects.example`).
@@ -145,7 +149,7 @@ test walks every operation of the three specs.
 
 ## Search pass (`pass.go`)
 
-Unpadded base64url, at most 8192 bytes (10923 characters). Integers are
+Unpadded base64url, at most 16055 bytes (21407 characters). Integers are
 big-endian. The app treats it as opaque and sends it only in the body of
 `POST /s/v1/{service}/search`; nothing logs it.
 
@@ -173,9 +177,10 @@ big-endian. The app treats it as opaque and sends it only in the body of
   repeats give one encoding per scope; `EncodePass` sorts and drops
   repeats, `VerifyPass` refuses anything else. `Scope` maps to
   `shared/search`'s scopes (`All`, library `IDs`, title ids).
-- Size: 55 bytes plus 16 per id, so at most 508 ids. A scope that does not
-  fit is not minted (`ErrPassTooLarge`): that user's search is at the
-  core.
+- Size: 55 bytes plus 16 per id, at most `MaxPassIDs` (1000) ids in
+  all. A larger scope is not minted (`ErrPassTooLarge`): the core answers
+  409 `search_scope_too_large` and searches nowhere for that user; there
+  is no fallback to the core.
 - `VerifyPass(pass, key, edge id, service, access revision, now)` refuses,
   with the one `ErrInvalid`: a bad shape or MAC, another edge, another
   service, an expiry at or before now or more than 5 minutes plus 60
@@ -199,3 +204,17 @@ through the edge. The core's HTTP host (`core/httpapi`) sets it once per
 request, from `X-MediaVault-Via: edge` sent by a trusted proxy
 (`auth.ViaEdge`, the `X-Forwarded-For` trust rule); the core's edge
 policy reads it.
+
+`Allows` is the decision for such a request: nil (no active edge) allows
+nothing; a path that is not `Clean` (another spelling: `//`, `.`, `..`,
+a trailing slash) never passes; admin, link and paths no operation names
+(`ClassNone`, an unknown `/v1` path included) never pass; account routes pass while any
+service is on, audio-shared ones while any audio service is; a service's
+own routes while it is not off, and its search on the core only while
+its `search` is `core`. `ServiceOf` classifies on the raw path by
+`HandlerOf`, the function the one server dispatches with, so a class
+always names the handler that answers. `core/edgecore.Enforce` applies
+it in front of the whole server, once, and puts the active edge's `Entry` (policy and
+objects URL) on the context of what it lets through. `ServiceAvailable`
+is what a route spanning audio services filters its rows with, and
+`MayCoreStream` is false for every request through the edge.

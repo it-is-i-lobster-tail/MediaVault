@@ -146,6 +146,16 @@ func (s *ServicePolicies) member(sv Service) **ServicePolicy {
 	return nil
 }
 
+// Member is the service's stored member, nil when absent or unknown: an
+// edit changes it in place, defaults left unset.
+func (s *ServicePolicies) Member(sv Service) *ServicePolicy {
+	m := s.member(sv)
+	if m == nil {
+		return nil
+	}
+	return *m
+}
+
 // Service returns the service's policy with every default filled in; a
 // missing or unknown service is off.
 func (p Policy) Service(sv Service) ServicePolicy {
@@ -183,8 +193,9 @@ func (p Policy) Mode(sv Service) string { return p.Service(sv).Mode }
 // Available reports whether the service is reachable through the edge.
 func (p Policy) Available(sv Service) bool { return p.Mode(sv) != ModeOff }
 
-// SearchAt is where the service's search lives through the edge: edge,
-// core or off. A service that is off, and web, have no search there.
+// SearchAt is where the service's search lives through the edge: edge
+// (only under serve: Validate refuses it otherwise), core or off. A
+// service that is off, and web, have no search there.
 func (p Policy) SearchAt(sv Service) string {
 	sp := p.Service(sv)
 	if sp.Mode == ModeOff || sv == Web {
@@ -306,6 +317,11 @@ func (p Policy) Validate() error {
 		if m.Search != "" && !oneOf(m.Search, SearchEdge, SearchCore, SearchOff) {
 			bad(f+"search", "must be edge, core or off")
 		}
+		// Pass leaves nothing of the service on the edge, so neither an
+		// index nor the passes that search it.
+		if m.Search == SearchEdge && m.Mode != ModeServe {
+			bad(f+"search", "edge applies only under serve")
+		}
 		if m.Index != "" {
 			if !oneOf(m.Index, IndexAll, IndexPlaced) {
 				bad(f+"index", "must be all or placed")
@@ -379,4 +395,29 @@ func (p Policy) Validate() error {
 		return &ValidationError{Problems: l}
 	}
 	return nil
+}
+
+// libraryKinds are the core library kinds of each service with objects.
+var libraryKinds = map[Service][]string{
+	Video:      {"movies", "shows", "youtube"},
+	Music:      {"music"},
+	Audiobooks: {"audiobooks"},
+	Podcasts:   {"podcasts"},
+}
+
+// LibraryKinds are the library kinds ("movies", "music", ...) that belong
+// to the service; none for web.
+func LibraryKinds(sv Service) []string { return libraryKinds[sv] }
+
+// ServiceOfLibraryKind is the service a library kind belongs to, "" for
+// an unknown kind.
+func ServiceOfLibraryKind(kind string) Service {
+	for sv, kinds := range libraryKinds {
+		for _, k := range kinds {
+			if k == kind {
+				return sv
+			}
+		}
+	}
+	return ""
 }

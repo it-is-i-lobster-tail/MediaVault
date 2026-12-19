@@ -51,7 +51,9 @@ func TestRotationSaveFailureLogsNoPath(t *testing.T) {
 	if !strings.Contains(out, "credential rotation failed") {
 		t.Fatalf("the save failure was not logged; log: %q", out)
 	}
-	for _, leak := range []string{d.base, filepath.Base(d.base), "/data", "/hot", "/cold", "inner"} {
+	// The base name as a path element: a bare "002" (t.TempDir's numbering)
+	// also turns up in a timestamp's nanoseconds.
+	for _, leak := range []string{d.base, "/" + filepath.Base(d.base), filepath.Base(d.base) + "/", "/data", "/hot", "/cold", "inner"} {
 		if strings.Contains(out, leak) {
 			t.Errorf("log names %q: %q", leak, out)
 		}

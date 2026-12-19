@@ -196,6 +196,7 @@ func (l *ChangeLog) ChangesSince(ctx context.Context, app *App, p Principal, raw
 	if e = rows.Err(); e != nil {
 		return nil, "", false, e
 	}
+	granted = app.VisibleLibraries(ctx, granted)
 	out := []Change{}
 	for len(out) < limit {
 		room := limit - len(out)

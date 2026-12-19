@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
+	"github.com/it-is-i-lobster-tail/mediavault/core/edge"
 	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 )
 
@@ -165,6 +166,28 @@ func Audit(ctx context.Context, tx *sql.Tx, id, actor, operation, target string)
 func enabled(m Module) bool {
 	c, ok := m.(Conditional)
 	return !ok || c.Enabled()
+}
+
+// kindServices are the edge services of the media kinds, which are also
+// the names of their modules.
+var kindServices = map[string]edge.Service{KindAudiobook: edge.Audiobooks, KindMusic: edge.Music, KindPodcast: edge.Podcasts}
+
+// kindOn reports whether the request of ctx may see media kind k (or the
+// module of that name): always directly; through the edge unless the
+// edge's policy switches its service off. A name that is no media kind
+// (downloads) spans them and is on.
+func kindOn(ctx context.Context, k string) bool {
+	sv, ok := kindServices[k]
+	return !ok || edge.ServiceAvailable(ctx, sv)
+}
+
+// serves reports whether m takes part in the request of ctx. A module
+// whose service is off at the edge is, for a request through the edge,
+// exactly a module that is not enabled: its routes are 404 and the
+// shared routes leave it out before anything is counted, paged or put in
+// a cursor (architecture 18.10).
+func serves(ctx context.Context, m Module) bool {
+	return enabled(m) && kindOn(ctx, m.Name())
 }
 
 // Import imports the published manifest of a scanned library with the module

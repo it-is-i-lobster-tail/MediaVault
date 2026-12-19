@@ -114,7 +114,7 @@ func (s *Service) revokeReused(ctx context.Context, edgeID string) error {
 	if err != nil {
 		return fmt.Errorf("edgecore: revoke edge: %w", err)
 	}
-	s.waiters.wake()
+	s.changed()
 	s.log.WarnContext(ctx, "an edge's previous credential was presented again: the edge is revoked", "edge_id", edgeID)
 	s.record(ctx, AuditRevoke, edgeID)
 	return errEdgeRevoked
@@ -184,6 +184,7 @@ func (l link) EnrolEdge(ctx context.Context, r edgegen.EnrolEdgeRequestObject) (
 	if n != 1 {
 		return nil, errBadCode // another enrolment took the code first
 	}
+	s.entries.invalidate() // requests through it pass from now on
 	// Everything but the two secrets goes through encoding/json; the
 	// secrets are base64url, which JSON needs no escaping for.
 	head, err := json.Marshal(struct {
@@ -283,27 +284,7 @@ func (l link) RotateEdgeCredential(ctx context.Context, _ edgegen.RotateEdgeCred
 // The rest of the link is built by later items; the gate has checked the
 // edge credential before any of these runs.
 
-// ListEdgeInventory is not built yet.
-func (link) ListEdgeInventory(context.Context, edgegen.ListEdgeInventoryRequestObject) (edgegen.ListEdgeInventoryResponseObject, error) {
-	return nil, errNotBuilt
-}
-
-// GetInventoryObject is not built yet.
-func (link) GetInventoryObject(context.Context, edgegen.GetInventoryObjectRequestObject) (edgegen.GetInventoryObjectResponseObject, error) {
-	return nil, errNotBuilt
-}
-
 // FetchEdgeMiss is not built yet.
 func (link) FetchEdgeMiss(context.Context, edgegen.FetchEdgeMissRequestObject) (edgegen.FetchEdgeMissResponseObject, error) {
-	return nil, errNotBuilt
-}
-
-// GetSearchChanges is not built yet.
-func (link) GetSearchChanges(context.Context, edgegen.GetSearchChangesRequestObject) (edgegen.GetSearchChangesResponseObject, error) {
-	return nil, errNotBuilt
-}
-
-// GetSearchSnapshot is not built yet.
-func (link) GetSearchSnapshot(context.Context, edgegen.GetSearchSnapshotRequestObject) (edgegen.GetSearchSnapshotResponseObject, error) {
 	return nil, errNotBuilt
 }

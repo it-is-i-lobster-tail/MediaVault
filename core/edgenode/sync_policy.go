@@ -68,10 +68,18 @@ var (
 	// codeIndexBuildFailed is for the search index, which this edge does
 	// not build yet: listed so the contract is whole.
 	codeIndexBuildFailed = errorCode{"index_build_failed"}
+	// The inventory sync's (sync_inventory.go).
+	codeInventoryUnavailable = errorCode{"inventory_unavailable"}
+	codeRemoveFailed         = errorCode{"remove_failed"}
+	codeObjectNoRoom         = errorCode{"object_no_room"}
+	codeObjectNotVerified    = errorCode{"object_not_verified"}
+	codeObjectWithdrawn      = errorCode{"object_withdrawn"}
+	codeObjectFetchFailed    = errorCode{"object_fetch_failed"}
 )
 
 // errorCodes is every errorCode, for the test against the specs.
-var errorCodes = []errorCode{codePolicyUnavailable, codePolicyInvalid, codePolicyNotSaved, codeHotEvictFailed, codeStateNotSaved, codeReportFailed, codeIndexBuildFailed}
+var errorCodes = []errorCode{codePolicyUnavailable, codePolicyInvalid, codePolicyNotSaved, codeHotEvictFailed, codeStateNotSaved, codeReportFailed, codeIndexBuildFailed,
+	codeInventoryUnavailable, codeRemoveFailed, codeObjectNoRoom, codeObjectNotVerified, codeObjectWithdrawn, codeObjectFetchFailed}
 
 // fail records an error by its code for the next report.
 func (n *node) fail(code errorCode) {
@@ -238,6 +246,7 @@ func (n *node) pollPolicy(ctx context.Context) error {
 		}
 		n.log.Info("edge policy applied", "revision", p.Revision)
 		n.reportSoon()
+		n.pullSoon()
 	}
 	n.setTag(newTag)
 	return nil
@@ -266,14 +275,14 @@ func (n *node) call(do func(edgegen.RequestEditorFn) (*http.Response, error)) (i
 	return resp.StatusCode, resp.Header, b, nil
 }
 
-// refused logs, once for both loops, that the core no longer takes the
+// refused logs, once for every loop, that the core no longer takes the
 // credential; syncing stops.
 func (n *node) refused() {
 	n.refusedOnce.Do(func() {
 		n.mu.RLock()
 		id := n.st.edgeID
 		n.mu.RUnlock()
-		n.log.Error("the core refused the edge's credential: policy sync and reports stopped; the edge must be re-enrolled (give it a new enrolment code and remove edge.json)", "edge_id", id)
+		n.log.Error("the core refused the edge's credential: policy sync, inventory sync and reports stopped; the edge must be re-enrolled (give it a new enrolment code and remove edge.json)", "edge_id", id)
 	})
 }
 

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -79,6 +80,7 @@ type env struct {
 	is      *oidctest.Issuer
 	auth    *auth.Service
 	srv     *api.Server
+	edges   *edgecore.Service
 	ts      *httptest.Server
 	dataDir string
 	media   string
@@ -229,15 +231,28 @@ func newEnv(t *testing.T, o envOpts) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h = e.srv.Handler()
+	e.edges = edges
+	// As both servers wire it: the edge gate in front of everything. The
+	// test client is a trusted proxy to it, so a request marked
+	// X-MediaVault-Via: edge reads as one that came through the edge.
+	h = edgecore.Enforce(edges, []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}, nil, e.srv.Handler())
 	return e
 }
 
-// testTicketKeys gives every edge one fixed ticket key.
+// testTicketKeys gives every edge one fixed ticket key, and the core
+// two others.
 type testTicketKeys struct{}
 
 func (testTicketKeys) EdgeTicketKey(string) (vault.Key, error) {
 	return vault.KeyFromBytes(bytes.Repeat([]byte{0x42}, 32))
+}
+
+func (testTicketKeys) CoreTicketKey() (vault.Key, error) {
+	return vault.KeyFromBytes(bytes.Repeat([]byte{0x43}, 32))
+}
+
+func (testTicketKeys) CoreAudienceTicketKey() (vault.Key, error) {
+	return vault.KeyFromBytes(bytes.Repeat([]byte{0x44}, 32))
 }
 
 // tokens is a signed-in session.

@@ -18,7 +18,7 @@
 //
 //	f, err := feed.Start(ix, d, feed.Source{
 //		All:  func(ctx context.Context) iter.Seq2[search.Document, error] { ... },
-//		Load: func(ctx context.Context, keys []feed.Key) ([]search.Document, error) { ... },
+//		Load: func(ctx context.Context, tx *sql.Tx, keys []feed.Key) ([]search.Document, error) { ... },
 //	}, feed.Options{})
 //	defer f.Close()
 //
@@ -34,9 +34,10 @@
 // every Options.Poll finds changes other processes wrote. A pass reads
 // the rows after its position in seq order, of every index (so a missing
 // number is a real gap, not another index's row), keeps its own index's
-// keys, loads each key once through Source.Load, upserts what comes back
-// and deletes the rest. Position moves only after a page is applied, so a
-// failed pass is repeated; errors are logged and retried with backoff.
+// keys, loads each key once through Source.Load (in a read transaction,
+// db.ReadTx), upserts what comes back and deletes the rest. Position
+// moves only after a page is applied, so a failed pass is repeated;
+// errors are logged and retried with backoff.
 //
 // # Builds and the change race
 //

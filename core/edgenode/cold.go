@@ -148,3 +148,27 @@ func (c *Cold) Bytes() map[edge.Service]int64 {
 	defer c.mu.Unlock()
 	return c.acc.bytes()
 }
+
+// held, has and fits are Hot's, for the inventory sync.
+func (c *Cold) held() []ref {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := make([]ref, 0, len(c.acc.sizes))
+	for r := range c.acc.sizes {
+		out = append(out, r)
+	}
+	return out
+}
+
+func (c *Cold) has(r ref) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_, ok := c.acc.sizes[r]
+	return ok
+}
+
+func (c *Cold) fits(size int64) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return fits(c.acc.total(), size, c.max)
+}

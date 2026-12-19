@@ -31,24 +31,19 @@ const (
 	envDataDir   = "MEDIAVAULT_DATA_DIR"
 	envHotDir    = "MEDIAVAULT_EDGE_HOT_DIR"
 	envHotMax    = "MEDIAVAULT_EDGE_HOT_MAX_BYTES"
-	envStore     = "MEDIAVAULT_STORE"
-	envStoreDir  = "MEDIAVAULT_STORE_DIR"
-	envS3URL     = "MEDIAVAULT_S3_ENDPOINT"
-	envS3Region  = "MEDIAVAULT_S3_REGION"
-	envS3Bucket  = "MEDIAVAULT_S3_BUCKET"
-	envS3Access  = "MEDIAVAULT_S3_ACCESS_KEY_FILE"
-	envS3Secret  = "MEDIAVAULT_S3_SECRET_KEY_FILE"
+	envStoreDir  = objectstore.EnvStoreDir
 	envListen    = "MEDIAVAULT_LISTEN"
 	envProxies   = "MEDIAVAULT_TRUSTED_PROXIES"
 	envLogLevel  = "MEDIAVAULT_LOG_LEVEL"
 	envLogFormat = "MEDIAVAULT_LOG_FORMAT"
 )
 
-var edgeSettings = []string{
+// edgeSettings are the edge's own variables and the store's
+// (objectstore.SettingNames), which name its cold store.
+var edgeSettings = append([]string{
 	envCoreURL, envCoreAddr, envCoreCA, envCodeFile, envDataDir, envHotDir, envHotMax,
-	envStore, envStoreDir, envS3URL, envS3Region, envS3Bucket, envS3Access, envS3Secret,
 	envListen, envProxies, envLogLevel, envLogFormat,
-}
+}, objectstore.SettingNames...)
 
 // Settings is the edge's configuration.
 type Settings struct {
@@ -67,19 +62,13 @@ type Settings struct {
 	HotDir      string
 	HotMaxBytes int64
 	// Cold is the edge's own bucket (or, for tests and development, a
-	// directory).
-	Cold           ColdSettings
+	// directory), under the core's store setting names; S3 is the
+	// default.
+	Cold           objectstore.Settings
 	Listen         string
 	TrustedProxies []netip.Prefix
 	LogLevel       slog.Level
 	LogFormat      string
-}
-
-// ColdSettings names the cold store under the core's setting names.
-type ColdSettings struct {
-	Dir    string // MEDIAVAULT_STORE=fs
-	Client *objectstore.Client
-	Bucket string
 }
 
 // SettingError is one problem with one variable.
@@ -169,7 +158,15 @@ func LoadSettings(environ []string) (Settings, error) {
 	} else {
 		s.HotMaxBytes = n
 	}
-	s.Cold, errs = loadCold(env, errs, dir)
+	var cerr error
+	s.Cold, cerr = objectstore.LoadSettings(func(k string) string { return env[k] }, "s3")
+	for _, e := range flatten(cerr) {
+		if se := (*objectstore.SettingError)(nil); errors.As(e, &se) {
+			bad(se.Var, "%s", se.Msg)
+		} else if e != nil {
+			errs = append(errs, e)
+		}
+	}
 	dirs := map[string]string{envDataDir: s.DataDir, envHotDir: s.HotDir, envStoreDir: s.Cold.Dir}
 	for _, a := range []string{envDataDir, envHotDir, envStoreDir} {
 		for _, b := range []string{envDataDir, envHotDir, envStoreDir} {
@@ -204,63 +201,6 @@ func LoadSettings(environ []string) (Settings, error) {
 	}
 	s.LogLevel, s.LogFormat = level, format
 	return s, errors.Join(errs...)
-}
-
-// loadCold reads the cold store's settings, the core's names for the
-// object store, naming the edge's own bucket.
-func loadCold(env map[string]string, errs []error, dir func(string) string) (ColdSettings, []error) {
-	bad := func(v, msg string) { errs = append(errs, &SettingError{Var: v, Msg: msg}) }
-	var c ColdSettings
-	switch env[envStore] {
-	case "fs":
-		c.Dir = dir(envStoreDir)
-		return c, errs
-	case "", "s3":
-	default:
-		bad(envStore, "want s3 (the default) or fs")
-		return c, errs
-	}
-	need := func(v string) string {
-		if env[v] == "" {
-			bad(v, "required for the cold store (the edge's own bucket)")
-		}
-		return env[v]
-	}
-	cfg := objectstore.Config{Endpoint: need(envS3URL), Region: need(envS3Region)}
-	c.Bucket = need(envS3Bucket)
-	for _, k := range []struct {
-		v   string
-		dst *objectstore.Secret
-	}{{envS3Access, &cfg.AccessKey}, {envS3Secret, &cfg.SecretKey}} {
-		if need(k.v) == "" {
-			continue
-		}
-		b, err := readSmallFile(env[k.v])
-		if err != nil {
-			bad(k.v, err.Error())
-			continue
-		}
-		*k.dst = newSecret(strings.TrimSpace(string(b)))
-		clear(b)
-		if (*k.dst).Reveal() == "" {
-			bad(k.v, "the file is empty")
-		}
-	}
-	if cfg.Endpoint == "" || cfg.Region == "" || c.Bucket == "" || cfg.AccessKey == nil || cfg.SecretKey == nil ||
-		cfg.AccessKey.Reveal() == "" || cfg.SecretKey.Reveal() == "" {
-		return ColdSettings{}, errs
-	}
-	cl, err := objectstore.New(cfg)
-	if err != nil {
-		bad(envS3URL, "want an http(s) base URL without credentials or query")
-		return ColdSettings{}, errs
-	}
-	if _, err := objectstore.NewS3(cl, c.Bucket, ""); err != nil {
-		bad(envS3Bucket, "not a valid bucket name")
-		return ColdSettings{}, errs
-	}
-	c.Client = cl
-	return c, errs
 }
 
 // checkHostPort accepts host:port with a numeric port; anyHost allows an
@@ -313,28 +253,3 @@ func unwrapPath(err error) error {
 	}
 	return err
 }
-
-// secret is a string credential (the cold store's keys) held two pointers
-// from anything that prints, as section 18.11 asks: fmt follows one
-// pointer on its bad-verb path.
-type secret struct{ p **string }
-
-func newSecret(s string) secret {
-	p := &s
-	return secret{&p}
-}
-
-// Reveal returns the value, for the object store's signer.
-func (s secret) Reveal() string {
-	if s.p == nil || *s.p == nil {
-		return ""
-	}
-	return **s.p
-}
-
-func (secret) String() string               { return "[redacted]" }
-func (secret) GoString() string             { return "[redacted]" }
-func (secret) Format(f fmt.State, _ rune)   { _, _ = io.WriteString(f, "[redacted]") }
-func (secret) MarshalJSON() ([]byte, error) { return []byte(`"[redacted]"`), nil }
-func (secret) LogValue() slog.Value         { return slog.StringValue("[redacted]") }
-func (secret) MarshalText() ([]byte, error) { return []byte("[redacted]"), nil }

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -195,6 +196,7 @@ func (m *Module) load(ctx context.Context, p audiocore.Principal, id, device str
 		q += " AND device=?"
 		args = append(args, device)
 	}
+	q, args = m.notOff(ctx, "kind", q, args)
 	var account, dev string
 	if e := m.app.Read().QueryRowContext(ctx, q, args...).Scan(&account, &dev); e != nil {
 		return Download{}, e
@@ -202,7 +204,11 @@ func (m *Module) load(ctx context.Context, p audiocore.Principal, id, device str
 	if e := m.reconcile(ctx, p, id); e != nil {
 		return Download{}, e
 	}
-	return m.read(ctx, id, files)
+	d, e := m.read(ctx, id, files)
+	if e == nil {
+		m.app.TouchDownloadKind(ctx, d.Kind)
+	}
+	return d, e
 }
 
 // read renders a download from the database without reconciling.
@@ -532,6 +538,10 @@ func (m *Module) createAll(ctx context.Context, p audiocore.Principal, items []i
 // a new one without writing anything.
 func (m *Module) plan(ctx context.Context, p audiocore.Principal, it itemRequest) (*plannedDownload, error) {
 	pd := &plannedDownload{it: it}
+	if slices.Contains(m.app.DownloadKindsOff(ctx), it.Kind) {
+		return nil, audiocore.ErrNotFound // as for a module that is not enabled
+	}
+	m.app.TouchDownloadKind(ctx, it.Kind)
 	e := m.app.Read().QueryRowContext(ctx, "SELECT id FROM audio_downloads WHERE account=? AND device=? AND kind=? AND item_id=? AND profile=? AND state NOT IN ('failed','stale') ORDER BY created_ns DESC LIMIT 1",
 		p.AccountID, p.DeviceID, it.Kind, it.ID, it.Profile).Scan(&pd.id)
 	if e == nil {
@@ -716,6 +726,21 @@ func (pg page) where(q string, args []any) (string, []any) {
 	return q + " ORDER BY d.created_ns DESC, d.id DESC LIMIT ?", append(args, pg.limit+1)
 }
 
+// notOff adds to q the condition that leaves out downloads of the kinds
+// the request of ctx may not see (audiocore.DownloadKindsOff), in the
+// query itself so that pages and cursors never count them.
+func (m *Module) notOff(ctx context.Context, col, q string, args []any) (string, []any) {
+	off := m.app.DownloadKindsOff(ctx)
+	if len(off) == 0 {
+		return q, args
+	}
+	q += " AND " + col + " NOT IN (?" + strings.Repeat(",?", len(off)-1) + ")"
+	for _, k := range off {
+		args = append(args, k)
+	}
+	return q, args
+}
+
 func (m *Module) list(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	q, e := query(r, "limit", "cursor", "device", "state")
 	if e != nil {
@@ -742,6 +767,7 @@ func (m *Module) list(w http.ResponseWriter, r *http.Request, p audiocore.Princi
 		sql += " AND d.state=?"
 		args = append(args, s)
 	}
+	sql, args = m.notOff(r.Context(), "d.kind", sql, args)
 	sql, args = pg.where(sql, args)
 	out, next, e := m.page(r.Context(), sql, args, pg.limit, func(id string) (Download, error) {
 		if e := m.reconcile(r.Context(), p, id); e != nil {
@@ -924,6 +950,11 @@ func (m *Module) remove(w http.ResponseWriter, r *http.Request, p audiocore.Prin
 		var files []string
 		e := m.app.Write(ctx, func(tx *sql.Tx) error {
 			if e := audiocore.Alive(ctx, tx, p); e != nil {
+				return e
+			}
+			q, args := m.notOff(ctx, "kind", "SELECT 1 FROM audio_downloads WHERE id=? AND account=? AND device=?", []any{id, p.AccountID, p.DeviceID})
+			var one int
+			if e := tx.QueryRowContext(ctx, q, args...).Scan(&one); e != nil {
 				return e
 			}
 			rows, e := tx.QueryContext(ctx, "SELECT f.id FROM download_files f JOIN audio_downloads d ON d.id=f.download_id WHERE d.id=? AND d.account=? AND d.device=?", id, p.AccountID, p.DeviceID)

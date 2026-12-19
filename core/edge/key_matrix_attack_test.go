@@ -1,7 +1,6 @@
 package edge
 
 import (
-	"encoding/hex"
 	"testing"
 	"time"
 
@@ -100,14 +99,10 @@ func TestFailureCausesGiveOneError(t *testing.T) {
 
 // TestRealPassAndErrorsNeverPrint: a pass made by EncodePass and read by
 // VerifyPass (its libraries, titles and session), the pass errors under a
-// wrong key and a dead key, with every key as a needle.
+// wrong key and a dead key (the zero key: an error path, never a needle),
+// with every live key as a needle.
 func TestRealPassAndErrorsNeverPrint(t *testing.T) {
-	keys, hexes := vectorKeys()
-	var needles [][]byte
-	for _, h := range hexes {
-		b, _ := hex.DecodeString(h)
-		needles = append(needles, b)
-	}
+	keys, needles := printKeys()
 	now := time.UnixMilli(vecNowMS)
 	in := Pass{Service: Video, Session: vecSession, Expires: vecNowMS + 1000,
 		Scope: Scope{Libraries: []string{vecBlob}, Titles: []string{vecSession}}}

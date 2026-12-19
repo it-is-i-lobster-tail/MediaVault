@@ -12,6 +12,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -21,21 +22,24 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
+	"github.com/it-is-i-lobster-tail/mediavault/core/blobs"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edge"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgenode"
 	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
+	"github.com/it-is-i-lobster-tail/mediavault/core/objectstore"
 	"github.com/it-is-i-lobster-tail/mediavault/core/websession"
 	podcast "github.com/it-is-i-lobster-tail/mediavault/podcasts"
 	audiocore "github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audioserver"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/search"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/search/feed"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/storagelayout"
 	video "github.com/it-is-i-lobster-tail/mediavault/video/server"
 	"github.com/it-is-i-lobster-tail/mediavault/video/servercmd"
@@ -92,6 +96,21 @@ func runUntil(ctx context.Context, getenv func(string) string, stderr io.Writer)
 		defer h.Close()
 		web = h
 	}
+	// The origin store: unset, there is none and the edge link serves
+	// no object.
+	store, err := objectstore.LoadSettings(getenv, "")
+	if err != nil {
+		return servercmd.ConfigError(err)
+	}
+	var origin objectstore.Store
+	if store.Configured() {
+		if origin, err = store.Open(); err != nil {
+			return servercmd.ConfigError(err)
+		}
+		if c, ok := origin.(io.Closer); ok {
+			defer c.Close()
+		}
+	}
 	log := logging.New(stderr, vcfg.LogLevel, vcfg.LogFormat, "mediavault")
 	slog.SetDefault(log)
 	log.Info("mediavault starting", "config", vcfg, "audio", acfg != nil, "web", web != nil)
@@ -101,16 +120,16 @@ func runUntil(ctx context.Context, getenv func(string) string, stderr io.Writer)
 	if err != nil {
 		return fmt.Errorf("MEDIAVAULT_LISTEN: %w", err)
 	}
-	return serve(ctx, ln, vcfg, acfg, web, log)
+	return serve(ctx, ln, vcfg, acfg, web, origin, log)
 }
 
 // serve runs everything on ln until ctx ends or a part fails.
-func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audioserver.Config, web http.Handler, log *slog.Logger) error {
+func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audioserver.Config, web http.Handler, origin objectstore.Store, log *slog.Logger) error {
 	defer ln.Close()
 
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	vs, err := video.Start(ctx, vcfg, logging.BuildVersion(), log, edges(vcfg, log), services(acfg, web != nil))
+	vs, err := video.Start(ctx, vcfg, logging.BuildVersion(), log, edges(vcfg, origin, log), services(acfg, web != nil))
 	if err != nil {
 		return err
 	}
@@ -137,8 +156,19 @@ func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audios
 		log.Info("MEDIAVAULT_AUDIO_CONFIG is not set: music, audiobooks and podcasts are off")
 	}
 
+	if es := vs.Edges(); es != nil {
+		es.SetSearchIndex(edge.Video, feederIndex{vs.SearchFeeder()})
+		if as != nil {
+			for _, sv := range []edge.Service{edge.Music, edge.Audiobooks, edge.Podcasts} {
+				if f := as.SearchFeeder(string(sv)); f != nil {
+					es.SetSearchIndex(sv, feederIndex{f})
+				}
+			}
+		}
+	}
+
 	hs := &http.Server{
-		Handler:           routes(vs.Handler(), audioH, web, vcfg.TrustedProxies),
+		Handler:           vs.EdgeGate(routes(vs.Handler(), audioH, web, vcfg.TrustedProxies)),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
 		// No WriteTimeout: direct play, HLS and audio streams run for
@@ -196,20 +226,79 @@ func services(audio *audioserver.Config, web bool) []coregen.ServiceName {
 
 // edges builds the core's half of the edge link. Ticket keys come from
 // the key file, so without one there is no link.
-func edges(vcfg video.Config, log *slog.Logger) video.Edges {
+func edges(vcfg video.Config, origin objectstore.Store, log *slog.Logger) video.Edges {
 	if vcfg.Keyring == nil {
 		log.Info("MEDIAVAULT_KEY_FILE is not set: the edge link is off")
 		return nil
 	}
 	return func(d *sql.DB, sessions edgecore.Sessions, a *access.Service) (*edgecore.Service, error) {
 		// No audit log yet: the core's (MV-221) becomes Audit here.
-		svc, err := edgecore.New(edgecore.Deps{DB: d, Keys: vcfg.Keyring, Access: a, Sessions: sessions, Placements: libraryPlacements{a}, Logger: log})
+		// The catalog gets no library keys and no store, so nothing on
+		// the link can publish or decrypt; the link reads the origin's
+		// ciphertext as stored.
+		catalog := blobs.New(d, nil, nil, log)
+		svc, err := edgecore.New(edgecore.Deps{DB: d, Keys: vcfg.Keyring, Access: a, Rights: a, Sessions: sessions, Placements: libraryPlacements{a}, Catalog: catalog, Objects: origin, PublicURL: vcfg.PublicURL, Logger: log})
 		if err != nil {
 			return nil, err
 		}
+		// The server's one access service: a change made anywhere in the
+		// process wakes the waiting policy polls at once.
 		a.OnChange(func(context.Context, access.Change) { svc.AccessChanged() })
 		return svc, nil
 	}
+}
+
+// feederIndex is a product's search index as the edge link reads it.
+type feederIndex struct{ f *feed.Feeder }
+
+func (x feederIndex) Name() string { return x.f.Status().Index }
+
+func (x feederIndex) Applied() (int64, bool) {
+	st := x.f.Status()
+	return st.AppliedSeq, st.Ready
+}
+
+func (x feederIndex) Keys(after edgecore.SearchKey, limit int, keep func(string) bool) []edgecore.SearchKey {
+	keys := x.f.Keys(feed.Key{Kind: after.Kind, ID: after.ID}, limit, keep)
+	out := make([]edgecore.SearchKey, len(keys))
+	for i, k := range keys {
+		out[i] = edgecore.SearchKey{Kind: k.Kind, ID: k.ID}
+	}
+	return out
+}
+
+// Load hands the link each document whole (linkDoc), from one Feeder.Load,
+// so a page is one state of the database.
+func (x feederIndex) Load(ctx context.Context, keys []edgecore.SearchKey) ([]edgecore.SearchDoc, error) {
+	in := make([]feed.Key, len(keys))
+	for i, k := range keys {
+		in[i] = feed.Key{Kind: k.Kind, ID: k.ID}
+	}
+	docs, err := x.f.Load(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]edgecore.SearchDoc, len(docs))
+	for i, d := range docs {
+		if out[i], err = linkDoc(d); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// linkDoc is d as the edge link carries it: the whole document in its own
+// JSON, so whatever shared/search.Document holds reaches the edge, and its
+// key and scope beside it for the link to page and filter on.
+func linkDoc(d search.Document) (edgecore.SearchDoc, error) {
+	if d.Fields == nil {
+		d.Fields = []string{} // the wire's fields are a list, never null
+	}
+	b, err := json.Marshal(d)
+	if err != nil {
+		return edgecore.SearchDoc{}, fmt.Errorf("search document for the edge: %w", err)
+	}
+	return edgecore.SearchDoc{Kind: d.Kind, ID: d.ID, Library: d.Scope, JSON: b}, nil
 }
 
 // libraryPlacements checks edge placements against the libraries table.
@@ -228,36 +317,22 @@ func (l libraryPlacements) CheckPlacement(ctx context.Context, p edge.Placement)
 	if err != nil {
 		return "", err
 	}
-	if serviceOfKind(kind) != p.Service {
+	if edge.ServiceOfLibraryKind(kind) != p.Service {
 		return "the library is not one of this service's", nil
 	}
 	return "", nil
 }
 
-// serviceOfKind is the edge service a library kind belongs to.
-func serviceOfKind(kind string) edge.Service {
-	switch kind {
-	case "movies", "shows", "youtube":
-		return edge.Video
-	case "music":
-		return edge.Music
-	case "audiobooks":
-		return edge.Audiobooks
-	case "podcasts":
-		return edge.Podcasts
-	}
-	return ""
-}
-
 // routes sends /v1/ to the audio API, the rest of the API paths to the
 // HTTP host that serves the core and video APIs (core/httpapi), and, when
-// the web app is on, every other path to its pages. Browser sessions
+// the web app is on, every other path to its pages, by edge.HandlerOf:
+// the edge gate classifies with the same function. Browser sessions
 // (core/websession) apply to all three APIs alike. The audio API is told
 // the client's address as the video API works it out: X-Forwarded-For
 // only from MEDIAVAULT_TRUSTED_PROXIES.
 func routes(videoH, audioH, web http.Handler, trusted []netip.Prefix) http.Handler {
 	apis := websession.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.URL.Path, "/v1/") {
+		if edge.HandlerOf(r.URL.Path) != edge.HandlerAudio {
 			videoH.ServeHTTP(w, r)
 			return
 		}
@@ -276,22 +351,12 @@ func routes(videoH, audioH, web http.Handler, trusted []netip.Prefix) http.Handl
 		return apis
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if apiPath(r.URL.Path) {
+		if edge.HandlerOf(r.URL.Path) != edge.HandlerWeb {
 			apis.ServeHTTP(w, r)
 			return
 		}
 		web.ServeHTTP(w, r)
 	})
-}
-
-// apiPath reports the paths the APIs own; the web app has the rest.
-func apiPath(p string) bool {
-	for _, prefix := range []string{"/core/v1/", "/api/v1/", "/v1/", "/edge/v1/", "/.well-known/"} {
-		if strings.HasPrefix(p, prefix) {
-			return true
-		}
-	}
-	return false
 }
 
 // layoutDirs are every directory the server is configured with, video's

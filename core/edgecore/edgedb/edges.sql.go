@@ -81,6 +81,25 @@ func (q *Queries) EnrolEdge(ctx context.Context, arg EnrolEdgeParams) (int64, er
 	return result.RowsAffected()
 }
 
+const getActiveEdge = `-- name: GetActiveEdge :one
+SELECT id, object_url, policy FROM edges WHERE state = 'active'
+`
+
+type GetActiveEdgeRow struct {
+	ID        string
+	ObjectUrl string
+	Policy    string
+}
+
+// The edge requests through the edge are checked against: at most one
+// edge is not revoked (edges_one_live), and only an active one forwards.
+func (q *Queries) GetActiveEdge(ctx context.Context) (GetActiveEdgeRow, error) {
+	row := q.db.QueryRowContext(ctx, getActiveEdge)
+	var i GetActiveEdgeRow
+	err := row.Scan(&i.ID, &i.ObjectUrl, &i.Policy)
+	return i, err
+}
+
 const getEdge = `-- name: GetEdge :one
 SELECT id, name, object_url, state, code_hash, code_expires_at, credential_hash, prev_credential_hash, pending_credential_hash, promoted_at, policy, policy_revision, applied_revision, report, reported_at, version, created_at, enrolled_at, last_seen_at FROM edges WHERE id = ?
 `

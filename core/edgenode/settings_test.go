@@ -135,7 +135,6 @@ func TestSettingsNeverPrinted(t *testing.T) {
 		t.Fatal(err)
 	}
 	secrettest.NeverPrinted(t, "settings", s, []byte(access), []byte(secretKey))
-	secrettest.NeverPrinted(t, "secret", newSecret(secretKey), []byte(secretKey))
 }
 
 // allowedImports are the only packages of this module the edge mode may

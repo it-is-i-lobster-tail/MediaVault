@@ -333,13 +333,16 @@ func TestManyWaitingPollsLeaveNothing(t *testing.T) {
 }
 
 // TestEndWaitsReleasesEveryPoll: at shutdown every waiting poll (as many
-// as the cap lets wait) answers at once.
+// as the cap lets wait) answers at once. EndWaits comes only once the
+// cap's polls hold their slots and every other poll has had its 429: a
+// poll sent after EndWaits answers 304 without waiting, so one that was
+// merely slow to start would count as released.
 func TestEndWaitsReleasesEveryPoll(t *testing.T) {
 	e := newLinkEnv(t)
 	r := e.enrol(e.addEdge(edgeA))
 	const n = 100
 	var wg sync.WaitGroup
-	var released atomic.Int32
+	var released, refused atomic.Int32
 	for i := 0; i < n; i++ {
 		wg.Add(1)
 		go func() {
@@ -348,19 +351,41 @@ func TestEndWaitsReleasesEveryPoll(t *testing.T) {
 			case 304:
 				released.Add(1)
 			case 429: // over maxWaitingPolls
+				refused.Add(1)
 			default:
 				t.Errorf("a poll ended with %d", a.status)
 			}
 		}()
 	}
-	time.Sleep(500 * time.Millisecond)
+	for deadline := time.Now().Add(20 * time.Second); e.svc.waitingPolls() != maxWaitingPolls || refused.Load() != n-maxWaitingPolls; {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d polls waiting and %d refused, want %d and %d", e.svc.waitingPolls(), refused.Load(), maxWaitingPolls, n-maxWaitingPolls)
+		}
+		runtime.Gosched()
+		time.Sleep(time.Millisecond)
+	}
+	if got := released.Load(); got != 0 {
+		t.Fatalf("%d polls answered before EndWaits", got)
+	}
 	start := time.Now()
 	e.svc.EndWaits()
 	wg.Wait()
 	if took := time.Since(start); took > 3*time.Second {
 		t.Fatalf("%d polls took %v to end", n, took)
 	}
-	if got := released.Load(); got != maxWaitingPolls {
-		t.Fatalf("%d waiting polls released, want %d", got, maxWaitingPolls)
+	if got, no := released.Load(), refused.Load(); got != maxWaitingPolls || no != n-maxWaitingPolls {
+		t.Fatalf("%d waiting polls released and %d refused, want %d and %d", got, no, maxWaitingPolls, n-maxWaitingPolls)
 	}
+}
+
+// waitingPolls is how many policy polls hold a waiting slot, every edge
+// together.
+func (s *Service) waitingPolls() int {
+	s.pollMu.Lock()
+	defer s.pollMu.Unlock()
+	total := 0
+	for _, c := range s.polling {
+		total += c
+	}
+	return total
 }

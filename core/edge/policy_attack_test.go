@@ -68,7 +68,7 @@ func TestPolicyMalformedDocuments(t *testing.T) {
 		"pass with hot":          r(`"services":{}`, `"services":{"video":{"mode":"pass","hot_max_bytes":1}}`),
 		"index without edge":     r(`"services":{}`, `"services":{"video":{"mode":"pass","search":"core","index":"all"}}`),
 		"index without search":   r(`"services":{}`, `"services":{"video":{"mode":"pass","index":"all"}}`),
-		"index bad":              r(`"services":{}`, `"services":{"video":{"mode":"pass","search":"edge","index":"some"}}`),
+		"index bad":              r(`"services":{}`, `"services":{"video":{"mode":"serve","search":"edge","index":"some"}}`),
 		"search bad":             r(`"services":{}`, `"services":{"video":{"mode":"pass","search":"both"}}`),
 		"upload bad":             r(`"services":{}`, `"services":{"video":{"mode":"pass","upload":"on"}}`),
 		"podcast upload pass":    r(`"services":{}`, `"services":{"podcasts":{"mode":"pass","upload":"pass"}}`),

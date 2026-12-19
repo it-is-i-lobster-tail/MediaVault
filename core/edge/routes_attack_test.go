@@ -42,7 +42,7 @@ func TestAdminSpellingsStayAdmin(t *testing.T) {
 func TestObjectAndSearchRoutesNeverNameAnAdminOrLink(t *testing.T) {
 	long := strings.Repeat("A", TicketTextLen)
 	for p, want := range map[string]Class{
-		"/o/v1":                   ClassNone,
+		"/o/v1":                   ClassWeb, // no trailing slash: the server sends it to the pages
 		"/o/v1/":                  ClassNone,
 		"/o/v1//":                 ClassNone,
 		"/o/v1/" + long:           ClassNone, // version byte 0
@@ -52,7 +52,7 @@ func TestObjectAndSearchRoutesNeverNameAnAdminOrLink(t *testing.T) {
 		"/O/v1/x":                 ClassWeb, // the routes are case-sensitive: not a byte route
 		"/s/v1/Video/search":      ClassNone,
 		"/s/v1/video/Search":      ClassNone,
-		"/s/v1/video/search/":     ClassNone, // cleaned: the trailing slash is dropped
+		"/s/v1/video/search/":     ClassNone, // the raw path is classified, as it is dispatched
 		"/s/v1//search":           ClassNone,
 		"/s/v1/../v1/search":      ClassNone,
 		"/s/v1/podcasts/search/x": ClassNone,
@@ -61,9 +61,6 @@ func TestObjectAndSearchRoutesNeverNameAnAdminOrLink(t *testing.T) {
 		"/s/v1/account/search":    ClassNone,
 	} {
 		got := ServiceOf("POST", p, nil)
-		if p == "/s/v1/video/search/" {
-			want = ClassVideo
-		}
 		if got != want {
 			t.Errorf("%q: %q, want %q", p, got, want)
 		}
