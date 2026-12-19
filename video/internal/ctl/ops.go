@@ -55,7 +55,6 @@ var coreOperations = []operation{
 	{id: "deleteMyDevice", method: "DELETE", path: "/me/devices/{device_id}", class: classUser},
 	{id: "claimSetup", method: "POST", path: "/setup/claim", class: classUser, body: true},
 	{id: "createSearchPass", method: "POST", path: "/search-passes", class: classUser, body: true},
-	{id: "getObjectTicket", method: "GET", path: "/objects/{blob_id}/ticket", class: classUser},
 	{id: "listEdges", method: "GET", path: "/admin/edges", class: classAdmin},
 	{id: "createEdge", method: "POST", path: "/admin/edges", class: classAdmin, body: true},
 	{id: "getEdge", method: "GET", path: "/admin/edges/{edge_id}", class: classAdmin},

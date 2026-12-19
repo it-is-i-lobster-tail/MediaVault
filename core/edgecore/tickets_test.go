@@ -2,6 +2,7 @@ package edgecore
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"strings"
 	"testing"
@@ -80,7 +81,7 @@ func (e *tixEnv) via() context.Context {
 }
 
 func (e *tixEnv) mint(ctx context.Context, p auth.Principal, blob string) (ObjectTicket, error) {
-	return e.svc.Ticket(ctx, p, TicketRequest{BlobID: blob})
+	return e.svc.Ticket(ctx, p, blob, edge.Video, "")
 }
 
 func (e *tixEnv) mustMint(ctx context.Context, p auth.Principal, blob string) (ObjectTicket, string) {
@@ -253,26 +254,28 @@ func TestTicketRefusals(t *testing.T) {
 		name string
 		ctx  context.Context
 		p    auth.Principal
-		r    TicketRequest
+		blob string
+		sv   edge.Service
 		want error
 	}{
-		{"staging", via, e.owner, TicketRequest{BlobID: staging}, ErrNoTicket},
-		{"retired", via, e.owner, TicketRequest{BlobID: retired}, ErrNoTicket},
-		{"staging, direct", direct, e.owner, TicketRequest{BlobID: staging}, ErrNoTicket},
-		{"retired, direct", direct, e.owner, TicketRequest{BlobID: retired}, ErrNoTicket},
-		{"unknown", via, e.owner, TicketRequest{BlobID: db.NewID()}, ErrNoTicket},
-		{"not a uuid", direct, e.owner, TicketRequest{BlobID: "x"}, ErrNoTicket},
-		{"damaged", via, e.owner, TicketRequest{BlobID: damaged}, ErrMediaUnavailable},
-		{"damaged, direct", direct, e.owner, TicketRequest{BlobID: damaged}, ErrMediaUnavailable},
-		{"damaged, no right", via, e.viewer, TicketRequest{BlobID: damaged}, ErrNoTicket},
-		{"no right", via, e.viewer, TicketRequest{BlobID: ok}, ErrNoTicket},
-		{"no right, direct", direct, e.viewer, TicketRequest{BlobID: ok}, ErrNoTicket},
-		{"ended session", via, ended, TicketRequest{BlobID: ok}, auth.ErrUnauthenticated},
-		{"ended session, direct", direct, ended, TicketRequest{BlobID: ok}, auth.ErrUnauthenticated},
-		{"another service", direct, e.owner, TicketRequest{BlobID: ok, Service: edge.Music}, ErrNoTicket},
-		{"through the edge, past the gate", edge.WithVia(direct), e.owner, TicketRequest{BlobID: ok}, ErrNoTicket},
+		{"staging", via, e.owner, staging, edge.Video, ErrNoTicket},
+		{"retired", via, e.owner, retired, edge.Video, ErrNoTicket},
+		{"staging, direct", direct, e.owner, staging, edge.Video, ErrNoTicket},
+		{"retired, direct", direct, e.owner, retired, edge.Video, ErrNoTicket},
+		{"unknown", via, e.owner, db.NewID(), edge.Video, ErrNoTicket},
+		{"not a uuid", direct, e.owner, "x", edge.Video, ErrNoTicket},
+		{"damaged", via, e.owner, damaged, edge.Video, ErrMediaUnavailable},
+		{"damaged, direct", direct, e.owner, damaged, edge.Video, ErrMediaUnavailable},
+		{"damaged, no right", via, e.viewer, damaged, edge.Video, ErrNoTicket},
+		{"no right", via, e.viewer, ok, edge.Video, ErrNoTicket},
+		{"no right, direct", direct, e.viewer, ok, edge.Video, ErrNoTicket},
+		{"ended session", via, ended, ok, edge.Video, auth.ErrUnauthenticated},
+		{"ended session, direct", direct, ended, ok, edge.Video, auth.ErrUnauthenticated},
+		{"another service", direct, e.owner, ok, edge.Music, ErrNoTicket},
+		{"no service", direct, e.owner, ok, "", ErrNoTicket},
+		{"through the edge, past the gate", edge.WithVia(direct), e.owner, ok, edge.Video, ErrNoTicket},
 	} {
-		if _, err := e.svc.Ticket(c.ctx, c.p, c.r); !errors.Is(err, c.want) {
+		if _, err := e.svc.Ticket(c.ctx, c.p, c.blob, c.sv, ""); !errors.Is(err, c.want) {
 			t.Errorf("%s: %v, want %v", c.name, err, c.want)
 		}
 	}
@@ -346,4 +349,59 @@ func TestTicketShareExpiryAndRevision(t *testing.T) {
 		t.Errorf("the next mint carries %d (%v), want %d", tk.AccessRevision, err, after)
 	}
 
+}
+
+// TestRetiredHeldBlob: a blob retired while a reader holds it gets no
+// new ticket, for its owner or a member, the same 404 as an unknown blob;
+// a ticket made before runs to its own expiry.
+func TestRetiredHeldBlob(t *testing.T) {
+	e := newTixEnv(t)
+	lib := e.lib("movies", "vault")
+	b := e.blob(lib, blobs.Original, blobs.Committed, false)
+	e.policy(placeVideo(lib, edge.ObjectsOriginals))
+	ctx := context.Background()
+	if _, err := e.acc.Share(ctx, access.Actor{UserID: e.owner.UserID}, access.ShareInput{
+		Kind: access.KindLibrary, ResourceID: lib, GranteeID: e.viewer.UserID, Action: access.View,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rev := e.rev()
+	ot, tok := e.mustMint(e.via(), e.viewer, b)
+	_, coreTok := e.mustMint(ctx, e.owner, b)
+
+	cat := blobs.New(e.d, nil, nil)
+	// Holds count on the wall clock, not the test's.
+	if err := cat.Hold(ctx, b, "reader", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Tx(ctx, e.d, func(tx *sql.Tx) error { return cat.Retire(ctx, tx, b, time.Hour) }); err != nil {
+		t.Fatal(err)
+	}
+	if held, err := cat.Held(ctx, b); err != nil || !held {
+		t.Fatalf("held %v %v", held, err)
+	}
+	unknown := db.NewID()
+	for _, c := range []struct {
+		name string
+		ctx  context.Context
+		p    auth.Principal
+	}{{"owner", ctx, e.owner}, {"owner, via", e.via(), e.owner}, {"member", ctx, e.viewer}, {"member, via", e.via(), e.viewer}} {
+		_, errRetired := e.mint(c.ctx, c.p, b)
+		_, errUnknown := e.mint(c.ctx, c.p, unknown)
+		if errRetired != ErrNoTicket || errUnknown != ErrNoTicket {
+			t.Errorf("%s: retired %v, unknown %v", c.name, errRetired, errUnknown)
+		}
+	}
+
+	edgeKey, _, core, coreAud := e.keys()
+	before := time.UnixMilli(ot.Expires - 1)
+	if _, err := edge.VerifyEdge(tok, edgeKey, edgeA, rev, before); err != nil {
+		t.Errorf("an edge ticket made before the retire stopped short of its expiry: %v", err)
+	}
+	if _, err := edge.VerifyCore(coreTok, coreAud, core, "", rev, before); err != nil {
+		t.Errorf("a core ticket made before the retire stopped short of its expiry: %v", err)
+	}
+	if _, err := edge.VerifyEdge(tok, edgeKey, edgeA, rev, time.UnixMilli(ot.Expires)); err == nil {
+		t.Error("the ticket outlives its expiry")
+	}
 }

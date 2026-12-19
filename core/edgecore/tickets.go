@@ -9,7 +9,6 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
-	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
 	"github.com/it-is-i-lobster-tail/mediavault/core/blobs"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edge"
 	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
@@ -30,18 +29,6 @@ var (
 	ErrMediaUnavailable = &httpapi.Error{Status: http.StatusServiceUnavailable, Code: "media_unavailable", Detail: "the object is damaged"}
 )
 
-// TicketRequest names the object a ticket is for.
-type TicketRequest struct {
-	BlobID string
-	// Service is the product asking; empty takes the blob's library's.
-	// A blob of another service's library gets no ticket.
-	Service edge.Service
-	// TitleID is the title the product found the blob under, so a title
-	// share counts; empty counts only rights on the whole library. The
-	// product vouches that the blob belongs to it.
-	TitleID string
-}
-
 // ObjectTicket is a minted ticket's URL and expiry (unix ms).
 type ObjectTicket struct {
 	URL     string
@@ -59,7 +46,13 @@ type ObjectTicket struct {
 // came through it, for a service in serve mode there whose placements
 // (artwork: its artwork setting) cover the blob's vault library; every
 // other ticket is the core's, on the server's own origin.
-func (s *Service) Ticket(ctx context.Context, p auth.Principal, r TicketRequest) (ObjectTicket, error) {
+//
+// sv is the product asking: a blob of another service's library gets no
+// ticket. titleID is the title the product found the blob under, so a
+// title share counts; empty counts only rights on the whole library. The
+// product vouches that the blob belongs to it. A retired blob gets no new
+// ticket, held or not; tickets already out run to their own expiry.
+func (s *Service) Ticket(ctx context.Context, p auth.Principal, blobID string, sv edge.Service, titleID string) (ObjectTicket, error) {
 	if s.rights == nil || s.blobs == nil || s.sess == nil {
 		return ObjectTicket{}, errors.New("edgecore: tickets need the access rights, the catalog and the sessions")
 	}
@@ -67,7 +60,7 @@ func (s *Service) Ticket(ctx context.Context, p auth.Principal, r TicketRequest)
 	if edge.Via(ctx) && !via {
 		return ObjectTicket{}, ErrNoTicket
 	}
-	if !edge.ValidUUID(r.BlobID) || p.UserID == "" || p.SessionID == "" {
+	if !edge.ValidUUID(blobID) || p.UserID == "" || p.SessionID == "" {
 		return ObjectTicket{}, ErrNoTicket
 	}
 	live, err := s.sess.SessionActive(ctx, p.SessionID)
@@ -77,7 +70,7 @@ func (s *Service) Ticket(ctx context.Context, p auth.Principal, r TicketRequest)
 	if !live {
 		return ObjectTicket{}, auth.ErrUnauthenticated
 	}
-	b, err := s.blobs.Get(ctx, r.BlobID)
+	b, err := s.blobs.Get(ctx, blobID)
 	if errors.Is(err, blobs.ErrNotFound) {
 		return ObjectTicket{}, ErrNoTicket
 	}
@@ -94,8 +87,7 @@ func (s *Service) Ticket(ctx context.Context, p auth.Principal, r TicketRequest)
 	if err != nil {
 		return ObjectTicket{}, fmt.Errorf("edgecore: ticket: %w", err)
 	}
-	sv := edge.ServiceOfLibraryKind(kind)
-	if sv == "" || (r.Service != "" && r.Service != sv) || (via && !entry.Policy.Available(sv)) {
+	if sv == "" || edge.ServiceOfLibraryKind(kind) != sv || (via && !entry.Policy.Available(sv)) {
 		return ObjectTicket{}, ErrNoTicket
 	}
 	// Revision 0: the set is read as of now, never one cached before a
@@ -104,7 +96,7 @@ func (s *Service) Ticket(ctx context.Context, p auth.Principal, r TicketRequest)
 	if err != nil {
 		return ObjectTicket{}, fmt.Errorf("edgecore: ticket: %w", err)
 	}
-	if set.UserID != p.UserID || !set.Can(access.View, access.Ref{LibraryID: b.LibraryID, TitleID: r.TitleID}) {
+	if set.UserID != p.UserID || !set.Can(access.View, access.Ref{LibraryID: b.LibraryID, TitleID: titleID}) {
 		return ObjectTicket{}, ErrNoTicket
 	}
 	// Only once the caller may see it: damage is nobody else's business.
@@ -193,22 +185,4 @@ func (s *Service) encodeTicket(t edge.Ticket, objectURL string, now time.Time) (
 		return ObjectTicket{}, fmt.Errorf("edgecore: ticket: %w", err)
 	}
 	return ObjectTicket{URL: base + "/o/v1/" + tok, Expires: t.Expires, Edge: t.Edge != ""}, nil
-}
-
-// GetObjectTicket serves core.yaml's getObjectTicket: a fresh URL for a
-// blob, by library rights alone (no title is known from a blob id).
-func (s *Service) GetObjectTicket(ctx context.Context, r coregen.GetObjectTicketRequestObject) (coregen.GetObjectTicketResponseObject, error) {
-	p, err := httpapi.RequirePrincipal(ctx)
-	if err != nil {
-		return nil, err
-	}
-	t, err := s.Ticket(ctx, p, TicketRequest{BlobID: r.BlobID})
-	if err != nil {
-		return nil, err
-	}
-	noStore := "no-store"
-	return coregen.GetObjectTicket200JSONResponse{
-		Body:    coregen.ObjectTicket{BlobID: r.BlobID, URL: t.URL, ExpiresAt: t.Expires},
-		Headers: coregen.GetObjectTicket200ResponseHeaders{CacheControl: &noStore},
-	}, nil
 }

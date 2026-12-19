@@ -88,8 +88,6 @@ type Deps struct {
 
 	// Edges serves the admin edge routes; nil answers them 501.
 	Edges EdgeAdmin
-	// Objects mints object tickets; nil answers getObjectTicket 501.
-	Objects ObjectTickets
 }
 
 // Server implements coregen.StrictServerInterface.

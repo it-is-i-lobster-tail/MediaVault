@@ -21,7 +21,6 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth/oidctest"
 	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
-	"github.com/it-is-i-lobster-tail/mediavault/core/blobs"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore"
 	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
@@ -199,11 +198,7 @@ func newEnv(t *testing.T, o envOpts) *env {
 	e.pw.KeyframesGate = o.keyframesGate
 	// The edge link rides on the same host, so the access matrix walks
 	// its routes too.
-	acc := access.New(f.DB, nil)
-	edges, err := edgecore.New(edgecore.Deps{
-		DB: f.DB, Keys: testTicketKeys{}, Access: acc, Rights: acc, Sessions: e.auth,
-		Catalog: blobs.New(f.DB, nil, nil), PublicURL: "https://media.example",
-	})
+	edges, err := edgecore.New(edgecore.Deps{DB: f.DB, Keys: testTicketKeys{}, Access: access.New(f.DB, nil)})
 	if err != nil {
 		t.Fatal(err)
 	}

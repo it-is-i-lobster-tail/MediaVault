@@ -745,18 +745,6 @@ type EnrolmentCode struct {
 	ExpiresAt int64  `json:"expires_at"`
 }
 
-// ObjectTicket defines model for ObjectTicket.
-type ObjectTicket struct {
-	BlobID string `json:"blob_id"`
-
-	// ExpiresAt When the URL stops working (unix ms) at the latest.
-	ExpiresAt int64 `json:"expires_at"`
-
-	// URL The absolute ticket URL (`getObject`), on the edge's objects
-	// name or this server's origin. Opaque; never log it.
-	URL string `json:"url"`
-}
-
 // OIDCExchangeRequest defines model for OidcExchangeRequest.
 type OIDCExchangeRequest struct {
 	// Code The one-time login code from the redirect.
@@ -1036,8 +1024,7 @@ type Problem struct {
 	//   built yet.
 	// - 503 `issuer_unavailable`: the OIDC issuer cannot be reached;
 	//   `unavailable`: the server is shutting down or the request
-	//   timed out; `media_unavailable`: the stored object is damaged
-	//   and cannot be served; `index_not_ready`: the edge's search index is not
+	//   timed out; `index_not_ready`: the edge's search index is not
 	//   built yet (see `Retry-After`).
 	Code string `json:"code"`
 
@@ -1957,32 +1944,6 @@ type ClientInterface interface {
 	//
 	// Corresponds with DELETE /me/devices/{device_id} (the `DeleteMyDevice` operationId).
 	DeleteMyDevice(ctx context.Context, deviceID DeviceIDPath, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// GetObjectTicket A fresh URL for a stored object whose key the client holds.
-	//
-	// Renews the `url` of an object reference: ask again here when a
-	// ticket has expired, or when `getObject` answered its uniform 404
-	// (access changed since the ticket was made). The answer carries no
-	// key: the product that handed out the reference gave it once.
-	//
-	// Through the edge, for a service in `serve` mode there whose
-	// placements (or, for artwork, its `artwork` setting) cover the
-	// object, `url` is on the edge's objects name; otherwise it is on
-	// this server's own origin. A ticket is made only for a committed,
-	// sound object, after the caller's session and right are checked
-	// again; it expires at the earliest of 24 hours and the end of the
-	// share that allows the access, and stops working once access
-	// changes.
-	//
-	// Only a right on the whole library counts here: an object the
-	// caller sees through a title share alone is 404 (the product's own
-	// reference route checks titles). 404 for an unknown, unfinished,
-	// retired or hidden object and for one of a service that is not
-	// available at this entry point; 503 `media_unavailable` for an
-	// object found damaged. Answers are `Cache-Control: no-store`.
-	//
-	// Corresponds with GET /objects/{blob_id}/ticket (the `GetObjectTicket` operationId).
-	GetObjectTicket(ctx context.Context, blobID string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateSearchPassWithBody A search pass for searching a service on the edge.
 	//
@@ -3054,42 +3015,6 @@ func (c *Client) ListMyDevices(ctx context.Context, params *ListMyDevicesParams,
 // Corresponds with DELETE /me/devices/{device_id} (the `DeleteMyDevice` operationId).
 func (c *Client) DeleteMyDevice(ctx context.Context, deviceID DeviceIDPath, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewDeleteMyDeviceRequest(c.Server, deviceID)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// GetObjectTicket A fresh URL for a stored object whose key the client holds.
-//
-// Renews the `url` of an object reference: ask again here when a
-// ticket has expired, or when `getObject` answered its uniform 404
-// (access changed since the ticket was made). The answer carries no
-// key: the product that handed out the reference gave it once.
-//
-// Through the edge, for a service in `serve` mode there whose
-// placements (or, for artwork, its `artwork` setting) cover the
-// object, `url` is on the edge's objects name; otherwise it is on
-// this server's own origin. A ticket is made only for a committed,
-// sound object, after the caller's session and right are checked
-// again; it expires at the earliest of 24 hours and the end of the
-// share that allows the access, and stops working once access
-// changes.
-//
-// Only a right on the whole library counts here: an object the
-// caller sees through a title share alone is 404 (the product's own
-// reference route checks titles). 404 for an unknown, unfinished,
-// retired or hidden object and for one of a service that is not
-// available at this entry point; 503 `media_unavailable` for an
-// object found damaged. Answers are `Cache-Control: no-store`.
-//
-// Corresponds with GET /objects/{blob_id}/ticket (the `GetObjectTicket` operationId).
-func (c *Client) GetObjectTicket(ctx context.Context, blobID string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetObjectTicketRequest(c.Server, blobID)
 	if err != nil {
 		return nil, err
 	}
@@ -4593,40 +4518,6 @@ func NewDeleteMyDeviceRequest(server string, deviceID DeviceIDPath) (*http.Reque
 	return req, nil
 }
 
-// NewGetObjectTicketRequest constructs an http.Request for the GetObjectTicket method
-func NewGetObjectTicketRequest(server string, blobID string) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "blob_id", blobID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := "/objects/" + pathParam0 + "/ticket"
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
 // NewCreateSearchPassRequest calls the generic CreateSearchPass builder with application/json body
 func NewCreateSearchPassRequest(server string, body CreateSearchPassJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -5349,34 +5240,6 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with DELETE /me/devices/{device_id} (the `DeleteMyDevice` operationId).
 	DeleteMyDeviceWithResponse(ctx context.Context, deviceID DeviceIDPath, reqEditors ...RequestEditorFn) (*DeleteMyDeviceResponse, error)
-
-	// GetObjectTicketWithResponse A fresh URL for a stored object whose key the client holds.
-	//
-	// Renews the `url` of an object reference: ask again here when a
-	// ticket has expired, or when `getObject` answered its uniform 404
-	// (access changed since the ticket was made). The answer carries no
-	// key: the product that handed out the reference gave it once.
-	//
-	// Through the edge, for a service in `serve` mode there whose
-	// placements (or, for artwork, its `artwork` setting) cover the
-	// object, `url` is on the edge's objects name; otherwise it is on
-	// this server's own origin. A ticket is made only for a committed,
-	// sound object, after the caller's session and right are checked
-	// again; it expires at the earliest of 24 hours and the end of the
-	// share that allows the access, and stops working once access
-	// changes.
-	//
-	// Only a right on the whole library counts here: an object the
-	// caller sees through a title share alone is 404 (the product's own
-	// reference route checks titles). 404 for an unknown, unfinished,
-	// retired or hidden object and for one of a service that is not
-	// available at this entry point; 503 `media_unavailable` for an
-	// object found damaged. Answers are `Cache-Control: no-store`.
-	//
-	// Returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with GET /objects/{blob_id}/ticket (the `GetObjectTicket` operationId).
-	GetObjectTicketWithResponse(ctx context.Context, blobID string, reqEditors ...RequestEditorFn) (*GetObjectTicketResponse, error)
 
 	// CreateSearchPassWithBodyWithResponse A search pass for searching a service on the edge.
 	//
@@ -7632,89 +7495,6 @@ func (r DeleteMyDeviceResponse) ContentType() string {
 	return ""
 }
 
-// GetObjectTicketResponse200Headers the declared response headers of an HTTP 200 response for GetObjectTicket
-type GetObjectTicketResponse200Headers struct {
-	CacheControl *string
-}
-
-type GetObjectTicketResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *ObjectTicket
-	// ApplicationProblemJSON400 the response for an HTTP 400 `application/problem+json` response
-	ApplicationProblemJSON400 *BadRequest
-	// ApplicationProblemJSON401 the response for an HTTP 401 `application/problem+json` response
-	ApplicationProblemJSON401 *Unauthorized
-	// ApplicationProblemJSON404 the response for an HTTP 404 `application/problem+json` response
-	ApplicationProblemJSON404 *NotFound
-	// ApplicationProblemJSON501 the response for an HTTP 501 `application/problem+json` response
-	ApplicationProblemJSON501 *NotImplemented
-	// ApplicationProblemJSON503 the response for an HTTP 503 `application/problem+json` response
-	ApplicationProblemJSON503 *ServiceUnavailable
-	// Headers200 the parsed response headers for an HTTP 200 response
-	Headers200 *GetObjectTicketResponse200Headers
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r GetObjectTicketResponse) GetJSON200() *ObjectTicket {
-	return r.JSON200
-}
-
-// GetApplicationProblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
-func (r GetObjectTicketResponse) GetApplicationProblemJSON400() *BadRequest {
-	return r.ApplicationProblemJSON400
-}
-
-// GetApplicationProblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
-func (r GetObjectTicketResponse) GetApplicationProblemJSON401() *Unauthorized {
-	return r.ApplicationProblemJSON401
-}
-
-// GetApplicationProblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
-func (r GetObjectTicketResponse) GetApplicationProblemJSON404() *NotFound {
-	return r.ApplicationProblemJSON404
-}
-
-// GetApplicationProblemJSON501 returns the response for an HTTP 501 `application/problem+json` response
-func (r GetObjectTicketResponse) GetApplicationProblemJSON501() *NotImplemented {
-	return r.ApplicationProblemJSON501
-}
-
-// GetApplicationProblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
-func (r GetObjectTicketResponse) GetApplicationProblemJSON503() *ServiceUnavailable {
-	return r.ApplicationProblemJSON503
-}
-
-// GetBody returns the raw response body bytes
-func (r GetObjectTicketResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r GetObjectTicketResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r GetObjectTicketResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r GetObjectTicketResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
 type CreateSearchPassResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -8772,40 +8552,6 @@ func (c *ClientWithResponses) DeleteMyDeviceWithResponse(ctx context.Context, de
 		return nil, err
 	}
 	return ParseDeleteMyDeviceResponse(rsp)
-}
-
-// GetObjectTicketWithResponse A fresh URL for a stored object whose key the client holds.
-//
-// Renews the `url` of an object reference: ask again here when a
-// ticket has expired, or when `getObject` answered its uniform 404
-// (access changed since the ticket was made). The answer carries no
-// key: the product that handed out the reference gave it once.
-//
-// Through the edge, for a service in `serve` mode there whose
-// placements (or, for artwork, its `artwork` setting) cover the
-// object, `url` is on the edge's objects name; otherwise it is on
-// this server's own origin. A ticket is made only for a committed,
-// sound object, after the caller's session and right are checked
-// again; it expires at the earliest of 24 hours and the end of the
-// share that allows the access, and stops working once access
-// changes.
-//
-// Only a right on the whole library counts here: an object the
-// caller sees through a title share alone is 404 (the product's own
-// reference route checks titles). 404 for an unknown, unfinished,
-// retired or hidden object and for one of a service that is not
-// available at this entry point; 503 `media_unavailable` for an
-// object found damaged. Answers are `Cache-Control: no-store`.
-//
-// Returns a wrapper object for the known response body format(s).
-//
-// Corresponds with GET /objects/{blob_id}/ticket (the `GetObjectTicket` operationId).
-func (c *ClientWithResponses) GetObjectTicketWithResponse(ctx context.Context, blobID string, reqEditors ...RequestEditorFn) (*GetObjectTicketResponse, error) {
-	rsp, err := c.GetObjectTicket(ctx, blobID, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseGetObjectTicketResponse(rsp)
 }
 
 // CreateSearchPassWithBodyWithResponse A search pass for searching a service on the edge.
@@ -10725,80 +10471,6 @@ func ParseDeleteMyDeviceResponse(rsp *http.Response) (*DeleteMyDeviceResponse, e
 	return response, nil
 }
 
-// ParseGetObjectTicketResponse parses an HTTP response from a GetObjectTicketWithResponse call
-func ParseGetObjectTicketResponse(rsp *http.Response) (*GetObjectTicketResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &GetObjectTicketResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest ObjectTicket
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest BadRequest
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.ApplicationProblemJSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest Unauthorized
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.ApplicationProblemJSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest NotFound
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.ApplicationProblemJSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
-		var dest NotImplemented
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.ApplicationProblemJSON501 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
-		var dest ServiceUnavailable
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.ApplicationProblemJSON503 = &dest
-
-	}
-
-	switch {
-	case rsp.StatusCode == 200:
-		var headers GetObjectTicketResponse200Headers
-		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
-			var value string
-			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			}
-			headers.CacheControl = &value
-		}
-		response.Headers200 = &headers
-	}
-
-	return response, nil
-}
-
 // ParseCreateSearchPassResponse parses an HTTP response from a CreateSearchPassWithResponse call
 func ParseCreateSearchPassResponse(rsp *http.Response) (*CreateSearchPassResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -11054,9 +10726,6 @@ type ServerInterface interface {
 	// DeleteMyDevice Remove one of the user's devices and end its session.
 	// (DELETE /me/devices/{device_id})
 	DeleteMyDevice(w http.ResponseWriter, r *http.Request, deviceID DeviceIDPath)
-	// GetObjectTicket A fresh URL for a stored object whose key the client holds.
-	// (GET /objects/{blob_id}/ticket)
-	GetObjectTicket(w http.ResponseWriter, r *http.Request, blobID string)
 	// CreateSearchPass A search pass for searching a service on the edge.
 	// (POST /search-passes)
 	CreateSearchPass(w http.ResponseWriter, r *http.Request)
@@ -12017,38 +11686,6 @@ func (siw *ServerInterfaceWrapper) DeleteMyDevice(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
-// GetObjectTicket operation middleware
-func (siw *ServerInterfaceWrapper) GetObjectTicket(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "blob_id" -------------
-	var blobID string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "blob_id", r.PathValue("blob_id"), &blobID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "blob_id", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetObjectTicket(w, r, blobID)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // CreateSearchPass operation middleware
 func (siw *ServerInterfaceWrapper) CreateSearchPass(w http.ResponseWriter, r *http.Request) {
 
@@ -12248,7 +11885,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/me/devices/{device_id}", wrapper.DeleteMyDevice)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/setup/claim", wrapper.ClaimSetup)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/search-passes", wrapper.CreateSearchPass)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/objects/{blob_id}/ticket", wrapper.GetObjectTicket)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/admin/edges", wrapper.ListEdges)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/admin/edges", wrapper.CreateEdge)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/admin/edges/{edge_id}", wrapper.DeleteEdge)
@@ -14941,124 +14577,6 @@ func (response DeleteMyDevice404ApplicationProblemPlusJSONResponse) VisitDeleteM
 	return err
 }
 
-type GetObjectTicketRequestObject struct {
-	BlobID string `json:"blob_id"`
-}
-
-type GetObjectTicketResponseObject interface {
-	VisitGetObjectTicketResponse(w http.ResponseWriter) error
-}
-
-type GetObjectTicket200ResponseHeaders struct {
-	CacheControl *string
-}
-
-type GetObjectTicket200JSONResponse struct {
-	Body    ObjectTicket
-	Headers GetObjectTicket200ResponseHeaders
-}
-
-func (response GetObjectTicket200JSONResponse) VisitGetObjectTicketResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	if response.Headers.CacheControl != nil {
-		{
-			v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", *response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
-			if err != nil {
-				return fmt.Errorf("error styling response header Cache-Control: %w", err)
-			}
-			w.Header().Set("Cache-Control", v)
-		}
-	}
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetObjectTicket400ApplicationProblemPlusJSONResponse struct {
-	BadRequestApplicationProblemPlusJSONResponse
-}
-
-func (response GetObjectTicket400ApplicationProblemPlusJSONResponse) VisitGetObjectTicketResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetObjectTicket401ApplicationProblemPlusJSONResponse struct {
-	UnauthorizedApplicationProblemPlusJSONResponse
-}
-
-func (response GetObjectTicket401ApplicationProblemPlusJSONResponse) VisitGetObjectTicketResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetObjectTicket404ApplicationProblemPlusJSONResponse struct {
-	NotFoundApplicationProblemPlusJSONResponse
-}
-
-func (response GetObjectTicket404ApplicationProblemPlusJSONResponse) VisitGetObjectTicketResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetObjectTicket501ApplicationProblemPlusJSONResponse struct {
-	NotImplementedApplicationProblemPlusJSONResponse
-}
-
-func (response GetObjectTicket501ApplicationProblemPlusJSONResponse) VisitGetObjectTicketResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.NotImplementedApplicationProblemPlusJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(501)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetObjectTicket503ApplicationProblemPlusJSONResponse struct {
-	ServiceUnavailableApplicationProblemPlusJSONResponse
-}
-
-func (response GetObjectTicket503ApplicationProblemPlusJSONResponse) VisitGetObjectTicketResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.ServiceUnavailableApplicationProblemPlusJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(503)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type CreateSearchPassRequestObject struct {
 	Body *CreateSearchPassJSONRequestBody
 }
@@ -15376,9 +14894,6 @@ type StrictServerInterface interface {
 	// DeleteMyDevice Remove one of the user's devices and end its session.
 	// (DELETE /me/devices/{device_id})
 	DeleteMyDevice(ctx context.Context, request DeleteMyDeviceRequestObject) (DeleteMyDeviceResponseObject, error)
-	// GetObjectTicket A fresh URL for a stored object whose key the client holds.
-	// (GET /objects/{blob_id}/ticket)
-	GetObjectTicket(ctx context.Context, request GetObjectTicketRequestObject) (GetObjectTicketResponseObject, error)
 	// CreateSearchPass A search pass for searching a service on the edge.
 	// (POST /search-passes)
 	CreateSearchPass(ctx context.Context, request CreateSearchPassRequestObject) (CreateSearchPassResponseObject, error)
@@ -16364,32 +15879,6 @@ func (sh *strictHandler) DeleteMyDevice(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DeleteMyDeviceResponseObject); ok {
 		if err := validResponse.VisitDeleteMyDeviceResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// GetObjectTicket operation middleware
-func (sh *strictHandler) GetObjectTicket(w http.ResponseWriter, r *http.Request, blobID string) {
-	var request GetObjectTicketRequestObject
-
-	request.BlobID = blobID
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.GetObjectTicket(ctx, request.(GetObjectTicketRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetObjectTicket")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetObjectTicketResponseObject); ok {
-		if err := validResponse.VisitGetObjectTicketResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
