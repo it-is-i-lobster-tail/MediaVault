@@ -3,6 +3,7 @@
 // lookups, and who may see the controls.
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -99,6 +100,8 @@ beforeEach(() => {
   );
 });
 afterEach(() => {
+  // Unmount first: a failed console check must not leave this tree mounted for the next test.
+  cleanup();
   expect(logged.flatMap((s) => s.mock.calls)).toEqual([]);
 });
 

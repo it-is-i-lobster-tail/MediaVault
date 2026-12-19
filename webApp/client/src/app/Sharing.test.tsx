@@ -1,6 +1,6 @@
 // Sharing from the media pages: an owner's controls, "Shared with me", and
 // view-only titles that play without a way to save them.
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -47,8 +47,15 @@ beforeEach(() => {
   logged = (['log', 'info', 'warn', 'error', 'debug'] as const).map((k) => vi.spyOn(console, k));
 });
 afterEach(() => {
+  // Unmount first, so a failed console check cannot leave this test's tree
+  // behind for the next one (duplicate landmarks, a second dialog).
+  cleanup();
   expect(logged.flatMap((s) => s.mock.calls)).toEqual([]);
 });
+
+/** Lets the recipient search's pause (250 ms) run out inside act, so its
+ * update never lands between steps of a slow test. */
+const settleSearch = () => act(async () => void (await new Promise((r) => setTimeout(r, 300))));
 
 describe('sharing a library', () => {
   it('with one user, to view, without an end', async () => {
@@ -437,6 +444,7 @@ describe('axe', () => {
     expect(await run()).toEqual([]);
     await openShareDialog();
     await within(dialog()).findByRole('option', { name: 'Vic Viewer' });
+    await settleSearch();
     expect(await run()).toEqual([]);
     await userEvent.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
     await userEvent.click(screen.getByRole('button', { name: 'Change the share with Vic Viewer' }));

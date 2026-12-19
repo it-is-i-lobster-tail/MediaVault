@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -73,6 +73,8 @@ beforeEach(() => {
   spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((k) => vi.spyOn(console, k));
 });
 afterEach(() => {
+  // Unmount first: a failed console check must not leave this tree mounted for the next test.
+  cleanup();
   const calls = spies.flatMap((s) => s.mock.calls);
   spies.forEach((s) => s.mockRestore());
   expect(calls).toEqual([]);
