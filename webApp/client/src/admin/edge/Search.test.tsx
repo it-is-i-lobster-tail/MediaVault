@@ -13,7 +13,7 @@ const policy: Core['EdgePolicy'] = {
   ...fx.edgePolicy,
   services: {
     video: { mode: 'serve', search: 'edge', index: 'placed', index_seq: 2 },
-    music: { mode: 'pass', search: 'edge' },
+    music: { mode: 'serve', search: 'edge' },
     audiobooks: { mode: 'pass', search: 'off' },
     podcasts: { mode: 'off' },
     web: { mode: 'pass' },
@@ -71,6 +71,17 @@ describe('the edge search panel', () => {
     expect(searchAt({ ...policy, services: {} }, 'video')).toBe('off');
     expect(searchAt(policy, 'audiobooks')).toBe('off');
     expect(searchAt({ ...policy, services: { video: { mode: 'serve' } } }, 'video')).toBe('core');
+  });
+
+  it('shows a stored edge search under pass at the core, as pass keeps nothing on the edge', () => {
+    const stale: Core['EdgePolicy'] = { ...policy, services: { ...policy.services, music: { mode: 'pass', search: 'edge', index: 'placed' } } };
+    expect(searchAt(stale, 'music')).toBe('core');
+    expect(searchAt(policy, 'music')).toBe('edge');
+    render(<Search edge={edgeWith(indexes)} policy={stale} onChanged={() => {}} />);
+    const r = within(row('music'));
+    expect(r.getByText('at the core: searches pass through to it')).toBeTruthy();
+    expect(r.queryByRole('button')).toBeNull();
+    expect(r.queryByText('4,321')).toBeNull();
   });
 
   it('says so when the edge has not reported an index yet', () => {

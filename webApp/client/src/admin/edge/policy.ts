@@ -5,6 +5,18 @@ export type Policy = Core['EdgePolicy'];
 export type Svc = Core['EdgeService'];
 export const SERVICES: Svc[] = ['video', 'music', 'audiobooks', 'podcasts'];
 
+/** Only an edge that serves a service holds anything of it, its search index included; pass and off keep nothing there. */
+export const edgeSearchAllowed = (mode: Core['EdgeMode'] | undefined) => mode === 'serve';
+
+/**
+ * A service's draft with its search moved to the core where its mode
+ * allows none on the edge, so a stored or edited policy never asks for an
+ * index the edge would not keep. The same object when nothing moves.
+ */
+export function normaliseDraft<T extends { mode?: Core['EdgeMode']; search?: Core['EdgeSearchAt'] }>(s: T): T {
+  return s.search === 'edge' && !edgeSearchAllowed(s.mode) ? { ...s, search: 'core' } : s;
+}
+
 const getPolicy = async (edgeId: string) => unwrap(await core.GET('/admin/edges/{edge_id}/policy', { params: { path: { edge_id: edgeId } } }));
 
 /** One edge's policy, loaded once per edge card and shared by the panels that read it. */
