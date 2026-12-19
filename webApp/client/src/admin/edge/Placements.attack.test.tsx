@@ -625,7 +625,7 @@ describe('what an admin sees stays server text', () => {
 
 describe('accessibility', () => {
   const axeIds = async () => (await axe.run(document.body, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } })).violations.map((v) => `${v.id}`);
-  const failing = { ...fx.edge, status: { ...fx.edge.status!, placements: [{ id: placed.id, desired: 5, held: 2, failed: 3 }] } };
+  const failing = { ...fx.edge, status: { ...fx.edge.status!, placements: [{ id: placed.id, desired: 5, held: 2, failed: 3, desired_bytes: 5120, held_bytes: 2048 }] } };
 
   it('passes axe with a failing row and the add dialog in a 400, a 412 and an error state', async () => {
     const tunes = lib(2, 'Tunes', 'music');
@@ -659,7 +659,7 @@ describe('accessibility', () => {
     mockApi();
     await show(failing);
     const cells = within(rowOf('Home films')).getAllByRole('cell').map((c) => c.textContent);
-    expect(cells.slice(3, 6)).toEqual(['5', '2', '3 failing']);
+    expect(cells.slice(3, 6)).toEqual(['5 5.0 KiB', '2 2.0 KiB', '3 failing']);
     const dialog = await openAdd();
     expect(dialog.getAttribute('aria-modal')).toBe('true');
     expect(within(dialog).getByRole('heading', { name: 'Add a placement' })).toBeTruthy();
