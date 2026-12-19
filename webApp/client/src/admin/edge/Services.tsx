@@ -28,6 +28,18 @@ export function showBytes(n: number): string {
   return u ? `${n / UNITS[u.toLowerCase()]!} ${u}` : `${n} B`;
 }
 
+const AUTO = ['TB', 'GB', 'MB'];
+
+/**
+ * An approximate size in the unit the form shows `like` in, so a use reads
+ * against its limit in the same unit; decimal units when there is no limit
+ * to match.
+ */
+export function sizeLike(n: number, like?: number): string {
+  const u = (like ? SHOWN.find((s) => like % UNITS[s.toLowerCase()]! === 0) : undefined) ?? AUTO.find((s) => n >= UNITS[s.toLowerCase()]!);
+  return u ? `${Math.round((n / UNITS[u.toLowerCase()]!) * 10) / 10} ${u}` : `${n} B`;
+}
+
 interface Row {
   mode: Core['EdgeMode'];
   on_miss: Core['EdgeOnMiss'];
@@ -192,9 +204,15 @@ export function Services({ edgeId, policy: load, onSaved }: { edgeId: string; po
   const [problems, setProblems] = useState<Problems>({});
   const [conflict, setConflict] = useState<string[]>();
   const [saved, setSaved] = useState(false);
-  if (load.data && !base) {
-    setBase(load.data);
-    setForm(toForm(load.data));
+  const [dirty, setDirty] = useState(false);
+  const [seen, setSeen] = useState<Policy>();
+  // A newer policy from elsewhere (a purge) replaces an unedited form; edits stay, and a save then meets the 412 path.
+  if (load.data && load.data !== seen) {
+    setSeen(load.data);
+    if (!base || (!dirty && load.data.revision > base.revision)) {
+      setBase(load.data);
+      setForm(toForm(load.data));
+    }
   }
   const save = useAction(async (was: Policy, policy: Policy) => {
     try {
@@ -203,6 +221,7 @@ export function Services({ edgeId, policy: load, onSaved }: { edgeId: string; po
       setForm(toForm(stored));
       setConflict(undefined);
       setProblems({});
+      setDirty(false);
       setSaved(true);
       onSaved();
     } catch (e) {
@@ -223,6 +242,7 @@ export function Services({ edgeId, policy: load, onSaved }: { edgeId: string; po
 
   const edit = (next: Partial<Form>) => {
     setForm({ ...form, ...next });
+    setDirty(true);
     setSaved(false);
   };
   const editRow = (sv: Svc, next: Partial<Row>) => edit({ rows: { ...form.rows, [sv]: { ...form.rows[sv], ...next } } });

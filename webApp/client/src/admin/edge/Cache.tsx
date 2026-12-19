@@ -1,9 +1,10 @@
 import { Fragment, useEffect, useState } from 'react';
 import { core, unwrap, type Core } from '../../api/client';
 import { Badge, Confirm, ErrorNote, Table } from '../../components/ui';
-import { bytes, count, dateTimeMs, relativeMs } from '../../format';
+import { count, dateTimeMs, relativeMs } from '../../format';
 import { useAction } from '../../hooks';
 import type { Policy } from './policy';
+import { sizeLike } from './Services';
 
 type Usage = Core['EdgeServiceStatus'];
 
@@ -29,10 +30,10 @@ function limitOf(p: Policy | undefined, u: Usage): number | undefined {
 }
 
 function Use({ label, used, limit }: { label: string; used: number; limit: number | undefined }) {
-  if (limit === undefined) return <>{bytes(used)}</>;
+  if (limit === undefined) return <>{sizeLike(used)}</>;
   return (
     <>
-      <meter aria-label={label} min={0} max={Math.max(limit, 1)} high={limit * 0.9} value={Math.min(used, limit)} /> {bytes(used)} of {limit === 0 ? 'none allowed' : bytes(limit)}
+      <meter aria-label={label} min={0} max={Math.max(limit, 1)} high={limit * 0.9} value={Math.min(used, limit)} /> {sizeLike(used, limit)} of {limit === 0 ? 'none allowed' : sizeLike(limit, limit)}
       {used > limit && (
         <>
           {' '}
@@ -44,7 +45,8 @@ function Use({ label, used, limit }: { label: string; used: number; limit: numbe
 }
 
 /** The edge's cache as it last reported it, the hot cache purge and the edge's last errors. */
-export function Cache({ edge, policy, onRefresh }: { edge: Core['Edge']; policy: Policy | undefined; onRefresh: () => void }) {
+/** onRefresh re-reads the edge; onPurged also re-reads the policy, whose revision the purge raised. */
+export function Cache({ edge, policy, onRefresh, onPurged }: { edge: Core['Edge']; policy: Policy | undefined; onRefresh: () => void; onPurged: () => void }) {
   const status = edge.status!;
   const [asking, setAsking] = useState(false);
   // The newest revision known before the purge; any revision the edge applies after it includes the purge.
@@ -55,7 +57,7 @@ export function Cache({ edge, policy, onRefresh }: { edge: Core['Edge']; policy:
     unwrap(await core.POST('/admin/edges/{edge_id}/purge', { params: { path: { edge_id: edge.id } } }));
     setPurgedAfter(before);
     setAsking(false);
-    onRefresh();
+    onPurged();
   });
   useEffect(() => {
     if (!pending) return;

@@ -171,7 +171,7 @@ function EdgeCard({ row, onCode, onGone }: { row: EdgeRow; onCode: (c: Code) => 
       </dl>
       {e.state !== 'revoked' && <Details key={`${e.name}|${e.object_url}`} e={e} onChange={one.reload} />}
       {e.state !== 'revoked' && <Services edgeId={e.id} policy={policy} onSaved={changed} />}
-      {e.state === 'active' && e.status && <Cache edge={e} policy={policy.data} onRefresh={one.reload} />}
+      {e.state === 'active' && e.status && <Cache edge={e} policy={policy.data} onRefresh={one.reload} onPurged={changed} />}
       <ErrorNote error={newCode.error ?? del.error} />
       <div className="row">
         <button type="button" className="secondary" onClick={() => setAsking('code')}>
