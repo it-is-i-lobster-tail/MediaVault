@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { core, unwrap, type Core } from '../../api/client';
-import { Badge, Confirm, ErrorNote, LoadMore, Loading, Table } from '../../components/ui';
+import { Badge, Confirm, ErrorNote, LoadMore, Loading, Name, plain, Table } from '../../components/ui';
 import { count } from '../../format';
 import { useAction, usePaged, type Load, type Paged } from '../../hooks';
 import { problemsOf, putPolicy, type Policy, type Problems, type Svc } from './policy';
@@ -13,7 +13,8 @@ type Libraries = Paged<Library, Core['LibraryPage']>;
 /** The policy's maxItems for placements; past it the server refuses the whole document. */
 export const PLACEMENT_MAX = 1000;
 
-export const SERVICE_OF: Record<Core['LibraryKind'], Svc> = { movies: 'video', shows: 'video', youtube: 'video', music: 'music', audiobooks: 'audiobooks', podcasts: 'podcasts' };
+/** Partial on purpose: a kind newer than this build is not placeable rather than placed as a guess. */
+export const SERVICE_OF: Partial<Record<string, Svc>> = { movies: 'video', shows: 'video', youtube: 'video', music: 'music', audiobooks: 'audiobooks', podcasts: 'podcasts' };
 
 const libraryPage = async (cursor?: string) => unwrap(await core.GET('/libraries', { params: { query: { all: true, cursor, limit: 200 } } }));
 
@@ -22,7 +23,7 @@ function nameOf(libs: Libraries, p: Placement): string {
   if (p.scope !== 'library') return `a single ${p.scope} (this version places whole libraries)`;
   if (!libs.items) return 'library name not loaded';
   const lib = libs.items.find((l) => l.id === p.ref_id);
-  if (lib) return lib.name;
+  if (lib) return lib.name.trim() === '' ? '(no name)' : lib.name;
   return libs.hasMore ? 'a library not on the pages read yet' : 'unknown library';
 }
 
@@ -53,12 +54,18 @@ function named(r: Refusal | undefined, label: (p: Placement) => string, skip: (i
 
 function ProblemList({ lines }: { lines: string[] }) {
   if (lines.length === 0) return null;
+  // The alert is a wrapper, as a list given role=alert stops being a list.
   return (
-    <ul className="notice notice-bad">
-      {lines.map((l) => (
-        <li key={l}>{l}</li>
-      ))}
-    </ul>
+    <div className="notice notice-bad" role="alert">
+      <ul>
+        {lines.map((l, i) => (
+          // Two problems can read alike; a key from the text would drop one.
+          <li key={i}>
+            <bdi>{l}</bdi>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -69,8 +76,10 @@ function Conflict({ lines, revision }: { lines: string[] | undefined; revision: 
       <strong>The policy changed since you loaded it (now revision {revision}).</strong> Your change is still here; confirm again to apply it over it.
       {lines.length > 0 && (
         <ul>
-          {lines.map((l) => (
-            <li key={l}>{l}</li>
+          {lines.map((l, i) => (
+            <li key={i}>
+              <bdi>{l}</bdi>
+            </li>
           ))}
         </ul>
       )}
@@ -114,6 +123,11 @@ function AddDialog({ base, libs, label, refusal, conflict, busy, error, onAdd, o
   const uid = useId();
   const lib = libs.items?.find((l) => l.id === d.library);
   const svc = lib && SERVICE_OF[lib.kind];
+  const pick = (next: Partial<Draft>) => {
+    setD({ ...d, ...next });
+    // A refusal named the choice as it was; a new choice is checked again on Add.
+    setRefused({});
+  };
   const server = linesFor(refusal, d.id);
   const at = (members: string[], local?: string) => [...(local ? [local] : []), ...server.filter((l) => members.includes(l.member)).map((l) => l.text)];
   const libraryProblems = at(['ref_id', 'scope', 'service'], refused.library);
@@ -123,7 +137,8 @@ function AddDialog({ base, libs, label, refusal, conflict, busy, error, onAdd, o
 
   const submit = () => {
     const why: Record<string, string> = {};
-    if (!lib || !svc) why.library = 'Choose a library.';
+    if (!lib) why.library = 'Choose a library.';
+    else if (!svc) why.library = `${plain(lib.name)} is a ${plain(lib.kind)} library, not placeable in this version.`;
     else if (base.placements.some((p) => p.scope === 'library' && p.ref_id === lib.id && p.tier === d.tier)) why.tier = `${lib.name} is already placed in the ${d.tier} tier.`;
     if (base.placements.length >= PLACEMENT_MAX) why.limit = `The policy holds at most ${PLACEMENT_MAX} placements; remove one first.`;
     setRefused(why);
@@ -147,15 +162,15 @@ function AddDialog({ base, libs, label, refusal, conflict, busy, error, onAdd, o
     <Confirm title="Add a placement" confirmLabel="Add" danger={false} busy={busy} onConfirm={submit} onCancel={onCancel}>
       <ErrorNote error={libs.error} onRetry={libs.reload} />
       {libs.loading && !libs.items && <Loading label="Loading the libraries" />}
-      {select('library', 'Library', d.library, (library) => setD({ ...d, library }), [['', 'Choose a library'], ...(libs.items ?? []).map((l): [string, string] => [l.id, `${l.name} (${l.kind}, ${SERVICE_OF[l.kind]}, owner ${l.owner.display_name})`])], libraryProblems)}
+      {select('library', 'Library', d.library, (library) => pick({ library }), [['', 'Choose a library'], ...(libs.items ?? []).map((l): [string, string] => [l.id, `${plain(l.name)} (${plain(l.kind)}, ${SERVICE_OF[l.kind] ?? 'not placeable in this version'}, owner ${plain(l.owner.display_name)})`])], libraryProblems)}
       <LoadMore list={libs} />
       {lib && svc && (
         <p className="small">
           Service: {svc}.{servedNote(base, svc)}
         </p>
       )}
-      {select('tier', 'Tier', d.tier, (tier) => setD({ ...d, tier: tier as Draft['tier'] }), [['cold', 'cold: the edge’s own bucket'], ['hot', 'hot: pinned in the hot cache']], tierProblems)}
-      {select('objects', 'Objects', d.objects, (objects) => setD({ ...d, objects: objects as Draft['objects'] }), [['originals', 'originals'], ['all', 'all: originals, kept renditions and subtitles']], objectsProblems)}
+      {select('tier', 'Tier', d.tier, (tier) => pick({ tier: tier as Draft['tier'] }), [['cold', 'cold: the edge’s own bucket'], ['hot', 'hot: pinned in the hot cache']], tierProblems)}
+      {select('objects', 'Objects', d.objects, (objects) => pick({ objects: objects as Draft['objects'] }), [['originals', 'originals'], ['all', 'all: originals, kept renditions and subtitles']], objectsProblems)}
       {refused.limit && (
         <p className="notice notice-bad" role="alert">
           {refused.limit}
@@ -177,7 +192,8 @@ export function Placements({ edge, policy: load, onSaved }: { edge: Core['Edge']
   const [asking, setAsking] = useState<{ act: 'add' } | { act: 'remove'; p: Placement }>();
   const [conflict, setConflict] = useState<string[]>();
   const [refusal, setRefusal] = useState<Refusal>();
-  const label = (p: Placement) => `${nameOf(libs, p)} (${p.service}, ${p.tier}, ${p.objects})`;
+  // For text that cannot hold an isolate (accessible names, problem and change lines).
+  const label = (p: Placement) => `${plain(nameOf(libs, p))} (${p.service}, ${p.tier}, ${p.objects})`;
 
   const save = useAction(async (was: Policy, sent: Placement[]) => {
     setRefusal(undefined);
@@ -226,7 +242,7 @@ export function Placements({ edge, policy: load, onSaved }: { edge: Core['Edge']
           return (
             <tr key={p.id} className={s && s.failed > 0 ? 'row-failed' : undefined}>
               <th scope="row">
-                {nameOf(libs, p)}
+                <Name>{nameOf(libs, p)}</Name>
                 {problems.length > 0 && (
                   <span className="field-error small">
                     {problems.map((l) => (l.member ? `${l.member}: ${l.text}` : l.text)).join('; ')}
@@ -275,7 +291,7 @@ export function Placements({ edge, policy: load, onSaved }: { edge: Core['Edge']
       {asking?.act === 'remove' && (
         <Confirm title="Remove this placement?" confirmLabel="Remove" busy={save.busy} onConfirm={() => void save.run(base, base.placements.filter((p) => p.id !== asking.p.id))} onCancel={close}>
           <p>
-            {label(asking.p)}: the edge stops holding it ahead of requests and frees it on its next poll.
+            <Name>{nameOf(libs, asking.p)}</Name> ({asking.p.service}, {asking.p.tier}, {asking.p.objects}): the edge stops holding it ahead of requests and frees it on its next poll.
           </p>
           <ProblemList lines={named(refusal, label)} />
           <Conflict lines={conflict} revision={base.revision} />

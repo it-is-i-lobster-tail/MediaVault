@@ -146,6 +146,9 @@ describe('the edge placements panel', () => {
     expect(m.find('PUT', route)).toHaveLength(0);
     // The other tier is a different placement.
     await userEvent.selectOptions(tier, 'hot');
+    // The refusal named the old choice; it goes with it.
+    expect(tier.getAttribute('aria-invalid')).toBeNull();
+    expect(within(dialog).queryByText(/already placed/)).toBeNull();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
     await screen.findByText('hot');
     expect(sent(m).placements).toHaveLength(2);

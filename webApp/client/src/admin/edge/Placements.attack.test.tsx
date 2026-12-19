@@ -67,18 +67,15 @@ const addIn = (dialog: HTMLElement) => userEvent.click(within(dialog).getByRole(
 const rowOf = (name: string | RegExp) => screen.getByRole('rowheader', { name }).closest('tr')!;
 
 let spies: ReturnType<typeof vi.spyOn>[] = [];
-// A test that documents a defect looks at the console itself: its own failure is the finding.
-let checkQuiet = true;
 beforeEach(() => {
   configureSession('admin');
   signedIn();
-  checkQuiet = true;
   spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((k) => vi.spyOn(console, k));
 });
 afterEach(() => {
   const calls = spies.flatMap((s) => s.mock.calls);
   spies.forEach((s) => s.mockRestore());
-  if (checkQuiet) expect(calls).toEqual([]);
+  expect(calls).toEqual([]);
 });
 
 describe('Services after the shared policy.ts refactor', () => {
@@ -183,7 +180,7 @@ describe('library names are text, whatever they hold', () => {
     await table();
     expect(container.querySelector('img, script, b')).toBeNull();
     const heads = screen.getAllByRole('rowheader');
-    expect(heads.map((h) => h.textContent)).toEqual(hostile);
+    expect(heads.map((h) => h.textContent)).toEqual(hostile.map((n) => (n.trim() === '' ? '(no name)' : n)));
     await userEvent.click(screen.getByRole('button', { name: new RegExp('^Remove <img') }));
     const rm = screen.getByRole('alertdialog');
     expect(rm.querySelector('img, script, b')).toBeNull();
@@ -195,10 +192,7 @@ describe('library names are text, whatever they hold', () => {
     expect(document.title).not.toBe('1');
   });
 
-  // Defect: names reach the dialog's paragraphs and lists as bare text, and the aria-label and table
-  // header unisolated, where every other panel uses <Name> and plain() (components/ui.tsx).
-  it.fails('isolates a right-to-left name from the text around it, as <Name> does elsewhere', async () => {
-    checkQuiet = false;
+  it('isolates a right-to-left name from the text around it, as <Name> does elsewhere', async () => {
     const rtl = lib(30, 'abc\u202Egnp.exe');
     mockApi({ ...libraries([rtl]), [`GET ${route}`]: { body: withPlacements([place(30, rtl)]) } });
     await show();
@@ -208,8 +202,7 @@ describe('library names are text, whatever they hold', () => {
     expect(dialog.querySelector('bdi')).not.toBeNull();
   });
 
-  it.fails('keeps a bidi control out of the remove button’s accessible name and the dialog text', async () => {
-    checkQuiet = false;
+  it('keeps a bidi control out of the remove button’s accessible name and the dialog text', async () => {
     const rtl = lib(30, 'abc\u202Egnp.exe');
     mockApi({ ...libraries([rtl]), [`GET ${route}`]: { body: withPlacements([place(30, rtl)]) } });
     await show();
@@ -217,9 +210,7 @@ describe('library names are text, whatever they hold', () => {
     expect(btn.getAttribute('aria-label')).not.toMatch(/[\u202A-\u202E\u2066-\u2069]/);
   });
 
-  // Defect: a long unbroken name in the remove dialog's paragraph has no overflow-wrap (only th/td, bdi.name, h2 have).
-  it.fails('wraps a very long unbroken name inside the remove dialog', async () => {
-    checkQuiet = false;
+  it('wraps a very long unbroken name inside the remove dialog', async () => {
     const long = lib(31, 'y'.repeat(4000));
     mockApi({ ...libraries([long]), [`GET ${route}`]: { body: withPlacements([place(31, long)]) } });
     await show();
@@ -233,14 +224,12 @@ describe('library names are text, whatever they hold', () => {
     mockApi({ ...libraries([blank]), [`GET ${route}`]: { body: withPlacements([place(32, blank)]) } });
     await show();
     const btn = screen.getByRole('button', { name: /^Remove/ });
-    expect(btn.getAttribute('aria-label')).toBe('Remove  (video, cold, originals)');
+    expect(btn.getAttribute('aria-label')).toBe('Remove (no name) (video, cold, originals)');
     await userEvent.click(btn);
     expect(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Remove' })).toBeTruthy();
   });
 
-  // Defect: a library with an empty name yields an empty row header cell (axe: empty-table-header).
-  it.fails('has no empty row header for a library with an empty name', async () => {
-    checkQuiet = false;
+  it('has no empty row header for a library with an empty name', async () => {
     const blank = lib(32, '');
     mockApi({ ...libraries([blank]), [`GET ${route}`]: { body: withPlacements([place(32, blank)]) } });
     await show();
@@ -292,9 +281,7 @@ describe('server problems name placements by index', () => {
     expect(within(dialog).queryByText(/no colon here/)).toBeNull();
   });
 
-  // Defect: ProblemList and Conflict key their items by line text, so two identical lines warn about duplicate keys.
-  it.fails('two identical problem lines do not log a React key warning', async () => {
-    checkQuiet = false;
+  it('two identical problem lines do not log a React key warning', async () => {
     mockApi({ ...libraries([a]), [`GET ${route}`]: { body: withPlacements([place(1, a)]) }, [`PUT ${route}`]: { status: 400, body: { code: 'invalid_request', status: 400, detail: 'placements: at most 1000\nplacements: at most 1000' } } });
     await show();
     await userEvent.click(screen.getByRole('button', { name: /^Remove Alpha/ }));
@@ -303,10 +290,7 @@ describe('server problems name placements by index', () => {
     expect(spies.flatMap((s) => s.mock.calls)).toEqual([]);
   });
 
-  // Defect: Conflict keys its <li>s by line text, so two added placements that read alike (an unread library, or two
-  // libraries sharing a name, with the same tier and objects) log a duplicate-key error and may drop a line.
-  it.fails('a 412 that lists two placements alike (same name, tier, objects) does not log a key warning', async () => {
-    checkQuiet = false;
+  it('a 412 that lists two placements alike (same name, tier, objects) does not log a key warning', async () => {
     // Two admins each placed the same library and tier with different ids: the server accepts that only
     // if the lists never met, but a 412 listing shows both lines identical.
     const twin = (n: number) => ({ ...place(n, a), id: `77777777-7777-4777-8777-0000000000${n}` });
@@ -472,7 +456,6 @@ describe('the 1000 limit', () => {
   });
 
   it('a 412 that brings the list to 1000 refuses the retry before sending', async () => {
-    checkQuiet = false; // 990 alike "added" lines hit the Conflict key defect above; this test is about the limit.
     const { s, routes } = server(withPlacements(many(10)));
     mockApi({ ...libraries([tunes]), ...routes });
     await show();
@@ -573,10 +556,7 @@ describe('library kinds and services', () => {
     });
   }
 
-  // Defect: SERVICE_OF[kind] is undefined for a kind this build does not know, so the picker prints "undefined"
-  // and choosing it says "Choose a library." although one is chosen.
-  it.fails('an unknown kind is labelled honestly and refused with a reason, sending nothing', async () => {
-    checkQuiet = false;
+  it('an unknown kind is labelled honestly and refused with a reason, sending nothing', async () => {
     const odd = lib(71, 'Comics', 'comics' as Library['kind']);
     const { s, routes } = server();
     mockApi({ ...libraries([odd]), ...routes });
@@ -690,10 +670,7 @@ describe('accessibility', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add placement' }));
   });
 
-  // Finding: a refusal's problem lines (ProblemList) are a plain <ul> that is not announced,
-  // whereas the 412 notice and the generic error are role=alert; a screen-reader user hears only the generic line.
-  it.fails('announces the server’s problem lines, not only the generic "refused" line', async () => {
-    checkQuiet = false;
+  it('announces the server’s problem lines, not only the generic "refused" line', async () => {
     const a = lib(1, 'Alpha');
     const b = lib(2, 'Bravo');
     mockApi({ ...libraries([a, b]), [`GET ${route}`]: { body: withPlacements([place(1, a), place(2, b)]) }, [`PUT ${route}`]: { status: 400, body: { code: 'invalid_request', status: 400, detail: 'placements[0].ref_id: no such library' } } });
