@@ -235,13 +235,23 @@ interface Writer<B> {
 const writers = new Map<string, Writer<never>>();
 
 /**
+ * Whether a failed write can work later: the network, the server being busy
+ * or down, or a 401 left over after a refresh that could not be answered.
+ */
+function retryable(e: unknown): boolean {
+  return !(e instanceof ApiError) || e.status >= 500 || [401, 408, 429].includes(e.status);
+}
+
+/**
  * Writes a position the server keeps under a revision: one write at a time,
  * each against the revision the last returned, and none that repeats the
  * last. A stale revision (another device saved meanwhile) ends the writing
  * until the next play: the server's rule is to let the listener choose,
- * never to overwrite. Any other failure keeps the newest unsaved position
- * and tries it again, sooner when a refresh works, until the session ends:
- * a listener's place is not lost to a server or network that was away.
+ * never to overwrite; a refusal that will not change (the book gone, the
+ * access removed) ends it the same way. A failure that can pass keeps the
+ * newest unsaved position and tries it again, sooner when a refresh works,
+ * until the session ends: a listener's place is not lost to a server or
+ * network that was away.
  */
 function revisionWriter<B>(key: string, put: (body: B, pre: Precondition) => Promise<{ revision: string }>): Writer<B> {
   const known = writers.get(key) as Writer<B> | undefined;
@@ -252,7 +262,7 @@ function revisionWriter<B>(key: string, put: (body: B, pre: Precondition) => Pro
   let failures = 0;
   let revision: string | undefined;
   let last = '';
-  let stale = false;
+  let halted = false;
   let failed: (e: Error) => void = () => {};
   let answered = 0;
   const send = async () => {
@@ -260,7 +270,7 @@ function revisionWriter<B>(key: string, put: (body: B, pre: Precondition) => Pro
     busy = true;
     clearTimeout(retry);
     retry = undefined;
-    while (pending && !stale) {
+    while (pending && !halted) {
       const p = pending;
       if (p.key === last) {
         pending = undefined;
@@ -273,10 +283,10 @@ function revisionWriter<B>(key: string, put: (body: B, pre: Precondition) => Pro
         failures = 0;
         if (pending === p) pending = undefined;
       } catch (e) {
-        stale = e instanceof ApiError && e.status === 412;
-        if (stale) pending = undefined;
+        halted = !retryable(e);
+        if (halted) pending = undefined;
         // One report per run of failures: the page shows that saving is behind, not each try.
-        if (stale || failures === 0) failed(e instanceof Error ? e : new Error(String(e)));
+        if (halted || failures === 0) failed(e instanceof Error ? e : new Error(String(e)));
         if (pending) retry = setTimeout(() => void send(), retryWaits[Math.min(failures, retryWaits.length - 1)]);
         failures++;
         break;
@@ -300,13 +310,13 @@ function revisionWriter<B>(key: string, put: (body: B, pre: Precondition) => Pro
     arm: (r, n, onError) => {
       if (n === answered) revision = r;
       last = '';
-      stale = false;
+      halted = false;
       failures = 0;
       failed = onError;
     },
     // A new position goes at once, backoff or not: a pause or a closing page must not wait for a timer.
     write: (body) => {
-      if (stale || getSession().status === 'signed-out') return;
+      if (halted || getSession().status === 'signed-out') return;
       pending = { body, key: JSON.stringify(body) };
       void send();
     },

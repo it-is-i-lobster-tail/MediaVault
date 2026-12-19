@@ -29,7 +29,7 @@ const digest = 'e'.repeat(64);
 const part = (n: number) => ({ id: String(n).repeat(32), index: n, start_ms: n * 600_000, codec: 'mp3', duration_ms: 600_000, media_revision: digest, available: true, chapters: [] });
 const rv = (n: number) => String(n).padStart(32, '0');
 
-type Mode = 'ok' | 'expired' | 503 | 429 | 'network';
+type Mode = 'ok' | 'expired' | 503 | 429 | 404 | 403 | 'network';
 
 /**
  * One book (writers are kept per book for the page's life, so each test
@@ -178,6 +178,24 @@ describe('position writes that fail', () => {
     await pauseAt(el, 9);
     expect(puts()).toHaveLength(1);
     expect(s.rev).toBe(7);
+  });
+
+  it.each([
+    [404, 'v'],
+    [403, 'w'],
+  ] as const)('a %s is reported once and never retried', async (mode, letter) => {
+    const { s, puts, refreshes } = server(letter);
+    const el = await play(s.bookId);
+    s.mode = mode;
+    await pauseAt(el, 5);
+    expect(puts()).toHaveLength(1);
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    await advance(300_000);
+    await pauseAt(el, 9);
+    expect(puts()).toHaveLength(1);
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(refreshes()).toHaveLength(0);
+    expect(getSession().status).toBe('signed-in');
   });
 
   it('when the session ends, the queued write is dropped', async () => {
