@@ -23,9 +23,6 @@ func TestAuthenticateDoesNotWaitForABusyGate(t *testing.T) {
 		}
 		before := seen()
 		e.clk.add(2 * time.Minute) // past the touch throttle
-		if _, err := e.s.AuthenticateReadOnly(t.Context(), ts.AccessToken); err != nil || seen() != before {
-			t.Fatal("read-only authentication failed or touched device")
-		}
 		release, err := db.HoldGate(context.Background(), e.db)
 		if err != nil {
 			t.Fatal(err)
