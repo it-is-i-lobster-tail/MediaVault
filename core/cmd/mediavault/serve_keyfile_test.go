@@ -58,7 +58,7 @@ func TestServeRefusesBadKeyFiles(t *testing.T) {
 	for name, path := range cases {
 		env := map[string]string{
 			"MEDIAVAULT_DATA_DIR": data, "MEDIAVAULT_MEDIA_ROOTS": "m=" + media, "MEDIAVAULT_KEY_FILE": path,
-			"MEDIAVAULT_LISTEN": "127.0.0.1:0",
+			"MEDIAVAULT_STORE": "fs", "MEDIAVAULT_STORE_DIR": t.TempDir(), "MEDIAVAULT_LISTEN": "127.0.0.1:0",
 		}
 		// A refusal that regresses would serve until the test binary's
 		// timeout; bounded, it exits 0 and fails the checks below.

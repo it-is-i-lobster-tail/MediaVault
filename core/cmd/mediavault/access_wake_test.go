@@ -28,6 +28,8 @@ func TestAccessChangeWakesTheEdgePoll(t *testing.T) {
 		"MEDIAVAULT_MEDIA_ROOTS": "films=" + t.TempDir(),
 		"MEDIAVAULT_MEDIA_URL":   "http://127.0.0.1:1",
 		"MEDIAVAULT_VIDEO_WATCH": "off",
+		"MEDIAVAULT_STORE":       "fs",
+		"MEDIAVAULT_STORE_DIR":   t.TempDir(),
 	}
 	if db.TestPostgresURL() != "" {
 		dsn, drop, err := db.NewTestPostgresSchema(context.Background())

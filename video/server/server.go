@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -17,9 +18,12 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
+	"github.com/it-is-i-lobster-tail/mediavault/core/blobs"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore"
 	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
+	"github.com/it-is-i-lobster-tail/mediavault/core/librarykeys"
+	"github.com/it-is-i-lobster-tail/mediavault/core/objectstore"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	scanfw "github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/search/feed"
@@ -37,11 +41,15 @@ type Config = config.Server
 // LoadConfig reads the configuration from getenv and checks that the
 // key file is set and the media roots exist, reporting every problem at
 // once. The admin subcommands read config.LoadServer, which leaves the
-// key file optional: they make no codes, URLs or cursors.
+// key file and the store optional: they make no codes, URLs or cursors
+// and write no objects.
 func LoadConfig(getenv func(string) string) (Config, error) {
 	cfg, err := config.LoadServer(getenv)
 	if cfg.KeyFile == "" {
 		err = errors.Join(err, &config.Error{Var: "MEDIAVAULT_KEY_FILE", Msg: "required: every server secret comes from it (make one with `mediavault keys init --out PATH`)"})
+	}
+	if cfg.Store.Kind == "" {
+		err = errors.Join(err, &config.Error{Var: "MEDIAVAULT_STORE", Msg: "required: fs (with MEDIAVAULT_STORE_DIR) or s3 (with MEDIAVAULT_S3_*)"})
 	}
 	if rerr := config.CheckRoots("MEDIAVAULT_MEDIA_ROOTS", cfg.Roots); rerr != nil {
 		err = errors.Join(err, rerr)
@@ -67,6 +75,12 @@ type Server struct {
 	search  *library.SearchIndex
 	waitBg  func()
 	log     *slog.Logger
+
+	objects objectstore.Backend
+	keys    *librarykeys.Keys
+	blobs   *blobs.Service
+	// retireGrace is MEDIAVAULT_BLOB_RETIRE_GRACE.
+	retireGrace time.Duration
 }
 
 // Edges builds the core's half of the edge link on the server's database,
@@ -97,10 +111,34 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, ed
 	if err != nil {
 		return nil, fmt.Errorf("read schema version: %w", err)
 	}
+	objects, err := OpenStore(cfg.Store)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			closeStore(objects)
+		}
+	}()
+	// Every failure from here returns through the named err, which the
+	// deferred close reads: no err below is shadowed.
+	if err = CheckStore(ctx, cfg.Store, objects, log); err != nil {
+		return nil, err
+	}
+	// Before anything can make a library: a key file missing a root that
+	// wraps a library's key stops here, and k/ objects a crash left
+	// unwritten are written.
+	keys := librarykeys.New(d, cfg.Keyring, objects)
+	if err = keys.Sync(ctx); err != nil {
+		return nil, err
+	}
+	blobSvc := blobs.New(d, keys, objects, log)
 	store := library.New(d, nil)
-	if n, err := store.FailInterruptedScans(ctx); err != nil {
+	interrupted, err := store.FailInterruptedScans(ctx)
+	if err != nil {
 		return nil, fmt.Errorf("fail interrupted scans: %w", err)
-	} else if n > 0 {
+	}
+	if n := interrupted; n > 0 {
 		log.Warn("marked scans interrupted by the last shutdown as failed", "count", n)
 	}
 	// Search answers 503 preparing until the index's first build, which
@@ -115,7 +153,7 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, ed
 		}
 	}()
 	ac := AuthConfig(cfg)
-	if err := setupSignIn(ctx, cfg, &ac, log); err != nil {
+	if err = setupSignIn(ctx, cfg, &ac, log); err != nil {
 		return nil, err
 	}
 	authSvc, err := auth.New(d, ac, nil, log)
@@ -172,7 +210,9 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, ed
 		return nil, fmt.Errorf("playback service: %w", err)
 	}
 	hub := events.New(events.Options{})
-	acc := access.New(d, noLibraryKeys{}, nil)
+	// The one access service: the API and the edge link share its cache
+	// and its change hooks.
+	acc := newAccess(d, keys, blobSvc, cfg.Store.RetireGrace)
 	var edgeSvc *edgecore.Service
 	if edges != nil {
 		if edgeSvc, err = edges(d, authSvc, acc); err != nil {
@@ -201,7 +241,11 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, ed
 	// delay before reading anything.
 	waitWarm := startArtworkWarm(ctx, cfg, log)
 
-	bg := make(chan struct{}, 2)
+	bg := make(chan struct{}, 3)
+	go func() {
+		defer func() { bg <- struct{}{} }()
+		blobSvc.RunSweep(ctx, blobs.SweepOptions{Logger: log})
+	}()
 	go func() {
 		defer func() { bg <- struct{}{} }()
 		t := time.NewTicker(purgeInterval)
@@ -243,7 +287,8 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, ed
 
 	return &Server{db: d, auth: authSvc, handler: srv.Handler(), hub: hub, edges: edgeSvc,
 		trusted: cfg.TrustedProxies, routes: srv.Routes(), scans: scans, pb: pb, search: searchIx, log: log,
-		waitBg: func() { waitWatch(); waitWarm(); <-bg; <-bg }}, nil
+		waitBg:  func() { waitWatch(); waitWarm(); <-bg; <-bg; <-bg },
+		objects: objects, keys: keys, blobs: blobSvc, retireGrace: cfg.Store.RetireGrace}, nil
 }
 
 // Handler serves the video API (/api/v1/...), its signed media routes and
@@ -275,6 +320,21 @@ func (s *Server) Edges() *edgecore.Service { return s.edges }
 // SearchFeeder is video's search index feeder, for the edge link's copy.
 func (s *Server) SearchFeeder() *feed.Feeder { return s.search.Feeder() }
 
+// Store is the object store, checked at start-up; its Ready is the
+// readiness probe's answer for it.
+func (s *Server) Store() objectstore.Backend { return s.objects }
+
+// LibraryKeys holds the libraries' key encryption keys.
+func (s *Server) LibraryKeys() *librarykeys.Keys { return s.keys }
+
+// Blobs is the catalog of encrypted objects in the store.
+func (s *Server) Blobs() *blobs.Service { return s.blobs }
+
+// RetireGrace is the grace a retired blob keeps before the sweep: what a
+// writer that replaces a blob, and the library delete hook, pass to
+// blobs' Retire and RetireLibrary.
+func (s *Server) RetireGrace() time.Duration { return s.retireGrace }
+
 // EndStreams ends the event streams, which never finish on their own,
 // and the edge's waiting policy poll, so that a listener's graceful
 // shutdown does not wait out its timeout. Clients reconnect to the next
@@ -304,6 +364,14 @@ func (s *Server) Close(ctx context.Context) {
 		s.log.Warn("stop the search index", "error", err)
 	}
 	s.db.Close()
+	closeStore(s.objects)
+}
+
+// closeStore releases an FS store's directory; S3 holds nothing to close.
+func closeStore(s objectstore.Backend) {
+	if c, ok := s.(io.Closer); ok {
+		_ = c.Close()
+	}
 }
 
 func AuthConfig(cfg config.Server) auth.Config {
@@ -403,10 +471,15 @@ const (
 	sweepInterval = time.Minute
 )
 
-// noLibraryKeys makes no library keys. librarykeys.New replaces it in
-// MV-150, because that is where the server builds its object store.
-type noLibraryKeys struct{}
-
-func (noLibraryKeys) Ensure(context.Context, *sql.Tx, string) error { return nil }
-
-func (noLibraryKeys) PutObject(context.Context, string) error { return nil }
+// newAccess is the access service over the library keys, with the blob
+// catalog's deleter registered before any product's: a library delete
+// first retires every blob of the library, staging and committed, which
+// the sweep removes after grace; the key rows cascade with the library
+// and the sweep then deletes its k/ objects.
+func newAccess(d *sql.DB, keys *librarykeys.Keys, b *blobs.Service, grace time.Duration) *access.Service {
+	acc := access.New(d, keys, nil)
+	acc.OnLibraryDelete(access.LibraryKinds(), func(ctx context.Context, tx *sql.Tx, libraryID string) (func(context.Context), error) {
+		return nil, b.RetireLibrary(ctx, tx, libraryID, grace)
+	})
+	return acc
+}

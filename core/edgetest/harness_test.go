@@ -121,6 +121,7 @@ func New(t *testing.T) *Harness {
 		"MEDIAVAULT_VIDEO_WATCH=off",
 		"MEDIAVAULT_VIDEO_SCAN_INTERVAL=0",
 		"MEDIAVAULT_KEY_FILE="+filepath.Join(keys, "mediavault.key"),
+		// The origin store: its own directory beside the data directory.
 		"MEDIAVAULT_STORE=fs",
 		"MEDIAVAULT_STORE_DIR="+h.OriginDir,
 		"MEDIAVAULT_SMTP_ADDR="+m.Addr,

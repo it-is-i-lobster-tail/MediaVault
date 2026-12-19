@@ -116,6 +116,8 @@ func TestOneServer(t *testing.T) {
 	env := map[string]string{
 		"MEDIAVAULT_DATA_DIR":    data,
 		"MEDIAVAULT_KEY_FILE":    testKeyFile(t),
+		"MEDIAVAULT_STORE":       "fs",
+		"MEDIAVAULT_STORE_DIR":   t.TempDir(),
 		"MEDIAVAULT_MEDIA_ROOTS": "films=" + media,
 		"MEDIAVAULT_MEDIA_URL":   "http://127.0.0.1:1",
 		"MEDIAVAULT_LISTEN":      "127.0.0.1:0",
@@ -292,6 +294,8 @@ func TestVideoOnly(t *testing.T) {
 	env := map[string]string{
 		"MEDIAVAULT_DATA_DIR":    t.TempDir(),
 		"MEDIAVAULT_KEY_FILE":    testKeyFile(t),
+		"MEDIAVAULT_STORE":       "fs",
+		"MEDIAVAULT_STORE_DIR":   t.TempDir(),
 		"MEDIAVAULT_MEDIA_ROOTS": "films=" + t.TempDir(),
 		"MEDIAVAULT_MEDIA_URL":   "http://127.0.0.1:1",
 		"MEDIAVAULT_VIDEO_WATCH": "off",
@@ -324,8 +328,9 @@ func TestVideoOnly(t *testing.T) {
 // TestLayoutDirs: the start-up layout covers both products, so a fast
 // directory of one on the other's media device is warned about.
 func TestLayoutDirs(t *testing.T) {
+	store := t.TempDir()
 	vcfg, err := video.LoadConfig(func(k string) string {
-		return map[string]string{"MEDIAVAULT_DATA_DIR": t.TempDir(), "MEDIAVAULT_KEY_FILE": testKeyFile(t), "MEDIAVAULT_MEDIA_ROOTS": "films=" + t.TempDir()}[k]
+		return map[string]string{"MEDIAVAULT_DATA_DIR": t.TempDir(), "MEDIAVAULT_KEY_FILE": testKeyFile(t), "MEDIAVAULT_STORE": "fs", "MEDIAVAULT_STORE_DIR": store, "MEDIAVAULT_MEDIA_ROOTS": "films=" + t.TempDir()}[k]
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -337,7 +342,7 @@ func TestLayoutDirs(t *testing.T) {
 		tiers[d.Setting] = string(d.Tier)
 		media[d.Setting] = d.Media
 	}
-	for k, want := range map[string]string{"MEDIAVAULT_DATA_DIR": "fast", "MEDIAVAULT_MEDIA_ROOTS films": "cold", "state_dir": "fast", "scratch_dir": "fast", "libraries demo": "cold"} {
+	for k, want := range map[string]string{"MEDIAVAULT_DATA_DIR": "fast", "MEDIAVAULT_STORE_DIR": "cold", "MEDIAVAULT_MEDIA_ROOTS films": "cold", "state_dir": "fast", "scratch_dir": "fast", "libraries demo": "cold"} {
 		if tiers[k] != want {
 			t.Errorf("%s: tier %q, want %q (%v)", k, tiers[k], want, tiers)
 		}
@@ -345,7 +350,7 @@ func TestLayoutDirs(t *testing.T) {
 	if !media["MEDIAVAULT_MEDIA_ROOTS films"] || !media["libraries demo"] || media["MEDIAVAULT_DATA_DIR"] {
 		t.Errorf("media flags %v", media)
 	}
-	if n := len(layoutDirs(vcfg, nil)); n != 2 {
+	if n := len(layoutDirs(vcfg, nil)); n != 3 {
 		t.Errorf("video alone: %d directories", n)
 	}
 }

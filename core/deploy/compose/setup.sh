@@ -3,9 +3,10 @@
 set -eu
 umask 077
 
-# The server runs as 65532 and keeps its data directory 0700.
-chown 65532:65532 /vol/data
-chmod 0700 /vol/data
+# The server runs as 65532 and keeps its directories 0700 (it refuses a
+# store directory others may write to).
+chown 65532:65532 /vol/data /vol/store
+chmod 0700 /vol/data /vol/store
 
 # The key file (MEDIAVAULT_KEY_FILE), the same format as `mediavault
 # keys init` writes, made once: every server secret comes from its server

@@ -584,6 +584,12 @@ func TestHoldRelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := f.s.Hold(ctx, b.ID, "early", time.Now().Add(time.Hour)); !errors.Is(err, ErrState) {
+		t.Fatalf("hold of a staging blob: %v", err)
+	}
+	if err := f.commit(t, b.ID, lib); err != nil {
+		t.Fatal(err)
+	}
 	held := func() bool {
 		h, err := f.s.Held(ctx, b.ID)
 		if err != nil {
@@ -613,14 +619,18 @@ func TestHoldRelease(t *testing.T) {
 	if held() {
 		t.Fatal("held after release (an expired hold counted)")
 	}
-	if err := f.s.Hold(ctx, b.ID, "download:1", time.Now().Add(-time.Second)); err != nil {
-		t.Fatal(err)
+	// reader:2's hold has passed; moving it, or a new one, is refused on
+	// a retired blob.
+	for _, h := range []string{"reader:2", "download:3"} {
+		if err := f.s.Hold(ctx, b.ID, h, time.Now().Add(time.Hour)); !errors.Is(err, ErrState) {
+			t.Fatalf("hold of a retired blob: %v", err)
+		}
 	}
-	if err := f.s.Hold(ctx, b.ID, "download:1", time.Now().Add(time.Hour)); err != nil {
-		t.Fatal(err)
+	if held() {
+		t.Fatal("a refused hold holds")
 	}
-	if !held() {
-		t.Fatal("a renewed hold did not move its time")
+	if err := f.s.Hold(ctx, db.NewID(), "x", time.Now().Add(time.Hour)); !errors.Is(err, ErrState) {
+		t.Fatalf("hold of an unknown blob: %v", err)
 	}
 	if err := f.s.Release(ctx, b.ID, "nobody"); err != nil {
 		t.Fatal(err)

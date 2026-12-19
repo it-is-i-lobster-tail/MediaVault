@@ -191,6 +191,30 @@ The place check is by path, so it cannot see a hard link from outside the
 data directory to a file inside it. A FIFO or device is refused without
 blocking. A key of 32 zero bytes is refused. No error repeats a line.
 
+### Rotating the root key
+
+The root key wraps every library's key (KEK); rotating it rewraps the
+KEKs and re-encrypts nothing else. The server line stays as it is (a new
+one would void codes, URLs and cursors).
+
+1. Write a new key file: the header, a new `root` line (32 bytes from a
+   CSPRNG, base64url without padding; `mediavault keys init --out NEW`
+   makes one, of which take the `root` line), then the old file's `root`
+   line(s), then its `server` line. The first root line is the current one.
+2. Stop the server (an `fs` store belongs to one process), point
+   `MEDIAVAULT_KEY_FILE` at the new file and run `mediavault keys
+   rotate-root` with the server's database and store settings. It
+   rewraps every KEK under the new root in short transactions
+   (`--batch N` a transaction, 100 by default), rewrites each `k/` object
+   after its commit, and prints, per older root, how many keys were under
+   it and how many are left (counts only: a root key's id is derived from
+   the key, so it is not printed). It succeeds only when none are left;
+   run it again after a stop part-way, which is always safe.
+3. Start the server on the new file. Once rotate-root has reported none
+   left, delete the old `root` line, keep the old file's backup as long
+   as backups of the database it opens, and restart. A key file lacking
+   a root that some KEK is still wrapped under stops start-up.
+
 Every derivation is `HKDF(secret, salt = empty, info, length)`:
 
 | From | Info | Length | Use |

@@ -137,11 +137,12 @@ CREATE TABLE library_keys (
 -- the "MVWK v1" wrap under the library's KEK of kek_generation. Product
 -- rows point at a blob with FOREIGN KEY (blob_id, library_id) REFERENCES
 -- blobs(id, library_id), so a row cannot point into another library.
--- A library with blobs cannot be deleted: its objects need their keys
--- until the sweep has removed them.
+-- library_id is not a foreign key: deleting a library retires its blobs
+-- (blobs.RetireLibrary), and a retired row outlives the library until
+-- the sweep has removed its object.
 CREATE TABLE blobs (
     id             TEXT PRIMARY KEY,
-    library_id     TEXT NOT NULL REFERENCES libraries(id) ON DELETE RESTRICT,
+    library_id     TEXT NOT NULL,
     kind           TEXT NOT NULL CHECK (kind IN ('original', 'artwork', 'subtitle', 'sidecar', 'podcast', 'rendition')),
     state          TEXT NOT NULL CHECK (state IN ('staging', 'committed', 'retired')),
     plain_size     INTEGER NOT NULL CHECK (plain_size >= 0),

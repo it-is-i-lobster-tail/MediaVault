@@ -10,10 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
+	"github.com/it-is-i-lobster-tail/mediavault/core/blobs"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
+	"github.com/it-is-i-lobster-tail/mediavault/core/librarykeys"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	scanfw "github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api"
@@ -43,6 +44,8 @@ func TestWatchWiring(t *testing.T) {
 	cfg, err := config.LoadServer(func(k string) string {
 		return map[string]string{
 			"MEDIAVAULT_DATA_DIR":                  data,
+			"MEDIAVAULT_STORE":                     "fs",
+			"MEDIAVAULT_STORE_DIR":                 t.TempDir(),
 			"MEDIAVAULT_KEY_FILE":                  keyFile,
 			"MEDIAVAULT_MEDIA_ROOTS":               "m=" + media,
 			"MEDIAVAULT_VIDEO_WATCH":               "auto",
@@ -85,8 +88,14 @@ func TestWatchWiring(t *testing.T) {
 		t.Fatal(err)
 	}
 	hub := events.New(events.Options{})
+	objects, err := OpenStore(cfg.Store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeStore(objects)
+	keys := librarykeys.New(d, cfg.Keyring, objects)
 	if _, err := api.New(api.Deps{
-		Auth: authSvc, Access: access.New(d, noLibraryKeys{}, nil), Library: store, Scans: scans, Worker: wc, Playback: pb, Events: hub,
+		Auth: authSvc, Access: newAccess(d, keys, blobs.New(d, keys, objects, log), cfg.Store.RetireGrace), Library: store, Scans: scans, Worker: wc, Playback: pb, Events: hub,
 		Roots: cfg.Roots, DataDir: cfg.DataDir, ServerName: "t", Version: "t", Logger: log,
 		Services: []coregen.ServiceName{coregen.ServiceNameVideo},
 	}); err != nil {
