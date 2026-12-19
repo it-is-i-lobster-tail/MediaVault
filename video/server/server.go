@@ -65,10 +65,10 @@ type Server struct {
 	log     *slog.Logger
 }
 
-// Edges builds the core's half of the edge link on the server's database
-// and sign-in sessions (core/cmd/mediavault); nil, or a nil answer, leaves
-// the link off.
-type Edges func(d *sql.DB, sessions edgecore.Sessions) (*edgecore.Service, error)
+// Edges builds the core link with the server’s database, sessions and access
+// service so share changes also reach connected edges. A nil builder or
+// result disables the link.
+type Edges func(d *sql.DB, sessions edgecore.Sessions, a *access.Service) (*edgecore.Service, error)
 
 // Start opens the database and starts every service and background job;
 // they run until ctx ends. The caller serves Handler and, on shutdown,
@@ -171,7 +171,7 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, ed
 	hub := events.New(events.Options{})
 	var edgeSvc *edgecore.Service
 	if edges != nil {
-		if edgeSvc, err = edges(d, authSvc); err != nil {
+		if edgeSvc, err = edges(d, authSvc, acc); err != nil {
 			return nil, err
 		}
 	}
