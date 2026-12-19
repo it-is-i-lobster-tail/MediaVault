@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access/accesstest"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/core/librarykeys"
 	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
@@ -74,20 +75,11 @@ func TestKeysRotateRoot(t *testing.T) {
 	d, keys, closeAll := open(fileA)
 	var libs []string
 	for range 5 {
-		id := db.NewID()
-		err := db.Tx(ctx, d, func(tx *sql.Tx) error {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO libraries (id, name, kind, created_at, updated_at, source_mode) VALUES (?, ?, 'movies', 1, 1, 'vault')`, id, id); err != nil {
-				return err
-			}
-			return keys.Ensure(ctx, tx, id)
-		})
+		lib, err := accesstest.CreateLibraryWith(ctx, d, keys, db.NewID(), "movies", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := keys.PutObject(ctx, id); err != nil {
-			t.Fatal(err)
-		}
-		libs = append(libs, id)
+		libs = append(libs, lib.ID)
 	}
 	closeAll()
 

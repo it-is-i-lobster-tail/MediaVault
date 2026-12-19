@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"database/sql"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -10,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access/accesstest"
 	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/core/librarykeys"
@@ -40,18 +40,19 @@ func seedKeyedLibrary(t *testing.T, e keyEnv, keyFile string) string {
 	}
 	defer closeStore(st)
 	keys := librarykeys.New(d, cfg.Keyring, st)
-	id := db.NewID()
-	err = db.Tx(ctx, d, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO libraries (id, name, kind, created_at, updated_at, source_mode) VALUES (?, ?, 'movies', 1, 1, 'vault')`, id, id); err != nil {
-			return err
-		}
-		return keys.Ensure(ctx, tx, id)
-	})
+	// The key row only: the k/ object is left unwritten, as a crash
+	// between the create's commit and its object write leaves it.
+	lib, err := accesstest.CreateLibraryWith(ctx, d, rowOnly{keys}, db.NewID(), "movies", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return id
+	return lib.ID
 }
+
+// rowOnly makes a library's key row and skips its object.
+type rowOnly struct{ *librarykeys.Keys }
+
+func (rowOnly) PutObject(context.Context, string) error { return nil }
 
 func usePostgresIfSet(t *testing.T, e keyEnv) {
 	t.Helper()

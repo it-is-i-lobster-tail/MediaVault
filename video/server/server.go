@@ -115,21 +115,25 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, ed
 			closeStore(objects)
 		}
 	}()
-	if err := CheckStore(ctx, cfg.Store, objects, log); err != nil {
+	// Every failure from here returns through the named err, which the
+	// deferred close reads: no err below is shadowed.
+	if err = CheckStore(ctx, cfg.Store, objects, log); err != nil {
 		return nil, err
 	}
 	// Before anything can make a library: a key file missing a root that
 	// wraps a library's key stops here, and k/ objects a crash left
 	// unwritten are written.
 	keys := librarykeys.New(d, cfg.Keyring, objects)
-	if err := keys.Sync(ctx); err != nil {
+	if err = keys.Sync(ctx); err != nil {
 		return nil, err
 	}
 	blobSvc := blobs.New(d, keys, objects, log)
 	store := library.New(d, nil)
-	if n, err := store.FailInterruptedScans(ctx); err != nil {
+	interrupted, err := store.FailInterruptedScans(ctx)
+	if err != nil {
 		return nil, fmt.Errorf("fail interrupted scans: %w", err)
-	} else if n > 0 {
+	}
+	if n := interrupted; n > 0 {
 		log.Warn("marked scans interrupted by the last shutdown as failed", "count", n)
 	}
 	// Search answers 503 preparing until the index's first build, which
@@ -144,7 +148,7 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, ed
 		}
 	}()
 	ac := AuthConfig(cfg)
-	if err := setupSignIn(ctx, cfg, &ac, log); err != nil {
+	if err = setupSignIn(ctx, cfg, &ac, log); err != nil {
 		return nil, err
 	}
 	authSvc, err := auth.New(d, ac, nil, log)
