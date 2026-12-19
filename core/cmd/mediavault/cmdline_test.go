@@ -23,7 +23,22 @@ import (
 // of its own and stop it with a signal.
 const asServer = "MEDIAVAULT_TEST_AS_SERVER"
 
+// asMain makes the test binary run main itself on the arguments after "--",
+// so the dispatch in main (edge first, then servercmd.Main) is what a test
+// reaches, not a copy of it.
+const asMain = "MEDIAVAULT_TEST_AS_MAIN"
+
 func TestMain(m *testing.M) {
+	if os.Getenv(asMain) == "1" {
+		for i, a := range os.Args {
+			if a == "--" {
+				os.Args = append([]string{os.Args[0]}, os.Args[i+1:]...)
+				break
+			}
+		}
+		main()
+		os.Exit(0)
+	}
 	if os.Getenv(asServer) == "1" {
 		args := os.Args
 		for i, a := range args {
