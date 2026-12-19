@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -47,6 +47,8 @@ describe('the edge placements panel', () => {
     logged = (['log', 'info', 'warn', 'error', 'debug'] as const).map((k) => vi.spyOn(console, k));
   });
   afterEach(() => {
+    // Unmount first: a failed console check must not leave this tree mounted for the next test.
+    cleanup();
     // Library names, ids and URLs never reach the console; nothing else should either.
     expect(logged.flatMap((s) => s.mock.calls)).toEqual([]);
     logged.forEach((s) => s.mockRestore());

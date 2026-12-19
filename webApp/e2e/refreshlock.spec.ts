@@ -175,9 +175,9 @@ test('3g: the /me probe: one /me and no refresh when another page rotated; /me t
   });
   await context.clearCookies({ name: ACCESS });
   from = rec.mark();
-  await b.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Video libraries' }).click();
-  await expect(b.getByRole('heading', { name: 'Video libraries', level: 1 })).toBeVisible();
-  await expect.poll(() => rec.only('/api/v1/admin/libraries', from).some((r) => r.status === 200 && r.done > 0)).toBe(true);
+  await b.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Libraries' }).click();
+  await expect(b.getByRole('heading', { name: 'Libraries', level: 1 })).toBeVisible();
+  await expect.poll(() => rec.only('/core/v1/libraries', from).some((r) => r.status === 200 && r.done > 0)).toBe(true);
   const seq = rec.recs.slice(from).filter((r) => r.path === '/core/v1/me' || r.path === '/core/v1/auth/refresh');
   console.log('3g expired sequence:', JSON.stringify(seq.map((r) => `${r.path.split('/').pop()}:${r.status}`)));
   expect(seq.map((r) => r.path.split('/').pop())).toEqual(['me', 'refresh']);
@@ -250,7 +250,7 @@ test('3d: slow refresh (5 s), 503 and a downed server: waiting pages wait, nobod
   expect(rec.refreshes(from)).toHaveLength(1);
   await context.unroute('**/core/v1/auth/refresh');
 
-  for (const [mode, link, api] of [['503-after-5s', 'Users', '/api/v1/admin/users'], ['down', 'Video libraries', '/api/v1/admin/libraries']] as const) {
+  for (const [mode, link, api] of [['503-after-5s', 'Users', '/api/v1/admin/users'], ['down', 'Libraries', '/core/v1/libraries']] as const) {
     await context.route('**/core/v1/auth/refresh', async (route) => {
       if (mode === 'down') return route.abort('connectionrefused');
       await new Promise((r) => setTimeout(r, 5000));

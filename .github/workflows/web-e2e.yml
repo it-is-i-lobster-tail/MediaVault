@@ -36,6 +36,10 @@ jobs:
         # nothing); this fetches the browser its package.json version names.
         run: npx playwright install --with-deps chromium
         working-directory: webApp/client
+      - name: Install ffmpeg/ffprobe
+        # The suite synthesises its media library with ffmpeg and runs the
+        # media worker against /usr/bin/ffmpeg and /usr/bin/ffprobe.
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Browser tests
         # Nothing is uploaded: traces, screenshots, reports and the server's
         # log can hold page text and addresses. The list reporter names each
