@@ -26,8 +26,10 @@ SELECT id, library_id, kind, state, plain_size, plain_sha384, cipher_size,
     cipher_sha384, kek_generation, wrapped_dek, created_at, expires_at, damaged_at
 FROM blobs WHERE id = ?;
 
--- name: UpsertHold :exec
-INSERT INTO blob_holds (blob_id, holder, until) VALUES (?, ?, ?)
+-- name: UpsertHold :execrows
+INSERT INTO blob_holds (blob_id, holder, until)
+SELECT id, CAST(sqlc.arg(holder) AS TEXT), CAST(sqlc.arg(until) AS INTEGER) FROM blobs
+WHERE id = sqlc.arg(blob_id) AND state = 'committed'
 ON CONFLICT (blob_id, holder) DO UPDATE SET until = excluded.until;
 
 -- name: DeleteHold :exec

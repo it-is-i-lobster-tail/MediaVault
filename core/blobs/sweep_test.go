@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -175,13 +176,13 @@ func TestSweepRetiredGraceAndHolds(t *testing.T) {
 	lib := f.library(t)
 	ctx := context.Background()
 	b := f.committed(t, lib)
-	f.retire(t, b.ID, time.Hour)
 	now := time.Now()
-	if c := f.sweep(t, now.Add(30*time.Minute)); c.Deleted != 0 || !f.has(t, Key(b.ID)) {
-		t.Fatalf("inside the grace: %+v", c)
-	}
 	if err := f.s.Hold(ctx, b.ID, "reader-1", now.Add(48*time.Hour)); err != nil {
 		t.Fatal(err)
+	}
+	f.retire(t, b.ID, time.Hour)
+	if c := f.sweep(t, now.Add(30*time.Minute)); c.Deleted != 0 || !f.has(t, Key(b.ID)) {
+		t.Fatalf("inside the grace: %+v", c)
 	}
 	for _, after := range []time.Duration{2 * time.Hour, 24 * time.Hour} {
 		if c := f.sweep(t, now.Add(after)); c.Held != 1 || c.Deleted != 0 || !f.has(t, Key(b.ID)) || !f.row(t, b.ID) {
@@ -211,11 +212,11 @@ func TestSweepHoldExpires(t *testing.T) {
 	f := setup(t)
 	lib := f.library(t)
 	b := f.committed(t, lib)
-	f.retire(t, b.ID, time.Hour)
 	now := time.Now()
 	if err := f.s.Hold(context.Background(), b.ID, "transfer", now.Add(3*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
+	f.retire(t, b.ID, time.Hour)
 	if c := f.sweep(t, now.Add(2*time.Hour)); c.Held != 1 {
 		t.Fatalf("%+v", c)
 	}
@@ -604,4 +605,84 @@ func TestSweepKeysOrder(t *testing.T) {
 	if f.has(t, "k/"+gone+"/1") {
 		t.Fatal("the deleted library's key object is left")
 	}
+}
+
+// holdingStore takes a hold on the blob just before deleting its
+// object: the window between the sweep's hold check and its delete.
+type holdingStore struct {
+	objectstore.Store
+	s     *Service
+	id    string
+	holdE error
+}
+
+func (h *holdingStore) Delete(ctx context.Context, key string) error {
+	if key == Key(h.id) {
+		h.holdE = h.s.Hold(ctx, h.id, "late", time.Now().Add(48*time.Hour))
+	}
+	return h.Store.Delete(ctx, key)
+}
+
+// TestSweepLateHoldRefused: a hold that would land between the sweep's
+// check and its delete is refused, because the blob is retired; a hold
+// taken before the retire keeps the blob.
+func TestSweepLateHoldRefused(t *testing.T) {
+	f := setup(t)
+	lib := f.library(t)
+	ctx := context.Background()
+	late, early := f.committed(t, lib), f.committed(t, lib)
+	if err := f.s.Hold(ctx, early.ID, "early", time.Now().Add(48*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	f.retire(t, late.ID, time.Minute)
+	f.retire(t, early.ID, time.Minute)
+	hs := &holdingStore{Store: f.fs, id: late.ID}
+	svc := f.with(hs)
+	hs.s = svc
+	c, err := svc.Sweep(ctx, time.Now().Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !errors.Is(hs.holdE, ErrState) {
+		t.Fatalf("the late hold: %v, want ErrState", hs.holdE)
+	}
+	if c.Deleted != 1 || c.Held != 1 || f.row(t, late.ID) || f.has(t, Key(late.ID)) {
+		t.Fatalf("%+v: the late-held blob must go", c)
+	}
+	if !f.row(t, early.ID) || !f.has(t, Key(early.ID)) {
+		t.Fatal("the blob held before its retire went")
+	}
+}
+
+// TestSweepStuckHolderBounded: a holder that never returns costs one
+// goroutine and one timeout in all, not one per blob or per pass.
+func TestSweepStuckHolderBounded(t *testing.T) {
+	saved := holdTimeout
+	holdTimeout = 20 * time.Millisecond
+	t.Cleanup(func() { holdTimeout = saved })
+	f := setup(t)
+	lib := f.library(t)
+	for range 3 {
+		f.retire(t, f.committed(t, lib).ID, time.Minute)
+	}
+	stuck := make(chan struct{})
+	var calls atomic.Int32
+	f.s.RegisterHold(func(context.Context, string) bool { calls.Add(1); <-stuck; return false })
+	base := runtime.NumGoroutine()
+	start := time.Now()
+	for range 20 {
+		if c := f.sweep(t, time.Now().Add(time.Hour)); c.Held != 3 || c.Deleted != 0 {
+			t.Fatalf("%+v", c)
+		}
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("20 passes took %s", d)
+	}
+	if n := runtime.NumGoroutine(); n > base+1 {
+		t.Fatalf("%d goroutines, %d before the passes", n, base)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("the stuck holder was called %d times", calls.Load())
+	}
+	close(stuck)
 }

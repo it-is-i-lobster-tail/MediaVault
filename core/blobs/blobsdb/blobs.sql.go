@@ -352,18 +352,23 @@ func (q *Queries) SetSums(ctx context.Context, arg SetSumsParams) (int64, error)
 	return result.RowsAffected()
 }
 
-const upsertHold = `-- name: UpsertHold :exec
-INSERT INTO blob_holds (blob_id, holder, until) VALUES (?, ?, ?)
+const upsertHold = `-- name: UpsertHold :execrows
+INSERT INTO blob_holds (blob_id, holder, until)
+SELECT id, CAST(?1 AS TEXT), CAST(?2 AS INTEGER) FROM blobs
+WHERE id = ?3 AND state = 'committed'
 ON CONFLICT (blob_id, holder) DO UPDATE SET until = excluded.until
 `
 
 type UpsertHoldParams struct {
-	BlobID string
 	Holder string
 	Until  int64
+	BlobID string
 }
 
-func (q *Queries) UpsertHold(ctx context.Context, arg UpsertHoldParams) error {
-	_, err := q.db.ExecContext(ctx, upsertHold, arg.BlobID, arg.Holder, arg.Until)
-	return err
+func (q *Queries) UpsertHold(ctx context.Context, arg UpsertHoldParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, upsertHold, arg.Holder, arg.Until, arg.BlobID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
