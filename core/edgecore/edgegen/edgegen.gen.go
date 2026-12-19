@@ -706,9 +706,9 @@ type SearchDocument struct {
 	// Tie Orders documents of equal score, higher first.
 	Tie int64 `json:"tie"`
 
-	// TitleID The title it belongs to, for title-level shares. Absent until the
-	// products name their titles: such a document shows only to a pass
-	// whose scope holds its library.
+	// TitleID The title it belongs to, for title-level shares; filled once
+	// MED-74 lands. Without it a document shows only to a pass whose
+	// scope holds its library.
 	TitleID *string `json:"title_id,omitempty"`
 }
 

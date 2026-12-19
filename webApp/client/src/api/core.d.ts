@@ -545,10 +545,11 @@ export interface paths {
          *       and after `searchOnEdge` answers 404 (an access change makes
          *       the edge refuse passes minted before it).
          *     - `core`, when the service's search is `core` here (always so for
-         *       a request that did not come through the edge), or when the
-         *       user's view scope is too large for a pass; the user then
-         *       searches at the core like any client told `core`.
+         *       a request that did not come through the edge).
          *
+         *     A pass holds at most 1000 ids, the service's libraries and the
+         *     shared titles together. A user whose scope holds more is 409
+         *     `search_scope_too_large` and is not sent to the core instead.
          *     An ended sign-in session is 401. A service this server does not
          *     run, that is off here or whose search is `off` here is 404
          *     `service_unavailable_here`. Passes are never logged.
@@ -849,7 +850,10 @@ export interface components {
              *       `admin_exists`: setup was already claimed;
              *       `passkey_limit`: the account already has 20 passkeys;
              *       `edge_limit`: an edge that is not revoked already exists
-             *       (one edge in this version).
+             *       (one edge in this version); `search_scope_too_large`: the
+             *       user's view scope in the service holds more than 1000 ids
+             *       (libraries and shared titles), more than a search pass
+             *       carries.
              *     - 412 `revision_mismatch`: `If-Match` does not name the current
              *       revision.
              *     - 422 `placement_scope_unsupported`: an edge placement names a
@@ -2398,6 +2402,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     getObject: {

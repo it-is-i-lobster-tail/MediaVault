@@ -1022,7 +1022,10 @@ type Problem struct {
 	//   `admin_exists`: setup was already claimed;
 	//   `passkey_limit`: the account already has 20 passkeys;
 	//   `edge_limit`: an edge that is not revoked already exists
-	//   (one edge in this version).
+	//   (one edge in this version); `search_scope_too_large`: the
+	//   user's view scope in the service holds more than 1000 ids
+	//   (libraries and shared titles), more than a search pass
+	//   carries.
 	// - 412 `revision_mismatch`: `If-Match` does not name the current
 	//   revision.
 	// - 422 `placement_scope_unsupported`: an edge placement names a
@@ -1982,10 +1985,11 @@ type ClientInterface interface {
 	//   and after `searchOnEdge` answers 404 (an access change makes
 	//   the edge refuse passes minted before it).
 	// - `core`, when the service's search is `core` here (always so for
-	//   a request that did not come through the edge), or when the
-	//   user's view scope is too large for a pass; the user then
-	//   searches at the core like any client told `core`.
+	//   a request that did not come through the edge).
 	//
+	// A pass holds at most 1000 ids, the service's libraries and the
+	// shared titles together. A user whose scope holds more is 409
+	// `search_scope_too_large` and is not sent to the core instead.
 	// An ended sign-in session is 401. A service this server does not
 	// run, that is off here or whose search is `off` here is 404
 	// `service_unavailable_here`. Passes are never logged.
@@ -2012,10 +2016,11 @@ type ClientInterface interface {
 	//   and after `searchOnEdge` answers 404 (an access change makes
 	//   the edge refuse passes minted before it).
 	// - `core`, when the service's search is `core` here (always so for
-	//   a request that did not come through the edge), or when the
-	//   user's view scope is too large for a pass; the user then
-	//   searches at the core like any client told `core`.
+	//   a request that did not come through the edge).
 	//
+	// A pass holds at most 1000 ids, the service's libraries and the
+	// shared titles together. A user whose scope holds more is 409
+	// `search_scope_too_large` and is not sent to the core instead.
 	// An ended sign-in session is 401. A service this server does not
 	// run, that is off here or whose search is `off` here is 404
 	// `service_unavailable_here`. Passes are never logged.
@@ -3097,10 +3102,11 @@ func (c *Client) DeleteMyDevice(ctx context.Context, deviceID DeviceIDPath, reqE
 //     and after `searchOnEdge` answers 404 (an access change makes
 //     the edge refuse passes minted before it).
 //   - `core`, when the service's search is `core` here (always so for
-//     a request that did not come through the edge), or when the
-//     user's view scope is too large for a pass; the user then
-//     searches at the core like any client told `core`.
+//     a request that did not come through the edge).
 //
+// A pass holds at most 1000 ids, the service's libraries and the
+// shared titles together. A user whose scope holds more is 409
+// `search_scope_too_large` and is not sent to the core instead.
 // An ended sign-in session is 401. A service this server does not
 // run, that is off here or whose search is `off` here is 404
 // `service_unavailable_here`. Passes are never logged.
@@ -3137,10 +3143,11 @@ func (c *Client) CreateSearchPassWithBody(ctx context.Context, contentType strin
 //     and after `searchOnEdge` answers 404 (an access change makes
 //     the edge refuse passes minted before it).
 //   - `core`, when the service's search is `core` here (always so for
-//     a request that did not come through the edge), or when the
-//     user's view scope is too large for a pass; the user then
-//     searches at the core like any client told `core`.
+//     a request that did not come through the edge).
 //
+// A pass holds at most 1000 ids, the service's libraries and the
+// shared titles together. A user whose scope holds more is 409
+// `search_scope_too_large` and is not sent to the core instead.
 // An ended sign-in session is 401. A service this server does not
 // run, that is off here or whose search is `off` here is 404
 // `service_unavailable_here`. Passes are never logged.
@@ -5348,10 +5355,11 @@ type ClientWithResponsesInterface interface {
 	//   and after `searchOnEdge` answers 404 (an access change makes
 	//   the edge refuse passes minted before it).
 	// - `core`, when the service's search is `core` here (always so for
-	//   a request that did not come through the edge), or when the
-	//   user's view scope is too large for a pass; the user then
-	//   searches at the core like any client told `core`.
+	//   a request that did not come through the edge).
 	//
+	// A pass holds at most 1000 ids, the service's libraries and the
+	// shared titles together. A user whose scope holds more is 409
+	// `search_scope_too_large` and is not sent to the core instead.
 	// An ended sign-in session is 401. A service this server does not
 	// run, that is off here or whose search is `off` here is 404
 	// `service_unavailable_here`. Passes are never logged.
@@ -5378,10 +5386,11 @@ type ClientWithResponsesInterface interface {
 	//   and after `searchOnEdge` answers 404 (an access change makes
 	//   the edge refuse passes minted before it).
 	// - `core`, when the service's search is `core` here (always so for
-	//   a request that did not come through the edge), or when the
-	//   user's view scope is too large for a pass; the user then
-	//   searches at the core like any client told `core`.
+	//   a request that did not come through the edge).
 	//
+	// A pass holds at most 1000 ids, the service's libraries and the
+	// shared titles together. A user whose scope holds more is 409
+	// `search_scope_too_large` and is not sent to the core instead.
 	// An ended sign-in session is 401. A service this server does not
 	// run, that is off here or whose search is `off` here is 404
 	// `service_unavailable_here`. Passes are never logged.
@@ -7631,6 +7640,8 @@ type CreateSearchPassResponse struct {
 	ApplicationProblemJSON401 *Unauthorized
 	// ApplicationProblemJSON404 the response for an HTTP 404 `application/problem+json` response
 	ApplicationProblemJSON404 *NotFound
+	// ApplicationProblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationProblemJSON409 *Conflict
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -7651,6 +7662,11 @@ func (r CreateSearchPassResponse) GetApplicationProblemJSON401() *Unauthorized {
 // GetApplicationProblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
 func (r CreateSearchPassResponse) GetApplicationProblemJSON404() *NotFound {
 	return r.ApplicationProblemJSON404
+}
+
+// GetApplicationProblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r CreateSearchPassResponse) GetApplicationProblemJSON409() *Conflict {
+	return r.ApplicationProblemJSON409
 }
 
 // GetBody returns the raw response body bytes
@@ -8696,10 +8712,11 @@ func (c *ClientWithResponses) DeleteMyDeviceWithResponse(ctx context.Context, de
 //     and after `searchOnEdge` answers 404 (an access change makes
 //     the edge refuse passes minted before it).
 //   - `core`, when the service's search is `core` here (always so for
-//     a request that did not come through the edge), or when the
-//     user's view scope is too large for a pass; the user then
-//     searches at the core like any client told `core`.
+//     a request that did not come through the edge).
 //
+// A pass holds at most 1000 ids, the service's libraries and the
+// shared titles together. A user whose scope holds more is 409
+// `search_scope_too_large` and is not sent to the core instead.
 // An ended sign-in session is 401. A service this server does not
 // run, that is off here or whose search is `off` here is 404
 // `service_unavailable_here`. Passes are never logged.
@@ -8732,10 +8749,11 @@ func (c *ClientWithResponses) CreateSearchPassWithBodyWithResponse(ctx context.C
 //     and after `searchOnEdge` answers 404 (an access change makes
 //     the edge refuse passes minted before it).
 //   - `core`, when the service's search is `core` here (always so for
-//     a request that did not come through the edge), or when the
-//     user's view scope is too large for a pass; the user then
-//     searches at the core like any client told `core`.
+//     a request that did not come through the edge).
 //
+// A pass holds at most 1000 ids, the service's libraries and the
+// shared titles together. A user whose scope holds more is 409
+// `search_scope_too_large` and is not sent to the core instead.
 // An ended sign-in session is 401. A service this server does not
 // run, that is off here or whose search is `off` here is 404
 // `service_unavailable_here`. Passes are never logged.
@@ -10672,6 +10690,13 @@ func ParseCreateSearchPassResponse(rsp *http.Response) (*CreateSearchPassRespons
 			return nil, err
 		}
 		response.ApplicationProblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON409 = &dest
 
 	}
 
@@ -14812,6 +14837,22 @@ func (response CreateSearchPass404ApplicationProblemPlusJSONResponse) VisitCreat
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSearchPass409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response CreateSearchPass409ApplicationProblemPlusJSONResponse) VisitCreateSearchPassResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }

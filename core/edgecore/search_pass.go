@@ -18,6 +18,11 @@ import (
 // off through the edge, whose search is off there, or that has no search.
 var ErrSearchUnavailableHere = &httpapi.Error{Status: http.StatusNotFound, Code: CodeServiceUnavailableHere}
 
+// ErrSearchScopeTooLarge answers a search pass for a user whose view
+// scope holds more than edge.MaxPassIDs ids. The user is not sent to the
+// core instead: one service's search lives in one place for everyone.
+var ErrSearchScopeTooLarge = &httpapi.Error{Status: http.StatusConflict, Code: "search_scope_too_large"}
+
 // SearchPass is where a user's search of one service lives: on the edge
 // (Edge, with the pass, its expiry in unix ms and the edge's base URL)
 // or, when Edge is false, at the core.
@@ -35,7 +40,7 @@ type SearchPass struct {
 // scope in the service as core/access reads it now and that read's
 // revision, and expires at the earlier of edge.PassLife and the set's
 // ValidUntil. A direct request, or search at the core, is told the core;
-// so is a scope too large for a pass.
+// a scope too large for a pass is ErrSearchScopeTooLarge.
 func (s *Service) SearchPass(ctx context.Context, p auth.Principal, sv edge.Service) (SearchPass, error) {
 	if len(edge.LibraryKinds(sv)) == 0 {
 		return SearchPass{}, ErrSearchUnavailableHere
@@ -109,7 +114,7 @@ func (s *Service) SearchPass(ctx context.Context, p auth.Principal, sv edge.Serv
 	}
 	tok, err := edge.EncodePass(ps, key, entry.ID, now)
 	if errors.Is(err, edge.ErrPassTooLarge) {
-		return SearchPass{}, nil
+		return SearchPass{}, ErrSearchScopeTooLarge
 	}
 	if err != nil {
 		return SearchPass{}, fmt.Errorf("edgecore: search pass: %w", err)

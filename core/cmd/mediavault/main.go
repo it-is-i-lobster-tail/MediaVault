@@ -207,7 +207,7 @@ func edges(vcfg video.Config, log *slog.Logger) video.Edges {
 // feederIndex is a product's search index as the edge link reads it.
 type feederIndex struct{ f *feed.Feeder }
 
-func (x feederIndex) Name() string { return x.f.Name() }
+func (x feederIndex) Name() string { return x.f.Status().Index }
 
 func (x feederIndex) Applied() (int64, bool) {
 	st := x.f.Status()

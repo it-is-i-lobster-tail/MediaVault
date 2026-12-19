@@ -21,7 +21,7 @@ import (
 var ErrPreparing = errors.New("search: index is being built")
 
 // Key names one document of an index.
-type Key = search.Key
+type Key struct{ Kind, ID string }
 
 // Source is what a product gives the feeder for its index.
 type Source struct {
@@ -224,7 +224,12 @@ func (f *Feeder) Rebuild() {
 // Keys lists up to limit keys of the index's documents after `after`
 // (search.Index.Keys), for a copy of the index made page by page.
 func (f *Feeder) Keys(after Key, limit int, keep func(scope string) bool) []Key {
-	return f.ix.Keys(after, limit, keep)
+	keys := f.ix.Keys(search.Key(after), limit, keep)
+	out := make([]Key, len(keys))
+	for i, k := range keys {
+		out[i] = Key(k)
+	}
+	return out
 }
 
 // Load reads the current documents of keys from the source, at most
@@ -242,9 +247,6 @@ func (f *Feeder) Load(ctx context.Context, keys []Key) ([]search.Document, error
 	}
 	return out, nil
 }
-
-// Name is the index's name, as its rows in search_changes carry it.
-func (f *Feeder) Name() string { return f.ix.Name() }
 
 // Status returns the feeder's state.
 func (f *Feeder) Status() Status {
@@ -482,7 +484,7 @@ func (f *Feeder) follow(ctx context.Context) error {
 			}
 			pos = seq
 			if idx == name {
-				keys = append(keys, Key{Kind: kind, ID: id})
+				keys = append(keys, Key{kind, id})
 			}
 		}
 		rows.Close()
@@ -574,7 +576,7 @@ func (f *Feeder) fillGaps(ctx context.Context, now time.Time) error {
 			}
 			found = append(found, seq)
 			if idx == name {
-				keys = append(keys, Key{Kind: kind, ID: id})
+				keys = append(keys, Key{kind, id})
 			}
 		}
 		rows.Close()
@@ -615,7 +617,7 @@ func (f *Feeder) apply(ctx context.Context, keys []Key) error {
 			if err := f.ix.Upsert(d); err != nil {
 				return fmt.Errorf("search/feed: %w", err)
 			}
-			got[Key{Kind: d.Kind, ID: d.ID}] = true
+			got[Key{d.Kind, d.ID}] = true
 		}
 		for _, k := range c {
 			if !got[k] {

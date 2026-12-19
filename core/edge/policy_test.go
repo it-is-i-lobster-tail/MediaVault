@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -253,5 +254,32 @@ func TestPolicyPlacementLimit(t *testing.T) {
 	p.Placements = p.Placements[:MaxPlacements]
 	if err := p.Validate(); err != nil {
 		t.Fatalf("1000 placements: %v", err)
+	}
+}
+
+// TestSearchEdgeNeedsServe: search at the edge under pass is a field
+// problem naming that service's search, shaped like every other (an off
+// service is refused sooner: it takes only mode).
+func TestSearchEdgeNeedsServe(t *testing.T) {
+	for _, sv := range []string{"video", "music", "audiobooks"} {
+		p := Default()
+		sp := &ServicePolicy{Mode: ModePass, Search: SearchEdge, Upload: UploadOff}
+		switch sv {
+		case "video":
+			p.Services.Video = sp
+		case "music":
+			p.Services.Music = sp
+		case "audiobooks":
+			p.Services.Audiobooks = sp
+		}
+		var ve *ValidationError
+		if !errors.As(p.Validate(), &ve) {
+			t.Errorf("%s: accepted", sv)
+			continue
+		}
+		want := Problem{Field: "services." + sv + ".search", Message: "edge applies only under serve"}
+		if !slices.Contains(ve.Problems, want) {
+			t.Errorf("%s: problems %v, want %v", sv, ve.Problems, want)
+		}
 	}
 }

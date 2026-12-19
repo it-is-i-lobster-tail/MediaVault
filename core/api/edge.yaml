@@ -1018,9 +1018,9 @@ components:
         title_id:
           type: string
           description: |
-            The title it belongs to, for title-level shares. Absent until the
-            products name their titles: such a document shows only to a pass
-            whose scope holds its library.
+            The title it belongs to, for title-level shares; filled once
+            MED-74 lands. Without it a document shows only to a pass whose
+            scope holds its library.
         fields:
           type: array
           description: The index's text fields, in the index's schema order.

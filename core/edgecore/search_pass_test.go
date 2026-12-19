@@ -2,6 +2,7 @@ package edgecore
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"slices"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edge"
+	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
 )
 
 func setService(p *edge.Policy, sv edge.Service, sp *edge.ServicePolicy) {
@@ -146,8 +148,8 @@ func TestSearchPassExpiryAndRevision(t *testing.T) {
 	}
 }
 
-// TestSearchPassRefusals: an ended session is 401; search at the core,
-// a direct request or a scope too large is told the core; a service off
+// TestSearchPassRefusals: an ended session is 401; search at the core
+// or a direct request is told the core; a service off
 // here, search off, web, or a request through the edge that passed no
 // gate is service_unavailable_here; search: edge cannot be stored under
 // pass.
@@ -198,10 +200,67 @@ func TestSearchPassRefusals(t *testing.T) {
 	e.searchPolicy(edge.Video, edge.ModeOff, "")
 	unavailable("video off", e.via(), edge.Video)
 
-	// More libraries than a pass holds: the user's search is at the core.
-	e.searchPolicy(edge.Video, edge.ModeServe, edge.SearchEdge)
-	for range (edge.MaxPassBytes-39-edge.MACSize)/16 + 1 {
-		e.lib("movies", "vault")
+}
+
+// TestSearchPassCap: a scope of edge.MaxPassIDs ids, libraries and title
+// shares together, gets a pass holding all of them; one id more is 409
+// search_scope_too_large, never an answer that sends the user to the
+// core. Another service's libraries do not count.
+func TestSearchPassCap(t *testing.T) {
+	e := newTixEnv(t)
+	const titles = 10
+	libs := make([]string, 0, edge.MaxPassIDs-titles)
+	err := db.Tx(context.Background(), e.d, func(tx *sql.Tx) error {
+		add := func(kind string) (string, error) {
+			id := db.NewID()
+			_, err := tx.ExecContext(context.Background(), `INSERT INTO libraries (id, name, kind, created_at, updated_at, source_mode, owner_id) VALUES (?, ?, ?, 1, 1, 'vault', ?)`,
+				id, id, kind, e.viewer.UserID)
+			return id, err
+		}
+		for range edge.MaxPassIDs - titles {
+			id, err := add("movies")
+			if err != nil {
+				return err
+			}
+			libs = append(libs, id)
+		}
+		_, err := add("music")
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
-	atCore("scope too large", e.via(), e.owner)
+	home := e.lib("movies", "vault")
+	var ids []string
+	e.acc.RegisterTitles([]string{"movies"}, func(_ context.Context, id string) (string, error) {
+		if slices.Contains(ids, id) {
+			return home, nil
+		}
+		return "", access.ErrNotFound
+	})
+	for range titles {
+		ids = append(ids, db.NewID())
+		e.share(access.KindTitle, ids[len(ids)-1], e.viewer, 0)
+	}
+	e.searchPolicy(edge.Video, edge.ModeServe, edge.SearchEdge)
+
+	sp, err := e.svc.SearchPass(e.via(), e.viewer, edge.Video)
+	if err != nil {
+		t.Fatalf("%d ids: %v", edge.MaxPassIDs, err)
+	}
+	ps := e.verifyPass(sp, edge.Video)
+	if !slices.Equal(ps.Scope.Libraries, sorted(libs...)) || !slices.Equal(ps.Scope.Titles, sorted(ids...)) {
+		t.Fatalf("%d ids: %d libraries, %d titles", edge.MaxPassIDs, len(ps.Scope.Libraries), len(ps.Scope.Titles))
+	}
+
+	ids = append(ids, db.NewID())
+	e.share(access.KindTitle, ids[len(ids)-1], e.viewer, 0)
+	sp, err = e.svc.SearchPass(e.via(), e.viewer, edge.Video)
+	if err != ErrSearchScopeTooLarge || sp.Edge || sp.Pass != "" {
+		t.Fatalf("%d ids: %+v %v, want search_scope_too_large", edge.MaxPassIDs+1, sp, err)
+	}
+	var he *httpapi.Error
+	if !errors.As(err, &he) || he.Status != 409 || he.Code != "search_scope_too_large" {
+		t.Fatalf("the refusal: %+v", he)
+	}
 }
