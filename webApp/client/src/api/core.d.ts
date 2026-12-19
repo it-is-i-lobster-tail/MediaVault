@@ -1727,12 +1727,14 @@ export interface components {
         ShareGranteeKind: "user" | "everyone";
         /**
          * @description A user, or everyone on the server (users created later included).
-         *     `user_id` is present exactly when `kind` is `user`.
+         *     `user_id` is present exactly when `kind` is `user`, and so, in a
+         *     read, is `user_display_name`: the user's name as it is now.
          */
         ShareGrantee: {
             kind: components["schemas"]["ShareGranteeKind"];
             /** Format: uuid */
             user_id?: string;
+            readonly user_display_name?: string;
         };
         /**
          * @description `view`: browse, search and play. `download`: that and offline copies.

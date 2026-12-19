@@ -3094,7 +3094,8 @@ components:
       type: object
       description: |
         A user, or everyone on the server (users created later included).
-        `user_id` is present exactly when `kind` is `user`.
+        `user_id` is present exactly when `kind` is `user`, and so, in a
+        read, is `user_display_name`: the user's name as it is now.
       required: [kind]
       properties:
         kind:
@@ -3102,6 +3103,9 @@ components:
         user_id:
           type: string
           format: uuid
+        user_display_name:
+          type: string
+          readOnly: true
 
     ShareAction:
       type: string
