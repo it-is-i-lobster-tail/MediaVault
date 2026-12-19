@@ -75,7 +75,7 @@ func (m *Module) ResolveMedia(ctx context.Context, p audiocore.Principal, ref au
 func (m *Module) BookmarkSelectors() []string { return nil }
 func (m *Module) DeleteBookmark(ctx context.Context, tx *sql.Tx, p audiocore.Principal, id string) (bool, error) {
 	var lib, book string
-	e := tx.QueryRowContext(ctx, `SELECT b.library_id,b.id FROM bookmarks n JOIN books b ON b.id=n.book_id WHERE `+p.VisibleSQL("b.library_id", "b.id")+` AND n.account_id=? AND n.id=?`, p.AccountID, id).Scan(&lib, &book)
+	e := tx.QueryRowContext(ctx, `SELECT b.library_id,b.id FROM bookmarks n JOIN books b ON b.id=n.book_id WHERE `+p.VisibleSQL("b.library_id", "b.id")+` AND n.account_id=? AND n.id=?`, p.VisibleArgs(p.AccountID, id)...).Scan(&lib, &book)
 	if errors.Is(e, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -96,7 +96,7 @@ func (m *Module) DownloadKinds() []string { return []string{"book"} }
 
 // ExpandDownload lists a granted book's available tracks in play order.
 func (m *Module) ExpandDownload(ctx context.Context, p audiocore.Principal, kind, id string) ([]audiocore.MediaRef, error) {
-	rows, e := m.app.Read().QueryContext(ctx, `SELECT t.id FROM tracks t JOIN books b ON b.id=t.book_id WHERE `+p.VisibleSQL("b.library_id", "b.id")+` AND b.id=? AND CAST(? AS TEXT) IS NOT NULL AND t.available=1 ORDER BY t.ordinal,t.id`, id, p.AccountID)
+	rows, e := m.app.Read().QueryContext(ctx, `SELECT t.id FROM tracks t JOIN books b ON b.id=t.book_id WHERE `+p.VisibleSQL("b.library_id", "b.id")+` AND b.id=? AND t.available=1 ORDER BY t.ordinal,t.id`, p.VisibleArgs(id)...)
 	if e != nil {
 		return nil, e
 	}
@@ -149,5 +149,5 @@ func (m *Module) ScanStatus(ctx context.Context, lib, kind string) (audiocore.Sc
 
 // MediaCounts reports per-library book counts for GET /v1/admin/system.
 func (m *Module) MediaCounts(ctx context.Context, rd *sql.DB, p audiocore.Principal) ([]audiocore.MediaCount, error) {
-	return audiocore.CountRows(ctx, rd, "books", "SELECT library_id,count(*) FROM books WHERE "+p.VisibleSQL("library_id", "NULL")+" GROUP BY library_id")
+	return audiocore.CountRows(ctx, rd, "books", "SELECT library_id,count(*) FROM books WHERE "+p.VisibleSQL("library_id", "NULL")+" GROUP BY library_id", p.VisibleArgs()...)
 }

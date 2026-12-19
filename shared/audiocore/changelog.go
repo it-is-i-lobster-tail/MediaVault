@@ -262,7 +262,7 @@ func (l *ChangeLog) ChangesSince(ctx context.Context, app *App, p Principal, raw
 			c.Seq = maxSeq
 			break
 		}
-		rows, e := tx.QueryContext(ctx, "SELECT seq,kind,item_id,library_id,title_id FROM "+l.Table+" WHERE seq>? AND (account_id='' OR account_id=?) AND (library_id='' OR "+p.VisibleSQL("library_id", "title_id")+") ORDER BY seq LIMIT ?", c.Seq, p.AccountID, room)
+		rows, e := tx.QueryContext(ctx, "SELECT seq,kind,item_id,library_id,title_id FROM "+l.Table+" WHERE seq>? AND (account_id='' OR account_id=?) AND (library_id='' OR "+p.VisibleAfter(2, "library_id", "title_id")+") ORDER BY seq LIMIT ?", append([]any{c.Seq, p.AccountID}, p.VisibleArgs(room)...)...)
 		if e != nil {
 			return nil, "", false, e
 		}

@@ -129,7 +129,7 @@ func (m *Module) audio(w http.ResponseWriter, r *http.Request, p audiocore.Princ
 		var size, mtime int64
 		var available bool
 		e := m.app.Read().QueryRowContext(ctx, `SELECT t.library_id,t.path,t.codec,t.container,t.version,t.size,t.mtime_ns,t.available FROM music_tracks t
- WHERE `+p.VisibleSQL("t.library_id", "t.album_id")+` AND t.id=? AND CAST(? AS TEXT) IS NOT NULL`, r.PathValue("id"), p.AccountID).Scan(&lib, &path, &codec, &container, &digest, &size, &mtime, &available)
+ WHERE `+p.VisibleSQL("t.library_id", "t.album_id")+` AND t.id=?`, p.VisibleArgs(r.PathValue("id"))...).Scan(&lib, &path, &codec, &container, &digest, &size, &mtime, &available)
 		if e != nil {
 			return audiocore.Stream{}, e
 		}
@@ -160,10 +160,10 @@ var _ interface {
 
 // MediaCounts reports per-library album and track counts for GET /v1/admin/system.
 func (m *Module) MediaCounts(ctx context.Context, rd *sql.DB, p audiocore.Principal) ([]audiocore.MediaCount, error) {
-	tracks, e := audiocore.CountRows(ctx, rd, "music_tracks", "SELECT library_id,count(*) FROM music_tracks WHERE "+p.VisibleSQL("library_id", "NULL")+" GROUP BY library_id")
+	tracks, e := audiocore.CountRows(ctx, rd, "music_tracks", "SELECT library_id,count(*) FROM music_tracks WHERE "+p.VisibleSQL("library_id", "NULL")+" GROUP BY library_id", p.VisibleArgs()...)
 	if e != nil {
 		return nil, e
 	}
-	albums, e := audiocore.CountRows(ctx, rd, "music_albums", "SELECT library_id,count(*) FROM music_albums WHERE "+p.VisibleSQL("library_id", "NULL")+" GROUP BY library_id")
+	albums, e := audiocore.CountRows(ctx, rd, "music_albums", "SELECT library_id,count(*) FROM music_albums WHERE "+p.VisibleSQL("library_id", "NULL")+" GROUP BY library_id", p.VisibleArgs()...)
 	return append(tracks, albums...), e
 }

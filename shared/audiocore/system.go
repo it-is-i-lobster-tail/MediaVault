@@ -77,8 +77,8 @@ type SystemTranscodeReporter interface {
 
 // CountRows runs a "SELECT library, count(*) ... GROUP BY library" query and
 // labels the rows with kind (a helper for MediaCounter implementations).
-func CountRows(ctx context.Context, rd *sql.DB, kind, query string) ([]MediaCount, error) {
-	rows, e := rd.QueryContext(ctx, query)
+func CountRows(ctx context.Context, rd *sql.DB, kind, query string, args ...any) ([]MediaCount, error) {
+	rows, e := rd.QueryContext(ctx, query, args...)
 	if e != nil {
 		return nil, e
 	}

@@ -431,7 +431,7 @@ func (m *Module) indexHits(ctx context.Context, p audiocore.Principal, libs, kin
 // substring of the name, as before the index; they are few.
 func (m *Module) searchPlaylists(ctx context.Context, p audiocore.Principal, q string, limit int) ([]audiocore.SearchHit, error) {
 	like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(strings.ToLower(q)) + "%"
-	rows, e := m.app.Read().QueryContext(ctx, "SELECT "+playlistCols(p)+` FROM music_playlists p WHERE p.account_id=? AND lower(p.name) LIKE ? ESCAPE '\' ORDER BY lower(p.name),p.id LIMIT ?`, p.AccountID, like, limit)
+	rows, e := m.app.Read().QueryContext(ctx, "SELECT "+playlistCols(p)+` FROM music_playlists p WHERE p.account_id=? AND lower(p.name) LIKE ? ESCAPE '\' ORDER BY lower(p.name),p.id LIMIT ?`, p.VisibleArgs(p.AccountID, like, limit)...)
 	if e != nil {
 		return nil, e
 	}

@@ -81,7 +81,7 @@ func (m *Module) resolve(ctx context.Context, q audiocore.RowQueries, p audiocor
 	case "book_progress":
 		in, args := inList(ids)
 		rows, e := q.QueryContext(ctx, `SELECT p.book_id,p.track_id,p.position_ms,p.media_revision,p.completed,p.revision,p.updated FROM progress p JOIN books b ON b.id=p.book_id
- WHERE `+p.VisibleSQL("b.library_id", "b.id")+` AND p.account_id=? AND p.book_id IN (`+in+`)`, append([]any{p.AccountID}, args...)...)
+ WHERE `+p.VisibleSQL("b.library_id", "b.id")+` AND p.account_id=? AND p.book_id IN (`+in+`)`, append(p.VisibleArgs(p.AccountID), args...)...)
 		if e != nil {
 			return nil, e
 		}
@@ -100,7 +100,7 @@ func (m *Module) resolve(ctx context.Context, q audiocore.RowQueries, p audiocor
 	case "book_bookmark":
 		in, args := inList(ids)
 		rows, e := q.QueryContext(ctx, `SELECT n.id,n.book_id,n.label,n.track_id,n.position_ms,n.media_revision FROM bookmarks n JOIN books b ON b.id=n.book_id
- WHERE `+p.VisibleSQL("b.library_id", "b.id")+` AND n.account_id=? AND n.id IN (`+in+`)`, append([]any{p.AccountID}, args...)...)
+ WHERE `+p.VisibleSQL("b.library_id", "b.id")+` AND n.account_id=? AND n.id IN (`+in+`)`, append(p.VisibleArgs(p.AccountID), args...)...)
 		if e != nil {
 			return nil, e
 		}
@@ -142,9 +142,9 @@ func (m *Module) Home(ctx context.Context, p audiocore.Principal, limit int) ([]
 		done        bool
 	}
 	rows, e := db.QueryContext(ctx, `SELECT * FROM (SELECT p.book_id,p.track_id,p.position_ms,p.updated,p.completed FROM progress p JOIN books b ON b.id=p.book_id
- WHERE `+p.VisibleSQL("b.library_id", "b.id")+` AND p.account_id=?1 AND p.completed=0 AND b.available=1 ORDER BY p.updated DESC LIMIT ?2)
+ WHERE `+p.VisibleAfter(2, "b.library_id", "b.id")+` AND p.account_id=?1 AND p.completed=0 AND b.available=1 ORDER BY p.updated DESC LIMIT ?2)
  UNION ALL SELECT * FROM (SELECT p.book_id,p.track_id,p.position_ms,p.updated,p.completed FROM progress p JOIN books b ON b.id=p.book_id
- WHERE `+p.VisibleSQL("b.library_id", "b.id")+` AND p.account_id=?1 AND p.completed=1 AND b.available=1 ORDER BY p.updated DESC LIMIT ?2)`, p.AccountID, limit)
+ WHERE `+p.VisibleAfter(2, "b.library_id", "b.id")+` AND p.account_id=?1 AND p.completed=1 AND b.available=1 ORDER BY p.updated DESC LIMIT ?2)`, append([]any{p.AccountID, limit}, p.VisibleArgs()...)...)
 	if e != nil {
 		return nil, e
 	}
@@ -163,7 +163,7 @@ func (m *Module) Home(ctx context.Context, p audiocore.Principal, limit int) ([]
 	if e = rows.Err(); e != nil {
 		return nil, e
 	}
-	added, e := queryIDs(ctx, db, `SELECT b.id FROM books b WHERE `+p.VisibleSQL("b.library_id", "b.id")+` AND CAST(? AS TEXT) IS NOT NULL AND b.available=1 ORDER BY b.added_ns DESC,b.id LIMIT ?`, p.AccountID, limit)
+	added, e := queryIDs(ctx, db, `SELECT b.id FROM books b WHERE `+p.VisibleSQL("b.library_id", "b.id")+` AND b.available=1 ORDER BY b.added_ns DESC,b.id LIMIT ?`, p.VisibleArgs(limit)...)
 	if e != nil {
 		return nil, e
 	}
@@ -197,7 +197,7 @@ func (m *Module) Home(ctx context.Context, p audiocore.Principal, limit int) ([]
 // library granted to p.
 func (m *Module) ArtworkVisible(ctx context.Context, p audiocore.Principal, hash string) (bool, error) {
 	var one int
-	e := m.app.Read().QueryRowContext(ctx, `SELECT 1 FROM books b WHERE `+p.VisibleSQL("b.library_id", "b.id")+` AND b.artwork=? AND b.available=1 AND CAST(? AS TEXT) IS NOT NULL LIMIT 1`, hash, p.AccountID).Scan(&one)
+	e := m.app.Read().QueryRowContext(ctx, `SELECT 1 FROM books b WHERE `+p.VisibleSQL("b.library_id", "b.id")+` AND b.artwork=? AND b.available=1 LIMIT 1`, p.VisibleArgs(hash)...).Scan(&one)
 	if e == sql.ErrNoRows {
 		return false, nil
 	}
@@ -212,7 +212,7 @@ func (m *Module) bookItems(ctx context.Context, q audiocore.RowQueries, p audioc
 		return out, nil
 	}
 	in, args := inList(ids)
-	rows, e := q.QueryContext(ctx, `SELECT `+bookCols+`,b.added_ns FROM books b WHERE `+p.VisibleSQL("b.library_id", "b.id")+` AND CAST(? AS TEXT) IS NOT NULL AND b.available=1 AND b.id IN (`+in+`)`, append([]any{p.AccountID}, args...)...)
+	rows, e := q.QueryContext(ctx, `SELECT `+bookCols+`,b.added_ns FROM books b WHERE `+p.VisibleSQL("b.library_id", "b.id")+` AND b.available=1 AND b.id IN (`+in+`)`, p.VisibleArgs(args...)...)
 	if e != nil {
 		return nil, e
 	}

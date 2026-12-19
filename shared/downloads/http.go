@@ -1098,7 +1098,7 @@ func (m *Module) adminDownloads(w http.ResponseWriter, r *http.Request, p audioc
 		return e
 	}
 	where := "SELECT d.id,d.created_ns FROM audio_downloads d WHERE NOT EXISTS(SELECT 1 FROM download_files f WHERE f.download_id=d.id AND NOT (" + p.VisibleSQL("f.library_id", "f.title_id") + "))"
-	var args []any
+	args := p.VisibleArgs()
 	for _, f := range []struct{ param, col string }{{"account", "d.account"}, {"device", "d.device"}, {"state", "d.state"}} {
 		if s := q.Get(f.param); s != "" {
 			if !idPattern.MatchString(s) || f.param == "state" && !states[s] {

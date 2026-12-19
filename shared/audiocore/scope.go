@@ -1,29 +1,46 @@
 package audiocore
 
 import (
+	"strconv"
+
 	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 )
 
-// VisibleSQL builds a predicate for fixed column names in a product query.
-// The only literals admitted are server-generated identifiers. Validate the
-// alphabet before embedding them, even when they came from the database.
+// VisibleSQL uses the first parameters for the scope. Repeat the predicate
+// freely in one query, passing VisibleArgs once before any other arguments.
 func (p Principal) VisibleSQL(library, title string) string {
+	return p.VisibleAfter(0, library, title)
+}
+
+// VisibleAfter reserves the first n parameters for the query (for example
+// an account join). Only fixed column expressions belong in the fragment.
+func (p Principal) VisibleAfter(n int, library, title string) string {
 	sc := p.Scope.View
 	if p.Scope.Unrestricted() {
 		return "1=1"
 	}
-	for _, ids := range [][]string{sc.Libraries, sc.Titles} {
-		for _, id := range ids {
-			if !LabelPattern.MatchString(id) {
-				return "1=0"
-			}
-		}
+	if sc.Empty() {
+		return "1=0"
+	}
+	first := "?" + strconv.Itoa(n+1)
+	if _, ok := sc.Single(); ok {
+		return library + "=" + first
+	}
+	second := "?" + strconv.Itoa(n+2)
+	return "(" + library + " IN (SELECT value FROM json_each(" + first + ")) OR coalesce(" + title + " IN (SELECT value FROM json_each(" + second + ")),false))"
+}
+
+// VisibleArgs binds the scope followed by the remaining query arguments.
+func (p Principal) VisibleArgs(rest ...any) []any {
+	sc := p.Scope.View
+	if p.Scope.Unrestricted() || sc.Empty() {
+		return rest
 	}
 	if id, ok := sc.Single(); ok {
-		return library + "='" + id + "'"
+		return append([]any{id}, rest...)
 	}
 	libs, titles := sc.Args()
-	return "(" + library + " IN (SELECT value FROM json_each('" + libs + "')) OR " + title + " IN (SELECT value FROM json_each('" + titles + "')))"
+	return append([]any{libs, titles}, rest...)
 }
 
 func (p Principal) CanDownload(lib, title string) bool {

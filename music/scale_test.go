@@ -218,9 +218,9 @@ func logPlans(t *testing.T, l *lib) {
 	al := "SELECT al.id FROM music_albums al WHERE " + p.VisibleSQL("al.library_id", "al.id") + " AND al.available=1"
 	q := map[string]string{
 		"tracks title":               tl + " ORDER BY lower(t.sort_title) ASC,t.id ASC LIMIT 51",
-		"tracks title, one library":  "SELECT t.id FROM music_tracks t WHERE t.library_id='demo' AND t.available=1 ORDER BY lower(t.sort_title) ASC,t.id ASC LIMIT 51",
-		"tracks -added, one library": "SELECT t.id FROM music_tracks t WHERE t.library_id='demo' AND t.available=1 ORDER BY t.added_ns DESC,t.id DESC LIMIT 51",
-		"albums -year, one library":  "SELECT al.id FROM music_albums al WHERE al.library_id='demo' AND al.available=1 ORDER BY al.year DESC,al.id DESC LIMIT 51",
+		"tracks title, one library":  trackPageSQL(p, "", " AND t.available=1 ORDER BY lower(t.sort_title) ASC,t.id ASC LIMIT 51"),
+		"tracks -added, one library": trackPageSQL(p, "", " AND t.available=1 ORDER BY t.added_ns DESC,t.id DESC LIMIT 51"),
+		"albums -year, one library":  al + " ORDER BY al.year DESC,al.id DESC LIMIT 51",
 		"tracks -added":              tl + " ORDER BY t.added_ns DESC,t.id DESC LIMIT 51",
 		"tracks artist":              tl + " ORDER BY lower(t.artist_sort) ASC,t.id ASC LIMIT 51",
 		"tracks year page2":          tl + " AND (t.year,t.id)>(1990,'x') ORDER BY t.year ASC,t.id ASC LIMIT 51",
@@ -236,7 +236,7 @@ func logPlans(t *testing.T, l *lib) {
 		"albums rows":                "SELECT " + albumCols + albumFrom(p) + " WHERE al.id IN ('a','b')",
 		"artists name":               "SELECT a.id FROM music_artists a WHERE " + visibleArtist(p) + " ORDER BY lower(a.sort_name) ASC,a.id ASC LIMIT 51",
 		"artists rows":               "SELECT " + artistCols(p) + " FROM music_artists a WHERE " + visibleArtist(p) + " AND a.id IN ('a','b')",
-		"genres":                     "SELECT * FROM (" + genreRows(p) + ") ge WHERE tracks>0 ORDER BY lower(ge.name) ASC,ge.id ASC LIMIT 201",
+		"genres":                     "SELECT * FROM (" + genreRows(p, false) + ") ge WHERE tracks>0 ORDER BY lower(ge.name) ASC,ge.id ASC LIMIT 201",
 		"search docs tracks":         searchQueries["music_track"] + " AND t.id IN ('a','b')",
 		"search docs artists":        searchQueries["artist"] + " AND s.artist_id IN ('a','b')",
 		"search snapshot albums":     searchQueries["album"] + " AND al.library_id='demo'",
@@ -250,9 +250,19 @@ func logPlans(t *testing.T, l *lib) {
 	}
 	names := sortedKeys(q)
 	for _, name := range names {
-		query := strings.ReplaceAll(strings.ReplaceAll(q[name], "?1", "'"+acct+"'"), "?2", "''")
-		query = strings.ReplaceAll(query, "CAST(? AS TEXT)", "'"+acct+"'")
-		rows, e := l.f.App.Read().QueryContext(context.Background(), "EXPLAIN QUERY PLAN "+query)
+		query := q[name]
+		var args []any
+		switch name {
+		case "tracks rows", "albums rows":
+			args = append([]any{acct}, p.VisibleArgs()...)
+		case "artists rows":
+			args = p.VisibleArgs(acct)
+		default:
+			if strings.Contains(query, "?") {
+				args = p.VisibleArgs()
+			}
+		}
+		rows, e := l.f.App.Read().QueryContext(context.Background(), "EXPLAIN QUERY PLAN "+query, args...)
 		if e != nil {
 			t.Errorf("%s: %v", name, e)
 			continue
@@ -265,6 +275,9 @@ func logPlans(t *testing.T, l *lib) {
 			plan = append(plan, detail)
 		}
 		rows.Close()
+		if name == "tracks title, one library" && (!strings.Contains(strings.Join(plan, " "), "library_id=?") || strings.Contains(strings.Join(plan, " "), "TEMP B-TREE")) {
+			t.Error("single-library page did not use the library sort index")
+		}
 		t.Logf("PLAN %s:\n    %s", name, strings.Join(plan, "\n    "))
 	}
 }

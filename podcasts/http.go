@@ -72,10 +72,10 @@ func (m *Module) podShows(w http.ResponseWriter, r *http.Request, p principal) e
 			return invalid
 		}
 	}
-	rows, e := m.app.Read().QueryContext(r.Context(), `SELECT `+showCols+` FROM podcast_shows s JOIN (SELECT CAST(? AS TEXT) AS account_id) g ON `+p.VisibleSQL("s.library", "s.id")+`
+	rows, e := m.app.Read().QueryContext(r.Context(), `SELECT `+showCols+` FROM podcast_shows s JOIN (SELECT CAST(? AS TEXT) AS account_id) g ON `+p.VisibleAfter(1, "s.library", "s.id")+`
  LEFT JOIN podcast_follows f ON f.show_id=s.id AND f.account=g.account_id
  WHERE s.id>? AND (?='' OR s.id=?) AND (?='' OR instr(lower(s.title),lower(?))>0 OR instr(lower(s.publisher),lower(?))>0)
- ORDER BY s.id LIMIT ?`, p.AccountID, c, sid, sid, q, q, q, limit+1)
+ ORDER BY s.id LIMIT ?`, append([]any{p.AccountID}, p.VisibleArgs(c, sid, sid, q, q, q, limit+1)...)...)
 	if e != nil {
 		return e
 	}
@@ -140,7 +140,7 @@ func podEpisodeQuery(p audiocore.Principal) string {
  CASE WHEN b.present=1 THEN 'available' WHEN e.current_edition IS NOT NULL THEN 'missing_or_evicted' ELSE e.status END,
  coalesce(st.read,0),coalesce(st.pin,0),coalesce(st.played,0),(q.account IS NOT NULL),CASE WHEN e.seq<=f.after_seq THEN 1 ELSE 0 END,
  CASE WHEN e.artwork<>'' THEN e.artwork ELSE s.artwork END,s.library,s.title,e.added_ns
- FROM podcast_episodes e JOIN podcast_shows s ON s.id=e.show_id JOIN (SELECT CAST(? AS TEXT) AS account_id) g ON ` + p.VisibleSQL("s.library", "s.id") + `
+ FROM podcast_episodes e JOIN podcast_shows s ON s.id=e.show_id JOIN (SELECT CAST(? AS TEXT) AS account_id) g ON ` + p.VisibleAfter(1, "s.library", "s.id") + `
  LEFT JOIN podcast_editions d ON d.id=e.current_edition LEFT JOIN podcast_blobs b ON b.library=s.library AND b.digest=d.digest
  LEFT JOIN podcast_states st ON st.episode=e.id AND st.account=g.account_id
  LEFT JOIN podcast_queue q ON q.episode=e.id AND q.account=g.account_id
@@ -153,7 +153,7 @@ func (m *Module) podEpisodeList(ctx context.Context, p principal, where string, 
 }
 
 func (m *Module) episodeList(ctx context.Context, q audiocore.RowQueries, p principal, where string, args ...any) ([]podEpisode, error) {
-	rows, e := q.QueryContext(ctx, podEpisodeQuery(p)+where, append([]any{p.AccountID}, args...)...)
+	rows, e := q.QueryContext(ctx, podEpisodeQuery(p)+where, append([]any{p.AccountID}, p.VisibleArgs(args...)...)...)
 	if e != nil {
 		return nil, e
 	}
@@ -206,7 +206,7 @@ func (m *Module) podEpisodes(w http.ResponseWriter, r *http.Request, p principal
 	}
 	if idv != "" {
 		var n int
-		if e = m.app.Read().QueryRowContext(ctx, "SELECT 1 FROM podcast_shows s JOIN (SELECT CAST(? AS TEXT) AS account_id) g ON "+p.VisibleSQL("s.library", "s.id")+" WHERE s.id=?", p.AccountID, idv).Scan(&n); e != nil {
+		if e = m.app.Read().QueryRowContext(ctx, "SELECT 1 FROM podcast_shows s WHERE "+p.VisibleSQL("s.library", "s.id")+" AND s.id=?", p.VisibleArgs(idv)...).Scan(&n); e != nil {
 			return e
 		}
 	}
@@ -215,7 +215,7 @@ func (m *Module) podEpisodes(w http.ResponseWriter, r *http.Request, p principal
 	if c != "" {
 		// A cursor that names no visible episode (of this show) is a bad
 		// parameter, not a missing resource.
-		if e = m.app.Read().QueryRowContext(ctx, `SELECT e.seq,e.published FROM podcast_episodes e JOIN podcast_shows s ON s.id=e.show_id JOIN (SELECT CAST(? AS TEXT) AS account_id) g ON `+p.VisibleSQL("s.library", "s.id")+` WHERE e.id=? AND (?='' OR e.show_id=?)`, p.AccountID, c, idv, idv).Scan(&seq, &display); errors.Is(e, sql.ErrNoRows) {
+		if e = m.app.Read().QueryRowContext(ctx, `SELECT e.seq,e.published FROM podcast_episodes e JOIN podcast_shows s ON s.id=e.show_id AND `+p.VisibleSQL("s.library", "s.id")+` WHERE e.id=? AND (?='' OR e.show_id=?)`, p.VisibleArgs(c, idv, idv)...).Scan(&seq, &display); errors.Is(e, sql.ErrNoRows) {
 			return invalid
 		} else if e != nil {
 			return e
@@ -257,7 +257,7 @@ func (m *Module) podFollow(w http.ResponseWriter, r *http.Request, p principal) 
 			return e
 		}
 		var n int
-		if e := tx.QueryRowContext(ctx, "SELECT 1 FROM podcast_shows s JOIN (SELECT CAST(? AS TEXT) AS account_id) g ON "+p.VisibleSQL("s.library", "s.id")+" WHERE s.id=?", p.AccountID, show).Scan(&n); e != nil {
+		if e := tx.QueryRowContext(ctx, "SELECT 1 FROM podcast_shows s WHERE "+p.VisibleSQL("s.library", "s.id")+" AND s.id=?", p.VisibleArgs(show)...).Scan(&n); e != nil {
 			return e
 		}
 		var res sql.Result
@@ -291,12 +291,12 @@ func (m *Module) podFollow(w http.ResponseWriter, r *http.Request, p principal) 
 }
 
 func episodeGrant(p audiocore.Principal) string {
-	return ` FROM podcast_episodes e JOIN podcast_shows s ON s.id=e.show_id JOIN (SELECT CAST(? AS TEXT) AS account_id) g ON ` + p.VisibleSQL("s.library", "s.id") + ` WHERE e.id=?`
+	return ` FROM podcast_episodes e JOIN podcast_shows s ON s.id=e.show_id AND ` + p.VisibleSQL("s.library", "s.id") + ` WHERE e.id=?`
 }
 
 func podGrant(ctx context.Context, q audiocore.RowQuery, p principal, ep string) error {
 	var n int
-	return q.QueryRowContext(ctx, "SELECT 1"+episodeGrant(p), p.AccountID, ep).Scan(&n)
+	return q.QueryRowContext(ctx, "SELECT 1"+episodeGrant(p), p.VisibleArgs(ep)...).Scan(&n)
 }
 func nowNS() int64 { return time.Now().UnixNano() }
 
@@ -378,7 +378,7 @@ type podPosition struct {
 
 func (m *Module) podGetProgress(w http.ResponseWriter, r *http.Request, p principal) error {
 	var x podPosition
-	e := m.app.Read().QueryRowContext(r.Context(), `SELECT p.edition,p.position,p.completed,p.revision FROM podcast_progress p JOIN podcast_episodes e ON e.id=p.episode JOIN podcast_shows s ON s.id=e.show_id WHERE `+p.VisibleSQL("s.library", "s.id")+` AND p.account=? AND p.episode=?`, p.AccountID, r.PathValue("id")).Scan(&x.Edition, &x.MS, &x.Completed, &x.Revision)
+	e := m.app.Read().QueryRowContext(r.Context(), `SELECT p.edition,p.position,p.completed,p.revision FROM podcast_progress p JOIN podcast_episodes e ON e.id=p.episode JOIN podcast_shows s ON s.id=e.show_id WHERE `+p.VisibleSQL("s.library", "s.id")+` AND p.account=? AND p.episode=?`, p.VisibleArgs(p.AccountID, r.PathValue("id"))...).Scan(&x.Edition, &x.MS, &x.Completed, &x.Revision)
 	if e != nil {
 		return e
 	}
@@ -390,8 +390,8 @@ func podEdition(ctx context.Context, q audiocore.RowQuery, p principal, ep, edit
 	var ed sql.NullString
 	var duration int64
 	var present bool
-	e := q.QueryRowContext(ctx, `SELECT e.current_edition,coalesce(d.duration,0),coalesce(b.present,0) FROM podcast_episodes e JOIN podcast_shows s ON s.id=e.show_id JOIN (SELECT CAST(? AS TEXT) AS account_id) g ON `+p.VisibleSQL("s.library", "s.id")+`
- LEFT JOIN podcast_editions d ON d.id=e.current_edition LEFT JOIN podcast_blobs b ON b.library=s.library AND b.digest=d.digest WHERE e.id=?`, p.AccountID, ep).Scan(&ed, &duration, &present)
+	e := q.QueryRowContext(ctx, `SELECT e.current_edition,coalesce(d.duration,0),coalesce(b.present,0) FROM podcast_episodes e JOIN podcast_shows s ON s.id=e.show_id AND `+p.VisibleSQL("s.library", "s.id")+`
+ LEFT JOIN podcast_editions d ON d.id=e.current_edition LEFT JOIN podcast_blobs b ON b.library=s.library AND b.digest=d.digest WHERE e.id=?`, p.VisibleArgs(ep)...).Scan(&ed, &duration, &present)
 	if e != nil {
 		return e
 	}
@@ -470,7 +470,7 @@ func readQueue(ctx context.Context, tx audiocore.RowQueries, p principal) (podQu
 	x := podQueueBody{IDs: []string{}}
 	rows, e := tx.QueryContext(ctx, `SELECT q.episode,coalesce(b.present,0),coalesce(st.played,0) FROM podcast_queue q JOIN podcast_episodes e ON e.id=q.episode JOIN podcast_shows s ON s.id=e.show_id
   AND `+p.VisibleSQL("s.library", "s.id")+` LEFT JOIN podcast_editions d ON d.id=e.current_edition
-  LEFT JOIN podcast_blobs b ON b.library=s.library AND b.digest=d.digest LEFT JOIN podcast_states st ON st.account=q.account AND st.episode=q.episode WHERE q.account=? ORDER BY q.ordinal LIMIT 100`, account)
+  LEFT JOIN podcast_blobs b ON b.library=s.library AND b.digest=d.digest LEFT JOIN podcast_states st ON st.account=q.account AND st.episode=q.episode WHERE q.account=? ORDER BY q.ordinal LIMIT 100`, p.VisibleArgs(account)...)
 	if e != nil {
 		return x, e
 	}
@@ -548,7 +548,7 @@ func (m *Module) podQueue(w http.ResponseWriter, r *http.Request, p principal) e
 				return e
 			}
 		}
-		before, e := queryIDs(ctx, tx, "SELECT q.episode FROM podcast_queue q JOIN podcast_episodes e ON e.id=q.episode JOIN podcast_shows s ON s.id=e.show_id WHERE q.account=? AND "+p.VisibleSQL("s.library", "s.id"), p.AccountID)
+		before, e := queryIDs(ctx, tx, "SELECT q.episode FROM podcast_queue q JOIN podcast_episodes e ON e.id=q.episode JOIN podcast_shows s ON s.id=e.show_id WHERE q.account=? AND "+p.VisibleAfter(1, "s.library", "s.id"), append([]any{p.AccountID}, p.VisibleArgs()...)...)
 		if e != nil {
 			return e
 		}
@@ -608,8 +608,8 @@ func (m *Module) podAudio(w http.ResponseWriter, r *http.Request, p principal) e
 		var edition string
 		var avail bool
 		e := m.app.Read().QueryRowContext(r.Context(), `SELECT coalesce(d.id,''),coalesce(b.present,0)
- FROM podcast_episodes e JOIN podcast_shows s ON s.id=e.show_id JOIN (SELECT CAST(? AS TEXT) AS account_id) g ON `+p.VisibleSQL("s.library", "s.id")+`
- LEFT JOIN podcast_editions d ON d.id=e.current_edition LEFT JOIN podcast_blobs b ON b.library=s.library AND b.digest=d.digest WHERE e.id=?`, p.AccountID, r.PathValue("id")).Scan(&edition, &avail)
+ FROM podcast_episodes e JOIN podcast_shows s ON s.id=e.show_id AND `+p.VisibleSQL("s.library", "s.id")+`
+ LEFT JOIN podcast_editions d ON d.id=e.current_edition LEFT JOIN podcast_blobs b ON b.library=s.library AND b.digest=d.digest WHERE e.id=?`, p.VisibleArgs(r.PathValue("id"))...).Scan(&edition, &avail)
 		if e != nil {
 			return e
 		}
@@ -627,8 +627,8 @@ func (m *Module) podAudio(w http.ResponseWriter, r *http.Request, p principal) e
 		var size, mtime int64
 		var avail bool
 		e := m.app.Read().QueryRowContext(ctx, `SELECT s.library,coalesce(d.digest,''),coalesce(d.codec,''),coalesce(d.id,''),coalesce(b.size,0),coalesce(b.mtime,0),coalesce(b.present,0)
- FROM podcast_episodes e JOIN podcast_shows s ON s.id=e.show_id JOIN (SELECT CAST(? AS TEXT) AS account_id) g ON `+p.VisibleSQL("s.library", "s.id")+`
- LEFT JOIN podcast_editions d ON d.id=e.current_edition LEFT JOIN podcast_blobs b ON b.library=s.library AND b.digest=d.digest WHERE e.id=?`, p.AccountID, r.PathValue("id")).Scan(&lib, &digest, &codec, &edition, &size, &mtime, &avail)
+ FROM podcast_episodes e JOIN podcast_shows s ON s.id=e.show_id AND `+p.VisibleSQL("s.library", "s.id")+`
+ LEFT JOIN podcast_editions d ON d.id=e.current_edition LEFT JOIN podcast_blobs b ON b.library=s.library AND b.digest=d.digest WHERE e.id=?`, p.VisibleArgs(r.PathValue("id"))...).Scan(&lib, &digest, &codec, &edition, &size, &mtime, &avail)
 		if e != nil {
 			return audiocore.Stream{}, e
 		}
