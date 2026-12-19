@@ -40,7 +40,9 @@ beforeEach(() => {
   logged = [];
   for (const level of ['log', 'info', 'warn', 'error', 'debug'] as const) vi.spyOn(console, level).mockImplementation((...a: unknown[]) => void logged.push(a));
 });
-afterEach(() => {
+afterEach(async () => {
+  // Loads still in flight (the owner search, shares, roots) settle inside act before the console is checked.
+  await act(async () => void (await raw(60)));
   cleanup();
   vi.restoreAllMocks();
   expect(logged).toEqual([]);
@@ -549,6 +551,7 @@ describe('every kind’s create body', () => {
   it('the kind list is exactly the six kinds and the form never offers native', async () => {
     mockApi();
     render(<Libraries />);
+    await within(createForm()).findByRole('option', { name: 'Vic Viewer' });
     const opts = within(within(createForm()).getByLabelText('Kind')).getAllByRole('option').map((o) => (o as HTMLOptionElement).value);
     expect(opts).toEqual(['movies', 'shows', 'youtube', 'music', 'audiobooks', 'podcasts']);
     expect(createForm().textContent).not.toMatch(/native/i);
