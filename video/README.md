@@ -550,7 +550,8 @@ reaches (on the same Mac, listen on `127.0.0.1`).
 Back up Postgres your usual way; MediaVault has no backup command.
 Back up the key file (`MEDIAVAULT_KEY_FILE`, the Secret named by
 `server.keyFile`) apart from the data: its root keys wrap the library
-keys. Every server secret is derived from its server line: the HMAC
+keys. See [Rotating the root key](../core/vault/README.md#rotating-the-root-key).
+Every server secret is derived from its server line: the HMAC
 key of email and pairing codes, the key that signs play and download
 URLs and the key of sync cursors. A key file with another server line
 voids every outstanding code (they live at most 10 minutes), play and
