@@ -154,7 +154,7 @@ function VideoAccess({ u, onChange }: { u: User; onChange: () => void }) {
                 setIds(next);
               }}
             />{' '}
-            <Name>{l.name}</Name> <span className="muted small">({l.kind})</span>
+            <Name>{l.name}</Name> <span className="muted small">({l.kind}, owner <Name>{l.owner_name}</Name>)</span>
           </label>
         ))}
       {!allLibs && libs.items?.length === 0 && <p className="muted">No video libraries yet.</p>}

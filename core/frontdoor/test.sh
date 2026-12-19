@@ -13,7 +13,7 @@ chmod 0755 "$work"
 image=$(sed -n 's/^FROM //p' "$here/Dockerfile")
 
 cleanup() {
-	docker rm -f "$run-fd" "$run-server" >/dev/null 2>&1 || true
+	docker rm -f "$run-fd" "$run-server" "$run-edge" >/dev/null 2>&1 || true
 	docker network rm "$net" >/dev/null 2>&1 || true
 	rm -rf "$work"
 }
@@ -85,7 +85,21 @@ defaults
     timeout server 10s
 frontend be
     bind :8080
-    http-request return status 200 content-type text/plain lf-string "backend=%[env(NAME)] path=%[path] rid=%[req.fhdr(X-Request-Id)] rids=%[req.fhdr_cnt(X-Request-Id)] xff=%[req.hdr(X-Forwarded-For)] fwd=%[req.hdr(Forwarded)] proto=%[req.hdr(X-Forwarded-Proto)]\n"
+    http-request return status 200 content-type text/plain lf-string "backend=%[env(NAME)] path=%[path] rid=%[req.fhdr(X-Request-Id)] rids=%[req.fhdr_cnt(X-Request-Id)] xff=%[req.hdr(X-Forwarded-For)] fwd=%[req.hdr(Forwarded)] proto=%[req.hdr(X-Forwarded-Proto)] via=%[req.fhdr(X-MediaVault-Via)] vias=%[req.fhdr_cnt(X-MediaVault-Via)]\n"
+CFG
+# A stand-in for the edge's front door: it forwards the TCP stream for the
+# core's name unopened, with the client's address in PROXY v2.
+cat > "$work/edge.cfg" <<'CFG'
+defaults
+    mode tcp
+    timeout connect 5s
+    timeout client 10s
+    timeout server 10s
+frontend sni
+    bind :8443
+    default_backend core
+backend core
+    server frontdoor frontdoor.test:8444 send-proxy-v2
 CFG
 for be in server; do
 	docker run -d --name "$run-$be" --network "$net" --network-alias "$be" \
@@ -93,8 +107,11 @@ for be in server; do
 done
 
 docker run -d --name "$run-fd" --network "$net" --network-alias frontdoor.test \
-	-e MV_FRONTDOOR_CERT=/certs/bundle.pem -e MV_SERVER_ADDR=server:8080 \
+	-e MV_FRONTDOOR_CERT=/certs/bundle.pem -e MV_SERVER_ADDR=server:8080 -e MV_FRONTDOOR_EDGE_ADDR=:8444 \
 	-v "$work:/certs:ro" "$tag" >/dev/null
+# After the front door, whose name the edge's config resolves at start.
+docker run -d --name "$run-edge" --network "$net" --network-alias edge.test \
+	-v "$work/edge.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro" "$image" >/dev/null
 
 client() {
 	docker run --rm -i --network "$net" --entrypoint openssl "$image" "$@"
@@ -110,7 +127,7 @@ done
 # Accepted: OpenSSL's default offer (AES-128, AES-256 and ChaCha20; hybrid and
 # classical groups), as Apple's stack and current browsers send it: the
 # front door must pick the strict choice out of a mixed offer.
-out=$(printf 'GET /api/v1/system HTTP/1.1\r\nHost: frontdoor.test\r\nX-Forwarded-For: 6.6.6.6\r\nForwarded: for=6.6.6.6\r\nConnection: close\r\n\r\n' |
+out=$(printf 'GET /api/v1/system HTTP/1.1\r\nHost: frontdoor.test\r\nX-Forwarded-For: 6.6.6.6\r\nForwarded: for=6.6.6.6\r\nX-MediaVault-Via: edge\r\nConnection: close\r\n\r\n' |
 	client s_client -connect frontdoor.test:8443 -servername frontdoor.test -ign_eof -brief 2>&1 || true)
 grep -q 'Protocol version: TLSv1.3' <<<"$out" && pass "TLS 1.3" || bad "TLS 1.3: $out"
 grep -q 'Ciphersuite: TLS_AES_256_GCM_SHA384' <<<"$out" && pass "AES-256-GCM chosen" || bad "AES-256-GCM: $out"
@@ -121,6 +138,27 @@ grep -q 'backend=server path=/api/v1/system' <<<"$line" && pass "video API reach
 if grep -q '6\.6\.6\.6' <<<"$line"; then bad "forged forwarding header reached the backend: $line"; else pass "forged X-Forwarded-For and Forwarded dropped"; fi
 grep -Eq 'xff=[0-9a-f.:]+ ' <<<"$line" && pass "X-Forwarded-For set from the connection" || bad "X-Forwarded-For: $line"
 grep -q 'proto=https' <<<"$line" && pass "X-Forwarded-Proto https" || bad "proto: $line"
+grep -q 'via= vias=0' <<<"$line" && pass "main bind strips X-MediaVault-Via" || bad "via on the main bind: $line"
+
+# Through the edge: the client's own address (not the edge's) arrives in
+# X-Forwarded-For, and one X-MediaVault-Via: edge replaces the client's.
+out=$(docker run --rm -i --network "$net" --entrypoint sh "$image" -c '
+	echo "self=$(hostname -i)"
+	printf "GET /api/v1/system HTTP/1.1\r\nHost: frontdoor.test\r\nX-Forwarded-For: 6.6.6.6\r\nX-MediaVault-Via: core\r\nX-MediaVault-Via: edge\r\nConnection: close\r\n\r\n" |
+		openssl s_client -connect edge.test:8443 -servername frontdoor.test -ign_eof -brief 2>&1' || true)
+edge_client=$(sed -n 's/^self=//p' <<<"$out")
+line=$(grep '^backend=' <<<"$out" || true)
+grep -q 'Ciphersuite: TLS_AES_256_GCM_SHA384' <<<"$out" && grep -q 'Negotiated TLS1.3 group: X25519MLKEM768' <<<"$out" &&
+	pass "edge bind: same TLS profile" || bad "edge bind TLS: $out"
+[ -n "$edge_client" ] && grep -q "xff=$edge_client " <<<"$line" && pass "edge bind: X-Forwarded-For is the PROXY v2 client address" || bad "edge bind xff (client $edge_client): $line"
+grep -q 'via=edge vias=1' <<<"$line" && pass "edge bind: one X-MediaVault-Via: edge" || bad "edge bind via: $line"
+grep -q 'rids=1 ' <<<"$line" && pass "edge bind: a request id is made" || bad "edge bind request id: $line"
+if grep -q '6\.6\.6\.6' <<<"$line"; then bad "edge bind passed a forged X-Forwarded-For: $line"; else pass "edge bind drops forged X-Forwarded-For"; fi
+if client s_client -connect frontdoor.test:8444 -servername frontdoor.test </dev/null >/dev/null 2>&1; then
+	bad "edge bind accepted a connection without PROXY v2"
+else
+	pass "edge bind refuses a connection without PROXY v2"
+fi
 route() {
 	local path=$1 want=$2 got
 	got=$(printf 'GET %s HTTP/1.1\r\nHost: frontdoor.test\r\nConnection: close\r\n\r\n' "$path" |
@@ -202,6 +240,7 @@ done
 for p in /api/v1 /core/v1 /v1 /o/v1 /admin other; do
 	jq -e -s --arg p "$p" 'any(.[]; .prefix == $p)' <<<"$reqs" >/dev/null && pass "prefix $p logged" || bad "prefix $p never logged"
 done
+jq -e -s --arg ip "$edge_client" 'any(.[]; .client_ip == $ip)' <<<"$reqs" >/dev/null && pass "edge bind requests logged with the client's address" || bad "no request line for the edge client $edge_client"
 jq -e -s 'all(.[]; .prefix | IN("/api/v1", "/core/v1", "/v1", "/o/v1", "/admin", "other"))' <<<"$reqs" >/dev/null && pass "prefixes from the fixed list only" || bad "prefixes: $(jq -r .prefix <<<"$reqs" | sort -u)"
 
 # Each refusal is logged with what the client offered: the X25519-only

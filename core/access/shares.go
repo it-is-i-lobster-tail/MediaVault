@@ -117,7 +117,7 @@ func (s *Service) Share(ctx context.Context, actor Actor, in ShareInput) (Share,
 		if kinds != nil && !slices.Contains(kinds, lib.Kind) {
 			return ErrNotFound
 		}
-		if lib.OwnerID.String != actor.UserID || !lib.OwnerID.Valid {
+		if lib.OwnerID != actor.UserID {
 			return errDenied
 		}
 		if in.GranteeID != "" {
@@ -220,7 +220,7 @@ func (s *Service) UpdateShare(ctx context.Context, actor Actor, id string, revis
 		if err != nil {
 			return err
 		}
-		if row.OwnerID.String != actor.UserID || !row.OwnerID.Valid {
+		if row.OwnerID != actor.UserID {
 			return refuseOnShare(actor, row, now)
 		}
 		sh = toShare(row)
@@ -278,7 +278,7 @@ func (s *Service) Revoke(ctx context.Context, actor Actor, id string) error {
 		if err != nil {
 			return err
 		}
-		owner := row.OwnerID.Valid && row.OwnerID.String == actor.UserID
+		owner := row.OwnerID == actor.UserID
 		if !owner && !actor.IsAdmin {
 			return refuseOnShare(actor, row, s.nowMS())
 		}

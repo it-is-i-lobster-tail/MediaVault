@@ -107,10 +107,8 @@ func loadState(root *os.Root) (state, error) {
 	}, nil
 }
 
-// saveState writes edge.json atomically: a temporary file, synced, renamed
-// over the old one, and the directory synced, so a crash leaves the old
-// state or the new one, never a mix. Mode 0600 whatever the umask.
-func saveState(root *os.Root, st state) (err error) {
+// saveState writes edge.json atomically (writeAtomic).
+func saveState(root *os.Root, st state) error {
 	head, err := json.Marshal(stateHead{st.edgeID, st.coreURL, st.objectURL, st.rotatedAt, st.rotatingSince, st.purgeSeq})
 	if err != nil {
 		return fmt.Errorf("edgenode: state: %w", err)
@@ -134,11 +132,18 @@ func saveState(root *os.Root, st state) (err error) {
 		return fmt.Errorf("edgenode: state: %w", err)
 	}
 	b.WriteString("\"}\n")
+	return writeAtomic(root, stateFile, b.Bytes())
+}
 
-	const tmp = stateFile + ".tmp"
+// writeAtomic writes a file of the data directory atomically: a
+// temporary file, synced, renamed over the old one, and the directory
+// synced, so a crash leaves the old content or the new, never a mix.
+// Mode 0600 whatever the umask.
+func writeAtomic(root *os.Root, name string, b []byte) (err error) {
+	tmp := name + ".tmp"
 	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
-		return fmt.Errorf("edgenode: writing %s: %w", stateFile, unwrapPath(err))
+		return fmt.Errorf("edgenode: writing %s: %w", name, unwrapPath(err))
 	}
 	defer func() {
 		if err != nil {
@@ -147,27 +152,27 @@ func saveState(root *os.Root, st state) (err error) {
 		}
 	}()
 	if err = f.Chmod(0o600); err != nil {
-		return fmt.Errorf("edgenode: writing %s: %w", stateFile, unwrapPath(err))
+		return fmt.Errorf("edgenode: writing %s: %w", name, unwrapPath(err))
 	}
-	if _, err = f.Write(b.Bytes()); err != nil {
-		return fmt.Errorf("edgenode: writing %s: %w", stateFile, unwrapPath(err))
+	if _, err = f.Write(b); err != nil {
+		return fmt.Errorf("edgenode: writing %s: %w", name, unwrapPath(err))
 	}
 	if err = f.Sync(); err != nil {
-		return fmt.Errorf("edgenode: writing %s: %w", stateFile, unwrapPath(err))
+		return fmt.Errorf("edgenode: writing %s: %w", name, unwrapPath(err))
 	}
 	if err = f.Close(); err != nil {
-		return fmt.Errorf("edgenode: writing %s: %w", stateFile, unwrapPath(err))
+		return fmt.Errorf("edgenode: writing %s: %w", name, unwrapPath(err))
 	}
-	if err = root.Rename(tmp, stateFile); err != nil {
-		return fmt.Errorf("edgenode: writing %s: %w", stateFile, unwrapPath(err))
+	if err = root.Rename(tmp, name); err != nil {
+		return fmt.Errorf("edgenode: writing %s: %w", name, unwrapPath(err))
 	}
 	d, err := root.Open(".")
 	if err != nil {
-		return fmt.Errorf("edgenode: writing %s: %w", stateFile, unwrapPath(err))
+		return fmt.Errorf("edgenode: writing %s: %w", name, unwrapPath(err))
 	}
 	defer d.Close()
 	if err := d.Sync(); err != nil {
-		return fmt.Errorf("edgenode: writing %s: %w", stateFile, unwrapPath(err))
+		return fmt.Errorf("edgenode: writing %s: %w", name, unwrapPath(err))
 	}
 	return nil
 }

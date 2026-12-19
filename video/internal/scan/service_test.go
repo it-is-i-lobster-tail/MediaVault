@@ -157,7 +157,7 @@ func TestServiceScanWithFakeWorker(t *testing.T) {
 	if err := os.Symlink(filepath.Join(e.media, "outside", "Elsewhere (2005).mkv"), filepath.Join(e.media, "films", "Escape (2005).mkv")); err != nil {
 		t.Fatal(err)
 	}
-	lib, err := e.st.CreateLibrary(ctx, "Films", library.KindMovies, []library.Folder{{Root: "m", Path: "films"}})
+	lib, err := librarytest.CreateLibrary(ctx, e.st, "Films", library.KindMovies, []library.Folder{{Root: "m", Path: "films"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +219,7 @@ func TestServiceWorkerUnreachable(t *testing.T) {
 	e := newSvcEnv(t)
 	ctx := context.Background()
 	e.write(t, "films/Heat (1995)/Heat (1995).mkv", "video")
-	lib, err := e.st.CreateLibrary(ctx, "Films", library.KindMovies, []library.Folder{{Root: "m", Path: "films"}})
+	lib, err := librarytest.CreateLibrary(ctx, e.st, "Films", library.KindMovies, []library.Folder{{Root: "m", Path: "films"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +249,7 @@ func TestServiceUnavailableFolderKeepsFiles(t *testing.T) {
 	e := newSvcEnv(t)
 	ctx := context.Background()
 	e.write(t, "films/Heat (1995)/Heat (1995).mkv", "video")
-	lib, err := e.st.CreateLibrary(ctx, "Films", library.KindMovies, []library.Folder{{Root: "m", Path: "films"}})
+	lib, err := librarytest.CreateLibrary(ctx, e.st, "Films", library.KindMovies, []library.Folder{{Root: "m", Path: "films"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +277,7 @@ func TestServiceKeyframeIndex(t *testing.T) {
 	ctx := context.Background()
 	e.write(t, "films/Heat (1995)/Heat (1995).mkv", "video")
 	e.write(t, "films/Nokf (2001)/Nokf (2001).mkv", "video")
-	lib, err := e.st.CreateLibrary(ctx, "Films", library.KindMovies, []library.Folder{{Root: "m", Path: "films"}})
+	lib, err := librarytest.CreateLibrary(ctx, e.st, "Films", library.KindMovies, []library.Folder{{Root: "m", Path: "films"}})
 	if err != nil {
 		t.Fatal(err)
 	}

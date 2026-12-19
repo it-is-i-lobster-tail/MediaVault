@@ -96,6 +96,9 @@ jq -c --arg id <request_id> 'select(.request_id == $id)'
 A failed Apple fetch shows up as a `tls_refused` line whose `groups`
 lack `11EC`, whose `ciphers` lack `1302` or whose `versions` lack `0304`.
 
+The edge bind (below) logs through the same formats; its `client_ip` is
+the address the edge's PROXY header named.
+
 ## Behind it
 
 The services listen on a private network only (a Compose network with no
@@ -109,6 +112,31 @@ Everything goes to the one mediavault server (`MV_SERVER_ADDR`): sign-in
 and accounts under `/core/v1`, video under `/api/v1`, music, audiobooks
 and podcasts under `/v1`, and the web app on every other path.
 
+## The edge bind
+
+With an edge node, the edge's front door forwards the TCP stream for the
+core's name unopened (by SNI) to a second bind here, with the client's
+address in PROXY v2; the edge never holds a certificate for the core's
+name. That bind terminates TLS under the same profile, sets
+`X-Forwarded-For` from the PROXY v2 client address and sets
+`X-MediaVault-Via: edge`, replacing whatever the client sent. The main
+bind strips any `X-MediaVault-Via`. The server honours the mark only from
+`MEDIAVAULT_TRUSTED_PROXIES`, like `X-Forwarded-For`, and applies the
+edge policy to those requests.
+
+| Setting | Meaning |
+| --- | --- |
+| `MV_FRONTDOOR_EDGE_ADDR` | `address:port` of the edge bind. Unset: no edge bind. |
+
+The edge bind trusts whoever connects to it. `accept-proxy` also takes
+PROXY v1, so a peer can name any client address in either version, and
+a PROXY v2 `LOCAL` header (a health check's) makes the request look like
+it came from the edge's own address. Every request through it also gets
+the edge mark. That is acceptable only because the edge bind must be
+reachable by the edge node alone: bind it on a private link or a
+firewalled interface that nothing else can reach, never on the public
+address, and nowhere a client could connect to directly.
+
 ## Test
 
 ```sh
@@ -119,7 +147,10 @@ Needs Docker. It builds the image, starts it in front of a stub backend
 and checks the accepted session (TLS 1.3, TLS_AES_256_GCM_SHA384,
 X25519MLKEM768), the refusals (AES-128 only, classical X25519 only,
 TLS 1.2), that a forged `X-Forwarded-For` never reaches the backend,
-the request ids, and that the log is JSON lines with no path, query,
+the request ids, the edge bind through a stand-in edge (TCP,
+`send-proxy-v2`: the same profile, the client's own address in
+`X-Forwarded-For`, exactly one `X-MediaVault-Via: edge`, no connection
+without PROXY) and that the main bind strips the mark, and that the log is JSON lines with no path, query,
 token, cookie or header in them (also checked on the configuration's
 log formats, against an allowlist). It then runs `independent_test.sh`
 against a front door of its own: canaries in every place a client can

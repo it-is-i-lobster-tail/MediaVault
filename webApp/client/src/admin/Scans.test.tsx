@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { configureSession, type Video } from '../api/client';
 import * as fx from '../test/fixtures';
 import { mockApi, signedIn, type Call } from '../test/mockApi';
-import { ScanReport, VideoLibraries } from './VideoLibraries';
+import { Libraries } from './Libraries';
+import { ScanReport } from './Scans';
 
 /** Three pages of `size` rows behind cursors "p2" and "p3", as the server pages them. */
 function threePages<T>(size: number, row: (n: number) => T) {
@@ -32,23 +33,24 @@ const entry = (n: number): Video['ScanEntry'] => ({ id: n, severity: 'warning', 
 
 const rows = (caption: string) => within(screen.getByRole('table', { name: caption })).getAllByRole('row').length - 1;
 
-describe('video libraries', () => {
+describe('scans', () => {
   beforeEach(() => {
     configureSession('admin');
     signedIn();
   });
 
-  it('reaches scans beyond the first 50 with Load more', async () => {
+  it('reaches video scans beyond the first 50 with Load more', async () => {
     const m = mockApi({ 'GET /api/v1/admin/scans': threePages(50, scan) });
-    render(<VideoLibraries />);
+    render(<Libraries />);
     await screen.findByText('50 seen, 0 added, 0 removed');
+    const section = screen.getByRole('region', { name: 'Recent video scans' });
     expect(rows('Recent scans')).toBe(50);
-    await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await userEvent.click(within(section).getByRole('button', { name: 'Load more' }));
     await screen.findByText('100 seen, 0 added, 0 removed');
-    await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await userEvent.click(within(section).getByRole('button', { name: 'Load more' }));
     await screen.findByText('103 seen, 0 added, 0 removed');
     expect(rows('Recent scans')).toBe(103);
-    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+    expect(within(section).queryByRole('button', { name: 'Load more' })).toBeNull();
     expect(m.find('GET', '/api/v1/admin/scans').map((c) => c.query.get('cursor'))).toEqual([null, 'p2', 'p3']);
   });
 

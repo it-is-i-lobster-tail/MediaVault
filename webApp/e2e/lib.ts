@@ -1,9 +1,33 @@
 import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { test as base, expect, type Page } from '@playwright/test';
+import { test as base, expect, type Browser, type Page } from '@playwright/test';
 
 /** The first admin, made by `mediavault user create --admin --email`. */
 export const ADMIN_EMAIL = 'admin@example.test';
+
+/**
+ * The media pages' users, one per spec file (made by media.ts): not admins,
+ * granted each fixture library. An address gets 10 sign-in codes an hour, so no
+ * file spends another's.
+ */
+export const VIEWERS = ['browse', 'search', 'progress', 'subtitles', 'longplay'] as const;
+export type Viewer = (typeof VIEWERS)[number];
+export const viewerEmail = (v: Viewer) => `viewer-${v}@example.test`;
+
+/** The generated library's titles (media.ts). */
+export const FIXTURE = {
+  filmLibrary: 'Fixture Films',
+  showLibrary: 'Fixture Shows',
+  film: 'Fixture Film',
+  show: 'Fixture Show',
+  episode: 'Fixture Pilot',
+  author: 'Fixture Author',
+  longBook: 'Fixture Long Book',
+  twoPartBook: 'Fixture Two Part Book',
+  shelfBook: 'Fixture Shelf Book',
+  /** More books than the audiobook list's first page holds (100). */
+  shelf: 101,
+};
 
 /** Every test runs against the server global-setup.ts started. */
 export const test = base.extend({
@@ -55,3 +79,40 @@ export async function signInByEmail(page: Page, email: string): Promise<void> {
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
 }
+
+/**
+ * A page of its own context with a media pages' user signed in. A spec
+ * file signs in once and its tests share the page (serial): the server
+ * starts at most 10 sign-ins per 30 s from one client address, for the
+ * whole suite.
+ */
+export async function viewerPage(browser: Browser, baseURL: string | undefined, v: Viewer): Promise<Page> {
+  const page = await (await browser.newContext({ baseURL })).newPage();
+  await page.goto('/');
+  await signInByEmail(page, viewerEmail(v));
+  return page;
+}
+
+/**
+ * Opens a page by following its links from the home page's navigation,
+ * loading more of a list until the link is in it: lists are in id order,
+ * so a title can be on any page.
+ */
+export async function openTitle(page: Page, section: 'Video' | 'Audiobooks', ...links: string[]): Promise<void> {
+  await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: section, exact: true }).click();
+  const more = page.getByRole('button', { name: 'Load more' });
+  const rows = page.locator('main tbody tr');
+  for (const name of links) {
+    const link = page.getByRole('link', { name, exact: true });
+    await expect(link.or(more).first()).toBeVisible();
+    while (!(await link.isVisible())) {
+      const n = await rows.count();
+      await more.click();
+      await expect.poll(() => rows.count()).toBeGreaterThan(n);
+    }
+    await link.click();
+  }
+}
+
+/** The media pages' API calls from a test: the session header the pages send. */
+export const appSession = { 'X-MediaVault-Session': 'app' };

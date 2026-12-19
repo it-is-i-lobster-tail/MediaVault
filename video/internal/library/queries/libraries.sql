@@ -1,11 +1,13 @@
 -- name: ListVisibleLibraries :many
-SELECT l.id, l.name, l.kind, l.created_at, l.updated_at FROM libraries l
+SELECT l.id, l.name, l.kind, l.created_at, l.updated_at, l.owner_id, u.display_name AS owner_name
+FROM libraries l JOIN users u ON u.id = l.owner_id
 WHERE (CAST(sqlc.arg(all_libraries) AS INTEGER) = 1
     OR EXISTS (SELECT 1 FROM user_library_access a WHERE a.user_id = sqlc.arg(user_id) AND a.library_id = l.id))
 ORDER BY l.name, l.id;
 
 -- name: GetVisibleLibrary :one
-SELECT l.id, l.name, l.kind, l.created_at, l.updated_at FROM libraries l
+SELECT l.id, l.name, l.kind, l.created_at, l.updated_at, l.owner_id, u.display_name AS owner_name
+FROM libraries l JOIN users u ON u.id = l.owner_id
 WHERE l.id = sqlc.arg(id)
   AND (CAST(sqlc.arg(all_libraries) AS INTEGER) = 1
     OR EXISTS (SELECT 1 FROM user_library_access a WHERE a.user_id = sqlc.arg(user_id) AND a.library_id = l.id));
@@ -29,17 +31,8 @@ SELECT id, library_id, root, path FROM library_folders WHERE library_id <> sqlc.
 -- name: ListFolders :many
 SELECT id, library_id, root, path FROM library_folders WHERE library_id = ? ORDER BY root, path;
 
--- name: InsertLibrary :exec
-INSERT INTO libraries (id, name, kind, created_at, updated_at) VALUES (?, ?, ?, ?, ?);
-
--- name: UpdateLibrary :execrows
-UPDATE libraries SET name = ?, updated_at = ? WHERE id = ?;
-
 -- name: DeleteLibrary :execrows
 DELETE FROM libraries WHERE id = ?;
-
--- name: LibraryNameTaken :one
-SELECT COUNT(*) FROM libraries WHERE name = sqlc.arg(name) AND id <> sqlc.arg(id);
 
 -- name: InsertFolder :exec
 INSERT INTO library_folders (id, library_id, root, path) VALUES (?, ?, ?, ?);

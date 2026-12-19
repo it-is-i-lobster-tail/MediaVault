@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
@@ -67,7 +68,8 @@ func TestCreateLibrarySourceModes(t *testing.T) {
 		"control in name":  {admin, LibraryInput{Name: "a\u202eb", Kind: "music"}, ErrInvalid},
 		"no right":         {Actor{UserID: plain}, LibraryInput{Name: "x", Kind: "music"}, ErrForbidden},
 		"for someone else": {Actor{UserID: creator}, LibraryInput{Name: "x", Kind: "music", OwnerID: plain}, ErrForbidden},
-		"duplicate name":   {admin, LibraryInput{Name: "Films", Kind: "shows"}, ErrNameTaken},
+		"duplicate name":   {Actor{UserID: creator}, LibraryInput{Name: "Films", Kind: "shows"}, ErrNameTaken},
+		"owner's name":     {admin, LibraryInput{Name: "Films", Kind: "shows", OwnerID: creator}, ErrNameTaken},
 		"gone owner":       {admin, LibraryInput{Name: "y", Kind: "music", OwnerID: db.NewID()}, ErrInvalid},
 	} {
 		if _, err := f.s.CreateLibrary(f.ctx, c.a, c.in); !errors.Is(err, c.is) {
@@ -77,8 +79,9 @@ func TestCreateLibrarySourceModes(t *testing.T) {
 	if n := f.count(`SELECT COUNT(*) FROM libraries`); n != before {
 		t.Errorf("refused creates left %d libraries", n-before)
 	}
-	// An admin creates for another user.
-	l2, err := f.s.CreateLibrary(f.ctx, admin, LibraryInput{Name: "Theirs", Kind: "music", OwnerID: plain})
+	// An admin creates for another user, and names are unique per owner:
+	// another owner's "Films" is no clash.
+	l2, err := f.s.CreateLibrary(f.ctx, admin, LibraryInput{Name: "Films", Kind: "music", OwnerID: plain})
 	if err != nil || l2.OwnerID != plain || l2.Role != RoleAdmin || l2.CanDownload {
 		t.Errorf("admin create for another: %+v %v", l2, err)
 	}
@@ -116,6 +119,104 @@ func TestCreateLibraryKeys(t *testing.T) {
 	c, err := f.s.CreateLibrary(f.ctx, admin, LibraryInput{Name: "C", Kind: "music"})
 	if !errors.Is(err, ErrKeyObject) || c.ID == "" || f.count(`SELECT COUNT(*) FROM libraries WHERE id = ?`, c.ID) != 1 {
 		t.Errorf("a failed PutObject: %+v %v", c, err)
+	}
+}
+
+// TestLibrarySteps: a caller's step runs in the create's (or update's)
+// transaction after the key's Ensure and before the audit row; its error
+// rolls everything back, with no key object stored and no audit row, and
+// its after-commit callback runs only once the change has committed.
+func TestLibrarySteps(t *testing.T) {
+	f := newFixture(t)
+	admin := Actor{UserID: f.user("admin"), IsAdmin: true}
+	f.exec(`UPDATE users SET is_admin = 1 WHERE id = ?`, admin.UserID)
+	var (
+		order    []string
+		inTx     bool
+		afterRan int
+	)
+	step := func(fail error, creating bool) LibraryStep {
+		return func(ctx context.Context, tx *sql.Tx, id string) (func(context.Context), error) {
+			order = append(order, fmt.Sprintf("step after %d ensures", len(f.keys.ensured)))
+			var n int
+			inTx = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM libraries WHERE id = ?`, id).Scan(&n) == nil && n == 1
+			var audits int
+			if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM audit WHERE operation = 'create-library' AND target = ?`, id).Scan(&audits); creating && (err != nil || audits != 0) {
+				t.Errorf("an audit row before the step: %d %v", audits, err)
+			}
+			if fail != nil {
+				return nil, fail
+			}
+			return func(ctx context.Context) {
+				var n int
+				if err := f.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM audit WHERE target = ?`, id).Scan(&n); err != nil || n == 0 {
+					t.Errorf("after ran before the commit: %d %v", n, err)
+				}
+				afterRan++
+			}, nil
+		}
+	}
+	l, err := f.s.CreateLibrary(f.ctx, admin, LibraryInput{Name: "A", Kind: "movies", Step: step(nil, true)})
+	if err != nil || !inTx || afterRan != 1 || fmt.Sprint(order) != "[step after 1 ensures]" {
+		t.Fatalf("create with a step: %v in tx %v, after %d, %v", err, inTx, afterRan, order)
+	}
+
+	rev, puts := f.rev(), len(f.keys.put)
+	boom := errors.New("folder overlaps")
+	if _, err := f.s.CreateLibrary(f.ctx, admin, LibraryInput{Name: "B", Kind: "movies", Step: step(boom, true)}); !errors.Is(err, boom) {
+		t.Fatalf("failing step: %v", err)
+	}
+	if f.count(`SELECT COUNT(*) FROM libraries WHERE name = 'B'`) != 0 || f.count(`SELECT COUNT(*) FROM audit WHERE operation = 'create-library'`) != 1 ||
+		f.rev() != rev || len(f.keys.put) != puts || afterRan != 1 {
+		t.Error("a failed step left a library, an audit row, a key object or a revision")
+	}
+
+	name := "A2"
+	if _, err := f.s.UpdateLibrary(f.ctx, admin, l.ID, LibraryPatch{Name: &name, Step: step(boom, false)}); !errors.Is(err, boom) {
+		t.Fatalf("failing update step: %v", err)
+	}
+	if f.count(`SELECT COUNT(*) FROM libraries WHERE name = 'A'`) != 1 || f.audits("rename-library", l.ID) != 0 || f.rev() != rev {
+		t.Error("a failed update step kept the rename")
+	}
+	if _, err := f.s.UpdateLibrary(f.ctx, admin, l.ID, LibraryPatch{Name: &name, Step: step(nil, false)}); err != nil || afterRan != 2 || f.audits("rename-library", l.ID) != 1 {
+		t.Errorf("update with a step: %v, after %d", err, afterRan)
+	}
+}
+
+// TestLibraryNamesPerOwner: two owners may each have a library of one
+// name; a clash is only with the owner's own, on create and on rename.
+func TestLibraryNamesPerOwner(t *testing.T) {
+	f := newFixture(t)
+	a, b := f.user("a"), f.user("b")
+	f.exec(`UPDATE users SET may_create_libraries = 1 WHERE id IN (?, ?)`, a, b)
+	la, err := f.s.CreateLibrary(f.ctx, Actor{UserID: a}, LibraryInput{Name: "Films", Kind: "movies"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lb, err := f.s.CreateLibrary(f.ctx, Actor{UserID: b}, LibraryInput{Name: "Films", Kind: "movies"})
+	if err != nil {
+		t.Fatalf("another owner's name refused: %v", err)
+	}
+	if _, err := f.s.CreateLibrary(f.ctx, Actor{UserID: b}, LibraryInput{Name: "Films", Kind: "shows"}); !errors.Is(err, ErrNameTaken) {
+		t.Errorf("own duplicate: %v", err)
+	}
+	other, err := f.s.CreateLibrary(f.ctx, Actor{UserID: b}, LibraryInput{Name: "Other", Kind: "movies"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	films := "Films"
+	if _, err := f.s.UpdateLibrary(f.ctx, Actor{UserID: b}, other.ID, LibraryPatch{Name: &films}); !errors.Is(err, ErrNameTaken) {
+		t.Errorf("rename onto own name: %v", err)
+	}
+	mine := "Mine"
+	if _, err := f.s.UpdateLibrary(f.ctx, Actor{UserID: a}, la.ID, LibraryPatch{Name: &mine}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.UpdateLibrary(f.ctx, Actor{UserID: a}, la.ID, LibraryPatch{Name: &films}); err != nil {
+		t.Errorf("rename back while another owner has the name: %v", err)
+	}
+	if la.ID == lb.ID {
+		t.Fatal("one library")
 	}
 }
 
@@ -246,8 +347,12 @@ func TestUpdateLibrary(t *testing.T) {
 	if err != nil || l.Name != name {
 		t.Fatalf("rename: %+v %v", l, err)
 	}
-	if f.rev() != rev {
-		t.Error("a rename moved the access revision")
+	if f.rev() <= rev || f.audits("rename-library", lib) != 1 {
+		t.Error("a rename did not move the access revision or was not audited")
+	}
+	rev = f.rev()
+	if _, err := f.s.UpdateLibrary(f.ctx, Actor{UserID: owner}, lib, LibraryPatch{Name: &name}); err != nil || f.rev() != rev || f.audits("rename-library", lib) != 1 {
+		t.Errorf("a rename to the same name changed something: %v", err)
 	}
 	if _, err := f.s.UpdateLibrary(f.ctx, Actor{UserID: viewer}, lib, LibraryPatch{Name: &name}); !errors.Is(err, ErrNotOwner) {
 		t.Errorf("viewer rename: %v", err)

@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -47,6 +47,8 @@ describe('the edge placements panel', () => {
     logged = (['log', 'info', 'warn', 'error', 'debug'] as const).map((k) => vi.spyOn(console, k));
   });
   afterEach(() => {
+    // Unmount first: a failed console check must not leave this tree mounted for the next test.
+    cleanup();
     // Library names, ids and URLs never reach the console; nothing else should either.
     expect(logged.flatMap((s) => s.mock.calls)).toEqual([]);
     logged.forEach((s) => s.mockRestore());
@@ -96,14 +98,14 @@ describe('the edge placements panel', () => {
     expect(sent(m)).toEqual({ ...fx.edgePolicy, placements: [] });
   });
 
-  it("shows the edge's desired, held and failed per row, highlights failures, and says when nothing is reported", async () => {
+  it("shows the edge's desired, held and failed per row with the bytes desired and held, highlights failures, and says when nothing is reported", async () => {
     const second: Core['EdgePlacement'] = { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', service: 'video', scope: 'library', ref_id: fx.placedLibrary.id, tier: 'hot', objects: 'originals' };
     mockApi({ [`GET ${route}`]: { body: { ...fx.edgePolicy, placements: [placed, second] } } });
-    const status = { ...fx.edge.status!, placements: [{ id: placed.id, desired: 1200, held: 1100, failed: 3 }] };
+    const status = { ...fx.edge.status!, placements: [{ id: placed.id, desired: 1200, held: 1100, failed: 3, desired_bytes: 5 * 1024 ** 3, held_bytes: 4.5 * 1024 ** 3 }] };
     await show({ ...fx.edge, status });
     const [failing, unreported] = screen.getAllByRole('rowheader', { name: 'Home films' }).map((h) => h.closest('tr')!);
     const cells = within(failing!).getAllByRole('cell').map((c) => c.textContent);
-    expect(cells.slice(0, 6)).toEqual(['video', 'cold', 'all', '1,200', '1,100', '3 failing']);
+    expect(cells.slice(0, 6)).toEqual(['video', 'cold', 'all', '1,200 5.0 GiB', '1,100 4.5 GiB', '3 failing']);
     expect(failing!.className).toBe('row-failed');
     expect(within(unreported!).getByText('not reported yet')).toBeTruthy();
     expect(unreported!.className).toBe('');
@@ -219,7 +221,7 @@ describe('the edge placements panel', () => {
 
   it('passes axe with a failing row and with the dialog open', async () => {
     mockApi(libraries([fx.placedLibrary, tunes]));
-    await show({ ...fx.edge, status: { ...fx.edge.status!, placements: [{ id: placed.id, desired: 5, held: 2, failed: 3 }] } });
+    await show({ ...fx.edge, status: { ...fx.edge.status!, placements: [{ id: placed.id, desired: 5, held: 2, failed: 3, desired_bytes: 5120, held_bytes: 2048 }] } });
     const run = async () => {
       const r = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } });
       return r.violations.map((v) => v.id);

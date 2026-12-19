@@ -97,22 +97,25 @@ CREATE TABLE setup_codes (
 -- ---------------------------------------------------------------- libraries
 
 -- One table for the libraries of every product. Everything in a library
--- is its owner's; others see it only through a share. owner_id is NULL
--- only while library creation does not name an owner yet (MV-116); an
--- owner is never deleted from under a library: ownership moves first.
+-- is its owner's; others see it only through a share. Every library has
+-- an owner, and an owner is never deleted from under a library: ownership
+-- moves first.
 -- source_mode is fixed at create, since there is no conversion: vault
 -- (imports become encrypted objects) or native (the owner's files are
 -- read in place, behind a verified reader).
 CREATE TABLE libraries (
     id         TEXT PRIMARY KEY,
-    name       TEXT NOT NULL UNIQUE,
+    name       TEXT NOT NULL,
     kind       TEXT NOT NULL CHECK (kind IN ('movies', 'shows', 'youtube', 'music', 'audiobooks', 'podcasts')),
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
-    owner_id   TEXT REFERENCES users(id) ON DELETE RESTRICT,
-    source_mode TEXT NOT NULL DEFAULT 'vault' CHECK (source_mode IN ('vault', 'native'))
+    owner_id   TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    source_mode TEXT NOT NULL DEFAULT 'vault' CHECK (source_mode IN ('vault', 'native')),
+    -- Names are unique per owner, not per server: a server-wide rule would
+    -- tell a user that someone else has a library of the name they chose.
+    -- It also serves lookups by owner.
+    UNIQUE (owner_id, name)
 ) STRICT;
-CREATE INDEX libraries_owner ON libraries(owner_id);
 
 -- Each library's KEK, only ever wrapped under a root key of the key file
 -- (MEDIAVAULT_KEY_FILE): 60 bytes, the "MVWK v1" wrap. The same bytes are

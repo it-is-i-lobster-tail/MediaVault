@@ -3,6 +3,8 @@ import { chmodSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSy
 import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
 import { ADMIN_EMAIL } from './lib';
+import { startMedia, stockLibraries } from './media';
+import { database } from './postgres';
 
 const repo = resolve(__dirname, '../..');
 const client = join(repo, 'webApp/client');
@@ -40,16 +42,9 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   if (!dir) throw new Error('MV_E2E_DIR is not set: run the suite through its config (npm run e2e)');
   const children: ChildProcess[] = [];
   // Interrupted, Playwright may not get to the teardown: stop what this
-  // started and remove the directory before the process goes.
-  const interrupted = (signal: NodeJS.Signals) => {
-    for (const c of children) c.kill('SIGKILL');
-    rmSync(dir, { recursive: true, force: true });
-    if (process.listenerCount(signal) === 0) process.kill(process.pid, signal);
-  };
-  const signals: NodeJS.Signals[] = ['SIGINT', 'SIGTERM'];
-  for (const s of signals) process.once(s, interrupted);
+  // started. The config removes the directory and re-raises the signal.
+  for (const s of ['SIGINT', 'SIGTERM'] as const) process.once(s, () => children.forEach((c) => c.kill('SIGKILL')));
   const teardown = async () => {
-    for (const s of signals) process.off(s, interrupted);
     await Promise.all(
       children.map(
         (c) =>
@@ -69,11 +64,17 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     c.stdout?.pipe(log);
     c.stderr?.pipe(log);
     children.push(c);
+    // The tail is kept from the pipes, and the exit is noticed on 'close'
+    // (pipes drained), not 'exit': at 'exit' the last output, usually the
+    // reason, may not have reached the log file yet.
+    let tail = '';
+    const keep = (b: Buffer) => (tail = (tail + b.toString()).slice(-4000));
+    c.stdout?.on('data', keep);
+    c.stderr?.on('data', keep);
+    let closed = false;
+    c.once('close', () => (closed = true));
     return () => {
-      if (c.exitCode !== null || c.signalCode !== null) {
-        const tail = existsSync(join(dir, `${name}.log`)) ? readFileSync(join(dir, `${name}.log`), 'utf8').slice(-4000) : '';
-        throw new Error(`${name} exited (${c.exitCode ?? c.signalCode}):\n${tail}`);
-      }
+      if (closed) throw new Error(`${name} exited (${c.exitCode ?? c.signalCode}):\n${tail}`);
     };
   };
 
@@ -87,6 +88,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     // <dir>/codes/<address>.
     execFileSync('go', ['build', '-o', join(bin, 'passkey-tools'), './video/deploy/test/passkey'], { cwd: repo, stdio: 'inherit', env });
     execFileSync('npm', ['run', 'build'], { cwd: client, stdio: 'inherit', env });
+    const mediaEnv = await startMedia(repo, dir, bin, env, start, until, await freePort());
 
     const mail = join(dir, 'mail');
     const relayAlive = start('relay', join(bin, 'passkey-tools'), ['mail', '-dir', mail], env);
@@ -119,6 +121,8 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
       MEDIAVAULT_SMTP_CA_FILE: join(mail, 'smtp-ca.pem'),
       MEDIAVAULT_VIDEO_WATCH: 'off',
       MEDIAVAULT_VIDEO_SCAN_INTERVAL: '0',
+      ...mediaEnv,
+      ...database(dir),
     };
     execFileSync(join(bin, 'mediavault'), ['keys', 'init', '--out', keyFile], { env: serverEnv, stdio: ['ignore', 'ignore', 'inherit'] });
     chmodSync(keyFile, 0o400);
@@ -135,6 +139,8 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
       },
       serverAlive,
     );
+
+    await stockLibraries(base, mail, until);
 
     process.env.MV_E2E_BASE_URL = base;
     process.env.MV_E2E_MAIL_DIR = mail;

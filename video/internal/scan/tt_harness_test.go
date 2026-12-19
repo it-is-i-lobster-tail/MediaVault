@@ -164,7 +164,7 @@ func ttNew(t *testing.T, mods ...func(*ttOpts)) *ttEnv {
 	}
 	t.Cleanup(func() { d.Close() })
 	e.d = d
-	e.st = library.New(d, e.clock.Now)
+	e.st = librarytest.NewStore(d, e.clock.Now)
 	librarytest.StartSearch(t, e.st)
 	librarytest.CatchUpSearch(t, e.st)
 	e.hs = httptest.NewServer(e.w)
@@ -256,7 +256,7 @@ func (e *ttEnv) mkLib(name, kind, path string) library.Library {
 			e.t.Fatal(err)
 		}
 	}
-	l, err := e.st.CreateLibrary(context.Background(), name, kind, []library.Folder{{Root: "m", Path: path}})
+	l, err := librarytest.CreateLibrary(context.Background(), e.st, name, kind, []library.Folder{{Root: "m", Path: path}})
 	if err != nil {
 		e.t.Fatal(err)
 	}

@@ -1,6 +1,6 @@
 // Sharing from the media pages: an owner's controls, "Shared with me", and
 // view-only titles that play without a way to save them.
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -38,6 +38,8 @@ function ownerRoutes(shares: () => Core['Share'][] = () => []) {
 
 async function openShareDialog() {
   await userEvent.click(await screen.findByRole('button', { name: 'Share…' }));
+  // The recipient search's first pause ends inside act, not after the test.
+  await act(async () => void (await new Promise((r) => setTimeout(r, 300))));
   return dialog();
 }
 
@@ -47,6 +49,9 @@ beforeEach(() => {
   logged = (['log', 'info', 'warn', 'error', 'debug'] as const).map((k) => vi.spyOn(console, k));
 });
 afterEach(() => {
+  // Unmounting first stops the recipient search's pending pause, which would
+  // otherwise land outside act and log.
+  cleanup();
   expect(logged.flatMap((s) => s.mock.calls)).toEqual([]);
 });
 

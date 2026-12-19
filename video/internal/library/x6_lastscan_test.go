@@ -9,6 +9,7 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
+	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
 )
 
 // LastScanTimes feeds the schedule's "ran within the period" rule: a scan
@@ -18,7 +19,7 @@ func TestX6LastScanTimesByState(t *testing.T) {
 	ctx := context.Background()
 	_, s, _ := newStore(t)
 	mk := func(name string) library.Library {
-		l, err := s.CreateLibrary(ctx, name, library.KindMovies, []library.Folder{{Root: "r", Path: name}})
+		l, err := librarytest.CreateLibrary(ctx, s, name, library.KindMovies, []library.Folder{{Root: "r", Path: name}})
 		xMust(t, err)
 		return l
 	}
@@ -70,7 +71,7 @@ func TestX6LastScanTimesByState(t *testing.T) {
 func TestX6OneLiveScanPerLibraryUnderRace(t *testing.T) {
 	ctx := context.Background()
 	_, s, _ := newStore(t)
-	l, err := s.CreateLibrary(ctx, "L", library.KindMovies, []library.Folder{{Root: "r", Path: "."}})
+	l, err := librarytest.CreateLibrary(ctx, s, "L", library.KindMovies, []library.Folder{{Root: "r", Path: "."}})
 	xMust(t, err)
 	var ok, conflict atomic.Int32
 	var wg sync.WaitGroup

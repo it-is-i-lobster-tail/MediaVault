@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/core/objectstore"
 )
 
@@ -71,7 +72,7 @@ type Settings struct {
 	Listen         string
 	TrustedProxies []netip.Prefix
 	LogLevel       slog.Level
-	LogText        bool
+	LogFormat      string
 }
 
 // ColdSettings names the cold store under the core's setting names.
@@ -196,24 +197,12 @@ func LoadSettings(environ []string) (Settings, error) {
 			s.TrustedProxies = append(s.TrustedProxies, p.Masked())
 		}
 	}
-	switch strings.ToLower(env[envLogLevel]) {
-	case "", "info":
-	case "debug":
-		s.LogLevel = slog.LevelDebug
-	case "warn", "warning":
-		s.LogLevel = slog.LevelWarn
-	case "error":
-		s.LogLevel = slog.LevelError
-	default:
-		bad(envLogLevel, "want debug, info, warn or error")
+	level, format, lerr := logging.Settings(func(k string) string { return env[k] })
+	for _, l := range logging.Lines(lerr) {
+		v, msg, _ := strings.Cut(l, ": ")
+		bad(v, "%s", msg)
 	}
-	switch env[envLogFormat] {
-	case "", "json":
-	case "text":
-		s.LogText = true
-	default:
-		bad(envLogFormat, "want json or text")
-	}
+	s.LogLevel, s.LogFormat = level, format
 	return s, errors.Join(errs...)
 }
 

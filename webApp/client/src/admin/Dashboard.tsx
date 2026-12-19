@@ -3,6 +3,7 @@ import { Badge, ErrorNote, Loading, Name, Page, Section, Stat, Table } from '../
 import { bytes, count, relativeMs } from '../format';
 import { useLoad } from '../hooks';
 import { Link } from '../router';
+import { scanReportPath } from './Scans';
 
 function span(ms: number): string {
   const m = Math.floor(ms / 60000);
@@ -54,7 +55,7 @@ function VideoStatus() {
                 <td>{sc.trigger}</td>
                 <td>{relativeMs(sc.started_at ?? sc.created_at)}</td>
                 <td>
-                  <Link to={`/admin/video/scans/${encodeURIComponent(sc.id)}`}>Report</Link>
+                  <Link to={scanReportPath(sc.id)}>Report</Link>
                 </td>
               </tr>
             ))}

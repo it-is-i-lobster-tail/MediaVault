@@ -16,6 +16,7 @@ import (
 	scanfw "github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
+	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/scan"
 )
 
@@ -88,12 +89,12 @@ func TestWatchNeverDestroysAnUnmountedLibrary(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	store := library.New(d, nil)
+	store := librarytest.NewStore(d, nil)
 	scans, err := scan.New(scan.Deps{Store: store, Roots: cfg.RootMap(), DataDir: cfg.DataDir, Logger: log, MissingGrace: cfg.Watch.MissingGrace})
 	if err != nil {
 		t.Fatal(err)
 	}
-	lib, err := store.CreateLibrary(ctx, "Films", library.KindMovies, []library.Folder{{Root: "m", Path: "films"}})
+	lib, err := librarytest.CreateLibrary(ctx, store, "Films", library.KindMovies, []library.Folder{{Root: "m", Path: "films"}})
 	if err != nil {
 		t.Fatal(err)
 	}

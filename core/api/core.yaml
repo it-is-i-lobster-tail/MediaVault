@@ -905,7 +905,8 @@ paths:
       tags: [libraries]
       summary: Rename a library, or give it another owner.
       description: |
-        The owner or an admin renames it. Only an admin names a new owner
+        The owner or an admin renames it (audited); a name is unique among
+        the owner's libraries, 409 otherwise. Only an admin names a new owner
         (audited; the new owner's own share on it goes, and the former owner
         keeps nothing). Someone who sees the library but does not own it
         gets 403 `not_owner`; someone who does not see it, 404. The mode
@@ -1764,7 +1765,10 @@ paths:
       operationId: purgeEdge
       tags: [admin]
       summary: Drop every unpinned object from the edge's hot cache.
-      description: Raises the policy's `purge_seq` (a new revision); the edge purges on its next poll.
+      description: |
+        Raises the policy's `purge_seq` (a new revision); the edge purges on
+        its next poll. The purge is done once the edge's `applied_revision`
+        is at or past that revision.
       security:
         - adminAuth: []
       responses:
@@ -3391,7 +3395,11 @@ components:
           type: integer
           format: int64
           nullable: true
-          description: The policy revision the edge last reported applying.
+          description: |
+            The last policy revision the edge reported having finished
+            acting on, its purge included. The policy takes effect at the
+            core at once; this follows the edge's work. A purge is done
+            once this is at or past the revision the purge made.
         status:
           $ref: '#/components/schemas/EdgeStatus'
 
@@ -3519,7 +3527,7 @@ components:
 
     EdgePlacementStatus:
       type: object
-      required: [id, desired, held, failed]
+      required: [id, desired, held, failed, desired_bytes, held_bytes]
       properties:
         id:
           type: string
@@ -3533,13 +3541,31 @@ components:
         failed:
           type: integer
           format: int64
+        desired_bytes:
+          type: integer
+          format: int64
+          description: The ciphertext bytes of the objects the placement asks for.
+        held_bytes:
+          type: integer
+          format: int64
+          description: The ciphertext bytes of those the edge holds, verified.
 
     EdgeIndexStatus:
       type: object
-      required: [index, documents, applied_seq, lag, queries]
+      description: One search index the edge reported; none when it holds none.
+      required: [index, state, documents, applied_seq, lag, queries]
       properties:
         index:
           $ref: '#/components/schemas/EdgeService'
+        state:
+          $ref: '#/components/schemas/EdgeIndexState'
+        built_at:
+          type: integer
+          format: int64
+          nullable: true
+          description: |
+            When the index the edge now serves was built from its snapshot,
+            unix milliseconds; null while it serves none.
         documents:
           type: integer
           format: int64
@@ -3555,6 +3581,15 @@ components:
           format: int64
           description: Searches the edge answered in the last report's minute.
 
+    EdgeIndexState:
+      type: string
+      description: |
+        `building` (a snapshot is being read; an index built before keeps
+        serving until it is done), `ready` (serving and following the
+        changes) or `failed` (the last build failed; also reported in
+        `errors` as `index_build_failed`).
+      enum: [building, ready, failed]
+
     EdgeErrorStatus:
       type: object
       required: [at, code]
@@ -3564,6 +3599,17 @@ components:
           format: int64
         code:
           type: string
+          maxLength: 64
+          description: |
+            One of a closed list; nothing else (no message, no object id:
+            either could carry a title, name or path):
+            - `policy_unavailable`: a policy poll failed or the core answered an error.
+            - `policy_invalid`: the core's policy did not validate; the last one stays.
+            - `policy_not_saved`: the policy could not be written to the edge's disk.
+            - `hot_evict_failed`: the hot cache could not delete what it should (a purge included).
+            - `state_not_saved`: the edge's state file could not be written.
+            - `report_failed`: an earlier report did not reach the core.
+            - `index_build_failed`: a search index could not be built from its snapshot.
 
     # ---------------------------------------------- edge policy (shared)
     # From here to "end of edge policy" this file and core/api/core.yaml
@@ -3604,7 +3650,10 @@ components:
           type: integer
           format: int64
           minimum: 0
-          description: An admin's purge raises it; the edge then drops every hot object no hot placement pins.
+          description: |
+            An admin's purge raises it. Whenever it differs from the last
+            one the edge applied (lower too, since a PUT may set it back),
+            the edge drops every hot object no hot placement pins.
 
     EdgeServices:
       type: object

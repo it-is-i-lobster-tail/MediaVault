@@ -114,6 +114,7 @@ func (s *Service) revokeReused(ctx context.Context, edgeID string) error {
 	if err != nil {
 		return fmt.Errorf("edgecore: revoke edge: %w", err)
 	}
+	s.waiters.wake()
 	s.log.WarnContext(ctx, "an edge's previous credential was presented again: the edge is revoked", "edge_id", edgeID)
 	s.record(ctx, AuditRevoke, edgeID)
 	return errEdgeRevoked
@@ -297,16 +298,6 @@ func (link) FetchEdgeMiss(context.Context, edgegen.FetchEdgeMissRequestObject) (
 	return nil, errNotBuilt
 }
 
-// GetEdgePolicy is not built yet.
-func (link) GetEdgePolicy(context.Context, edgegen.GetEdgePolicyRequestObject) (edgegen.GetEdgePolicyResponseObject, error) {
-	return nil, errNotBuilt
-}
-
-// PostEdgeReport is not built yet.
-func (link) PostEdgeReport(context.Context, edgegen.PostEdgeReportRequestObject) (edgegen.PostEdgeReportResponseObject, error) {
-	return nil, errNotBuilt
-}
-
 // GetSearchChanges is not built yet.
 func (link) GetSearchChanges(context.Context, edgegen.GetSearchChangesRequestObject) (edgegen.GetSearchChangesResponseObject, error) {
 	return nil, errNotBuilt
@@ -314,10 +305,5 @@ func (link) GetSearchChanges(context.Context, edgegen.GetSearchChangesRequestObj
 
 // GetSearchSnapshot is not built yet.
 func (link) GetSearchSnapshot(context.Context, edgegen.GetSearchSnapshotRequestObject) (edgegen.GetSearchSnapshotResponseObject, error) {
-	return nil, errNotBuilt
-}
-
-// CheckEdgeSessions is not built yet.
-func (link) CheckEdgeSessions(context.Context, edgegen.CheckEdgeSessionsRequestObject) (edgegen.CheckEdgeSessionsResponseObject, error) {
 	return nil, errNotBuilt
 }

@@ -25,7 +25,7 @@ const countOwnedLibraries = `-- name: CountOwnedLibraries :one
 SELECT COUNT(*) FROM libraries WHERE owner_id = ?
 `
 
-func (q *Queries) CountOwnedLibraries(ctx context.Context, ownerID sql.NullString) (int64, error) {
+func (q *Queries) CountOwnedLibraries(ctx context.Context, ownerID string) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countOwnedLibraries, ownerID)
 	var count int64
 	err := row.Scan(&count)

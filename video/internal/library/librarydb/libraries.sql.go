@@ -150,7 +150,8 @@ func (q *Queries) GetLibraryByID(ctx context.Context, id string) (GetLibraryByID
 }
 
 const getVisibleLibrary = `-- name: GetVisibleLibrary :one
-SELECT l.id, l.name, l.kind, l.created_at, l.updated_at FROM libraries l
+SELECT l.id, l.name, l.kind, l.created_at, l.updated_at, l.owner_id, u.display_name AS owner_name
+FROM libraries l JOIN users u ON u.id = l.owner_id
 WHERE l.id = ?1
   AND (CAST(?2 AS INTEGER) = 1
     OR EXISTS (SELECT 1 FROM user_library_access a WHERE a.user_id = ?3 AND a.library_id = l.id))
@@ -168,6 +169,8 @@ type GetVisibleLibraryRow struct {
 	Kind      string
 	CreatedAt int64
 	UpdatedAt int64
+	OwnerID   string
+	OwnerName string
 }
 
 func (q *Queries) GetVisibleLibrary(ctx context.Context, arg GetVisibleLibraryParams) (GetVisibleLibraryRow, error) {
@@ -179,6 +182,8 @@ func (q *Queries) GetVisibleLibrary(ctx context.Context, arg GetVisibleLibraryPa
 		&i.Kind,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.OwnerID,
+		&i.OwnerName,
 	)
 	return i, err
 }
@@ -202,45 +207,6 @@ func (q *Queries) InsertFolder(ctx context.Context, arg InsertFolderParams) erro
 		arg.Path,
 	)
 	return err
-}
-
-const insertLibrary = `-- name: InsertLibrary :exec
-INSERT INTO libraries (id, name, kind, created_at, updated_at) VALUES (?, ?, ?, ?, ?)
-`
-
-type InsertLibraryParams struct {
-	ID        string
-	Name      string
-	Kind      string
-	CreatedAt int64
-	UpdatedAt int64
-}
-
-func (q *Queries) InsertLibrary(ctx context.Context, arg InsertLibraryParams) error {
-	_, err := q.db.ExecContext(ctx, insertLibrary,
-		arg.ID,
-		arg.Name,
-		arg.Kind,
-		arg.CreatedAt,
-		arg.UpdatedAt,
-	)
-	return err
-}
-
-const libraryNameTaken = `-- name: LibraryNameTaken :one
-SELECT COUNT(*) FROM libraries WHERE name = ?1 AND id <> ?2
-`
-
-type LibraryNameTakenParams struct {
-	Name string
-	ID   string
-}
-
-func (q *Queries) LibraryNameTaken(ctx context.Context, arg LibraryNameTakenParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, libraryNameTaken, arg.Name, arg.ID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
 }
 
 const listFolders = `-- name: ListFolders :many
@@ -369,7 +335,8 @@ func (q *Queries) ListOtherFolders(ctx context.Context, libraryID string) ([]Lib
 }
 
 const listVisibleLibraries = `-- name: ListVisibleLibraries :many
-SELECT l.id, l.name, l.kind, l.created_at, l.updated_at FROM libraries l
+SELECT l.id, l.name, l.kind, l.created_at, l.updated_at, l.owner_id, u.display_name AS owner_name
+FROM libraries l JOIN users u ON u.id = l.owner_id
 WHERE (CAST(?1 AS INTEGER) = 1
     OR EXISTS (SELECT 1 FROM user_library_access a WHERE a.user_id = ?2 AND a.library_id = l.id))
 ORDER BY l.name, l.id
@@ -386,6 +353,8 @@ type ListVisibleLibrariesRow struct {
 	Kind      string
 	CreatedAt int64
 	UpdatedAt int64
+	OwnerID   string
+	OwnerName string
 }
 
 func (q *Queries) ListVisibleLibraries(ctx context.Context, arg ListVisibleLibrariesParams) ([]ListVisibleLibrariesRow, error) {
@@ -403,6 +372,8 @@ func (q *Queries) ListVisibleLibraries(ctx context.Context, arg ListVisibleLibra
 			&i.Kind,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.OwnerID,
+			&i.OwnerName,
 		); err != nil {
 			return nil, err
 		}
@@ -415,22 +386,4 @@ func (q *Queries) ListVisibleLibraries(ctx context.Context, arg ListVisibleLibra
 		return nil, err
 	}
 	return items, nil
-}
-
-const updateLibrary = `-- name: UpdateLibrary :execrows
-UPDATE libraries SET name = ?, updated_at = ? WHERE id = ?
-`
-
-type UpdateLibraryParams struct {
-	Name      string
-	UpdatedAt int64
-	ID        string
-}
-
-func (q *Queries) UpdateLibrary(ctx context.Context, arg UpdateLibraryParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, updateLibrary, arg.Name, arg.UpdatedAt, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
 }

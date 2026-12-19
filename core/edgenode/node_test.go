@@ -55,6 +55,9 @@ type testCore struct {
 	ts     *httptest.Server
 	caFile string
 	group  atomic.Uint32 // the key exchange of the last request
+	// hook, when set, sees every request first and answers it by
+	// returning true.
+	hook atomic.Pointer[func(http.ResponseWriter, *http.Request) bool]
 }
 
 func newTestCore(t *testing.T, groups ...tls.CurveID) *testCore {
@@ -78,6 +81,9 @@ func newTestCore(t *testing.T, groups ...tls.CurveID) *testCore {
 	inner := h.Handler()
 	c.ts = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c.group.Store(uint32(r.TLS.CurveID))
+		if h := c.hook.Load(); h != nil && (*h)(w, r) {
+			return
+		}
 		inner.ServeHTTP(w, r)
 	}))
 	c.ts.TLS = &tls.Config{MinVersion: tls.VersionTLS13, CurvePreferences: groups}

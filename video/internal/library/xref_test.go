@@ -60,7 +60,7 @@ func newRWorld(t testing.TB, seed uint64, approx int) *rWorld {
 	librarytest.CreateUser(t, d, r.U2, "u2", true)
 	kinds := []string{library.KindMovies, library.KindShows, library.KindYouTube}
 	for i := range r.Libs {
-		l, err := s.CreateLibrary(ctx, fmt.Sprintf("lib%d", i), kinds[i], []library.Folder{{Root: "r", Path: fmt.Sprintf("l%d", i)}})
+		l, err := librarytest.CreateLibrary(ctx, s, fmt.Sprintf("lib%d", i), kinds[i], []library.Folder{{Root: "r", Path: fmt.Sprintf("l%d", i)}})
 		xMust(t, err)
 		r.Libs[i] = l
 	}

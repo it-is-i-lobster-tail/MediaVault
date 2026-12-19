@@ -1,15 +1,30 @@
 import { useState } from 'react';
 import { core, unwrap, type Core } from '../../api/client';
 import { Badge, Confirm, ErrorNote, Table } from '../../components/ui';
-import { count } from '../../format';
+import { count, dateTimeMs, relativeMs } from '../../format';
 import { useAction } from '../../hooks';
-import { SERVICES, type Policy, type Svc } from './policy';
+import { normaliseDraft, SERVICES, type Policy, type Svc } from './policy';
 
-/** Where a service's search lives through the edge; a service that is off there has no search either. */
+/**
+ * Where a service's search lives through the edge; a service that is off
+ * there has no search either, and one only passed through searches at the core.
+ */
 export function searchAt(p: Policy, s: Svc): Core['EdgeSearchAt'] {
   const sp = p.services[s];
   if (!sp || sp.mode === 'off') return 'off';
-  return sp.search ?? 'core';
+  return normaliseDraft(sp).search ?? 'core';
+}
+
+const stateTone = { building: 'info', ready: 'ok', failed: 'bad' } as const;
+
+/** The index's state, and when the index it serves was built (none while it serves none). */
+function State({ ix }: { ix: Core['EdgeIndexStatus'] }) {
+  return (
+    <>
+      <Badge tone={stateTone[ix.state] ?? 'neutral'}>{ix.state}</Badge>{' '}
+      {ix.built_at ? <span title={dateTimeMs(ix.built_at)}>{`built ${relativeMs(ix.built_at)}`}</span> : <span className="muted">no index served yet</span>}
+    </>
+  );
 }
 
 function Lag({ lag }: { lag: number }) {
@@ -44,14 +59,14 @@ export function Search({ edge, policy, onChanged }: { edge: Core['Edge']; policy
   return (
     <>
       <h3>Search</h3>
-      <Table caption="Search index per service" head={['Service', 'Search', 'Scope', 'Documents', 'Applied', 'Core', 'Lag', 'Queries (last minute)', '']}>
+      <Table caption="Search index per service" head={['Service', 'Search', 'Scope', 'State', 'Documents', 'Applied', 'Core', 'Lag', 'Queries (last minute)', '']}>
         {SERVICES.map((svc) => {
           const at = searchAt(policy, svc);
           if (at !== 'edge')
             return (
               <tr key={svc}>
                 <th scope="row">{svc}</th>
-                <td colSpan={8}>{at === 'core' ? 'at the core: searches pass through to it' : 'off through the edge'}</td>
+                <td colSpan={9}>{at === 'core' ? 'at the core: searches pass through to it' : 'off through the edge'}</td>
               </tr>
             );
           const ix = indexes.find((i) => i.index === svc);
@@ -62,6 +77,9 @@ export function Search({ edge, policy, onChanged }: { edge: Core['Edge']; policy
               <td>{policy.services[svc]?.index ?? 'all'}</td>
               {ix ? (
                 <>
+                  <td>
+                    <State ix={ix} />
+                  </td>
                   <td>{count(ix.documents)}</td>
                   <td>{count(ix.applied_seq)}</td>
                   <td>{count(ix.applied_seq + ix.lag)}</td>
@@ -71,7 +89,7 @@ export function Search({ edge, policy, onChanged }: { edge: Core['Edge']; policy
                   <td>{count(ix.queries)}</td>
                 </>
               ) : (
-                <td colSpan={5} className="muted">
+                <td colSpan={6} className="muted">
                   not reported yet
                 </td>
               )}

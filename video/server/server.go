@@ -65,6 +65,7 @@ type Server struct {
 	auth    *auth.Service
 	handler http.Handler
 	hub     *events.Hub
+	edges   *edgecore.Service // nil: no edge link
 	scans   *scanfw.Service
 	pb      *playback.Service
 	search  *library.SearchIndex
@@ -79,8 +80,9 @@ type Server struct {
 }
 
 // Edges builds the core's half of the edge link on the server's database
-// (core/cmd/mediavault); nil, or a nil answer, leaves the link off.
-type Edges func(d *sql.DB) (*edgecore.Service, error)
+// and sign-in sessions (core/cmd/mediavault); nil, or a nil answer, leaves
+// the link off.
+type Edges func(d *sql.DB, sessions edgecore.Sessions) (*edgecore.Service, error)
 
 // Start opens the database and starts every service and background job;
 // they run until ctx ends. The caller serves Handler and, on shutdown,
@@ -201,7 +203,7 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, ed
 	hub := events.New(events.Options{})
 	var edgeSvc *edgecore.Service
 	if edges != nil {
-		if edgeSvc, err = edges(d); err != nil {
+		if edgeSvc, err = edges(d, authSvc); err != nil {
 			return nil, err
 		}
 	}
@@ -271,7 +273,7 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, ed
 		}
 	}()
 
-	return &Server{db: d, auth: authSvc, handler: srv.Handler(), hub: hub, scans: scans, pb: pb, search: searchIx, log: log,
+	return &Server{db: d, auth: authSvc, handler: srv.Handler(), hub: hub, edges: edgeSvc, scans: scans, pb: pb, search: searchIx, log: log,
 		waitBg:  func() { waitWatch(); waitWarm(); <-bg; <-bg; <-bg },
 		objects: objects, keys: keys, blobs: blobSvc, retireGrace: cfg.Store.RetireGrace}, nil
 }
@@ -302,10 +304,16 @@ func (s *Server) Blobs() *blobs.Service { return s.blobs }
 // blobs' Retire and RetireLibrary.
 func (s *Server) RetireGrace() time.Duration { return s.retireGrace }
 
-// EndStreams ends the event streams, which never finish on their own, so
-// that a listener's graceful shutdown does not wait out its timeout.
-// Clients reconnect to the next server.
-func (s *Server) EndStreams() { s.hub.Shutdown() }
+// EndStreams ends the event streams, which never finish on their own,
+// and the edge's waiting policy poll, so that a listener's graceful
+// shutdown does not wait out its timeout. Clients reconnect to the next
+// server.
+func (s *Server) EndStreams() {
+	s.hub.Shutdown()
+	if s.edges != nil {
+		s.edges.EndWaits()
+	}
+}
 
 // Close stops the services once the context given to Start has ended and
 // the listener has stopped.

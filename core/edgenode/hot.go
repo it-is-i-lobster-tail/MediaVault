@@ -47,6 +47,10 @@ type Hot struct {
 	limits   map[edge.Service]int64
 	shares   map[edge.Service]int64
 	purgeSeq int64
+	// stray are blobs whose delete failed after the accounts dropped
+	// them: still on disk, counted nowhere. A purge deletes them again
+	// and succeeds only once none is left.
+	stray map[ref]bool
 }
 
 type hotEntry struct {
@@ -59,7 +63,7 @@ type hotEntry struct {
 
 // NewHot opens the hot cache in dir. ceiling is the local limit
 // (MEDIAVAULT_EDGE_HOT_MAX_BYTES), which caps the policy's; purgeSeq is
-// the last purge counter the edge applied, so a policy with a higher one
+// the last purge counter the edge applied, so a policy with another one
 // purges. The blobs found are ordered by mtime.
 //
 // A directory holding anything the cache did not write is refused, and
@@ -97,7 +101,7 @@ func NewHot(ctx context.Context, dir string, ceiling, purgeSeq int64) (*Hot, err
 		acc: newAccounts(), entries: map[ref]*hotEntry{},
 		lru: map[edge.Service]*list.List{}, loose: map[edge.Service]int64{},
 		pins: map[string]bool{}, limits: map[edge.Service]int64{}, shares: map[edge.Service]int64{},
-		purgeSeq: purgeSeq,
+		purgeSeq: purgeSeq, stray: map[ref]bool{},
 	}
 	for _, s := range held {
 		h.lru[s] = list.New()
@@ -215,7 +219,11 @@ func (h *Hot) drop(ctx context.Context, e *hotEntry) error {
 	delete(h.entries, e.r)
 	h.acc.remove(e.r)
 	// A cancelled caller must not leave a file the accounts have dropped.
-	return h.store.Delete(context.WithoutCancel(ctx), e.r.key(true))
+	if err := h.store.Delete(context.WithoutCancel(ctx), e.r.key(true)); err != nil {
+		h.stray[e.r] = true
+		return err
+	}
+	return nil
 }
 
 // SetPolicy applies the policy's limits and purge counter, evicting what
@@ -248,9 +256,16 @@ func (h *Hot) SetPolicy(ctx context.Context, p edge.Policy) error {
 		}
 	}
 	var errs []error
-	if p.PurgeSeq > h.purgeSeq {
-		h.purgeSeq = p.PurgeSeq
-		errs = append(errs, h.purge(ctx))
+	// Any change of the counter purges, a lower one too: an admin's PUT
+	// may set it back, and that must never silence a later purge.
+	if p.PurgeSeq != h.purgeSeq {
+		// A purge that did not finish stays due: the same policy
+		// applied again purges again.
+		if err := h.purge(ctx); err != nil {
+			errs = append(errs, err)
+		} else {
+			h.purgeSeq = p.PurgeSeq
+		}
 	}
 	errs = append(errs, h.enforce(ctx))
 	return errors.Join(errs...)
@@ -263,9 +278,21 @@ func (h *Hot) PurgeSeq() int64 {
 	return h.purgeSeq
 }
 
-// purge drops every unpinned object, fills in progress included.
+// purge drops every unpinned object, fills in progress included, and
+// deletes the strays of earlier failed deletes.
 func (h *Hot) purge(ctx context.Context) error {
 	var errs []error
+	for r := range h.stray {
+		if h.entries[r] != nil || h.acc.busy[r] != nil {
+			delete(h.stray, r) // filled again since: its entry or fill decides
+			continue
+		}
+		if err := h.store.Delete(context.WithoutCancel(ctx), r.key(true)); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		delete(h.stray, r)
+	}
 	for _, s := range held {
 		for el := h.lru[s].Back(); el != nil; el = h.lru[s].Back() {
 			errs = append(errs, h.drop(ctx, el.Value.(*hotEntry)))
@@ -410,7 +437,11 @@ func (h *Hot) Fill(ctx context.Context, svc edge.Service, id string, r io.Reader
 	defer h.mu.Unlock()
 	dropped := h.acc.end(ref, o, size)
 	if err == nil && dropped {
-		err = errors.Join(ErrRemoved, h.store.Delete(ctx, ref.key(true)))
+		derr := h.store.Delete(context.WithoutCancel(ctx), ref.key(true))
+		if derr != nil {
+			h.stray[ref] = true
+		}
+		err = errors.Join(ErrRemoved, derr)
 	}
 	if err != nil {
 		return err

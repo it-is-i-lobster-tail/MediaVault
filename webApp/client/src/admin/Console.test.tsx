@@ -72,8 +72,9 @@ describe('the admin console', () => {
       'POST /v1/admin/libraries/books/links': { body: { track_id: 'a', audio_version: 'b', audit_id: 'c' } },
     });
     signedIn();
-    open('/admin/audio');
-    const row = (await screen.findByText('/srv/media/books')).closest('tr')!;
+    open('/admin/libraries');
+    const scans = await screen.findByRole('table', { name: 'Last accepted scan per library folder' });
+    const row = within(scans).getAllByText('books')[0]!.closest('tr')!;
     await userEvent.click(within(row).getByRole('button', { name: 'Unmatched tracks' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Song' }));
     await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Link' }));

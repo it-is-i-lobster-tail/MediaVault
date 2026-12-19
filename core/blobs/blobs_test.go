@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access/accesstest"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/core/librarykeys"
 	"github.com/it-is-i-lobster-tail/mediavault/core/objectstore"
@@ -64,17 +65,11 @@ func (f *fixture) with(store objectstore.Store) *Service { return New(f.d, f.key
 func (f *fixture) library(t *testing.T) string {
 	t.Helper()
 	ctx := context.Background()
-	id := db.NewID()
-	err := db.Tx(ctx, f.d, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO libraries (id, name, kind, created_at, updated_at) VALUES (?, ?, 'movies', 1, 1)`, id, id); err != nil {
-			return err
-		}
-		return f.keys.Ensure(ctx, tx, id)
-	})
+	l, err := accesstest.CreateLibraryWith(ctx, f.d, f.keys, db.NewID(), "movies", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return id
+	return l.ID
 }
 
 func plain(t *testing.T, n int) []byte {

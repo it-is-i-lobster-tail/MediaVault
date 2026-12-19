@@ -576,7 +576,8 @@ export interface paths {
         head?: never;
         /**
          * Rename a library, or give it another owner.
-         * @description The owner or an admin renames it. Only an admin names a new owner
+         * @description The owner or an admin renames it (audited); a name is unique among
+         *     the owner's libraries, 409 otherwise. Only an admin names a new owner
          *     (audited; the new owner's own share on it goes, and the former owner
          *     keeps nothing). Someone who sees the library but does not own it
          *     gets 403 `not_owner`; someone who does not see it, 404. The mode
@@ -1002,7 +1003,9 @@ export interface paths {
         put?: never;
         /**
          * Drop every unpinned object from the edge's hot cache.
-         * @description Raises the policy's `purge_seq` (a new revision); the edge purges on its next poll.
+         * @description Raises the policy's `purge_seq` (a new revision); the edge purges on
+         *     its next poll. The purge is done once the edge's `applied_revision`
+         *     is at or past that revision.
          */
         post: operations["purgeEdge"];
         delete?: never;
@@ -1903,7 +1906,10 @@ export interface components {
             policy_revision: number;
             /**
              * Format: int64
-             * @description The policy revision the edge last reported applying.
+             * @description The last policy revision the edge reported having finished
+             *     acting on, its purge included. The policy takes effect at the
+             *     core at once; this follows the edge's work. A purge is done
+             *     once this is at or past the revision the purge made.
              */
             applied_revision: number | null;
             status?: components["schemas"]["EdgeStatus"];
@@ -1979,9 +1985,27 @@ export interface components {
             held: number;
             /** Format: int64 */
             failed: number;
+            /**
+             * Format: int64
+             * @description The ciphertext bytes of the objects the placement asks for.
+             */
+            desired_bytes: number;
+            /**
+             * Format: int64
+             * @description The ciphertext bytes of those the edge holds, verified.
+             */
+            held_bytes: number;
         };
+        /** @description One search index the edge reported; none when it holds none. */
         EdgeIndexStatus: {
             index: components["schemas"]["EdgeService"];
+            state: components["schemas"]["EdgeIndexState"];
+            /**
+             * Format: int64
+             * @description When the index the edge now serves was built from its snapshot,
+             *     unix milliseconds; null while it serves none.
+             */
+            built_at?: number | null;
             /** Format: int64 */
             documents: number;
             /** Format: int64 */
@@ -1997,9 +2021,28 @@ export interface components {
              */
             queries: number;
         };
+        /**
+         * @description `building` (a snapshot is being read; an index built before keeps
+         *     serving until it is done), `ready` (serving and following the
+         *     changes) or `failed` (the last build failed; also reported in
+         *     `errors` as `index_build_failed`).
+         * @enum {string}
+         */
+        EdgeIndexState: "building" | "ready" | "failed";
         EdgeErrorStatus: {
             /** Format: int64 */
             at: number;
+            /**
+             * @description One of a closed list; nothing else (no message, no object id:
+             *     either could carry a title, name or path):
+             *     - `policy_unavailable`: a policy poll failed or the core answered an error.
+             *     - `policy_invalid`: the core's policy did not validate; the last one stays.
+             *     - `policy_not_saved`: the policy could not be written to the edge's disk.
+             *     - `hot_evict_failed`: the hot cache could not delete what it should (a purge included).
+             *     - `state_not_saved`: the edge's state file could not be written.
+             *     - `report_failed`: an earlier report did not reach the core.
+             *     - `index_build_failed`: a search index could not be built from its snapshot.
+             */
             code: string;
         };
         /**
@@ -2027,7 +2070,9 @@ export interface components {
             placements: components["schemas"]["EdgePlacement"][];
             /**
              * Format: int64
-             * @description An admin's purge raises it; the edge then drops every hot object no hot placement pins.
+             * @description An admin's purge raises it. Whenever it differs from the last
+             *     one the edge applied (lower too, since a PUT may set it back),
+             *     the edge drops every hot object no hot placement pins.
              */
             purge_seq: number;
         };

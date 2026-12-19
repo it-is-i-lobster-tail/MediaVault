@@ -53,9 +53,9 @@ func TestHomeNextUpRules(t *testing.T) {
 	librarytest.CreateUser(t, d, "u1", "u1", true)
 	librarytest.CreateUser(t, d, "u2", "u2", true)
 	librarytest.CreateUser(t, d, "lim", "lim", false)
-	lib, err := s.CreateLibrary(ctx, "TV", library.KindShows, []library.Folder{{Root: "t", Path: "a"}})
+	lib, err := librarytest.CreateLibrary(ctx, s, "TV", library.KindShows, []library.Folder{{Root: "t", Path: "a"}})
 	xMust(t, err)
-	hidden, err := s.CreateLibrary(ctx, "Hidden", library.KindShows, []library.Folder{{Root: "t", Path: "b"}})
+	hidden, err := librarytest.CreateLibrary(ctx, s, "Hidden", library.KindShows, []library.Folder{{Root: "t", Path: "b"}})
 	xMust(t, err)
 	librarytest.Grant(t, d, "lim", lib.ID)
 	mk := func(key string, labels ...string) (string, map[string]string) {
@@ -181,7 +181,7 @@ func TestHomeContinueWatchingAndFavourites(t *testing.T) {
 	for _, u := range []string{"u1", "u2"} {
 		librarytest.CreateUser(t, d, u, u, true)
 	}
-	lib, _ := s.CreateLibrary(ctx, "Films", library.KindMovies, []library.Folder{{Root: "f", Path: "."}})
+	lib, _ := librarytest.CreateLibrary(ctx, s, "Films", library.KindMovies, []library.Folder{{Root: "f", Path: "."}})
 	var movies []string
 	xMust(t, s.Write(ctx, func(wr *library.Writer) error {
 		for i := 0; i < 30; i++ {
@@ -272,10 +272,10 @@ func TestHomeLatest(t *testing.T) {
 	d, s, _ := newStore(t)
 	w := &world{D: d, S: s}
 	librarytest.CreateUser(t, d, "u1", "u1", true)
-	films, _ := s.CreateLibrary(ctx, "Films", library.KindMovies, []library.Folder{{Root: "f", Path: "."}})
-	shows, _ := s.CreateLibrary(ctx, "Aaa Shows", library.KindShows, []library.Folder{{Root: "s", Path: "."}})
-	tube, _ := s.CreateLibrary(ctx, "Tube", library.KindYouTube, []library.Folder{{Root: "y", Path: "."}})
-	_, _ = s.CreateLibrary(ctx, "Empty", library.KindMovies, []library.Folder{{Root: "e", Path: "."}})
+	films, _ := librarytest.CreateLibrary(ctx, s, "Films", library.KindMovies, []library.Folder{{Root: "f", Path: "."}})
+	shows, _ := librarytest.CreateLibrary(ctx, s, "Aaa Shows", library.KindShows, []library.Folder{{Root: "s", Path: "."}})
+	tube, _ := librarytest.CreateLibrary(ctx, s, "Tube", library.KindYouTube, []library.Folder{{Root: "y", Path: "."}})
+	_, _ = librarytest.CreateLibrary(ctx, s, "Empty", library.KindMovies, []library.Folder{{Root: "e", Path: "."}})
 	var movies []string
 	xMust(t, s.Write(ctx, func(wr *library.Writer) error {
 		for i := 0; i < 20; i++ {

@@ -78,7 +78,7 @@ func search(t testing.TB, s *library.Store, a library.Access, q string) library.
 func searchLib(t testing.TB) (*world, library.Library) {
 	d, s, clock := newStore(t)
 	w := &world{D: d, S: s, Clock: clock}
-	lib, err := s.CreateLibrary(context.Background(), "Films", library.KindMovies, []library.Folder{{Root: "f", Path: "."}})
+	lib, err := librarytest.CreateLibrary(context.Background(), s, "Films", library.KindMovies, []library.Folder{{Root: "f", Path: "."}})
 	xMust(t, err)
 	return w, lib
 }
@@ -321,8 +321,8 @@ func TestSearchHiddenPeopleDoNotStarveVisibleOnes(t *testing.T) {
 	d, s, _ := newStore(t)
 	w := &world{D: d, S: s}
 	librarytest.CreateUser(t, d, "u", "u", false)
-	hidden, _ := s.CreateLibrary(ctx, "Hidden", library.KindMovies, []library.Folder{{Root: "h", Path: "."}})
-	vis, _ := s.CreateLibrary(ctx, "Vis", library.KindMovies, []library.Folder{{Root: "v", Path: "."}})
+	hidden, _ := librarytest.CreateLibrary(ctx, s, "Hidden", library.KindMovies, []library.Folder{{Root: "h", Path: "."}})
+	vis, _ := librarytest.CreateLibrary(ctx, s, "Vis", library.KindMovies, []library.Folder{{Root: "v", Path: "."}})
 	librarytest.Grant(t, d, "u", vis.ID)
 	var names []string
 	for i := 0; i < 40; i++ {
@@ -447,7 +447,7 @@ func TestSearchIndexAfterUpdateLibraryRemovesFolder(t *testing.T) {
 	ctx := context.Background()
 	d, s, _ := newStore(t)
 	w := &world{D: d, S: s}
-	lib, err := s.CreateLibrary(ctx, "L", library.KindMovies, []library.Folder{{Root: "r", Path: "a"}, {Root: "r", Path: "b"}})
+	lib, err := librarytest.CreateLibrary(ctx, s, "L", library.KindMovies, []library.Folder{{Root: "r", Path: "a"}, {Root: "r", Path: "b"}})
 	xMust(t, err)
 	for i, f := range lib.Folders {
 		id := addMovie(t, w, lib, fmt.Sprintf("k%d", i), fmt.Sprintf("Movie%d", i), "", "Some Person")
@@ -463,7 +463,7 @@ func TestSearchIndexAfterUpdateLibraryRemovesFolder(t *testing.T) {
 			return wr.AttachMediaFile(ctx, fid, id, "", 0)
 		}))
 	}
-	out, art, err := s.UpdateLibrary(ctx, lib.ID, "L2", []library.Folder{{Root: "r", Path: "a"}})
+	out, art, err := librarytest.UpdateLibrary(ctx, s, lib.ID, "L2", []library.Folder{{Root: "r", Path: "a"}})
 	xMust(t, err)
 	if out.Name != "L2" || len(out.Folders) != 1 || out.ItemCounts["movie"] != 1 || len(art) != 1 {
 		t.Errorf("update = %+v art=%v", out, art)

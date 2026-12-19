@@ -131,8 +131,14 @@ func collect[T any](fetch fetchFn) ([]T, error) {
 
 var uuidRE = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
-// resolve turns ID|NAME into an ID: exact, case-insensitive name match.
-func resolve[T any](what, s string, list func() ([]T, error), name, id func(T) string) (string, error) {
+// resolve turns ID|NAME into an ID: exact, case-insensitive name match
+// among what the caller lists. It never guesses: names are unique only per
+// owner, so two matches are an error naming each by label (its id when
+// label is nil).
+func resolve[T any](what, s string, list func() ([]T, error), name, id, label func(T) string) (string, error) {
+	if label == nil {
+		label = id
+	}
 	if uuidRE.MatchString(s) {
 		return s, nil
 	}
@@ -143,14 +149,18 @@ func resolve[T any](what, s string, list func() ([]T, error), name, id func(T) s
 	var found []string
 	for _, it := range items {
 		if strings.EqualFold(name(it), s) {
-			found = append(found, id(it))
+			found = append(found, label(it))
 		}
 	}
 	switch len(found) {
 	case 0:
 		return "", fmt.Errorf("no %s named %q", what, s)
 	case 1:
-		return found[0], nil
+		for _, it := range items {
+			if strings.EqualFold(name(it), s) {
+				return id(it), nil
+			}
+		}
 	}
 	return "", fmt.Errorf("%d %ss are named %q; use an ID (%s)", len(found), what, s, strings.Join(found, ", "))
 }
@@ -160,7 +170,7 @@ func resolveLibrary(c *cmdCtx, cl *apigen.ClientWithResponses, s string) (string
 		return collect[apigen.Library](func(cur *string) (any, error) {
 			return cl.ListLibrariesWithResponse(c.ctx, &apigen.ListLibrariesParams{Cursor: cur})
 		})
-	}, func(l apigen.Library) string { return l.Name }, func(l apigen.Library) string { return l.ID })
+	}, func(l apigen.Library) string { return l.Name }, func(l apigen.Library) string { return l.ID }, nil)
 }
 
 func listGenres(c *cmdCtx, cl *apigen.ClientWithResponses) ([]apigen.Genre, error) {
@@ -303,7 +313,7 @@ func cmdItems(c *cmdCtx, args []string) error {
 	}
 	if *genre != "" {
 		id, err := resolve("genre", *genre, func() ([]apigen.Genre, error) { return listGenres(c, cl) },
-			func(g apigen.Genre) string { return g.Name }, func(g apigen.Genre) string { return g.ID })
+			func(g apigen.Genre) string { return g.Name }, func(g apigen.Genre) string { return g.ID }, nil)
 		if err != nil {
 			return err
 		}
@@ -311,7 +321,7 @@ func cmdItems(c *cmdCtx, args []string) error {
 	}
 	if *studio != "" {
 		id, err := resolve("studio", *studio, func() ([]apigen.Studio, error) { return listStudios(c, cl) },
-			func(g apigen.Studio) string { return g.Name }, func(g apigen.Studio) string { return g.ID })
+			func(g apigen.Studio) string { return g.Name }, func(g apigen.Studio) string { return g.ID }, nil)
 		if err != nil {
 			return err
 		}
@@ -319,7 +329,7 @@ func cmdItems(c *cmdCtx, args []string) error {
 	}
 	if *person != "" {
 		id, err := resolve("person", *person, func() ([]apigen.Person, error) { return listPeople(c, cl, person) },
-			func(g apigen.Person) string { return g.Name }, func(g apigen.Person) string { return g.ID })
+			func(g apigen.Person) string { return g.Name }, func(g apigen.Person) string { return g.ID }, nil)
 		if err != nil {
 			return err
 		}

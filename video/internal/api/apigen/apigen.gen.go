@@ -944,14 +944,20 @@ func (e VideoRange) Valid() bool {
 	}
 }
 
-// AdminLibrary A library as admins see it, with its folders.
+// AdminLibrary A library as admins see it, with its owner and folders. Names are
+// unique per owner, not per server, so the owner tells two libraries
+// of one name apart.
 type AdminLibrary struct {
 	CreatedAt int64           `json:"created_at"`
 	Folders   []LibraryFolder `json:"folders"`
 	ID        string          `json:"id"`
 	Kind      LibraryKind     `json:"kind"`
 	Name      string          `json:"name"`
-	UpdatedAt int64           `json:"updated_at"`
+	OwnerID   string          `json:"owner_id"`
+
+	// OwnerName The owner's display name.
+	OwnerName string `json:"owner_name"`
+	UpdatedAt int64  `json:"updated_at"`
 }
 
 // AdminLibraryPage defines model for AdminLibraryPage.
@@ -1122,7 +1128,12 @@ type CoreStream struct {
 type CreateLibraryRequest struct {
 	Folders []LibraryFolderInput `json:"folders"`
 	Kind    LibraryKind          `json:"kind"`
-	Name    string               `json:"name"`
+
+	// Name Unique among the owner's libraries.
+	Name string `json:"name"`
+
+	// OwnerID The owner, an enabled user; the calling admin when absent.
+	OwnerID *string `json:"owner_id,omitempty"`
 }
 
 // CreateUserRequest defines model for CreateUserRequest.
@@ -3484,12 +3495,22 @@ type ClientInterface interface {
 
 	// AdminCreateLibraryWithBody Create a library.
 	//
+	// The library belongs to `owner_id` (the calling admin when absent)
+	// and is created through the core API's one create path: audited,
+	// with its key, and the access revision moved on. 409 when the owner
+	// already has a library of that name, or a folder overlaps one in use.
+	//
 	// Takes any type of body and a specified content type.
 	//
 	// Corresponds with POST /admin/libraries (the `AdminCreateLibrary` operationId).
 	AdminCreateLibraryWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// AdminCreateLibrary Create a library.
+	//
+	// The library belongs to `owner_id` (the calling admin when absent)
+	// and is created through the core API's one create path: audited,
+	// with its key, and the access revision moved on. 409 when the owner
+	// already has a library of that name, or a folder overlaps one in use.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -3508,12 +3529,20 @@ type ClientInterface interface {
 
 	// AdminUpdateLibraryWithBody Rename a library or replace its folders. The kind cannot change.
 	//
+	// A rename is audited and moves the access revision on, as the core
+	// API's library update does. The name must be unique among the
+	// owner's libraries (409 otherwise).
+	//
 	// Takes any type of body and a specified content type.
 	//
 	// Corresponds with PATCH /admin/libraries/{library_id} (the `AdminUpdateLibrary` operationId).
 	AdminUpdateLibraryWithBody(ctx context.Context, libraryID LibraryIDPath, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// AdminUpdateLibrary Rename a library or replace its folders. The kind cannot change.
+	//
+	// A rename is audited and moves the access revision on, as the core
+	// API's library update does. The name must be unique among the
+	// owner's libraries (409 otherwise).
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -4201,6 +4230,11 @@ func (c *Client) AdminListLibraries(ctx context.Context, params *AdminListLibrar
 
 // AdminCreateLibraryWithBody Create a library.
 //
+// The library belongs to `owner_id` (the calling admin when absent)
+// and is created through the core API's one create path: audited,
+// with its key, and the access revision moved on. 409 when the owner
+// already has a library of that name, or a folder overlaps one in use.
+//
 // Takes any type of body and a specified content type.
 //
 // Corresponds with POST /admin/libraries (the `AdminCreateLibrary` operationId).
@@ -4217,6 +4251,11 @@ func (c *Client) AdminCreateLibraryWithBody(ctx context.Context, contentType str
 }
 
 // AdminCreateLibrary Create a library.
+//
+// The library belongs to `owner_id` (the calling admin when absent)
+// and is created through the core API's one create path: audited,
+// with its key, and the access revision moved on. 409 when the owner
+// already has a library of that name, or a folder overlaps one in use.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -4265,6 +4304,10 @@ func (c *Client) AdminGetLibrary(ctx context.Context, libraryID LibraryIDPath, r
 
 // AdminUpdateLibraryWithBody Rename a library or replace its folders. The kind cannot change.
 //
+// A rename is audited and moves the access revision on, as the core
+// API's library update does. The name must be unique among the
+// owner's libraries (409 otherwise).
+//
 // Takes any type of body and a specified content type.
 //
 // Corresponds with PATCH /admin/libraries/{library_id} (the `AdminUpdateLibrary` operationId).
@@ -4281,6 +4324,10 @@ func (c *Client) AdminUpdateLibraryWithBody(ctx context.Context, libraryID Libra
 }
 
 // AdminUpdateLibrary Rename a library or replace its folders. The kind cannot change.
+//
+// A rename is audited and moves the access revision on, as the core
+// API's library update does. The name must be unique among the
+// owner's libraries (409 otherwise).
 //
 // Takes a body of the `application/json` content type.
 //
@@ -8526,12 +8573,22 @@ type ClientWithResponsesInterface interface {
 
 	// AdminCreateLibraryWithBodyWithResponse Create a library.
 	//
+	// The library belongs to `owner_id` (the calling admin when absent)
+	// and is created through the core API's one create path: audited,
+	// with its key, and the access revision moved on. 409 when the owner
+	// already has a library of that name, or a folder overlaps one in use.
+	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /admin/libraries (the `AdminCreateLibrary` operationId).
 	AdminCreateLibraryWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AdminCreateLibraryResponse, error)
 
 	// AdminCreateLibraryWithResponse Create a library.
+	//
+	// The library belongs to `owner_id` (the calling admin when absent)
+	// and is created through the core API's one create path: audited,
+	// with its key, and the access revision moved on. 409 when the owner
+	// already has a library of that name, or a folder overlaps one in use.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -8554,12 +8611,20 @@ type ClientWithResponsesInterface interface {
 
 	// AdminUpdateLibraryWithBodyWithResponse Rename a library or replace its folders. The kind cannot change.
 	//
+	// A rename is audited and moves the access revision on, as the core
+	// API's library update does. The name must be unique among the
+	// owner's libraries (409 otherwise).
+	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with PATCH /admin/libraries/{library_id} (the `AdminUpdateLibrary` operationId).
 	AdminUpdateLibraryWithBodyWithResponse(ctx context.Context, libraryID LibraryIDPath, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AdminUpdateLibraryResponse, error)
 
 	// AdminUpdateLibraryWithResponse Rename a library or replace its folders. The kind cannot change.
+	//
+	// A rename is audited and moves the access revision on, as the core
+	// API's library update does. The name must be unique among the
+	// owner's libraries (409 otherwise).
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -12735,6 +12800,11 @@ func (c *ClientWithResponses) AdminListLibrariesWithResponse(ctx context.Context
 
 // AdminCreateLibraryWithBodyWithResponse Create a library.
 //
+// The library belongs to `owner_id` (the calling admin when absent)
+// and is created through the core API's one create path: audited,
+// with its key, and the access revision moved on. 409 when the owner
+// already has a library of that name, or a folder overlaps one in use.
+//
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
 // Corresponds with POST /admin/libraries (the `AdminCreateLibrary` operationId).
@@ -12747,6 +12817,11 @@ func (c *ClientWithResponses) AdminCreateLibraryWithBodyWithResponse(ctx context
 }
 
 // AdminCreateLibraryWithResponse Create a library.
+//
+// The library belongs to `owner_id` (the calling admin when absent)
+// and is created through the core API's one create path: audited,
+// with its key, and the access revision moved on. 409 when the owner
+// already has a library of that name, or a folder overlaps one in use.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -12787,6 +12862,10 @@ func (c *ClientWithResponses) AdminGetLibraryWithResponse(ctx context.Context, l
 
 // AdminUpdateLibraryWithBodyWithResponse Rename a library or replace its folders. The kind cannot change.
 //
+// A rename is audited and moves the access revision on, as the core
+// API's library update does. The name must be unique among the
+// owner's libraries (409 otherwise).
+//
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
 // Corresponds with PATCH /admin/libraries/{library_id} (the `AdminUpdateLibrary` operationId).
@@ -12799,6 +12878,10 @@ func (c *ClientWithResponses) AdminUpdateLibraryWithBodyWithResponse(ctx context
 }
 
 // AdminUpdateLibraryWithResponse Rename a library or replace its folders. The kind cannot change.
+//
+// A rename is audited and moves the access revision on, as the core
+// API's library update does. The name must be unique among the
+// owner's libraries (409 otherwise).
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

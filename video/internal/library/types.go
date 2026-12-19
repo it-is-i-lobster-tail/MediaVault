@@ -33,9 +33,14 @@ type Folder struct {
 
 // Library is a library with its folders and item counts by item kind.
 type Library struct {
-	ID         string
-	Name       string
-	Kind       string
+	ID   string
+	Name string
+	Kind string
+	// OwnerID and OwnerName say whose library it is: names are unique
+	// only per owner, so an admin's list needs the owner to tell two
+	// apart.
+	OwnerID    string
+	OwnerName  string
 	Folders    []Folder
 	ItemCounts map[string]int64
 	CreatedAt  int64

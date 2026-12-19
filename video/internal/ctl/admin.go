@@ -147,7 +147,8 @@ func adminLibraryIDs(c *cmdCtx, cl *apigen.ClientWithResponses, refs []string) (
 	}
 	ids := []string{}
 	for _, ref := range refs {
-		id, err := resolve("library", ref, list, func(l apigen.AdminLibrary) string { return l.Name }, func(l apigen.AdminLibrary) string { return l.ID })
+		id, err := resolve("library", ref, list, func(l apigen.AdminLibrary) string { return l.Name }, func(l apigen.AdminLibrary) string { return l.ID },
+			func(l apigen.AdminLibrary) string { return l.ID + " owned by " + l.OwnerName })
 		if err != nil {
 			return nil, err
 		}

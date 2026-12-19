@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access/accesstest"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audioserver"
 	video "github.com/it-is-i-lobster-tail/mediavault/video/server"
@@ -371,14 +372,17 @@ func fillScale(t *testing.T, ctx context.Context, d *sql.DB, user string, sz sca
 				return err
 			}
 		}
-		for _, l := range [][2]string{{"lm", "movies"}, {"ls", "shows"}, {"ly", "youtube"}} {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO libraries(id, name, kind, created_at, updated_at) VALUES(?, ?, ?, ?, ?)`, l[0], l[1], l[1], now, now); err != nil {
-				return err
-			}
-		}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+	lib := map[string]string{}
+	for _, kind := range []string{"movies", "shows", "youtube"} {
+		l, err := accesstest.CreateLibrary(ctx, d, kind, kind, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lib[kind] = l.ID
 	}
 
 	// Video: movies, series > seasons > episodes, channels > videos, and
@@ -396,20 +400,20 @@ func fillScale(t *testing.T, ctx context.Context, d *sql.DB, user string, sz sca
 		return []any{id(pre[kind], i), lib, kind, parent, series, kind + strconv.Itoa(i), title, strings.ToLower(title), orig, overview, now - int64(r.Intn(1e9)), now}
 	}
 	cols := "id,library_id,kind,parent_id,series_id,scan_key,title,sort_title,original_title,overview,added_at,updated_at"
-	ins("items", cols, sz.Movies, func(i int) []any { return item("lm", "movie", i, nil, nil) })
-	ins("items", cols, sz.Series, func(i int) []any { return item("ls", "series", i, nil, nil) })
+	ins("items", cols, sz.Movies, func(i int) []any { return item(lib["movies"], "movie", i, nil, nil) })
+	ins("items", cols, sz.Series, func(i int) []any { return item(lib["shows"], "series", i, nil, nil) })
 	ins("items", cols, sz.Seasons, func(i int) []any {
 		s := id("r", i%sz.Series)
-		row := item("ls", "season", i, s, s)
+		row := item(lib["shows"], "season", i, s, s)
 		row[9] = nil
 		return row
 	})
 	ins("items", cols, sz.Episodes, func(i int) []any {
 		season := i % sz.Seasons
-		return item("ls", "episode", i, id("s", season), id("r", season%sz.Series))
+		return item(lib["shows"], "episode", i, id("s", season), id("r", season%sz.Series))
 	})
-	ins("items", cols, sz.Channels, func(i int) []any { return item("ly", "channel", i, nil, nil) })
-	ins("items", cols, sz.Videos, func(i int) []any { return item("ly", "video", i, id("c", i%sz.Channels), nil) })
+	ins("items", cols, sz.Channels, func(i int) []any { return item(lib["youtube"], "channel", i, nil, nil) })
+	ins("items", cols, sz.Videos, func(i int) []any { return item(lib["youtube"], "video", i, id("c", i%sz.Channels), nil) })
 	ins("people", "id,name,name_key,sort_name", sz.People, func(i int) []any {
 		n := names.text(2, 3) + " " + strconv.Itoa(i)
 		vs.keep(r, n)
