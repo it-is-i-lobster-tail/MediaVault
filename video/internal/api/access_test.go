@@ -164,8 +164,12 @@ func TestAccessMatrix(t *testing.T) {
 	// handler runs need them present, or the check under test (visibility)
 	// is never reached.
 	bodyFor := func(pat, method string) any {
-		if pat == "PUT /api/v1/items/{item_id}/progress" {
+		switch pat {
+		case "PUT /api/v1/items/{item_id}/progress":
 			return map[string]any{"position_ms": 0}
+		case "POST /edge/v1/enrol":
+			// Well formed, so the refusal is the wrong code's 401.
+			return map[string]any{"code": strings.Repeat("A", 43), "version": "1"}
 		}
 		return body(method)
 	}
@@ -182,7 +186,7 @@ func TestAccessMatrix(t *testing.T) {
 		method, path := fill(pat, ids)
 		t.Run(pat, func(t *testing.T) {
 			e.t = t
-			anon := e.do(method, path, "", body(method))
+			anon := e.do(method, path, "", bodyFor(pat, method))
 			if pat == "GET /api/v1/events" {
 				// The stream never ends on its own: check it opens and
 				// greets each signed-in caller, then close it.
@@ -211,7 +215,7 @@ func TestAccessMatrix(t *testing.T) {
 						continue
 					}
 					if pat == "POST /edge/v1/enrol" {
-						// No code is an unknown one, whatever bearer comes along.
+						// A wrong code is refused whatever bearer comes along.
 						e.problem(r, http.StatusUnauthorized, "invalid_enrolment_code")
 						continue
 					}
