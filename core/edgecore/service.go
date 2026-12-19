@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/core/blobs"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edge"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore/edgedb"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore/edgegen"
@@ -58,6 +59,12 @@ type Placements interface {
 	CheckPlacement(ctx context.Context, p edge.Placement) (problem string, err error)
 }
 
+// Catalog lists the blob catalog's committed, sound blobs (core/blobs):
+// the inventory reads it and nothing else, never a store listing.
+type Catalog interface {
+	ListSound(ctx context.Context, q blobs.SoundQuery) ([]blobs.Sound, error)
+}
+
 // Audit records one admin change of an edge: an action name
 // ("edge.create", "edge.policy", ...) and the edge id, nothing else.
 // previousID is the edge's id before the change when the change gave it
@@ -75,7 +82,10 @@ type Deps struct {
 	Sessions Sessions
 	// Placements nil refuses every placement: none can be checked.
 	Placements Placements
-	Audit      Audit
+	// Catalog nil answers the inventory 503: an empty list would tell the
+	// edge to delete what it holds.
+	Catalog Catalog
+	Audit   Audit
 	// EnrolLimit limits enrolment per client IP (nil: DefaultEnrolLimit).
 	EnrolLimit *auth.Limiter
 	Now        func() time.Time
@@ -96,6 +106,7 @@ type Service struct {
 	access Revisions
 	sess   Sessions
 	places Placements
+	blobs  Catalog
 	audit  Audit
 	limit  *auth.Limiter
 	now    func() time.Time
@@ -120,7 +131,7 @@ func New(d Deps) (*Service, error) {
 	if d.EnrolLimit == nil {
 		d.EnrolLimit = DefaultEnrolLimit(d.Now)
 	}
-	return &Service{db: d.DB, q: edgedb.New(d.DB), keys: d.Keys, access: d.Access, sess: d.Sessions, places: d.Placements, audit: d.Audit, limit: d.EnrolLimit, now: d.Now, log: d.Logger}, nil
+	return &Service{db: d.DB, q: edgedb.New(d.DB), keys: d.Keys, access: d.Access, sess: d.Sessions, places: d.Placements, blobs: d.Catalog, audit: d.Audit, limit: d.EnrolLimit, now: d.Now, log: d.Logger}, nil
 }
 
 // Scope is the route class the generated link wrapper marked on ctx.

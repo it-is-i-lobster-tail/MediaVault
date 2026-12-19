@@ -26,6 +26,7 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/core/blobs"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edge"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgenode"
@@ -179,7 +180,10 @@ func edges(vcfg video.Config, log *slog.Logger) video.Edges {
 	return func(d *sql.DB, sessions edgecore.Sessions) (*edgecore.Service, error) {
 		a := access.New(d, nil)
 		// No audit log yet: the core's (MV-221) becomes Audit here.
-		svc, err := edgecore.New(edgecore.Deps{DB: d, Keys: vcfg.Keyring, Access: a, Sessions: sessions, Placements: libraryPlacements{a}, Logger: log})
+		// The inventory only lists the catalog: no library keys and no
+		// store, so nothing on the link can publish or read an object.
+		catalog := blobs.New(d, nil, nil)
+		svc, err := edgecore.New(edgecore.Deps{DB: d, Keys: vcfg.Keyring, Access: a, Sessions: sessions, Placements: libraryPlacements{a}, Catalog: catalog, Logger: log})
 		if err != nil {
 			return nil, err
 		}
@@ -204,25 +208,10 @@ func (l libraryPlacements) CheckPlacement(ctx context.Context, p edge.Placement)
 	if err != nil {
 		return "", err
 	}
-	if serviceOfKind(kind) != p.Service {
+	if edge.ServiceOfLibraryKind(kind) != p.Service {
 		return "the library is not one of this service's", nil
 	}
 	return "", nil
-}
-
-// serviceOfKind is the edge service a library kind belongs to.
-func serviceOfKind(kind string) edge.Service {
-	switch kind {
-	case "movies", "shows", "youtube":
-		return edge.Video
-	case "music":
-		return edge.Music
-	case "audiobooks":
-		return edge.Audiobooks
-	case "podcasts":
-		return edge.Podcasts
-	}
-	return ""
 }
 
 // routes sends /v1/ to the audio API, the rest of the API paths to the

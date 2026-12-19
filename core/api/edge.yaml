@@ -198,30 +198,57 @@ paths:
       tags: [sync]
       summary: The objects the edge should hold, ordered by object id.
       description: |
-        Derived from the policy's placements (and `artwork: all | placed`).
-        Every entry is a committed blob (store prefix `b/`): wrapped
-        library keys (`k/`), upload parts (`u/`) and anything not committed
-        are never listed or served on the link. Keyset-paged by object id.
-        The ETag covers the whole list at the time of the first page and
-        changes whenever an object is added to it or withdrawn from it
-        (a placement removed, a blob retired, a share revoked): the edge
-        deletes an object only when two complete pulls agree that it is
-        gone.
+        Derived from the placements of the services in `serve` mode (and
+        their `artwork: all | placed`); a service in `pass` or `off` mode
+        contributes nothing, its placements included. Every entry is a
+        committed blob (store prefix `b/`) that is not marked damaged:
+        wrapped library keys (`k/`), upload parts (`u/`), staging, retired
+        and damaged blobs are never listed or served on the link. A
+        placement's `originals` are the library's originals (podcast
+        audio included); `all` adds its renditions and subtitles. Artwork
+        is listed for placed libraries under `artwork: placed` or `all`,
+        and under `all` for every other library of the service, in the
+        `cold` tier. A blob in a native library is listed only through an
+        explicit placement of its item and an active publication made for
+        the edge, never one made only for an offline download; until those
+        exist, native libraries contribute nothing. Entries carry no
+        title, name, path or key. Keyset-paged by object id.
+
+        The ETag covers the whole list (every entry's fields) at the time
+        of the first page, and every later page of that pull repeats it.
+        It changes whenever the list does: an object added or withdrawn
+        (a placement or service mode changed, a blob retired or damaged)
+        or an entry's tier changed, and not otherwise. With
+        `If-None-Match` naming it, a first page (no `cursor`) answers 304.
+        The edge deletes an object only when two complete pulls agree
+        that it is gone.
       parameters:
         - $ref: '#/components/parameters/Cursor'
         - $ref: '#/components/parameters/Limit'
+        - name: If-None-Match
+          in: header
+          description: The ETag of an earlier pull; read on the first page only.
+          schema:
+            type: string
       responses:
         '200':
           description: A page of the inventory.
           headers:
             ETag:
-              description: A strong ETag over the whole list.
+              description: A strong ETag over the whole list as of the pull's first page.
               schema:
                 type: string
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/InventoryPage'
+        '304':
+          description: The list is still the one `If-None-Match` names.
+          headers:
+            ETag:
+              description: The list's ETag.
+              schema:
+                type: string
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':

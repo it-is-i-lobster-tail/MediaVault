@@ -118,6 +118,80 @@ func (q *Queries) InsertStaging(ctx context.Context, arg InsertStagingParams) er
 	return err
 }
 
+const listSound = `-- name: ListSound :many
+SELECT b.id, b.library_id, b.kind, l.kind AS library_kind, b.cipher_size, b.cipher_sha384
+FROM blobs b JOIN libraries l ON l.id = b.library_id
+WHERE b.state = 'committed' AND b.damaged_at IS NULL AND l.source_mode = 'vault'
+  AND b.id > ?1
+  AND (
+    (b.kind IN ('original', 'podcast') AND b.library_id IN (SELECT value FROM json_each(?2)))
+    OR (b.kind IN ('rendition', 'subtitle') AND b.library_id IN (SELECT value FROM json_each(?3)))
+    OR (b.kind = 'artwork' AND (b.library_id IN (SELECT value FROM json_each(?4))
+        OR l.kind IN (SELECT value FROM json_each(?5))))
+  )
+ORDER BY b.id
+LIMIT ?6
+`
+
+type ListSoundParams struct {
+	After        string
+	Originals    interface{}
+	Derived      interface{}
+	Artwork      interface{}
+	ArtworkKinds interface{}
+	Lim          int64
+}
+
+type ListSoundRow struct {
+	ID           string
+	LibraryID    string
+	Kind         string
+	LibraryKind  string
+	CipherSize   int64
+	CipherSha384 []byte
+}
+
+// The committed, sound blobs of vault libraries in the given lists, by
+// kind, in id order. Native libraries are left out: their blobs
+// are publications, and which of them may leave the core is not known
+// here (hybrid H10.1).
+func (q *Queries) ListSound(ctx context.Context, arg ListSoundParams) ([]ListSoundRow, error) {
+	rows, err := q.db.QueryContext(ctx, listSound,
+		arg.After,
+		arg.Originals,
+		arg.Derived,
+		arg.Artwork,
+		arg.ArtworkKinds,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSoundRow{}
+	for rows.Next() {
+		var i ListSoundRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.LibraryID,
+			&i.Kind,
+			&i.LibraryKind,
+			&i.CipherSize,
+			&i.CipherSha384,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const renewStaging = `-- name: RenewStaging :execrows
 UPDATE blobs SET expires_at = ? WHERE id = ? AND state = 'staging'
 `

@@ -739,6 +739,9 @@ type ListEdgeInventoryParams struct {
 
 	// Limit Page size.
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// IfNoneMatch The ETag of an earlier pull; read on the first page only.
+	IfNoneMatch *string `json:"If-None-Match,omitempty"`
 }
 
 // GetInventoryObjectParams defines parameters for GetInventoryObject.
@@ -914,15 +917,30 @@ type ClientInterface interface {
 
 	// ListEdgeInventory The objects the edge should hold, ordered by object id.
 	//
-	// Derived from the policy's placements (and `artwork: all | placed`).
-	// Every entry is a committed blob (store prefix `b/`): wrapped
-	// library keys (`k/`), upload parts (`u/`) and anything not committed
-	// are never listed or served on the link. Keyset-paged by object id.
-	// The ETag covers the whole list at the time of the first page and
-	// changes whenever an object is added to it or withdrawn from it
-	// (a placement removed, a blob retired, a share revoked): the edge
-	// deletes an object only when two complete pulls agree that it is
-	// gone.
+	// Derived from the placements of the services in `serve` mode (and
+	// their `artwork: all | placed`); a service in `pass` or `off` mode
+	// contributes nothing, its placements included. Every entry is a
+	// committed blob (store prefix `b/`) that is not marked damaged:
+	// wrapped library keys (`k/`), upload parts (`u/`), staging, retired
+	// and damaged blobs are never listed or served on the link. A
+	// placement's `originals` are the library's originals (podcast
+	// audio included); `all` adds its renditions and subtitles. Artwork
+	// is listed for placed libraries under `artwork: placed` or `all`,
+	// and under `all` for every other library of the service, in the
+	// `cold` tier. A blob in a native library is listed only through an
+	// explicit placement of its item and an active publication made for
+	// the edge, never one made only for an offline download; until those
+	// exist, native libraries contribute nothing. Entries carry no
+	// title, name, path or key. Keyset-paged by object id.
+	//
+	// The ETag covers the whole list (every entry's fields) at the time
+	// of the first page, and every later page of that pull repeats it.
+	// It changes whenever the list does: an object added or withdrawn
+	// (a placement or service mode changed, a blob retired or damaged)
+	// or an entry's tier changed, and not otherwise. With
+	// `If-None-Match` naming it, a first page (no `cursor`) answers 304.
+	// The edge deletes an object only when two complete pulls agree
+	// that it is gone.
 	//
 	// Corresponds with GET /inventory (the `ListEdgeInventory` operationId).
 	ListEdgeInventory(ctx context.Context, params *ListEdgeInventoryParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -1114,15 +1132,30 @@ func (c *Client) EnrolEdge(ctx context.Context, body EnrolEdgeJSONRequestBody, r
 
 // ListEdgeInventory The objects the edge should hold, ordered by object id.
 //
-// Derived from the policy's placements (and `artwork: all | placed`).
-// Every entry is a committed blob (store prefix `b/`): wrapped
-// library keys (`k/`), upload parts (`u/`) and anything not committed
-// are never listed or served on the link. Keyset-paged by object id.
-// The ETag covers the whole list at the time of the first page and
-// changes whenever an object is added to it or withdrawn from it
-// (a placement removed, a blob retired, a share revoked): the edge
-// deletes an object only when two complete pulls agree that it is
-// gone.
+// Derived from the placements of the services in `serve` mode (and
+// their `artwork: all | placed`); a service in `pass` or `off` mode
+// contributes nothing, its placements included. Every entry is a
+// committed blob (store prefix `b/`) that is not marked damaged:
+// wrapped library keys (`k/`), upload parts (`u/`), staging, retired
+// and damaged blobs are never listed or served on the link. A
+// placement's `originals` are the library's originals (podcast
+// audio included); `all` adds its renditions and subtitles. Artwork
+// is listed for placed libraries under `artwork: placed` or `all`,
+// and under `all` for every other library of the service, in the
+// `cold` tier. A blob in a native library is listed only through an
+// explicit placement of its item and an active publication made for
+// the edge, never one made only for an offline download; until those
+// exist, native libraries contribute nothing. Entries carry no
+// title, name, path or key. Keyset-paged by object id.
+//
+// The ETag covers the whole list (every entry's fields) at the time
+// of the first page, and every later page of that pull repeats it.
+// It changes whenever the list does: an object added or withdrawn
+// (a placement or service mode changed, a blob retired or damaged)
+// or an entry's tier changed, and not otherwise. With
+// `If-None-Match` naming it, a first page (no `cursor`) answers 304.
+// The edge deletes an object only when two complete pulls agree
+// that it is gone.
 //
 // Corresponds with GET /inventory (the `ListEdgeInventory` operationId).
 func (c *Client) ListEdgeInventory(ctx context.Context, params *ListEdgeInventoryParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -1462,6 +1495,21 @@ func NewListEdgeInventoryRequest(server string, params *ListEdgeInventoryParams)
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+
+		if params.IfNoneMatch != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-None-Match", *params.IfNoneMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-None-Match", headerParam0)
+		}
+
 	}
 
 	return req, nil
@@ -1962,15 +2010,30 @@ type ClientWithResponsesInterface interface {
 
 	// ListEdgeInventoryWithResponse The objects the edge should hold, ordered by object id.
 	//
-	// Derived from the policy's placements (and `artwork: all | placed`).
-	// Every entry is a committed blob (store prefix `b/`): wrapped
-	// library keys (`k/`), upload parts (`u/`) and anything not committed
-	// are never listed or served on the link. Keyset-paged by object id.
-	// The ETag covers the whole list at the time of the first page and
-	// changes whenever an object is added to it or withdrawn from it
-	// (a placement removed, a blob retired, a share revoked): the edge
-	// deletes an object only when two complete pulls agree that it is
-	// gone.
+	// Derived from the placements of the services in `serve` mode (and
+	// their `artwork: all | placed`); a service in `pass` or `off` mode
+	// contributes nothing, its placements included. Every entry is a
+	// committed blob (store prefix `b/`) that is not marked damaged:
+	// wrapped library keys (`k/`), upload parts (`u/`), staging, retired
+	// and damaged blobs are never listed or served on the link. A
+	// placement's `originals` are the library's originals (podcast
+	// audio included); `all` adds its renditions and subtitles. Artwork
+	// is listed for placed libraries under `artwork: placed` or `all`,
+	// and under `all` for every other library of the service, in the
+	// `cold` tier. A blob in a native library is listed only through an
+	// explicit placement of its item and an active publication made for
+	// the edge, never one made only for an offline download; until those
+	// exist, native libraries contribute nothing. Entries carry no
+	// title, name, path or key. Keyset-paged by object id.
+	//
+	// The ETag covers the whole list (every entry's fields) at the time
+	// of the first page, and every later page of that pull repeats it.
+	// It changes whenever the list does: an object added or withdrawn
+	// (a placement or service mode changed, a blob retired or damaged)
+	// or an entry's tier changed, and not otherwise. With
+	// `If-None-Match` naming it, a first page (no `cursor`) answers 304.
+	// The edge deletes an object only when two complete pulls agree
+	// that it is gone.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -2217,6 +2280,11 @@ type ListEdgeInventoryResponse200Headers struct {
 	ETag *string
 }
 
+// ListEdgeInventoryResponse304Headers the declared response headers of an HTTP 304 response for ListEdgeInventory
+type ListEdgeInventoryResponse304Headers struct {
+	ETag *string
+}
+
 type ListEdgeInventoryResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -2228,6 +2296,8 @@ type ListEdgeInventoryResponse struct {
 	ApplicationProblemJSON401 *Unauthorized
 	// Headers200 the parsed response headers for an HTTP 200 response
 	Headers200 *ListEdgeInventoryResponse200Headers
+	// Headers304 the parsed response headers for an HTTP 304 response
+	Headers304 *ListEdgeInventoryResponse304Headers
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -2817,15 +2887,30 @@ func (c *ClientWithResponses) EnrolEdgeWithResponse(ctx context.Context, body En
 
 // ListEdgeInventoryWithResponse The objects the edge should hold, ordered by object id.
 //
-// Derived from the policy's placements (and `artwork: all | placed`).
-// Every entry is a committed blob (store prefix `b/`): wrapped
-// library keys (`k/`), upload parts (`u/`) and anything not committed
-// are never listed or served on the link. Keyset-paged by object id.
-// The ETag covers the whole list at the time of the first page and
-// changes whenever an object is added to it or withdrawn from it
-// (a placement removed, a blob retired, a share revoked): the edge
-// deletes an object only when two complete pulls agree that it is
-// gone.
+// Derived from the placements of the services in `serve` mode (and
+// their `artwork: all | placed`); a service in `pass` or `off` mode
+// contributes nothing, its placements included. Every entry is a
+// committed blob (store prefix `b/`) that is not marked damaged:
+// wrapped library keys (`k/`), upload parts (`u/`), staging, retired
+// and damaged blobs are never listed or served on the link. A
+// placement's `originals` are the library's originals (podcast
+// audio included); `all` adds its renditions and subtitles. Artwork
+// is listed for placed libraries under `artwork: placed` or `all`,
+// and under `all` for every other library of the service, in the
+// `cold` tier. A blob in a native library is listed only through an
+// explicit placement of its item and an active publication made for
+// the edge, never one made only for an offline download; until those
+// exist, native libraries contribute nothing. Entries carry no
+// title, name, path or key. Keyset-paged by object id.
+//
+// The ETag covers the whole list (every entry's fields) at the time
+// of the first page, and every later page of that pull repeats it.
+// It changes whenever the list does: an object added or withdrawn
+// (a placement or service mode changed, a blob retired or damaged)
+// or an entry's tier changed, and not otherwise. With
+// `If-None-Match` naming it, a first page (no `cursor`) answers 304.
+// The edge deletes an object only when two complete pulls agree
+// that it is gone.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -3123,6 +3208,9 @@ func ParseListEdgeInventoryResponse(rsp *http.Response) (*ListEdgeInventoryRespo
 		}
 		response.JSON200 = &dest
 
+	case rsp.StatusCode == 304:
+		break // No content-type
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
 		var dest BadRequest
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
@@ -3150,6 +3238,16 @@ func ParseListEdgeInventoryResponse(rsp *http.Response) (*ListEdgeInventoryRespo
 			headers.ETag = &value
 		}
 		response.Headers200 = &headers
+	case rsp.StatusCode == 304:
+		var headers ListEdgeInventoryResponse304Headers
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = &value
+		}
+		response.Headers304 = &headers
 	}
 
 	return response, nil
@@ -3760,6 +3858,27 @@ func (siw *ServerInterfaceWrapper) ListEdgeInventory(w http.ResponseWriter, r *h
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
 		}
 		return
+	}
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "If-None-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-None-Match")]; found {
+		var IfNoneMatch string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-None-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-None-Match", valueList[0], &IfNoneMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-None-Match", Err: err})
+			return
+		}
+
+		params.IfNoneMatch = &IfNoneMatch
+
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -4457,6 +4576,28 @@ func (response ListEdgeInventory200JSONResponse) VisitListEdgeInventoryResponse(
 	w.WriteHeader(200)
 	_, err := buf.WriteTo(w)
 	return err
+}
+
+type ListEdgeInventory304ResponseHeaders struct {
+	ETag *string
+}
+
+type ListEdgeInventory304Response struct {
+	Headers ListEdgeInventory304ResponseHeaders
+}
+
+func (response ListEdgeInventory304Response) VisitListEdgeInventoryResponse(w http.ResponseWriter) error {
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	w.WriteHeader(304)
+	return nil
 }
 
 type ListEdgeInventory400ApplicationProblemPlusJSONResponse struct {

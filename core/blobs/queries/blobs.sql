@@ -35,3 +35,21 @@ DELETE FROM blob_holds WHERE blob_id = ? AND holder = ?;
 
 -- name: CountHolds :one
 SELECT COUNT(*) FROM blob_holds WHERE blob_id = ? AND until > ?;
+
+-- The committed, sound blobs of vault libraries in the given lists, by
+-- kind, in id order. Native libraries are left out: their blobs
+-- are publications, and which of them may leave the core is not known
+-- here (hybrid H10.1).
+-- name: ListSound :many
+SELECT b.id, b.library_id, b.kind, l.kind AS library_kind, b.cipher_size, b.cipher_sha384
+FROM blobs b JOIN libraries l ON l.id = b.library_id
+WHERE b.state = 'committed' AND b.damaged_at IS NULL AND l.source_mode = 'vault'
+  AND b.id > sqlc.arg(after)
+  AND (
+    (b.kind IN ('original', 'podcast') AND b.library_id IN (SELECT value FROM json_each(sqlc.arg(originals))))
+    OR (b.kind IN ('rendition', 'subtitle') AND b.library_id IN (SELECT value FROM json_each(sqlc.arg(derived))))
+    OR (b.kind = 'artwork' AND (b.library_id IN (SELECT value FROM json_each(sqlc.arg(artwork)))
+        OR l.kind IN (SELECT value FROM json_each(sqlc.arg(artwork_kinds)))))
+  )
+ORDER BY b.id
+LIMIT sqlc.arg(lim);

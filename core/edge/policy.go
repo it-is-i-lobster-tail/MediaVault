@@ -380,3 +380,28 @@ func (p Policy) Validate() error {
 	}
 	return nil
 }
+
+// libraryKinds are the core library kinds of each service with objects.
+var libraryKinds = map[Service][]string{
+	Video:      {"movies", "shows", "youtube"},
+	Music:      {"music"},
+	Audiobooks: {"audiobooks"},
+	Podcasts:   {"podcasts"},
+}
+
+// LibraryKinds are the library kinds ("movies", "music", ...) that belong
+// to the service; none for web.
+func LibraryKinds(sv Service) []string { return libraryKinds[sv] }
+
+// ServiceOfLibraryKind is the service a library kind belongs to, "" for
+// an unknown kind.
+func ServiceOfLibraryKind(kind string) Service {
+	for sv, kinds := range libraryKinds {
+		for _, k := range kinds {
+			if k == kind {
+				return sv
+			}
+		}
+	}
+	return ""
+}
