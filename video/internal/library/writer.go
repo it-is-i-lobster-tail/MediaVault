@@ -368,6 +368,8 @@ func (w *Writer) checkRefs(ctx context.Context, in ItemInput, title *sql.NullStr
 		if err != nil {
 			return err
 		}
+		// Extras inherit access only from their parent. A series reference
+		// alone must leave a parentless extra visible only through the library.
 		if in.Kind != ItemExtra {
 			*title = nullStr(in.SeriesID)
 		}

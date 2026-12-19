@@ -73,7 +73,7 @@ func (s *Server) wireEvents() {
 				s.log.Warn("api: check library audience", "error", err)
 				continue
 			}
-			if a.Can(access.View, access.Ref{LibraryID: sc.LibraryID}) {
+			if a.SeesLibrary(sc.LibraryID) {
 				users = append(users, id)
 			}
 		}

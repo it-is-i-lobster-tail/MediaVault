@@ -454,6 +454,35 @@ func TestSharedSeriesBrowse(t *testing.T) {
 	librarytest.CatchUpSearch(t, e.f.Store)
 	w.share(w.owner, "title", series, &w.vtitle.User.ID, "view", nil)
 	w.share(w.owner, "library", id, &w.vdl.User.ID, "download", nil)
+	t.Run("library.changed audience", func(t *testing.T) {
+		grantee := e.hub.Subscribe(w.vtitle.User.ID, "grantee", "")
+		defer grantee.Close()
+		stranger := e.hub.Subscribe(w.stranger.User.ID, "stranger", "")
+		defer stranger.Close()
+		<-grantee.Events() // hello
+		<-stranger.Events()
+		sc, err := e.f.Store.CreateScan(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.f.Store.MarkScanFinished(ctx, sc.ID, "done", libraryCounters(), ""); err != nil {
+			t.Fatal(err)
+		}
+		// Scan hooks publish synchronously, so both queues are ready to inspect.
+		select {
+		case ev := <-grantee.Events():
+			if ev.Type != "library.changed" || !strings.Contains(string(ev.Data), id) {
+				t.Fatalf("unexpected event: %+v", ev)
+			}
+		default:
+			t.Fatal("title grantee missed library.changed")
+		}
+		select {
+		case ev := <-stranger.Events():
+			t.Fatalf("stranger received %s", ev.Type)
+		default:
+		}
+	})
 	for _, c := range []struct {
 		u     tokens
 		whole bool

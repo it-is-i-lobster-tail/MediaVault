@@ -15,10 +15,14 @@ func TestTitleInheritanceAndSeasonMove(t *testing.T) {
 	f.Access.RegisterTitles([]string{"shows"}, f.Store.TitleLibrary)
 	_, err := f.Access.Share(ctx, access.Actor{UserID: f.AdminID}, access.ShareInput{Kind: access.KindTitle, ResourceID: f.SeriesID, GranteeID: f.BobID, Action: access.View})
 	xMust(t, err)
-	var other, extra string
+	var other, extra, orphan string
 	xMust(t, f.Store.Write(ctx, func(w *library.Writer) error {
 		var err error
 		other, _, err = w.UpsertItem(ctx, library.ItemInput{LibraryID: f.TV.ID, Kind: "series", Title: "Other", ScanKey: "other"})
+		if err != nil {
+			return err
+		}
+		orphan, _, err = w.UpsertItem(ctx, library.ItemInput{LibraryID: f.TV.ID, Kind: "extra", Title: "Orphan", ScanKey: "orphan", SeriesID: f.SeriesID})
 		if err != nil {
 			return err
 		}
@@ -32,10 +36,13 @@ func TestTitleInheritanceAndSeasonMove(t *testing.T) {
 			t.Errorf("%s title %s want %s", d.Kind, d.TitleID, title)
 		}
 	}
-	for id, title := range map[string]string{f.MatrixID: f.MatrixID, f.ChannelID: f.ChannelID, f.VideoIDs[0]: f.ChannelID, f.SeriesID: f.SeriesID, f.SeasonIDs[0]: f.SeriesID, f.EpisodeIDs[0]: f.SeriesID, extra: f.SeriesID} {
+	for id, title := range map[string]string{f.MatrixID: f.MatrixID, f.ChannelID: f.ChannelID, f.VideoIDs[0]: f.ChannelID, f.SeriesID: f.SeriesID, f.SeasonIDs[0]: f.SeriesID, f.EpisodeIDs[0]: f.SeriesID, extra: f.SeriesID, orphan: ""} {
 		check(id, title)
 	}
 	a := f.Bob()
+	if _, err := f.Store.GetItem(ctx, a, orphan); !errors.Is(err, library.ErrNotFound) {
+		t.Errorf("parentless extra visible through series: %v", err)
+	}
 	_, err = f.Store.GetItem(ctx, a, f.EpisodeIDs[0])
 	xMust(t, err)
 	xMust(t, f.Store.Write(ctx, func(w *library.Writer) error {
