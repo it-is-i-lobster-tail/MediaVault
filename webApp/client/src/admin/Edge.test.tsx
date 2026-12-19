@@ -230,10 +230,28 @@ describe('the Edge page', () => {
     open();
     await userEvent.selectOptions(await screen.findByLabelText('music mode'), 'off');
     await purge();
-    await waitFor(() => expect(m.find('GET', `/core/v1/admin/edges/${fx.edge.id}/policy`)).toHaveLength(2));
+    await waitFor(() => expect(m.find('GET', `/core/v1/admin/edges/${fx.edge.id}/policy`)).toHaveLength(3));
     await new Promise((r) => setTimeout(r, 20));
     expect((screen.getByLabelText('music mode') as HTMLSelectElement).value).toBe('off');
     expect(screen.getByText(/^Revision 4\./)).toBeTruthy();
+  });
+
+  it('shows a failed new code or delete inside its dialog', async () => {
+    mockApi({
+      [`POST /core/v1/admin/edges/${fx.edge.id}/enrolment-code`]: { status: 500, body: { code: 'internal', title: 'Code refused', status: 500 } },
+      [`DELETE /core/v1/admin/edges/${fx.edge.id}`]: { status: 500, body: { code: 'internal', title: 'Delete refused', status: 500 } },
+    });
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'New enrolment code' }));
+    let dialog = screen.getByRole('alertdialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Make code' }));
+    expect(await within(dialog).findByRole('alert')).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Revoke and delete' }));
+    dialog = screen.getByRole('alertdialog');
+    await userEvent.type(within(dialog).getByRole('textbox'), fx.edge.name);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Revoke and delete' }));
+    expect(await within(dialog).findByRole('alert')).toBeTruthy();
   });
 
   it('uses the new id the edge gets with a new enrolment code', async () => {

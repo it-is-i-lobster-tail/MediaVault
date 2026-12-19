@@ -114,12 +114,37 @@ describe('the edge cache panel', () => {
     }
   });
 
+  it('waits for the revision the purge made, even when another admin saved after this page read the policy', async () => {
+    // The page read revision 4; another admin saved 5; the purge made 6.
+    const m = mockApi({ [`POST ${purgeRoute}`]: { status: 202 }, [`GET /core/v1/admin/edges/${fx.edge.id}/policy`]: { body: { ...fx.edgePolicy, revision: 6 } } });
+    const edge = edgeWith({}, { policy_revision: 4, applied_revision: 4 });
+    const { rerender } = render(<Cache edge={edge} policy={fx.edgePolicy} onRefresh={() => {}} onPurged={() => {}} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Purge hot cache' }));
+    await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Purge' }));
+    await screen.findByText('purge pending');
+    expect(m.find('GET', `/core/v1/admin/edges/${fx.edge.id}/policy`)).toHaveLength(1);
+    rerender(<Cache edge={{ ...edge, policy_revision: 6, applied_revision: 5 }} policy={fx.edgePolicy} onRefresh={() => {}} onPurged={() => {}} />);
+    expect(screen.getByText('purge pending')).toBeTruthy();
+    rerender(<Cache edge={{ ...edge, policy_revision: 6, applied_revision: 6 }} policy={fx.edgePolicy} onRefresh={() => {}} onPurged={() => {}} />);
+    expect(screen.getByText('The edge applied the purge.')).toBeTruthy();
+  });
+
+  it('still shows the purge pending when the policy cannot be read after it', async () => {
+    mockApi({ [`POST ${purgeRoute}`]: { status: 202 }, [`GET /core/v1/admin/edges/${fx.edge.id}/policy`]: { status: 500, body: { code: 'internal', status: 500 } } });
+    render(<Cache edge={fx.edge} policy={fx.edgePolicy} onRefresh={() => {}} onPurged={() => {}} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Purge hot cache' }));
+    await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Purge' }));
+    expect(await screen.findByText('purge pending')).toBeTruthy();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
   it('shows a refused purge and nothing pending', async () => {
     mockApi({ [`POST ${purgeRoute}`]: { status: 404, body: { code: 'not_found', status: 404 } } });
     render(<Cache edge={fx.edge} policy={fx.edgePolicy} onRefresh={() => {}} onPurged={() => {}} />);
     await userEvent.click(screen.getByRole('button', { name: 'Purge hot cache' }));
     await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Purge' }));
-    await screen.findByRole('alert');
+    // Inside the dialog, which stays open, not behind it.
+    expect(await within(screen.getByRole('alertdialog')).findByRole('alert')).toBeTruthy();
     expect(screen.queryByText('purge pending')).toBeNull();
   });
 

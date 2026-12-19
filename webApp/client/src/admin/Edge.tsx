@@ -172,7 +172,6 @@ function EdgeCard({ row, onCode, onGone }: { row: EdgeRow; onCode: (c: Code) => 
       {e.state !== 'revoked' && <Details key={`${e.name}|${e.object_url}`} e={e} onChange={one.reload} />}
       {e.state !== 'revoked' && <Services edgeId={e.id} policy={policy} onSaved={changed} />}
       {e.state === 'active' && e.status && <Cache edge={e} policy={policy.data} onRefresh={one.reload} onPurged={changed} />}
-      <ErrorNote error={newCode.error ?? del.error} />
       <div className="row">
         <button type="button" className="secondary" onClick={() => setAsking('code')}>
           New enrolment code
@@ -184,11 +183,13 @@ function EdgeCard({ row, onCode, onGone }: { row: EdgeRow; onCode: (c: Code) => 
       {asking === 'code' && (
         <Confirm title="Make a new enrolment code?" confirmLabel="Make code" busy={newCode.busy} onConfirm={() => void newCode.run()} onCancel={() => setAsking(undefined)}>
           <p>The edge's current credential stops working at once; it has to enrol again with the new code.</p>
+          <ErrorNote error={newCode.error} />
         </Confirm>
       )}
       {asking === 'delete' && (
         <Confirm title={`Revoke and delete ${e.name}?`} confirmLabel="Revoke and delete" phrase={e.name} busy={del.busy} onConfirm={() => void del.run()} onCancel={() => setAsking(undefined)}>
           <p>The server refuses the edge and everything that comes through it at once. Nothing on this server is deleted.</p>
+          <ErrorNote error={del.error} />
         </Confirm>
       )}
     </Section>

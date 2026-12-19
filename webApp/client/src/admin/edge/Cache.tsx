@@ -49,13 +49,19 @@ function Use({ label, used, limit }: { label: string; used: number; limit: numbe
 export function Cache({ edge, policy, onRefresh, onPurged }: { edge: Core['Edge']; policy: Policy | undefined; onRefresh: () => void; onPurged: () => void }) {
   const status = edge.status!;
   const [asking, setAsking] = useState(false);
-  // The newest revision known before the purge; any revision the edge applies after it includes the purge.
-  const [purgedAfter, setPurgedAfter] = useState<number>();
-  const pending = purgedAfter !== undefined && (edge.applied_revision ?? -1) <= purgedAfter;
+  // The revision the purge made, or a later one: an edge that applied it has purged.
+  const [purgedAt, setPurgedAt] = useState<number>();
+  const pending = purgedAt !== undefined && (edge.applied_revision ?? -1) < purgedAt;
   const purge = useAction(async () => {
     const before = Math.max(edge.policy_revision, policy?.revision ?? 0);
     unwrap(await core.POST('/admin/edges/{edge_id}/purge', { params: { path: { edge_id: edge.id } } }));
-    setPurgedAfter(before);
+    // The 202 carries no revision, and another admin may have saved since this page read the policy, so read it now.
+    // Should that read fail the purge still stands, at least one revision past what was known.
+    const at = await core
+      .GET('/admin/edges/{edge_id}/policy', { params: { path: { edge_id: edge.id } } })
+      .then((r) => unwrap(r).revision)
+      .catch(() => before + 1);
+    setPurgedAt(Math.max(at, before + 1));
     setAsking(false);
     onPurged();
   });
@@ -99,13 +105,12 @@ export function Cache({ edge, policy, onRefresh, onPurged }: { edge: Core['Edge'
           </tr>
         ))}
       </Table>
-      <ErrorNote error={purge.error} />
       {pending && (
         <p role="status">
           <Badge tone="info">purge pending</Badge> <span className="small">The edge drops its unpinned hot objects on its next poll.</span>
         </p>
       )}
-      {purgedAfter !== undefined && !pending && (
+      {purgedAt !== undefined && !pending && (
         <p role="status" className="small">
           The edge applied the purge.
         </p>
@@ -116,6 +121,7 @@ export function Cache({ edge, policy, onRefresh, onPurged }: { edge: Core['Edge'
       {asking && (
         <Confirm title="Purge the hot cache?" confirmLabel="Purge" busy={purge.busy} onConfirm={() => void purge.run()} onCancel={() => setAsking(false)}>
           <p>The edge drops every hot object no hot placement pins, and fetches them again on demand. The cold store is not touched.</p>
+          <ErrorNote error={purge.error} />
         </Confirm>
       )}
       <h3>Last errors</h3>
