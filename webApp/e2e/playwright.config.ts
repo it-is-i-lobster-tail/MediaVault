@@ -10,7 +10,23 @@ import { defineConfig, devices } from '@playwright/test';
 if (!process.env.MV_E2E_DIR) {
   const made = mkdtempSync(join(tmpdir(), 'mediavault-webapp-e2e-'));
   process.env.MV_E2E_DIR = made;
-  process.on('exit', () => rmSync(made, { recursive: true, force: true }));
+  // On a signal the directory still goes, and the process still dies of
+  // that signal. When something else listens (global-setup.ts, Playwright)
+  // it ends the run and the signal is raised again on exit, after
+  // Playwright's last write; when nothing does, the default action would
+  // skip 'exit', so it happens here.
+  let signalled: NodeJS.Signals | undefined;
+  const remove = () => rmSync(made, { recursive: true, force: true });
+  process.on('exit', () => {
+    remove();
+    if (signalled) process.kill(process.pid, signalled);
+  });
+  for (const s of ['SIGINT', 'SIGTERM'] as const) {
+    process.once(s, () => {
+      signalled = s;
+      if (process.listenerCount(s) === 0) process.exit();
+    });
+  }
 }
 const dir = process.env.MV_E2E_DIR;
 
