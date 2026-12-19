@@ -115,9 +115,11 @@ describe("the edge search panel, hostile cases", () => {
     render(
       <Search
         edge={edgeWith([
-          { index: "video", documents: 0, applied_seq: 5, lag: -3, queries: 0 },
+          { index: "video", state: "ready", documents: 0, applied_seq: 5, lag: -3, queries: 0 },
           {
             index: "music",
+            state: "building",
+            built_at: null,
             documents: 9007199254740991,
             applied_seq: 1,
             lag: 9007199254740990,
@@ -125,6 +127,7 @@ describe("the edge search panel, hostile cases", () => {
           },
           {
             index: "podcasts",
+            state: "failed",
             documents: 1,
             applied_seq: 1,
             lag: 0,
@@ -170,7 +173,7 @@ describe("the edge search panel, hostile cases", () => {
     render(
       <Search
         edge={edgeWith([
-          { index: "video", documents: 1, applied_seq: 1, lag: 0, queries: 1 },
+          { index: "video", state: "ready", documents: 1, applied_seq: 1, lag: 0, queries: 1 },
         ])}
         policy={policy}
         onChanged={() => {}}

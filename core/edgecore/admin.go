@@ -227,6 +227,7 @@ func (s *Service) DeleteEdge(ctx context.Context, r coregen.DeleteEdgeRequestObj
 	if n != 1 {
 		return nil, httpapi.ErrNotFound
 	}
+	s.waiters.wake()
 	s.record(ctx, AuditDelete, r.EdgeID)
 	s.log.InfoContext(ctx, "edge deleted", "edge_id", r.EdgeID)
 	return coregen.DeleteEdge204Response{}, nil
@@ -268,6 +269,7 @@ func (s *Service) CreateEdgeEnrolmentCode(ctx context.Context, r coregen.CreateE
 	if n != 1 {
 		return nil, errRevoked // revoked between the read and the write
 	}
+	s.waiters.wake()
 	s.recordMove(ctx, AuditEnrolCode, newID, e.ID)
 	s.log.InfoContext(ctx, "new edge enrolment code: the edge has a new id and ticket key, its credential is revoked",
 		"edge_id", newID, "previous_edge_id", e.ID)
@@ -338,6 +340,7 @@ func (s *Service) PutEdgePolicy(ctx context.Context, r coregen.PutEdgePolicyRequ
 	if n != 1 {
 		return nil, s.whyNotStored(ctx, r.EdgeID)
 	}
+	s.waiters.wake()
 	s.record(ctx, AuditPolicy, r.EdgeID)
 	out, err := apiPolicy(string(stored))
 	if err != nil {
@@ -357,6 +360,7 @@ func (s *Service) PurgeEdge(ctx context.Context, r coregen.PurgeEdgeRequestObjec
 	if n != 1 {
 		return nil, s.whyNotStored(ctx, r.EdgeID)
 	}
+	s.waiters.wake()
 	s.record(ctx, AuditPurge, r.EdgeID)
 	return coregen.PurgeEdge202Response{}, nil
 }
@@ -535,11 +539,14 @@ func statusOf(r edgegen.EdgeReport, at int64) *coregen.EdgeStatus {
 		})
 	}
 	for _, p := range r.Placements {
-		st.Placements = append(st.Placements, coregen.EdgePlacementStatus{ID: p.ID, Desired: p.Desired, Held: p.Held, Failed: p.Failed})
+		st.Placements = append(st.Placements, coregen.EdgePlacementStatus{
+			ID: p.ID, Desired: p.Desired, Held: p.Held, Failed: p.Failed, DesiredBytes: p.DesiredBytes, HeldBytes: p.HeldBytes,
+		})
 	}
 	for _, ix := range r.Indexes {
 		st.Indexes = append(st.Indexes, coregen.EdgeIndexStatus{
-			Index: coregen.EdgeService(ix.Index), Documents: ix.Documents, AppliedSeq: ix.AppliedSeq, Lag: ix.Lag, Queries: ix.Queries,
+			Index: coregen.EdgeService(ix.Index), State: coregen.EdgeIndexState(ix.State), BuiltAt: ix.BuiltAt,
+			Documents: ix.Documents, AppliedSeq: ix.AppliedSeq, Lag: ix.Lag, Queries: ix.Queries,
 		})
 	}
 	for _, e := range r.Errors {

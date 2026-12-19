@@ -191,3 +191,11 @@ then each field changed, truncated, extended, expired, older revision,
 other edge, other service, wrong key, a ticket as a pass, non-canonical
 scopes with a valid MAC, the largest scope that fits, and inputs
 `EncodePass` must refuse (one id over the limit among them).
+
+## Via (`via.go`)
+
+`WithVia` and `Via` carry one bit on a request's context: it came in
+through the edge. The core's HTTP host (`core/httpapi`) sets it once per
+request, from `X-MediaVault-Via: edge` sent by a trusted proxy
+(`auth.ViaEdge`, the `X-Forwarded-For` trust rule); the core's edge
+policy reads it.

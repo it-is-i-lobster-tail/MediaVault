@@ -25,8 +25,8 @@ function edgeWith(indexes: Core['EdgeIndexStatus'][]): Core['Edge'] {
 }
 
 const indexes: Core['EdgeIndexStatus'][] = [
-  { index: 'video', documents: 1500, applied_seq: 90, lag: 0, queries: 3 },
-  { index: 'music', documents: 4321, applied_seq: 88, lag: 12, queries: 0 },
+  { index: 'video', state: 'ready', documents: 1500, applied_seq: 90, lag: 0, queries: 3 },
+  { index: 'music', state: 'ready', documents: 4321, applied_seq: 88, lag: 12, queries: 0 },
 ];
 
 const row = (svc: string) => screen.getByRole('row', { name: new RegExp(`^${svc}`) });
@@ -55,7 +55,7 @@ describe('the edge search panel', () => {
 
   it('shows a service with search at the core or off with no index and no actions', () => {
     // An edge still reporting an index for a service moved off the edge shows none of it.
-    render(<Search edge={edgeWith([...indexes, { index: 'audiobooks', documents: 7, applied_seq: 5, lag: 0, queries: 1 }])} policy={policy} onChanged={() => {}} />);
+    render(<Search edge={edgeWith([...indexes, { index: 'audiobooks', state: 'ready', documents: 7, applied_seq: 5, lag: 0, queries: 1 }])} policy={policy} onChanged={() => {}} />);
     for (const [svc, text] of [
       ['audiobooks', 'off through the edge'],
       ['podcasts', 'off through the edge'],
@@ -71,6 +71,26 @@ describe('the edge search panel', () => {
     expect(searchAt({ ...policy, services: {} }, 'video')).toBe('off');
     expect(searchAt(policy, 'audiobooks')).toBe('off');
     expect(searchAt({ ...policy, services: { video: { mode: 'serve' } } }, 'video')).toBe('core');
+  });
+
+  it('shows each index state and when the served index was built', () => {
+    const builtAt = Date.now() - 2 * 3600 * 1000;
+    render(
+      <Search
+        edge={edgeWith([
+          { index: 'video', state: 'ready', built_at: builtAt, documents: 1, applied_seq: 1, lag: 0, queries: 0 },
+          { index: 'music', state: 'failed', built_at: null, documents: 0, applied_seq: 0, lag: 0, queries: 0 },
+        ])}
+        policy={policy}
+        onChanged={() => {}}
+      />,
+    );
+    const video = within(row('video'));
+    expect(video.getByText('ready')).toBeTruthy();
+    expect(video.getByText('built 2 h ago')).toBeTruthy();
+    const music = within(row('music'));
+    expect(music.getByText('failed').className).toContain('badge-bad');
+    expect(music.getByText('no index served yet')).toBeTruthy();
   });
 
   it('shows a stored edge search under pass at the core, as pass keeps nothing on the edge', () => {
@@ -104,7 +124,7 @@ describe('the edge search panel', () => {
     expect(m.find('POST', `${base}/music/rebuild`)).toHaveLength(1);
     expect(screen.queryByRole('alertdialog')).toBeNull();
 
-    rerender(<Search edge={edgeWith([indexes[0]!, { index: 'music', documents: 4400, applied_seq: 100, lag: 0, queries: 0 }])} policy={policy} onChanged={onChanged} />);
+    rerender(<Search edge={edgeWith([indexes[0]!, { index: 'music', state: 'ready', documents: 4400, applied_seq: 100, lag: 0, queries: 0 }])} policy={policy} onChanged={onChanged} />);
     expect(within(row('music')).getByText('4,400')).toBeTruthy();
     expect(within(row('music')).getByText('current')).toBeTruthy();
   });

@@ -86,7 +86,7 @@ func TestConcurrentRotationsOneCredential(t *testing.T) {
 			t.Fatal(err)
 		}
 		switch b := e.do("GET", "/edge/v1/policy", c.Credential, nil); b.status {
-		case http.StatusNotImplemented:
+		case http.StatusOK:
 			usable++
 		default:
 			e.problem(b, 401, "unauthenticated")
