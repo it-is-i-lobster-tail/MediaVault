@@ -25,6 +25,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 )
 
 // Window is the shortest run of a needle's bytes looked for: a print of
@@ -253,8 +255,8 @@ func prints(v any) []printed {
 	}
 	out = append(out, printed{"Sprint", fmt.Sprint(v)}, printed{"Sprintln", fmt.Sprintln(v)})
 	var text, js bytes.Buffer
-	slog.New(slog.NewTextHandler(&text, nil)).Info("m", "v", v)
-	slog.New(slog.NewJSONHandler(&js, nil)).Info("m", "v", v)
+	logging.New(&text, slog.LevelInfo, "text", "secrettest").Info("m", "v", v)
+	logging.New(&js, slog.LevelInfo, "json", "secrettest").Info("m", "v", v)
 	out = append(out, printed{"slog text", text.String()}, printed{"slog json", js.String()})
 	if b, err := json.Marshal(v); err == nil {
 		out = append(out, printed{"encoding/json", string(b)})

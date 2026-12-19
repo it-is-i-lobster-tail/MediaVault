@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore/edgegen"
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/core/objectstore"
 	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 )
@@ -46,13 +47,11 @@ func Main(args, environ []string, version string, stderr io.Writer) int {
 		}
 		return 2
 	}
-	opts := &slog.HandlerOptions{Level: s.LogLevel}
-	var log *slog.Logger
+	format := "json"
 	if s.LogText {
-		log = slog.New(slog.NewTextHandler(stderr, opts))
-	} else {
-		log = slog.New(slog.NewJSONHandler(stderr, opts))
+		format = "text"
 	}
+	log := logging.New(stderr, s.LogLevel, format, "mediavault-edge")
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
 	if err := Run(ctx, s, version, log); err != nil {
@@ -135,7 +134,7 @@ loop:
 				break
 			}
 			if ctx.Err() == nil {
-				log.Warn("credential rotation failed; retrying", "err", err)
+				log.Warn("credential rotation failed; retrying", "error", logging.Pathless(err))
 			}
 		}
 		select {

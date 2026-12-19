@@ -46,7 +46,7 @@ func (s *Server) hevcConfig(ctx context.Context, dir string, f *os.File, stream 
 		if ctx.Err() != nil {
 			return nil, s.childError(ctx, "ffprobe", res, err)
 		}
-		s.log.InfoContext(ctx, "hevc configuration unreadable", "stream", stream, "err", err)
+		s.log.InfoContext(ctx, "hevc configuration unreadable", "stream", stream, "error", err)
 		return nil, nil
 	}
 	return parseHEVCConfigOutput(res.Stdout, stream), nil

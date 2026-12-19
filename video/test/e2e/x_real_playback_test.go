@@ -30,7 +30,7 @@ import (
 // scans the fixture library, then for every playable item and every device
 // profile downloads everything a player would and decodes it with ffmpeg.
 //
-//	E2E_BINDIR=<dir with mediavault-video mediavault-media mediavaultctl fixtures> \
+//	E2E_BINDIR=<dir with mediavault mediavault-media mediavaultctl fixtures> \
 //	  go test ./test/e2e -run TestXRealPlayback -v -timeout 60m
 //
 // AVFoundation's verdict comes from test/e2e/avcheck/avcheck.swift (run by

@@ -35,8 +35,10 @@ VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?);
 
 -- name: GetShare :one
 SELECT s.id, s.library_id, s.resource_kind, s.resource_id, s.grantee_id, s.action, s.expires_at,
-       s.revision, s.created_by, s.created_at, s.updated_at, l.owner_id
+       s.revision, s.created_by, s.created_at, s.updated_at, l.owner_id,
+       COALESCE(g.display_name, '') AS grantee_name
 FROM shares s JOIN libraries l ON l.id = s.library_id
+LEFT JOIN users g ON g.id = s.grantee_id
 WHERE s.id = ?;
 
 -- name: EditShare :execrows
@@ -91,14 +93,18 @@ DELETE FROM libraries WHERE id = ?;
 
 -- name: ListAllShares :many
 SELECT s.id, s.library_id, s.resource_kind, s.resource_id, s.grantee_id, s.action, s.expires_at,
-       s.revision, s.created_by, s.created_at, s.updated_at, l.owner_id
+       s.revision, s.created_by, s.created_at, s.updated_at, l.owner_id,
+       COALESCE(g.display_name, '') AS grantee_name
 FROM shares s JOIN libraries l ON l.id = s.library_id
+LEFT JOIN users g ON g.id = s.grantee_id
 ORDER BY s.created_at, s.id;
 
 -- name: ListOwnedShares :many
 SELECT s.id, s.library_id, s.resource_kind, s.resource_id, s.grantee_id, s.action, s.expires_at,
-       s.revision, s.created_by, s.created_at, s.updated_at, l.owner_id
+       s.revision, s.created_by, s.created_at, s.updated_at, l.owner_id,
+       COALESCE(g.display_name, '') AS grantee_name
 FROM shares s JOIN libraries l ON l.id = s.library_id
+LEFT JOIN users g ON g.id = s.grantee_id
 WHERE l.owner_id = ?
 ORDER BY s.created_at, s.id;
 

@@ -16,6 +16,7 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/playback/playbackdb"
@@ -219,7 +220,7 @@ func New(d Deps) (*Service, error) {
 		d.HealthTimeout = HealthTimeout
 	}
 	if d.Logger == nil {
-		d.Logger = slog.New(slog.DiscardHandler)
+		d.Logger = logging.Discard()
 	}
 	roots := make(map[string]string, len(d.Roots))
 	for k, v := range d.Roots {
@@ -641,7 +642,7 @@ func (s *Service) Create(ctx context.Context, p auth.Principal, req CreateReques
 		live, err := s.liveGPU(ctx, p.DeviceID)
 		if err != nil || live >= gpuSlots {
 			if err != nil {
-				s.log.WarnContext(ctx, "playback: count NVENC play sessions; the new one uses software", "err", err)
+				s.log.WarnContext(ctx, "playback: count NVENC play sessions; the new one uses software", "error", err)
 			}
 			plan.Video.Encoder = EncoderSoftware
 		}
@@ -781,7 +782,7 @@ func (s *Service) touchAPI(ctx context.Context, sess Session, nowMs int64) {
 	if err := s.touch(ctx, func(q *playbackdb.Queries) error {
 		return q.TouchPlaySessionAPI(ctx, playbackdb.TouchPlaySessionAPIParams{Now: nowMs, ID: sess.ID})
 	}); err != nil {
-		s.log.WarnContext(ctx, "playback: touch play session", "play_session_id", sess.ID, "err", err)
+		s.log.WarnContext(ctx, "playback: touch play session", "play_session_id", sess.ID, "error", err)
 	}
 }
 
@@ -1230,7 +1231,7 @@ func (s *Service) deleteJobs(jobs []string) {
 	s.background(cleanupTimeout, func(ctx context.Context) {
 		for _, j := range jobs {
 			if err := s.w.HLSDelete(ctx, j); err != nil && !worker.IsJobNotFound(err) {
-				s.log.WarnContext(ctx, "playback: delete worker job", "job_id", j, "err", err)
+				s.log.WarnContext(ctx, "playback: delete worker job", "job_id", j, "error", err)
 			}
 		}
 	})

@@ -24,11 +24,10 @@ type testApp struct {
 
 func Open(c audiocore.Config) (testApp, error) {
 	m := New()
-	a, e := audiocore.Open(c, audiocoretest.DB(c), m)
+	a, e := audiocore.Open(c, audiocoretest.DB(c), audiocoretest.Quiet(), m)
 	if e != nil {
 		return testApp{}, e
 	}
-	a.Log = audiocoretest.Quiet()
 	return testApp{m, a}, nil
 }
 func podTestConfig(t *testing.T, online bool) audiocore.Config {

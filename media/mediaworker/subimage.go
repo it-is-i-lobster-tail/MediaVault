@@ -56,7 +56,7 @@ func (s *Server) handleSubtitleImage(w http.ResponseWriter, r *http.Request) {
 		})
 		return res, err
 	}()
-	s.logRequest(r, start, req.Root, req.Path, err, "embedded", req.Stream != nil)
+	s.logRequest(r, start, req.Root, err, "embedded", req.Stream != nil)
 	if err == nil {
 		defer res.data.Close()
 	}

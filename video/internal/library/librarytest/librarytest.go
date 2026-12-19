@@ -6,12 +6,12 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"log/slog"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/search/feed"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 )
@@ -93,7 +93,7 @@ func Open(t testing.TB) (*sql.DB, *library.Store, *Clock) {
 // (CatchUpSearch waits for it).
 func StartSearch(t testing.TB, s *library.Store) {
 	t.Helper()
-	x, err := s.StartSearch(feed.Options{Logger: slog.New(slog.DiscardHandler)})
+	x, err := s.StartSearch(feed.Options{Logger: logging.Discard()})
 	if err != nil {
 		t.Fatalf("start search: %v", err)
 	}

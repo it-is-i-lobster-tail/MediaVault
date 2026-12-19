@@ -85,13 +85,14 @@ type App struct {
 
 // Open attaches the shared audio state to d, the server's database (already
 // migrated by core/db), registers the configured libraries and opens every
-// module. The caller keeps ownership of d and closes it after Close.
-func Open(c Config, d *sql.DB, mods ...Module) (*App, error) {
+// module, logging to log. The caller keeps ownership of d and closes it
+// after Close.
+func Open(c Config, d *sql.DB, log *slog.Logger, mods ...Module) (*App, error) {
 	l, e := acquire(c.StateDir)
 	if e != nil {
 		return nil, e
 	}
-	a := &App{C: c, Log: slog.Default(), Metrics: NewMetrics(), db: d, lock: l, modules: mods, active: map[string]map[uint64]context.CancelFunc{}, scanFailure: map[string]string{}}
+	a := &App{C: c, Log: log, Metrics: NewMetrics(), db: d, lock: l, modules: mods, active: map[string]map[uint64]context.CancelFunc{}, scanFailure: map[string]string{}}
 	fail := func(e error) (*App, error) { a.Close(); return nil, e }
 	ctx := context.Background()
 	if a.syncKey, e = c.SyncCursorKey.Clone(); e != nil {

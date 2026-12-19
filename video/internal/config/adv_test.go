@@ -271,16 +271,6 @@ func TestWorkerAndMiscValues(t *testing.T) {
 	if w, err := LoadWorker(lookupOf(map[string]string{"MEDIAVAULT_MEDIA_ROOTS": "a=/x", "MEDIAVAULT_MEDIA_MAX_CONCURRENT": "100000"})); err == nil && w.MaxConcurrent > 1024 {
 		t.Logf("NOTE: MEDIAVAULT_MEDIA_MAX_CONCURRENT=%d is accepted without an upper bound", w.MaxConcurrent)
 	}
-	for _, lv := range []string{"DEBUG", "Info", "WARN", "warning", "error", ""} {
-		if _, err := parseLevel(lv); err != nil {
-			t.Errorf("level %q: %v", lv, err)
-		}
-	}
-	for _, lv := range []string{"trace", "fatal", "0", "4", "loud"} {
-		if _, err := parseLevel(lv); err == nil {
-			t.Errorf("level %q accepted", lv)
-		}
-	}
 	dir := t.TempDir()
 	// Decision: trust-all and very wide prefixes are a configuration error.
 	for _, wide := range []string{"0.0.0.0/0", "::/0", "10.0.0.0/7", "2001::/15"} {

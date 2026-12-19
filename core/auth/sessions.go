@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"crypto/subtle"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -48,7 +49,8 @@ func (s *Service) Authenticate(ctx context.Context, accessToken string) (Princip
 	if !wellFormedToken(accessToken) {
 		return Principal{}, ErrUnauthenticated
 	}
-	row, err := s.q.AuthenticateAccess(ctx, hashToken(accessToken))
+	h := hashToken(accessToken)
+	row, err := s.q.AuthenticateAccess(ctx, h)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Principal{}, ErrUnauthenticated
 	}
@@ -59,9 +61,14 @@ func (s *Service) Authenticate(ctx context.Context, accessToken string) (Princip
 	if row.Disabled != 0 {
 		return Principal{}, ErrUnauthenticated
 	}
+	expires := row.AccessExpiresAt
+	if subtle.ConstantTimeCompare(row.AccessHash, h) != 1 {
+		// The token a refresh replaced: it ends with its grace.
+		expires = row.PrevAccessUntil.Int64
+	}
 	// Only the holder of a once-valid token can tell expired from unknown,
 	// so saying which leaks nothing and lets the client refresh at once.
-	if row.AccessExpiresAt <= now {
+	if expires <= now {
 		return Principal{}, ErrTokenExpired
 	}
 	if now-row.LastSeenAt >= seenInterval.Milliseconds() {
@@ -69,7 +76,7 @@ func (s *Service) Authenticate(ctx context.Context, accessToken string) (Princip
 		if err := s.touch(ctx, func(q *authdb.Queries) error {
 			return q.TouchDevice(ctx, authdb.TouchDeviceParams{LastSeenAt: now, ID: row.DeviceID, LastSeenAt_2: cutoff})
 		}); err != nil {
-			s.log.WarnContext(ctx, "auth: update device last seen", "device_id", row.DeviceID, "err", err)
+			s.log.WarnContext(ctx, "auth: update device last seen", "device_id", row.DeviceID, "error", err)
 		}
 	}
 	return Principal{
@@ -146,10 +153,12 @@ func (s *Service) Refresh(ctx context.Context, refreshToken, ip string) (TokenSe
 			RefreshToken: refresh, RefreshExpiresAt: now + RefreshTTL.Milliseconds(),
 			UserID: sess.UserID, DeviceID: sess.DeviceID, SessionID: sess.ID,
 		}
+		until := min(sess.AccessExpiresAt, now+AccessGrace.Milliseconds())
 		n, err := q.RotateSession(ctx, authdb.RotateSessionParams{
 			AccessHash: accessHash, AccessExpiresAt: ts.AccessExpiresAt,
 			RefreshHash: refreshHash, RefreshExpiresAt: ts.RefreshExpiresAt,
 			RotatedAt: now, ID: sess.ID, OldRefreshHash: h,
+			PrevAccessUntil: sql.NullInt64{Int64: until, Valid: true},
 		})
 		if err != nil {
 			return err
@@ -170,7 +179,7 @@ func (s *Service) Refresh(ctx context.Context, refreshToken, ip string) (TokenSe
 	}
 	if len(revoked) > 0 {
 		s.log.WarnContext(ctx, "auth: refresh token reuse; session revoked",
-			"session_id", revoked[0].sessionID, "device_id", revoked[0].deviceID, "ip", ip)
+			"session_id", revoked[0].sessionID, "device_id", revoked[0].deviceID, "client_ip", ip)
 		s.finish(after, revoked...)
 		return TokenSet{}, ErrTokenReused
 	}
