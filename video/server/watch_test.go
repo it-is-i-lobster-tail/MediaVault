@@ -10,9 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/core/blobs"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
+	"github.com/it-is-i-lobster-tail/mediavault/core/librarykeys"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	scanfw "github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api"
@@ -85,8 +86,14 @@ func TestWatchWiring(t *testing.T) {
 		t.Fatal(err)
 	}
 	hub := events.New(events.Options{})
+	objects, err := OpenStore(cfg.Store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeStore(objects)
+	keys := librarykeys.New(d, cfg.Keyring, objects)
 	if _, err := api.New(api.Deps{
-		Auth: authSvc, Access: access.New(d, noLibraryKeys{}, nil), Library: store, Scans: scans, Worker: wc, Playback: pb, Events: hub,
+		Auth: authSvc, Access: newAccess(d, keys, blobs.New(d, keys, objects), cfg.Store.RetireGrace), Library: store, Scans: scans, Worker: wc, Playback: pb, Events: hub,
 		Roots: cfg.Roots, DataDir: cfg.DataDir, ServerName: "t", Version: "t", Logger: log,
 	}); err != nil {
 		t.Fatal(err)

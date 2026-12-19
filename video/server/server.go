@@ -204,7 +204,7 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, ed
 	}
 
 	srv, err := api.New(api.Deps{
-		Auth: authSvc, Access: access.New(d, noLibraryKeys{}, nil), Library: store, Scans: scans, Worker: wc, Playback: pb, Events: hub,
+		Auth: authSvc, Access: newAccess(d, keys, blobSvc, cfg.Store.RetireGrace), Library: store, Scans: scans, Worker: wc, Playback: pb, Events: hub,
 		Roots: cfg.Roots, DataDir: cfg.DataDir, ServerName: cfg.ServerName, Version: version,
 		OIDCEnabled: cfg.OIDC.Issuer != "", TrustedProxies: cfg.TrustedProxies,
 		AppleAppIDs:   cfg.SignIn.AppleAppIDs,
@@ -427,10 +427,15 @@ const (
 	sweepInterval = time.Minute
 )
 
-// noLibraryKeys makes no library keys. librarykeys.New replaces it in
-// MV-150, because that is where the server builds its object store.
-type noLibraryKeys struct{}
-
-func (noLibraryKeys) Ensure(context.Context, *sql.Tx, string) error { return nil }
-
-func (noLibraryKeys) PutObject(context.Context, string) error { return nil }
+// newAccess is the access service over the library keys, with the blob
+// catalog's deleter registered before any product's: a library delete
+// first retires every blob of the library, staging and committed, which
+// the sweep removes after grace; the key rows cascade with the library
+// and the sweep then deletes its k/ objects.
+func newAccess(d *sql.DB, keys *librarykeys.Keys, b *blobs.Service, grace time.Duration) *access.Service {
+	acc := access.New(d, keys, nil)
+	acc.OnLibraryDelete(access.LibraryKinds(), func(ctx context.Context, tx *sql.Tx, libraryID string) (func(context.Context), error) {
+		return nil, b.RetireLibrary(ctx, tx, libraryID, grace)
+	})
+	return acc
+}
