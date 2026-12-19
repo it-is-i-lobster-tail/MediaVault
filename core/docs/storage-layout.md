@@ -15,6 +15,7 @@ business; this page says what they should be backed by.
 | Directory | Setting | Holds | Tier |
 | --- | --- | --- | --- |
 | Video data directory | `MEDIAVAULT_DATA_DIR` | The SQLite database (`mediavault.db` and its `-wal`/`-shm` files), artwork (`artwork/`, three sizes per image) and the subtitle cache (`subtitles/`). | fast |
+| Object store | `MEDIAVAULT_STORE=fs`: `MEDIAVAULT_STORE_DIR`; `s3`: the bucket `MEDIAVAULT_S3_BUCKET` | Encrypted objects (`b/`), each library key wrapped under the root key (`k/<library>/<generation>`), and `health/ready`, written by the start-up check. Not inside the data directory; not writable by group or others. | cold |
 | PostgreSQL's data | `MEDIAVAULT_DATABASE=postgres` | The same tables, on the database server's own storage. | fast |
 | Audio state | `state_dir` | The audio side's lock, module state and its artwork cache (`artwork/`, four sizes per image). | fast |
 | Audio exchange | `exchange_dir` | Library manifests the indexer publishes, imported once a minute. | fast |
@@ -50,6 +51,21 @@ duration. Its byte budget is `MEDIAVAULT_VIDEO_ARTWORK_WARM_BYTES` for video and
 `artwork_warm_bytes` in the audio configuration file for audio (2 GiB
 each by default; `0` turns it off). The code is `shared/warmcache`; the
 layout log is `shared/storagelayout`.
+
+The server also checks the object store before it serves: it puts,
+reads back and deletes a canary object under `health/`, and writes
+`health/ready`. It logs one line with the store's kind and the result;
+a failure stops start-up with one line naming the setting at fault (the
+access or secret key file, the bucket, the region, or the endpoint, with
+the clock skew when the store refused the time). Then it writes any
+library key object (`k/`) the store lacks. MediaVault never sets bucket
+lifecycle rules: the blob sweep's daily pass, which also runs at
+start-up, aborts on S3 its own multipart uploads (objects over 16 MiB go
+up in parts) left unfinished for more than a day, and a failure there
+only shows in the pass's log line. Its
+readiness check heads `health/ready`, remembering the answer for two
+seconds, so a store that went away or lost its objects reads as not
+ready within a few seconds.
 
 ## Sizing
 

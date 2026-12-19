@@ -18,6 +18,7 @@ import (
 	"io"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/blobs/blobsdb"
@@ -101,6 +102,16 @@ type Service struct {
 	keys  *librarykeys.Keys
 	store objectstore.Store
 	log   *slog.Logger
+
+	mu      sync.Mutex
+	holders []*holder
+}
+
+// holder is a registered holder and whether a call of it is still
+// running.
+type holder struct {
+	f    func(ctx context.Context, id string) bool
+	busy atomic.Bool
 }
 
 // New returns the catalog over the database, the library keys and the
@@ -365,6 +376,21 @@ func (s *Service) Retire(ctx context.Context, tx *sql.Tx, id string, grace time.
 	return nil
 }
 
+// RetireLibrary retires every staging and committed blob of the library
+// inside the caller's transaction, the one that deletes the library. A
+// publish still writing ends at its next renewal; the sweep removes the
+// objects once grace has passed and nothing holds them.
+func (s *Service) RetireLibrary(ctx context.Context, tx *sql.Tx, libraryID string, grace time.Duration) error {
+	_, err := s.q.WithTx(tx).RetireLibrary(ctx, blobsdb.RetireLibraryParams{
+		ExpiresAt: sql.NullInt64{Int64: time.Now().Add(grace).UnixMilli(), Valid: true},
+		LibraryID: libraryID,
+	})
+	if err != nil {
+		return fmt.Errorf("blobs: retire library: %w", err)
+	}
+	return nil
+}
+
 // Get returns the blob's row.
 func (s *Service) Get(ctx context.Context, id string) (Blob, error) {
 	r, err := s.q.GetBlob(ctx, id)
@@ -417,13 +443,22 @@ func (s *Service) MarkDamaged(ctx context.Context, id string) error {
 }
 
 // Hold records that holder (a reader, a download, a replica transfer)
-// reads the blob until the given time; holding again moves the time.
+// reads the blob until the given time; holding again moves the time. Only
+// a committed blob can be held: anything else is ErrState. A retired blob
+// gains no hold, new or moved, so the holds the sweep reads before it
+// deletes an object are final; holds taken before the retire still count.
 func (s *Service) Hold(ctx context.Context, id, holder string, until time.Time) error {
+	var n int64
 	err := db.Tx(ctx, s.d, func(tx *sql.Tx) error {
-		return s.q.WithTx(tx).UpsertHold(ctx, blobsdb.UpsertHoldParams{BlobID: id, Holder: holder, Until: until.UnixMilli()})
+		var err error
+		n, err = s.q.WithTx(tx).UpsertHold(ctx, blobsdb.UpsertHoldParams{BlobID: id, Holder: holder, Until: until.UnixMilli()})
+		return err
 	})
 	if err != nil {
 		return fmt.Errorf("blobs: hold: %w", err)
+	}
+	if n != 1 {
+		return ErrState
 	}
 	return nil
 }
@@ -439,14 +474,73 @@ func (s *Service) Release(ctx context.Context, id, holder string) error {
 	return nil
 }
 
-// Held reports whether anything holds the blob now: the sweep leaves a
-// held blob's object in place.
+// RegisterHold adds a holder the sweep asks about every retired blob it
+// would delete (live play sessions, download grants): one that answers
+// true keeps the blob until a later pass. It must not write to the
+// database. Its context ends after holdTimeout; a holder that has not
+// answered by then, or panics, counts as holding, and so does every blob
+// asked about while that call still runs: a blob is never deleted on a
+// holder's failure.
+func (s *Service) RegisterHold(f func(ctx context.Context, id string) bool) {
+	s.mu.Lock()
+	s.holders = append(s.holders, &holder{f: f})
+	s.mu.Unlock()
+}
+
+// Held reports whether anything holds the blob now, a hold row or a
+// registered holder: the sweep leaves a held blob's object in place.
 func (s *Service) Held(ctx context.Context, id string) (bool, error) {
-	n, err := s.q.CountHolds(ctx, blobsdb.CountHoldsParams{BlobID: id, Until: time.Now().UnixMilli()})
+	return s.held(ctx, id, time.Now())
+}
+
+func (s *Service) held(ctx context.Context, id string, now time.Time) (bool, error) {
+	n, err := s.q.CountHolds(ctx, blobsdb.CountHoldsParams{BlobID: id, Until: now.UnixMilli()})
 	if err != nil {
 		return false, fmt.Errorf("blobs: read holds: %w", err)
 	}
-	return n > 0, nil
+	if n > 0 {
+		return true, nil
+	}
+	s.mu.Lock()
+	holders := s.holders
+	s.mu.Unlock()
+	for _, h := range holders {
+		if h.ask(ctx, id) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// holdTimeout bounds one holder's answer.
+var holdTimeout = 5 * time.Second
+
+// ask runs the holder in its own goroutine, so one that ignores its
+// context costs the pass holdTimeout once, not the pass itself. While an
+// earlier call is still running every blob counts as held without a new
+// call, which bounds a stuck holder to one goroutine.
+func (h *holder) ask(ctx context.Context, id string) bool {
+	if !h.busy.CompareAndSwap(false, true) {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(ctx, holdTimeout)
+	defer cancel()
+	answer := make(chan bool, 1)
+	go func() {
+		held := true
+		defer func() {
+			_ = recover() // a panicking holder holds
+			h.busy.Store(false)
+			answer <- held
+		}()
+		held = h.f(ctx, id)
+	}()
+	select {
+	case held := <-answer:
+		return held
+	case <-ctx.Done():
+		return true
+	}
 }
 
 // String returns "[redacted]": a Service reaches the library keys.

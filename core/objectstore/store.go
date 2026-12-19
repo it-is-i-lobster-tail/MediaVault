@@ -7,6 +7,7 @@ import (
 	"errors"
 	"hash"
 	"io"
+	"time"
 )
 
 // Store is where MediaVault keeps objects: byte strings under keys the
@@ -54,6 +55,9 @@ type Store interface {
 type Entry struct {
 	Key  string
 	Size int64
+	// Modified is when the object was last written: the blob sweep keeps
+	// an object without a catalog row until it is a day old.
+	Modified time.Time
 }
 
 var (

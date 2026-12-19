@@ -17,6 +17,8 @@ metadata:
 data:
   MEDIAVAULT_LISTEN: {{ printf ":%d" (int $s.port) | quote }}
   MEDIAVAULT_DATA_DIR: {{ include "mediavault.dataDir" . | quote }}
+  MEDIAVAULT_STORE: "fs"
+  MEDIAVAULT_STORE_DIR: {{ include "mediavault.storeDir" . | quote }}
   MEDIAVAULT_DATABASE: {{ .Values.database.type | toString | quote }}
   MEDIAVAULT_POSTGRES_URL_FILE: {{ ternary (printf "%s/postgres/postgres-url" $sec) "" $pg | quote }}
   MEDIAVAULT_POSTGRES_PQC: {{ ternary (.Values.database.postgres.pqc | toString) "" $pg | quote }}

@@ -120,14 +120,15 @@ func New(t *testing.T) *Harness {
 		"MEDIAVAULT_VIDEO_WATCH=off",
 		"MEDIAVAULT_VIDEO_SCAN_INTERVAL=0",
 		"MEDIAVAULT_KEY_FILE="+filepath.Join(keys, "mediavault.key"),
+		// The origin store: its own directory beside the data directory.
+		"MEDIAVAULT_STORE=fs",
+		"MEDIAVAULT_STORE_DIR="+h.OriginDir,
 		"MEDIAVAULT_SMTP_ADDR="+m.Addr,
 		"MEDIAVAULT_SMTP_FROM=MediaVault <mediavault@example.test>",
 		"MEDIAVAULT_SMTP_USERNAME=mediavault",
 		"MEDIAVAULT_SMTP_PASSWORD_FILE="+write("smtp-password", []byte(smtpPass)),
 		"MEDIAVAULT_SMTP_CA_FILE="+write("smtp-ca.pem", m.CAPEM),
 	)
-	// The origin store (OriginDir) gets its MEDIAVAULT_STORE=fs setting
-	// once the core reads one (MV-162).
 	if db.TestPostgresURL() != "" {
 		dsn, drop, err := db.NewTestPostgresSchema(context.Background())
 		if err != nil {
