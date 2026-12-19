@@ -42,7 +42,7 @@ For `sharing.spec.ts` the admin assigns the third library to a non-admin
 owner. A separate recipient starts with no grants. The owner shares,
 narrows and revokes in one browser context while the recipient checks
 the library and title in another. The web app offers no download control.
-The test checks download permission through the API using the recipient’s
+The test checks download permission through the API using the recipient's
 session and the same request body at every step.
 
 Postgres: with `MV_E2E_POSTGRES_URL` set to a `postgres://` URL of a
