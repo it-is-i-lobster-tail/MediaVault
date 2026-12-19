@@ -272,7 +272,7 @@ export function VideoLibraries() {
   return (
     <Page title="Video">
       <Section title="Libraries">
-        <ResourceTable list={libraries} caption="Video libraries" head={['Library', 'Kind']} empty="You have no video libraries. An admin grants them.">
+        <ResourceTable list={libraries} caption="Video libraries" head={['Library', 'Kind']} empty="You have no video libraries.">
           {(l) => (
             <tr key={l.id}>
               <td>

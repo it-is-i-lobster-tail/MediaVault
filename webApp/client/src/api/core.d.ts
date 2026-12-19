@@ -1612,13 +1612,6 @@ export interface components {
              */
             email?: string;
             is_admin: boolean;
-            /** @description Access to every library, present and future. */
-            all_libraries: boolean;
-            /**
-             * @description The user may create download grants (see `DownloadSettings` for
-             *     the server's own switch).
-             */
-            may_download: boolean;
             /** Format: int64 */
             created_at: number;
         };

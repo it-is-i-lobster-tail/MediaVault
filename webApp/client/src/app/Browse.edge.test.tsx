@@ -17,6 +17,7 @@ const item = (id: string, title: string, art?: string) => ({
   kind: 'movie',
   title,
   sort_title: title,
+  can_download: false,
   child_count: 0,
   added_at: 1,
   artwork: art ? { poster: { id: art, etag: 'e', width: 1, height: 1 } } : {},

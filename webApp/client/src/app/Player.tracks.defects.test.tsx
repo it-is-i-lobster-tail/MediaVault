@@ -35,7 +35,7 @@ async function open(create: Create) {
   const stopRoutes = Object.fromEntries(ids.flatMap((id) => [[`DELETE /api/v1/playback/sessions/${id}`, { status: 204 }], [`POST /api/v1/playback/sessions/${id}/progress`, { status: 204 }]]));
   const m = mockApi({
     'GET /api/v1/items/film-1': {
-      body: { id: 'film-1', library_id: 'lib-1', kind: 'movie', title, child_count: 0, artwork: {}, user_data: { played: false, play_count: 0, favourite: false, position_ms: 0 } },
+      body: { id: 'film-1', library_id: 'lib-1', kind: 'movie', title, can_download: false, child_count: 0, artwork: {}, user_data: { played: false, play_count: 0, favourite: false, position_ms: 0 } },
     },
     'POST /api/v1/playback/sessions': (c: Call) => create(c) as never,
     ...stopRoutes,

@@ -174,17 +174,19 @@ export async function stockLibraries(base: string, mail: string, until: Until): 
     const me = (await api('GET', '/core/v1/me')) as { id: string };
     const ids = [me.id];
     for (const v of VIEWERS) {
-      const u = (await api('POST', '/api/v1/admin/users', { display_name: `Viewer ${v}`, email: viewerEmail(v), is_admin: false, all_libraries: false, may_download: true })) as { id: string };
+      const u = (await api('POST', '/api/v1/admin/users', { display_name: `Viewer ${v}`, email: viewerEmail(v), is_admin: false })) as { id: string };
       ids.push(u.id);
     }
     for (const id of ids) await api('PUT', `/v1/admin/accounts/${id}/grants`, { libraries: ['books'] });
-    const videoLibraries: string[] = [];
     for (const [name, kind, root] of [
       [FIXTURE.filmLibrary, 'movies', 'films'],
       [FIXTURE.showLibrary, 'shows', 'shows'],
     ] as const) {
       const lib = (await api('POST', '/api/v1/admin/libraries', { name, kind, folders: [{ root, path: '.' }] })) as { id: string };
-      videoLibraries.push(lib.id);
+      // The creating admin owns the library.
+      for (const id of ids.slice(1)) {
+        await api('POST', '/core/v1/shares', { resource: { kind: 'library', id: lib.id }, grantee: { kind: 'user', user_id: id }, action: 'download' });
+      }
       const scan = (await api('POST', `/api/v1/admin/libraries/${lib.id}/scans`, { force: false })) as { id: string };
       await until(
         `the scan of ${kind}`,
@@ -196,11 +198,6 @@ export async function stockLibraries(base: string, mail: string, until: Until): 
         () => {},
       );
     }
-    // An admin sees no library it was not given (core/docs/sharing.md),
-    // and the video service still reads its own per-user library access
-    // until it moves to core's shares: grant both fixture libraries by id,
-    // the admin's own access included.
-    for (const id of ids) await api('PUT', `/api/v1/admin/users/${id}/libraries`, { all_libraries: false, library_ids: videoLibraries });
     // The searches are fed after the writes: wait until they answer, so
     // that no test races the feed.
     const q = encodeURIComponent;

@@ -39,7 +39,7 @@ async function open(mode = 'direct') {
   await new Promise((r) => setTimeout(r, 0));
   const m = mockApi({
     'GET /api/v1/items/film-1': {
-      body: { id: 'film-1', library_id: 'lib-1', kind: 'movie', title: 'Night Train', child_count: 0, artwork: {}, user_data: { played: false, play_count: 0, favourite: false, position_ms: 0 } },
+      body: { id: 'film-1', library_id: 'lib-1', kind: 'movie', title: 'Night Train', can_download: false, child_count: 0, artwork: {}, user_data: { played: false, play_count: 0, favourite: false, position_ms: 0 } },
     },
     'POST /api/v1/playback/sessions': (c: Call) => {
       const b = c.body as { audio_stream?: number; start_position_ms?: number };

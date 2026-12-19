@@ -30,13 +30,10 @@ directory, not a tmpfs (`MEDIAVAULT_MEDIA_SCRATCH_ON_DISK=allow`, its
 test override). Set-up signs the admin in through the API, makes one
 non-admin user per media spec file (`viewer-<file>@example.test`, see
 `VIEWERS` in `lib.ts`; an address gets 10 sign-in codes an hour), creates
-and scans the libraries and waits until both searches answer. An admin
-sees no library it was not given, so the admin and every viewer are
-granted each fixture library through the products' admin routes: the
-audiobooks by `PUT /v1/admin/accounts/{id}/grants`, the two video
-libraries by id with `PUT /api/v1/admin/users/{id}/libraries` (the video
-service reads its own per-user library access until it moves to core's
-shares). Each media spec signs in once and its tests share
+and scans the libraries and waits until both searches answer. The admin
+owns the video libraries and shares both with each viewer through
+`POST /core/v1/shares` with download access. The admin and viewers get
+audiobooks through `PUT /v1/admin/accounts/{id}/grants`. Each media spec signs in once and its tests share
 that page; the server starts at most 10 sign-ins per 30 s from one
 address, and `signInByEmail` waits out a 429 as long as Retry-After says.
 
