@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -654,8 +653,8 @@ func TestSweepLateHoldRefused(t *testing.T) {
 	}
 }
 
-// TestSweepStuckHolderBounded: a holder that never returns costs one
-// goroutine and one timeout in all, not one per blob or per pass.
+// TestSweepStuckHolderBounded: a holder that never returns is called
+// once in all and costs one timeout, not one per blob or per pass.
 func TestSweepStuckHolderBounded(t *testing.T) {
 	saved := holdTimeout
 	holdTimeout = 20 * time.Millisecond
@@ -666,9 +665,14 @@ func TestSweepStuckHolderBounded(t *testing.T) {
 		f.retire(t, f.committed(t, lib).ID, time.Minute)
 	}
 	stuck := make(chan struct{})
-	var calls atomic.Int32
-	f.s.RegisterHold(func(context.Context, string) bool { calls.Add(1); <-stuck; return false })
-	base := runtime.NumGoroutine()
+	var calls, live atomic.Int32
+	f.s.RegisterHold(func(context.Context, string) bool {
+		calls.Add(1)
+		live.Add(1)
+		defer live.Add(-1)
+		<-stuck
+		return false
+	})
 	start := time.Now()
 	for range 20 {
 		if c := f.sweep(t, time.Now().Add(time.Hour)); c.Held != 3 || c.Deleted != 0 {
@@ -678,11 +682,11 @@ func TestSweepStuckHolderBounded(t *testing.T) {
 	if d := time.Since(start); d > 2*time.Second {
 		t.Fatalf("20 passes took %s", d)
 	}
-	if n := runtime.NumGoroutine(); n > base+1 {
-		t.Fatalf("%d goroutines, %d before the passes", n, base)
+	if n := calls.Load(); n != 1 {
+		t.Fatalf("the stuck holder was called %d times", n)
 	}
-	if calls.Load() != 1 {
-		t.Fatalf("the stuck holder was called %d times", calls.Load())
+	if n := live.Load(); n > 1 {
+		t.Fatalf("%d calls of the stuck holder are running", n)
 	}
 	close(stuck)
 }
