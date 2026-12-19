@@ -120,6 +120,15 @@ const messages: Record<string, string> = {
   request_limit: 'Too many requests. Wait a minute.',
   worker_unavailable: 'The media worker cannot be reached.',
   preparing: 'Search is still getting ready. Try again in a moment.',
+  not_owner: 'Only the library’s owner may do that.',
+  owner_has_libraries: 'This user owns libraries: give them another owner first.',
+  native_disabled: 'Native libraries cannot be created on this server.',
+  native_admin_only: 'Only an admin may create a native library.',
+  source_mode_not_allowed: 'This kind of library cannot use that storage.',
+  native_root_unknown: 'The server has no native root of that name.',
+  native_folder_unsuitable: 'That folder is not a directory on a supported local file system.',
+  folder_already_bound: 'Another library already reads that folder.',
+  folder_overlaps_binding: 'A folder above or below it is already read by another library.',
 };
 
 export function describe(code: string): string {
