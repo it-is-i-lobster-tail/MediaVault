@@ -72,6 +72,8 @@ type Server struct {
 	objects objectstore.Backend
 	keys    *librarykeys.Keys
 	blobs   *blobs.Service
+	// retireGrace is MEDIAVAULT_BLOB_RETIRE_GRACE.
+	retireGrace time.Duration
 }
 
 // Edges builds the core's half of the edge link on the server's database
@@ -221,7 +223,11 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, ed
 	// delay before reading anything.
 	waitWarm := startArtworkWarm(ctx, cfg, log)
 
-	bg := make(chan struct{}, 2)
+	bg := make(chan struct{}, 3)
+	go func() {
+		defer func() { bg <- struct{}{} }()
+		blobSvc.RunSweep(ctx, blobs.SweepOptions{Logger: log})
+	}()
 	go func() {
 		defer func() { bg <- struct{}{} }()
 		t := time.NewTicker(purgeInterval)
@@ -262,8 +268,8 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, ed
 	}()
 
 	return &Server{db: d, auth: authSvc, handler: srv.Handler(), hub: hub, scans: scans, pb: pb, search: searchIx, log: log,
-		waitBg:  func() { waitWatch(); waitWarm(); <-bg; <-bg },
-		objects: objects, keys: keys, blobs: blobSvc}, nil
+		waitBg:  func() { waitWatch(); waitWarm(); <-bg; <-bg; <-bg },
+		objects: objects, keys: keys, blobs: blobSvc, retireGrace: cfg.Store.RetireGrace}, nil
 }
 
 // Handler serves the video API (/api/v1/...), its signed media routes and
@@ -286,6 +292,11 @@ func (s *Server) LibraryKeys() *librarykeys.Keys { return s.keys }
 
 // Blobs is the catalog of encrypted objects in the store.
 func (s *Server) Blobs() *blobs.Service { return s.blobs }
+
+// RetireGrace is the grace a retired blob keeps before the sweep: what a
+// writer that replaces a blob, and the library delete hook, pass to
+// blobs' Retire and RetireLibrary.
+func (s *Server) RetireGrace() time.Duration { return s.retireGrace }
 
 // EndStreams ends the event streams, which never finish on their own, so
 // that a listener's graceful shutdown does not wait out its timeout.

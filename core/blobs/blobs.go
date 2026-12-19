@@ -99,6 +99,9 @@ type Service struct {
 	q     *blobsdb.Queries
 	keys  *librarykeys.Keys
 	store objectstore.Store
+
+	mu      sync.Mutex
+	holders []func(ctx context.Context, id string) bool
 }
 
 // New returns the catalog over the database, the library keys and the
@@ -360,6 +363,21 @@ func (s *Service) Retire(ctx context.Context, tx *sql.Tx, id string, grace time.
 	return nil
 }
 
+// RetireLibrary retires every staging and committed blob of the library
+// inside the caller's transaction, the one that deletes the library. A
+// publish still writing ends at its next renewal; the sweep removes the
+// objects once grace has passed and nothing holds them.
+func (s *Service) RetireLibrary(ctx context.Context, tx *sql.Tx, libraryID string, grace time.Duration) error {
+	_, err := s.q.WithTx(tx).RetireLibrary(ctx, blobsdb.RetireLibraryParams{
+		ExpiresAt: sql.NullInt64{Int64: time.Now().Add(grace).UnixMilli(), Valid: true},
+		LibraryID: libraryID,
+	})
+	if err != nil {
+		return fmt.Errorf("blobs: retire library: %w", err)
+	}
+	return nil
+}
+
 // Get returns the blob's row.
 func (s *Service) Get(ctx context.Context, id string) (Blob, error) {
 	r, err := s.q.GetBlob(ctx, id)
@@ -434,14 +452,39 @@ func (s *Service) Release(ctx context.Context, id, holder string) error {
 	return nil
 }
 
-// Held reports whether anything holds the blob now: the sweep leaves a
-// held blob's object in place.
+// RegisterHold adds a holder the sweep asks about every retired blob it
+// would delete (live play sessions, download grants): one that answers
+// true keeps the blob until a later pass. It must not write to the
+// database.
+func (s *Service) RegisterHold(f func(ctx context.Context, id string) bool) {
+	s.mu.Lock()
+	s.holders = append(s.holders, f)
+	s.mu.Unlock()
+}
+
+// Held reports whether anything holds the blob now, a hold row or a
+// registered holder: the sweep leaves a held blob's object in place.
 func (s *Service) Held(ctx context.Context, id string) (bool, error) {
-	n, err := s.q.CountHolds(ctx, blobsdb.CountHoldsParams{BlobID: id, Until: time.Now().UnixMilli()})
+	return s.held(ctx, id, time.Now())
+}
+
+func (s *Service) held(ctx context.Context, id string, now time.Time) (bool, error) {
+	n, err := s.q.CountHolds(ctx, blobsdb.CountHoldsParams{BlobID: id, Until: now.UnixMilli()})
 	if err != nil {
 		return false, fmt.Errorf("blobs: read holds: %w", err)
 	}
-	return n > 0, nil
+	if n > 0 {
+		return true, nil
+	}
+	s.mu.Lock()
+	holders := s.holders
+	s.mu.Unlock()
+	for _, f := range holders {
+		if f(ctx, id) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // String returns "[redacted]": a Service reaches the library keys.

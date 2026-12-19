@@ -58,6 +58,73 @@ func (q *Queries) DeleteHold(ctx context.Context, arg DeleteHoldParams) error {
 	return err
 }
 
+const deleteRetired = `-- name: DeleteRetired :execrows
+DELETE FROM blobs
+WHERE id = ?1 AND state = 'retired' AND expires_at <= CAST(?2 AS INTEGER)
+`
+
+type DeleteRetiredParams struct {
+	ID  string
+	Now int64
+}
+
+func (q *Queries) DeleteRetired(ctx context.Context, arg DeleteRetiredParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteRetired, arg.ID, arg.Now)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const expiredRetired = `-- name: ExpiredRetired :many
+SELECT id, CAST(expires_at AS INTEGER) AS expires_at FROM blobs
+WHERE state = 'retired' AND expires_at <= CAST(?1 AS INTEGER)
+    AND (expires_at > CAST(?2 AS INTEGER)
+        OR (expires_at = CAST(?2 AS INTEGER) AND id > CAST(?3 AS TEXT)))
+ORDER BY expires_at, id
+LIMIT CAST(?4 AS INTEGER)
+`
+
+type ExpiredRetiredParams struct {
+	Now     int64
+	AfterAt int64
+	AfterID string
+	Lim     int64
+}
+
+type ExpiredRetiredRow struct {
+	ID        string
+	ExpiresAt int64
+}
+
+func (q *Queries) ExpiredRetired(ctx context.Context, arg ExpiredRetiredParams) ([]ExpiredRetiredRow, error) {
+	rows, err := q.db.QueryContext(ctx, expiredRetired,
+		arg.Now,
+		arg.AfterAt,
+		arg.AfterID,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ExpiredRetiredRow{}
+	for rows.Next() {
+		var i ExpiredRetiredRow
+		if err := rows.Scan(&i.ID, &i.ExpiresAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getBlob = `-- name: GetBlob :one
 SELECT id, library_id, kind, state, plain_size, plain_sha384, cipher_size,
     cipher_sha384, kek_generation, wrapped_dek, created_at, expires_at, damaged_at
@@ -118,6 +185,71 @@ func (q *Queries) InsertStaging(ctx context.Context, arg InsertStagingParams) er
 	return err
 }
 
+const knownBlobs = `-- name: KnownBlobs :many
+SELECT id FROM blobs WHERE id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
+`
+
+func (q *Queries) KnownBlobs(ctx context.Context, ids string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, knownBlobs, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const knownLibraries = `-- name: KnownLibraries :many
+SELECT id FROM libraries WHERE id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
+`
+
+func (q *Queries) KnownLibraries(ctx context.Context, ids string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, knownLibraries, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const libraryExists = `-- name: LibraryExists :one
+SELECT COUNT(*) FROM libraries WHERE id = ?
+`
+
+func (q *Queries) LibraryExists(ctx context.Context, id string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, libraryExists, id)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const renewStaging = `-- name: RenewStaging :execrows
 UPDATE blobs SET expires_at = ? WHERE id = ? AND state = 'staging'
 `
@@ -147,6 +279,37 @@ type RetireParams struct {
 
 func (q *Queries) Retire(ctx context.Context, arg RetireParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, retire, arg.ExpiresAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const retireExpiredStaging = `-- name: RetireExpiredStaging :execrows
+UPDATE blobs SET state = 'retired'
+WHERE state = 'staging' AND expires_at <= CAST(?1 AS INTEGER)
+`
+
+func (q *Queries) RetireExpiredStaging(ctx context.Context, now int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, retireExpiredStaging, now)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const retireLibrary = `-- name: RetireLibrary :execrows
+UPDATE blobs SET state = 'retired', expires_at = ?
+WHERE library_id = ? AND state <> 'retired'
+`
+
+type RetireLibraryParams struct {
+	ExpiresAt sql.NullInt64
+	LibraryID string
+}
+
+func (q *Queries) RetireLibrary(ctx context.Context, arg RetireLibraryParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, retireLibrary, arg.ExpiresAt, arg.LibraryID)
 	if err != nil {
 		return 0, err
 	}

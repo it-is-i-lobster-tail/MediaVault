@@ -204,7 +204,7 @@ CREATE TABLE library_keys (
 
 CREATE TABLE blobs (
     id             TEXT COLLATE "C" PRIMARY KEY,
-    library_id     TEXT COLLATE "C" NOT NULL REFERENCES libraries(id) ON DELETE RESTRICT DEFERRABLE,
+    library_id     TEXT COLLATE "C" NOT NULL,
     kind           TEXT COLLATE "C" NOT NULL CHECK (kind IN ('original', 'artwork', 'subtitle', 'sidecar', 'podcast', 'rendition')),
     state          TEXT COLLATE "C" NOT NULL CHECK (state IN ('staging', 'committed', 'retired')),
     plain_size     BIGINT NOT NULL CHECK (plain_size >= 0),

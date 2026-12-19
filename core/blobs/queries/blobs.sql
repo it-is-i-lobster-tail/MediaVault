@@ -35,3 +35,32 @@ DELETE FROM blob_holds WHERE blob_id = ? AND holder = ?;
 
 -- name: CountHolds :one
 SELECT COUNT(*) FROM blob_holds WHERE blob_id = ? AND until > ?;
+
+-- name: RetireLibrary :execrows
+UPDATE blobs SET state = 'retired', expires_at = ?
+WHERE library_id = ? AND state <> 'retired';
+
+-- name: LibraryExists :one
+SELECT COUNT(*) FROM libraries WHERE id = ?;
+
+-- name: RetireExpiredStaging :execrows
+UPDATE blobs SET state = 'retired'
+WHERE state = 'staging' AND expires_at <= CAST(sqlc.arg(now) AS INTEGER);
+
+-- name: ExpiredRetired :many
+SELECT id, CAST(expires_at AS INTEGER) AS expires_at FROM blobs
+WHERE state = 'retired' AND expires_at <= CAST(sqlc.arg(now) AS INTEGER)
+    AND (expires_at > CAST(sqlc.arg(after_at) AS INTEGER)
+        OR (expires_at = CAST(sqlc.arg(after_at) AS INTEGER) AND id > CAST(sqlc.arg(after_id) AS TEXT)))
+ORDER BY expires_at, id
+LIMIT CAST(sqlc.arg(lim) AS INTEGER);
+
+-- name: DeleteRetired :execrows
+DELETE FROM blobs
+WHERE id = sqlc.arg(id) AND state = 'retired' AND expires_at <= CAST(sqlc.arg(now) AS INTEGER);
+
+-- name: KnownBlobs :many
+SELECT id FROM blobs WHERE id IN (SELECT value FROM json_each(CAST(sqlc.arg(ids) AS TEXT)));
+
+-- name: KnownLibraries :many
+SELECT id FROM libraries WHERE id IN (SELECT value FROM json_each(CAST(sqlc.arg(ids) AS TEXT)));

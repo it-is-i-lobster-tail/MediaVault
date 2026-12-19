@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/objectstore"
 )
@@ -35,7 +36,20 @@ type Store struct {
 	// MEDIAVAULT_S3_SECRET_KEY_FILE.
 	AccessKey Secret
 	SecretKey Secret
+	// RetireGrace is MEDIAVAULT_BLOB_RETIRE_GRACE: how long a retired
+	// blob (a replaced file, a deleted library's) stays readable before
+	// the sweep removes it.
+	RetireGrace time.Duration
 }
+
+// Retire grace default and bounds. Under a minute, a client that has
+// just resolved a replaced blob could lose it mid-request; over 30 days,
+// deleted libraries would hold the store's space for a month.
+const (
+	DefaultBlobRetireGrace = 24 * time.Hour
+	MinBlobRetireGrace     = time.Minute
+	MaxBlobRetireGrace     = 30 * 24 * time.Hour
+)
 
 // LogValue prints the store settings without the keys, the endpoint or
 // the bucket: a log line never says where the objects are reachable.
@@ -46,6 +60,7 @@ func (s Store) LogValue() slog.Value {
 		slog.String("s3_region", s.Region),
 		slog.Bool("s3_access_key_set", s.AccessKey.IsSet()),
 		slog.Bool("s3_secret_key_set", s.SecretKey.IsSet()),
+		slog.String("retire_grace", s.RetireGrace.String()),
 	)
 }
 
@@ -57,7 +72,15 @@ var (
 // loadStore reads the MEDIAVAULT_STORE settings, reporting each problem
 // to add. dataDir is the checked data directory ("" when it is not).
 func loadStore(get, getenv func(string) string, dataDir string, add func(error)) Store {
-	var s Store
+	s := Store{RetireGrace: DefaultBlobRetireGrace}
+	if v := get("MEDIAVAULT_BLOB_RETIRE_GRACE"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < MinBlobRetireGrace || d > MaxBlobRetireGrace {
+			add(errf("MEDIAVAULT_BLOB_RETIRE_GRACE", "want a duration from %s to %s, such as 24h, got %q", MinBlobRetireGrace, MaxBlobRetireGrace, v))
+		} else {
+			s.RetireGrace = d
+		}
+	}
 	for _, v := range []string{"MEDIAVAULT_S3_ACCESS_KEY", "MEDIAVAULT_S3_SECRET_KEY"} {
 		if getenv(v) != "" {
 			add(errf(v, "not supported: put the key in a file and set %s_FILE", v))

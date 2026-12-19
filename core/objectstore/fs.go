@@ -410,7 +410,7 @@ func (w *lister) walk(dir string) error {
 		if err != nil {
 			return fmt.Errorf("objectstore: %w", err)
 		}
-		w.out = append(w.out, Entry{Key: it.key, Size: info.Size()})
+		w.out = append(w.out, Entry{Key: it.key, Size: info.Size(), Modified: info.ModTime()})
 	}
 	return nil
 }

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/secrettest"
 )
@@ -93,6 +94,25 @@ func TestLoadStore(t *testing.T) {
 			}
 		}},
 		{name: "https endpoint", env: s3("MEDIAVAULT_S3_ENDPOINT", "https://s3.example.com/base")},
+		{name: "retire grace default", env: env(), check: func(t *testing.T, s Store) {
+			if s.RetireGrace != DefaultBlobRetireGrace {
+				t.Fatalf("grace %s", s.RetireGrace)
+			}
+		}},
+		{name: "retire grace set", env: env("MEDIAVAULT_BLOB_RETIRE_GRACE", "90m"), check: func(t *testing.T, s Store) {
+			if s.RetireGrace != 90*time.Minute {
+				t.Fatalf("grace %s", s.RetireGrace)
+			}
+		}},
+		{name: "retire grace bounds", env: env("MEDIAVAULT_BLOB_RETIRE_GRACE", "720h"), check: func(t *testing.T, s Store) {
+			if s.RetireGrace != MaxBlobRetireGrace {
+				t.Fatalf("grace %s", s.RetireGrace)
+			}
+		}},
+		{name: "retire grace too short", env: env("MEDIAVAULT_BLOB_RETIRE_GRACE", "59s"), wantVar: []string{"MEDIAVAULT_BLOB_RETIRE_GRACE"}},
+		{name: "retire grace too long", env: env("MEDIAVAULT_BLOB_RETIRE_GRACE", "721h"), wantVar: []string{"MEDIAVAULT_BLOB_RETIRE_GRACE"}},
+		{name: "retire grace zero", env: env("MEDIAVAULT_BLOB_RETIRE_GRACE", "0"), wantVar: []string{"MEDIAVAULT_BLOB_RETIRE_GRACE"}},
+		{name: "retire grace not a duration", env: env("MEDIAVAULT_BLOB_RETIRE_GRACE", "a day"), wantVar: []string{"MEDIAVAULT_BLOB_RETIRE_GRACE"}},
 		{name: "unknown kind", env: env("MEDIAVAULT_STORE", "gcs"), wantVar: []string{"MEDIAVAULT_STORE"}},
 		{name: "fs without dir", env: env("MEDIAVAULT_STORE", "fs"), wantVar: []string{"MEDIAVAULT_STORE_DIR"}},
 		{name: "fs relative dir", env: env("MEDIAVAULT_STORE", "fs", "MEDIAVAULT_STORE_DIR", "store"), wantVar: []string{"MEDIAVAULT_STORE_DIR"}},

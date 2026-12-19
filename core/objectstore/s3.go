@@ -79,7 +79,7 @@ func (s *S3) List(ctx context.Context, prefix, after string, limit int) ([]Entry
 	}
 	out := make([]Entry, len(objs))
 	for i, o := range objs {
-		out[i] = Entry{Key: strings.TrimPrefix(o.Key, s.prefix), Size: o.Size}
+		out[i] = Entry{Key: strings.TrimPrefix(o.Key, s.prefix), Size: o.Size, Modified: o.LastModified}
 	}
 	next := ""
 	if more && len(out) > 0 {

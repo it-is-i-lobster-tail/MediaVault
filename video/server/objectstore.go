@@ -41,26 +41,14 @@ func OpenStore(c config.Store) (objectstore.Backend, error) {
 // CheckStore is the start-up check (objectstore.Check). It logs one line
 // with the kind and the result; a failure is one *config.Error naming the
 // setting at fault. Neither says where the store is: no endpoint, bucket
-// or key. On S3 it then aborts the store's multipart uploads older than
-// a day; a failure there is one warning and start-up goes on.
+// or key. The blob sweep's daily pass, which also runs at start-up,
+// aborts stale multipart uploads.
 func CheckStore(ctx context.Context, c config.Store, s objectstore.Backend, log *slog.Logger) error {
 	ctx, cancel := context.WithTimeout(ctx, storeCheckTimeout)
 	defer cancel()
 	err := objectstore.Check(ctx, s)
 	if err == nil {
 		log.Info("object store ready", "kind", c.Kind, "result", "ok")
-		if s3, ok := s.(*objectstore.S3); ok {
-			if n, err := s3.AbortStaleUploads(ctx); err != nil {
-				var he *objectstore.HealthError
-				class := "error"
-				if errors.As(err, &he) {
-					class = he.Class
-				}
-				log.Warn("could not abort stale multipart uploads; the next start tries again", "kind", c.Kind, "class", class)
-			} else if n > 0 {
-				log.Info("aborted stale multipart uploads", "kind", c.Kind, "count", n)
-			}
-		}
 		return nil
 	}
 	if c.Kind == config.StoreFS {
