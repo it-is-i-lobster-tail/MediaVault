@@ -4,6 +4,7 @@ import { Badge, Confirm, CopyButton, ErrorNote, Field, LoadMore, Loading, Page, 
 import { count, dateTimeMs, relative, relativeMs } from '../format';
 import { useAction, useLoad, useNow, usePaged } from '../hooks';
 import { Cache } from './edge/Cache';
+import { Search } from './edge/Search';
 import { usePolicy } from './edge/policy';
 import { Services } from './edge/Services';
 
@@ -140,7 +141,6 @@ function EdgeCard({ row, onCode, onGone }: { row: EdgeRow; onCode: (c: Code) => 
     setAsking(undefined);
     onGone();
   });
-  const indexes = e.status?.indexes ?? [];
   return (
     <Section title={e.name}>
       <ErrorNote error={one.error} onRetry={one.reload} />
@@ -166,12 +166,11 @@ function EdgeCard({ row, onCode, onGone }: { row: EdgeRow; onCode: (c: Code) => 
         <dd>
           <Offset ms={e.status?.clock_offset_ms} />
         </dd>
-        <dt>Search sync</dt>
-        <dd>{indexes.length === 0 ? 'no report yet' : indexes.map((i) => `${i.index}: ${i.lag === 0 ? 'up to date' : `${count(i.lag)} behind`}`).join('; ')}</dd>
       </dl>
       {e.state !== 'revoked' && <Details key={`${e.name}|${e.object_url}`} e={e} onChange={one.reload} />}
       {e.state !== 'revoked' && <Services edgeId={e.id} policy={policy} onSaved={changed} />}
       {e.state === 'active' && e.status && <Cache edge={e} policy={policy.data} onRefresh={one.reload} onPurged={changed} />}
+      {e.state === 'active' && e.status && <Search edge={e} policy={policy.data} onChanged={changed} />}
       <div className="row">
         <button type="button" className="secondary" onClick={() => setAsking('code')}>
           New enrolment code
