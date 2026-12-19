@@ -1058,8 +1058,14 @@ type ClientInterface interface {
 	//
 	// Only for a service in `serve` whose policy says `search: edge`
 	// (else 404). Changes after `after`, in order, up to the core's own
-	// applied sequence; a document changed several times in one page is
-	// listed once, at its last sequence. A change is an `upsert` with
+	// applied sequence and never past a sequence number that may still
+	// commit (a transaction that took a lower number than one already
+	// committed): `last_seq` stops before it until it commits, or until
+	// a later change is a minute old, as the core's own index waits. A
+	// page counts every index's changes against `limit`, so it may hold
+	// fewer items, or none, and still move `last_seq` on. A document
+	// changed several times in one page is listed once, at its last
+	// sequence. A change is an `upsert` with
 	// the document as it is now when the document exists in an indexed
 	// library, else a `delete`: a document removed, or moved to a
 	// library the edge does not index, leaves the edge's index this way.
@@ -1086,7 +1092,8 @@ type ClientInterface interface {
 	// core shows only through the items crediting them) never is.
 	//
 	// Every page carries the sequence `seq` the first page was current
-	// to and the service's `index_seq` and `libraries` at that time (the
+	// to (the core's own, or the number before one below it that may
+	// still commit) and the service's `index_seq` and `libraries` at that time (the
 	// cursor keeps them); the edge then follows `getSearchChanges` from
 	// `seq`. A document read on a later page may already hold a later
 	// change, which applying the change again leaves unchanged. If
@@ -1357,8 +1364,14 @@ func (c *Client) PostEdgeReport(ctx context.Context, body PostEdgeReportJSONRequ
 //
 // Only for a service in `serve` whose policy says `search: edge`
 // (else 404). Changes after `after`, in order, up to the core's own
-// applied sequence; a document changed several times in one page is
-// listed once, at its last sequence. A change is an `upsert` with
+// applied sequence and never past a sequence number that may still
+// commit (a transaction that took a lower number than one already
+// committed): `last_seq` stops before it until it commits, or until
+// a later change is a minute old, as the core's own index waits. A
+// page counts every index's changes against `limit`, so it may hold
+// fewer items, or none, and still move `last_seq` on. A document
+// changed several times in one page is listed once, at its last
+// sequence. A change is an `upsert` with
 // the document as it is now when the document exists in an indexed
 // library, else a `delete`: a document removed, or moved to a
 // library the edge does not index, leaves the edge's index this way.
@@ -1395,7 +1408,8 @@ func (c *Client) GetSearchChanges(ctx context.Context, index IndexPath, params *
 // core shows only through the items crediting them) never is.
 //
 // Every page carries the sequence `seq` the first page was current
-// to and the service's `index_seq` and `libraries` at that time (the
+// to (the core's own, or the number before one below it that may
+// still commit) and the service's `index_seq` and `libraries` at that time (the
 // cursor keeps them); the edge then follows `getSearchChanges` from
 // `seq`. A document read on a later page may already hold a later
 // change, which applying the change again leaves unchanged. If
@@ -2222,8 +2236,14 @@ type ClientWithResponsesInterface interface {
 	//
 	// Only for a service in `serve` whose policy says `search: edge`
 	// (else 404). Changes after `after`, in order, up to the core's own
-	// applied sequence; a document changed several times in one page is
-	// listed once, at its last sequence. A change is an `upsert` with
+	// applied sequence and never past a sequence number that may still
+	// commit (a transaction that took a lower number than one already
+	// committed): `last_seq` stops before it until it commits, or until
+	// a later change is a minute old, as the core's own index waits. A
+	// page counts every index's changes against `limit`, so it may hold
+	// fewer items, or none, and still move `last_seq` on. A document
+	// changed several times in one page is listed once, at its last
+	// sequence. A change is an `upsert` with
 	// the document as it is now when the document exists in an indexed
 	// library, else a `delete`: a document removed, or moved to a
 	// library the edge does not index, leaves the edge's index this way.
@@ -2252,7 +2272,8 @@ type ClientWithResponsesInterface interface {
 	// core shows only through the items crediting them) never is.
 	//
 	// Every page carries the sequence `seq` the first page was current
-	// to and the service's `index_seq` and `libraries` at that time (the
+	// to (the core's own, or the number before one below it that may
+	// still commit) and the service's `index_seq` and `libraries` at that time (the
 	// cursor keeps them); the edge then follows `getSearchChanges` from
 	// `seq`. A document read on a later page may already hold a later
 	// change, which applying the change again leaves unchanged. If
@@ -3180,8 +3201,14 @@ func (c *ClientWithResponses) PostEdgeReportWithResponse(ctx context.Context, bo
 //
 // Only for a service in `serve` whose policy says `search: edge`
 // (else 404). Changes after `after`, in order, up to the core's own
-// applied sequence; a document changed several times in one page is
-// listed once, at its last sequence. A change is an `upsert` with
+// applied sequence and never past a sequence number that may still
+// commit (a transaction that took a lower number than one already
+// committed): `last_seq` stops before it until it commits, or until
+// a later change is a minute old, as the core's own index waits. A
+// page counts every index's changes against `limit`, so it may hold
+// fewer items, or none, and still move `last_seq` on. A document
+// changed several times in one page is listed once, at its last
+// sequence. A change is an `upsert` with
 // the document as it is now when the document exists in an indexed
 // library, else a `delete`: a document removed, or moved to a
 // library the edge does not index, leaves the edge's index this way.
@@ -3216,7 +3243,8 @@ func (c *ClientWithResponses) GetSearchChangesWithResponse(ctx context.Context, 
 // core shows only through the items crediting them) never is.
 //
 // Every page carries the sequence `seq` the first page was current
-// to and the service's `index_seq` and `libraries` at that time (the
+// to (the core's own, or the number before one below it that may
+// still commit) and the service's `index_seq` and `libraries` at that time (the
 // cursor keeps them); the edge then follows `getSearchChanges` from
 // `seq`. A document read on a later page may already hold a later
 // change, which applying the change again leaves unchanged. If

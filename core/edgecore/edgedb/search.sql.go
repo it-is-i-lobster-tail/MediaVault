@@ -67,40 +67,36 @@ func (q *Queries) ListLibrariesOf(ctx context.Context, arg ListLibrariesOfParams
 }
 
 const searchChangesAfter = `-- name: SearchChangesAfter :many
-SELECT seq, kind, ref_id FROM search_changes
-WHERE index_name = ?1 AND seq > ?2 AND seq <= ?3
-ORDER BY seq LIMIT ?4
+SELECT seq, index_name, kind, ref_id, at FROM search_changes
+WHERE seq > ?1 AND seq <= ?2
+ORDER BY seq LIMIT ?3
 `
 
 type SearchChangesAfterParams struct {
-	IndexName string
-	After     int64
-	Upto      int64
-	Lim       int64
+	After int64
+	Upto  int64
+	Lim   int64
 }
 
-type SearchChangesAfterRow struct {
-	Seq   int64
-	Kind  string
-	RefID string
-}
-
-// An index's changes after a position, up to the core's own.
-func (q *Queries) SearchChangesAfter(ctx context.Context, arg SearchChangesAfterParams) ([]SearchChangesAfterRow, error) {
-	rows, err := q.db.QueryContext(ctx, searchChangesAfter,
-		arg.IndexName,
-		arg.After,
-		arg.Upto,
-		arg.Lim,
-	)
+// Every index's changes after a position, up to the core's own: the
+// other indexes' rows show which numbers are taken, so a missing one is
+// a transaction that may still commit.
+func (q *Queries) SearchChangesAfter(ctx context.Context, arg SearchChangesAfterParams) ([]SearchChange, error) {
+	rows, err := q.db.QueryContext(ctx, searchChangesAfter, arg.After, arg.Upto, arg.Lim)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []SearchChangesAfterRow{}
+	items := []SearchChange{}
 	for rows.Next() {
-		var i SearchChangesAfterRow
-		if err := rows.Scan(&i.Seq, &i.Kind, &i.RefID); err != nil {
+		var i SearchChange
+		if err := rows.Scan(
+			&i.Seq,
+			&i.IndexName,
+			&i.Kind,
+			&i.RefID,
+			&i.At,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

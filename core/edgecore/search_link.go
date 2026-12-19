@@ -278,6 +278,11 @@ func (l link) GetSearchSnapshot(ctx context.Context, r edgegen.GetSearchSnapshot
 		return nil, err
 	}
 	seq, after := sc.applied, SearchKey{}
+	if r.Params.Cursor == nil {
+		if seq, err = l.s.snapshotSeq(ctx, sc.applied); err != nil {
+			return nil, err
+		}
+	}
 	tag := snapshotTag(sc.sv, sc.indexSeq, seq, sc.libs)
 	if r.Params.Cursor != nil {
 		// The cursor's tag must name what the first page was cut from
@@ -330,8 +335,7 @@ func (l link) GetSearchChanges(ctx context.Context, r edgegen.GetSearchChangesRe
 		// A position the core never reached: its database was replaced.
 		return nil, errSnapshotRequired
 	}
-	q := l.s.q
-	first, err := q.FirstSearchChange(ctx)
+	first, err := l.s.q.FirstSearchChange(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("edgecore: search changes: %w", err)
 	}
@@ -341,9 +345,16 @@ func (l link) GetSearchChanges(ctx context.Context, r edgegen.GetSearchChangesRe
 	if after < sc.applied && (first == 0 || first > after+1) {
 		return nil, errSnapshotRequired
 	}
-	rows, err := q.SearchChangesAfter(ctx, edgedb.SearchChangesAfterParams{IndexName: sc.ix.Name(), After: after, Upto: sc.applied, Lim: int64(limit)})
+	all, pos, err := l.s.settledChanges(ctx, after, sc.applied, limit)
 	if err != nil {
-		return nil, fmt.Errorf("edgecore: search changes: %w", err)
+		return nil, err
+	}
+	name := sc.ix.Name()
+	var rows []edgedb.SearchChange
+	for _, row := range all {
+		if row.IndexName == name {
+			rows = append(rows, row)
+		}
 	}
 	last := map[SearchKey]int64{}
 	var keys []SearchKey
@@ -368,12 +379,62 @@ func (l link) GetSearchChanges(ctx context.Context, r edgegen.GetSearchChangesRe
 		}
 		page.Items = append(page.Items, ch)
 	}
-	switch {
-	case len(rows) < limit:
-		// Nothing more of this index up to the core's position.
-		page.LastSeq = sc.applied
-	case len(rows) > 0:
-		page.LastSeq = rows[len(rows)-1].Seq
-	}
+	page.LastSeq = pos
 	return edgegen.GetSearchChanges200JSONResponse(page), nil
+}
+
+// searchGapWait is how long a missing change number is waited for, as
+// the core's own feeder does (shared/search/feed's GapWait).
+const searchGapWait = time.Minute
+
+// snapshotWindow is how far below the core's position a snapshot looks
+// for numbers still open (the feeder's maxGaps).
+const snapshotWindow = 4096
+
+// settledChanges reads every index's changes after `after` up to upto,
+// at most limit rows, and stops before the first missing number that may
+// still commit: on Postgres a transaction can take a number and commit
+// after a later one, and an edge whose position passed it would never
+// see it. A missing number counts as rolled back, as the feeder counts
+// it, once a later row is older than searchGapWait. pos is where the
+// edge may move to: the last number before an open one, else the last
+// row read.
+func (s *Service) settledChanges(ctx context.Context, after, upto int64, limit int) ([]edgedb.SearchChange, int64, error) {
+	rows, err := s.q.SearchChangesAfter(ctx, edgedb.SearchChangesAfterParams{After: after, Upto: upto, Lim: int64(limit)})
+	if err != nil {
+		return nil, 0, fmt.Errorf("edgecore: search changes: %w", err)
+	}
+	// oldest[i] is the oldest commit time among rows i and later.
+	oldest := make([]int64, len(rows))
+	for i := len(rows) - 1; i >= 0; i-- {
+		oldest[i] = rows[i].At
+		if i+1 < len(rows) {
+			oldest[i] = min(oldest[i], oldest[i+1])
+		}
+	}
+	settled := s.now().Add(-searchGapWait).UnixMilli()
+	next := after + 1
+	for i, r := range rows {
+		if r.Seq > next && oldest[i] >= settled {
+			return rows[:i], next - 1, nil
+		}
+		next = r.Seq + 1
+	}
+	return rows, next - 1, nil
+}
+
+// snapshotSeq is the position a snapshot may start from: the core's own,
+// or the number before the lowest one below it that may still commit.
+// Numbers below the oldest row kept were pruned, not left open.
+func (s *Service) snapshotSeq(ctx context.Context, applied int64) (int64, error) {
+	first, err := s.q.FirstSearchChange(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("edgecore: search changes: %w", err)
+	}
+	from := max(applied-snapshotWindow, first-1, 0)
+	if from >= applied {
+		return applied, nil
+	}
+	_, pos, err := s.settledChanges(ctx, from, applied, snapshotWindow+1)
+	return pos, err
 }

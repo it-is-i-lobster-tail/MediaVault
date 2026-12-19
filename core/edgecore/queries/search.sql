@@ -7,10 +7,12 @@ WHERE id IN (SELECT value FROM json_each(sqlc.arg(ids)))
     OR kind IN (SELECT value FROM json_each(sqlc.arg(kinds)))
 ORDER BY id;
 
--- An index's changes after a position, up to the core's own.
+-- Every index's changes after a position, up to the core's own: the
+-- other indexes' rows show which numbers are taken, so a missing one is
+-- a transaction that may still commit.
 -- name: SearchChangesAfter :many
-SELECT seq, kind, ref_id FROM search_changes
-WHERE index_name = @index_name AND seq > @after AND seq <= @upto
+SELECT seq, index_name, kind, ref_id, at FROM search_changes
+WHERE seq > @after AND seq <= @upto
 ORDER BY seq LIMIT @lim;
 
 -- The oldest change kept: one after a position was pruned when it is

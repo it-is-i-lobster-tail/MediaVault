@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
@@ -464,5 +465,116 @@ func TestSearchDocumentsHoldOnlySearchFields(t *testing.T) {
 	}
 	if strings.Contains(string(a.body), "Secret Library Name") {
 		t.Fatal("a library name went to the edge")
+	}
+}
+
+// TestSearchChangesWaitForLateCommits: the edge's position never passes
+// a change number that may still commit. On Postgres a transaction that
+// took a number and commits after a later one is held back for, and so
+// is a missing number until a later row is older than the feeder's gap
+// wait; a snapshot starts below it too.
+func TestSearchChangesWaitForLateCommits(t *testing.T) {
+	e := newSearchEnv(t)
+	lib := e.library("movies", "vault")
+	e.setPolicy(func(p *edge.Policy) { p.Services.Video = searchEdge("") })
+	e.put(e.video, "movie", "a", lib, "Alpha")
+	ctx := context.Background()
+	changes := func(after int64) (int64, []string) {
+		t.Helper()
+		a := e.get(fmt.Sprintf("/edge/v1/search/video/changes?after=%d", after), "")
+		var p edgegen.SearchChangePage
+		if a.status != 200 || json.Unmarshal(a.body, &p) != nil {
+			t.Fatalf("changes after %d: %d %s", after, a.status, a.body)
+		}
+		var ids []string
+		for _, c := range p.Items {
+			ids = append(ids, c.ID)
+		}
+		return p.LastSeq, ids
+	}
+	snapSeq := func() int64 {
+		t.Helper()
+		var p edgegen.SearchSnapshotPage
+		if a := e.get("/edge/v1/search/video/snapshot", ""); a.status != 200 || json.Unmarshal(a.body, &p) != nil {
+			t.Fatalf("snapshot: %d %s", a.status, a.body)
+		}
+		return p.Seq
+	}
+	setDoc := func(id string, applied int64) {
+		e.video.mu.Lock()
+		defer e.video.mu.Unlock()
+		e.video.docs[SearchKey{"movie", id}] = SearchDoc{Kind: "movie", ID: id, Library: lib, Fields: []string{id}}
+		e.video.applied = max(e.video.applied, applied)
+	}
+	pos := e.video.applied
+
+	if db.DialectOf(e.d) == db.Postgres {
+		// Two transactions outside the writer gate, as two processes
+		// whose numbers were taken in one order and committed in the
+		// other.
+		begin := func(id string) (*sql.Tx, int64) {
+			tx, err := e.d.BeginTx(ctx, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var seq int64
+			if err := tx.QueryRowContext(ctx, `INSERT INTO search_changes(index_name, kind, ref_id, at) VALUES ('video', 'movie', ?, ?) RETURNING seq`,
+				id, time.Now().UnixMilli()).Scan(&seq); err != nil {
+				t.Fatal(err)
+			}
+			return tx, seq
+		}
+		slow, slowSeq := begin("slow")
+		fast, fastSeq := begin("fast")
+		if fastSeq <= slowSeq {
+			t.Fatalf("numbers %d then %d", slowSeq, fastSeq)
+		}
+		if err := fast.Commit(); err != nil {
+			t.Fatal(err)
+		}
+		setDoc("fast", fastSeq) // the core's feeder has moved past the gap
+		setDoc("slow", 0)
+		if last, ids := changes(pos); last != slowSeq-1 || len(ids) != 0 {
+			t.Fatalf("with a lower number uncommitted: last %d %v, want %d and nothing", last, ids, slowSeq-1)
+		}
+		if s := snapSeq(); s != slowSeq-1 {
+			t.Fatalf("snapshot seq %d, want %d", s, slowSeq-1)
+		}
+		if err := slow.Commit(); err != nil {
+			t.Fatal(err)
+		}
+		if last, ids := changes(pos); last != fastSeq || !slices.Equal(ids, []string{"slow", "fast"}) {
+			t.Fatalf("after the late commit: last %d %v", last, ids)
+		}
+		pos = fastSeq
+	}
+
+	// A number left missing (rolled back, or not committed yet) holds the
+	// position until a later row is older than the gap wait.
+	row := func(seq int64, id string) {
+		t.Helper()
+		e.exec(`INSERT INTO search_changes(seq, index_name, kind, ref_id, at) VALUES (?, 'video', 'movie', ?, ?)`, seq, id, time.Now().UnixMilli())
+		setDoc(id, seq)
+	}
+	base := pos + 1000 // above anything a Postgres sequence will hand out here
+	row(base, "b")
+	if last, ids := changes(pos); last != pos || len(ids) != 0 {
+		t.Fatalf("a run of missing numbers: last %d %v, want %d", last, ids, pos)
+	}
+	if s := snapSeq(); s != pos {
+		t.Fatalf("snapshot seq %d, want %d", s, pos)
+	}
+	// Another index's row takes a number too.
+	row(base+2, "c")
+	e.exec(`INSERT INTO search_changes(seq, index_name, kind, ref_id, at) VALUES (?, 'music', 'album', 'x', ?)`, pos+1, time.Now().UnixMilli())
+	if last, _ := changes(pos); last != pos+1 {
+		t.Fatalf("with numbers still missing below: last %d, want %d", last, pos+1)
+	}
+	e.now = time.Now().Add(2 * searchGapWait)
+	if last, ids := changes(pos); last != base+2 || !slices.Equal(ids, []string{"b", "c"}) {
+		t.Fatalf("after the gap wait: last %d %v", last, ids)
+	}
+	if s := snapSeq(); s != base+2 {
+		t.Fatalf("snapshot seq after the gap wait %d, want %d", s, base+2)
 	}
 }
