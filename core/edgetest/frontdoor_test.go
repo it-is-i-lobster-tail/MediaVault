@@ -95,11 +95,10 @@ func serverTLS(cert tls.Certificate) *tls.Config {
 // X-Forwarded-For from its own peer (the backend trusts loopback) and the
 // via mark as the bind says: viaEdge sets it, otherwise any client copy
 // is dropped.
-func forwarder(backend string, viaEdge bool) http.Handler {
-	u := &url.URL{Scheme: "http", Host: backend}
+func forwarder(to *backend, viaEdge bool) http.Handler {
 	return &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
-			pr.SetURL(u)
+			pr.SetURL(&url.URL{Scheme: "http", Host: to.get()})
 			pr.Out.Host = pr.In.Host
 			pr.SetXForwarded()
 			pr.Out.Header.Del(viaHeader)
@@ -161,7 +160,7 @@ type fronts struct {
 	wg          sync.WaitGroup
 }
 
-func startFronts(t *testing.T, p *pki, coreAddr, edgeAddr string) *fronts {
+func startFronts(t *testing.T, p *pki, coreAt, edgeAt *backend) *fronts {
 	t.Helper()
 	f := &fronts{}
 	var err error
@@ -175,7 +174,7 @@ func startFronts(t *testing.T, p *pki, coreAddr, edgeAddr string) *fronts {
 	objects := newChanListener(f.edgeMachine.Addr())
 	objectsH := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/o/v1/") || strings.HasPrefix(r.URL.Path, "/s/v1/") {
-			forwarder(edgeAddr, false).ServeHTTP(w, r)
+			forwarder(edgeAt, false).ServeHTTP(w, r)
 			return
 		}
 		http.NotFound(w, r)
@@ -185,8 +184,8 @@ func startFronts(t *testing.T, p *pki, coreAddr, edgeAddr string) *fronts {
 		f.servers = append(f.servers, hs)
 		f.wg.Go(func() { _ = hs.Serve(tls.NewListener(ln, serverTLS(cert))) })
 	}
-	serve(f.mainBind, p.core, forwarder(coreAddr, false))
-	serve(edgeBind, p.core, forwarder(coreAddr, true))
+	serve(f.mainBind, p.core, forwarder(coreAt, false))
+	serve(edgeBind, p.core, forwarder(coreAt, true))
 	serve(objects, p.objects, objectsH)
 	f.wg.Go(func() {
 		for {

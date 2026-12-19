@@ -75,13 +75,11 @@ func run(args []string, getenv func(string) string, stderr io.Writer) error {
 	}
 	// The web app is optional too: without its build directory the server
 	// is the APIs alone.
-	var web *webhost.Handler
-	if dir := getenv("MEDIAVAULT_WEB_DIR"); dir != "" {
-		if web, err = webhost.Open(dir); err != nil {
-			return fmt.Errorf("MEDIAVAULT_WEB_DIR: %w", err)
-		}
-		defer web.Close()
+	web, closeWeb, err := openWeb(getenv("MEDIAVAULT_WEB_DIR"))
+	if err != nil {
+		return fmt.Errorf("MEDIAVAULT_WEB_DIR: %w", err)
 	}
+	defer closeWeb()
 	log := slog.New(slog.NewJSONHandler(stderr, nil))
 	slog.SetDefault(log)
 	storagelayout.Log(log, layoutDirs(vcfg, acfg))
@@ -93,6 +91,20 @@ func run(args []string, getenv func(string) string, stderr io.Writer) error {
 		return fmt.Errorf("MEDIAVAULT_LISTEN: %w", err)
 	}
 	return serve(ctx, ln, vcfg, acfg, web, log)
+}
+
+// openWeb opens the web app's build directory. With none it returns a nil
+// interface: a nil *webhost.Handler inside an http.Handler would read as a
+// web app, and every page path would panic instead of answering 404.
+func openWeb(dir string) (http.Handler, func(), error) {
+	if dir == "" {
+		return nil, func() {}, nil
+	}
+	h, err := webhost.Open(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	return h, func() { h.Close() }, nil
 }
 
 // serve runs everything on ln until ctx ends or a part fails.
@@ -225,8 +237,8 @@ func serviceOfKind(kind string) edge.Service {
 }
 
 // routes sends /v1/ to the audio API, the rest of the API paths to the
-// HTTP host that serves the core and video APIs (core/httpapi), and, when
-// the web app is on, every other path to its pages. Browser sessions
+// HTTP host that serves the core and video APIs (core/httpapi), and every
+// other path to the web app's pages (a 404 when it is off). Browser sessions
 // (core/websession) apply to all three APIs alike. The audio API is told
 // the client's address as the video API works it out: X-Forwarded-For
 // only from MEDIAVAULT_TRUSTED_PROXIES.
@@ -248,7 +260,9 @@ func routes(videoH, audioH, web http.Handler, trusted []netip.Prefix) http.Handl
 		audioH.ServeHTTP(w, r2)
 	}))
 	if web == nil {
-		return apis
+		// Pages are the web app's paths whether or not it is on, so without
+		// it they are a plain 404, not the APIs' deny-by-default 401.
+		web = http.NotFoundHandler()
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if apiPath(r.URL.Path) {

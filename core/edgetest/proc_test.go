@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -88,25 +89,35 @@ func (p *Proc) kill() {
 	}
 }
 
-// waitReady polls url until it answers 200; the process exiting first
-// fails the test with its log.
-func waitReady(t *testing.T, p *Proc, url string) {
+// waitReady waits until p logs that it listens on addr and then answers
+// path there with 200: the log line proves the answer is p's, not that
+// of another process that took the port. It returns false when p exited
+// because addr was taken; p exiting for any other reason, or not being
+// ready in 30 s, fails the test with its log.
+func waitReady(t *testing.T, p *Proc, addr, path string) bool {
 	t.Helper()
 	c := &http.Client{Timeout: 2 * time.Second}
+	listening := `"addr":"` + addr + `"`
 	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		if p.exited() {
+			if l := p.Log(); strings.Contains(l, "MEDIAVAULT_LISTEN: listen tcp "+addr) && strings.Contains(l, "address already in use") {
+				return false
+			}
 			t.Fatalf("%s exited early (%d):\n%s", p.name, p.cmd.ProcessState.ExitCode(), p.Log())
 		}
-		if resp, err := c.Get(url); err == nil {
-			resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
-				return
+		if strings.Contains(p.Log(), listening) {
+			if resp, err := c.Get("http://" + addr + path); err == nil {
+				resp.Body.Close()
+				if resp.StatusCode == http.StatusOK {
+					return true
+				}
 			}
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	t.Fatalf("%s: %s not ready after 30 s:\n%s", p.name, url, p.Log())
+	t.Fatalf("%s: %s%s not ready after 30 s:\n%s", p.name, addr, path, p.Log())
+	return false
 }
 
 // runOnce runs the binary to completion (a subcommand such as keys init).

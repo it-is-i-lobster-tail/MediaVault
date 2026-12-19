@@ -4,6 +4,7 @@ import (
 	"crypto/tls"
 	"fmt"
 	"net"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
@@ -169,9 +170,34 @@ func parallelBody(t *testing.T) {
 	if h.ThroughEdge().Call("GET", "/core/v1/me", h.Admin.Token, nil).Status != 200 {
 		t.Error("through the edge")
 	}
-	if h.coreAddr == h.edgeAddr {
+	if h.coreAt.get() == h.edgeAt.get() {
 		t.Error("same address twice")
 	}
+}
+
+// A port taken between finding it free and the child's bind costs a retry
+// on a fresh port, not the test: here a stranger that answers every path
+// holds the core's port, so it must not pass for the core either.
+func TestHarnessPortTakenBeforeBind(t *testing.T) {
+	h := New(t)
+	h.StopCore()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stranger := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})}
+	go stranger.Serve(ln)
+	defer stranger.Close()
+	taken := ln.Addr().String()
+	h.coreAt.set(taken)
+	h.StartCore()
+	if h.coreAt.get() == taken {
+		t.Fatal("the core claims the taken port")
+	}
+	if !strings.Contains(h.CoreLog(), `"addr":"`+h.coreAt.get()+`"`) {
+		t.Error("the core does not listen where the front door forwards")
+	}
+	h.Direct().Call("GET", "/core/v1/me", h.Admin.Token, nil).Want(t, 200, nil)
 }
 
 // The core restarts while the edge keeps running; the edge survives and

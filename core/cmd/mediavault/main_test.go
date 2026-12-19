@@ -314,3 +314,48 @@ func TestLayoutDirs(t *testing.T) {
 		t.Errorf("video alone: %d directories", n)
 	}
 }
+
+// TestNoWebDir: without MEDIAVAULT_WEB_DIR the server is the APIs alone, so
+// a page path is an ordinary 404 rather than a panic in the web host.
+func TestNoWebDir(t *testing.T) {
+	env := map[string]string{
+		"MEDIAVAULT_DATA_DIR":    t.TempDir(),
+		"MEDIAVAULT_KEY_FILE":    testKeyFile(t),
+		"MEDIAVAULT_MEDIA_ROOTS": "films=" + t.TempDir(),
+		"MEDIAVAULT_MEDIA_URL":   "http://127.0.0.1:1",
+		"MEDIAVAULT_VIDEO_WATCH": "off",
+	}
+	vcfg, err := video.LoadConfig(func(k string) string { return env[k] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	web, closeWeb, err := openWeb(env["MEDIAVAULT_WEB_DIR"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeWeb()
+	if web != nil {
+		t.Fatalf("no web dir gave a web handler: %#v", web)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- serve(ctx, ln, vcfg, nil, web, slog.New(slog.DiscardHandler)) }()
+	for _, p := range []string{"/", "/library", "/index.html", "/assets/app.js"} {
+		res, err := http.Get("http://" + ln.Addr().String() + p)
+		if err != nil {
+			t.Fatalf("%s: %v", p, err)
+		}
+		res.Body.Close()
+		if res.StatusCode != 404 {
+			t.Errorf("%s without a web dir: %d", p, res.StatusCode)
+		}
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
