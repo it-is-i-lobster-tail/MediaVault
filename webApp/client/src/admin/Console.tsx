@@ -4,21 +4,20 @@ import { Account, ClaimSetup } from '../screens/Account';
 import { Audit } from '../screens/Audit';
 import { Downloads } from '../screens/Downloads';
 import { NotFound, Shell } from '../shell';
-import { AudioLibraries } from './AudioLibraries';
 import { Dashboard } from './Dashboard';
 import { Edge } from './Edge';
+import { Libraries } from './Libraries';
 import { Podcasts } from './Podcasts';
+import { ScanReport } from './Scans';
 import { System } from './System';
 import { UserDetail, Users } from './Users';
-import { ScanReport, VideoLibraries } from './VideoLibraries';
 
 configureSession('admin');
 
 export const nav = [
   { to: '/admin', label: 'Overview' },
   { to: '/admin/users', label: 'Users' },
-  { to: '/admin/video', label: 'Video libraries' },
-  { to: '/admin/audio', label: 'Music and audiobooks' },
+  { to: '/admin/libraries', label: 'Libraries' },
   { to: '/admin/podcasts', label: 'Podcasts' },
   { to: '/admin/downloads', label: 'Audio downloads' },
   { to: '/admin/edge', label: 'Edge' },
@@ -52,10 +51,8 @@ export function route(path: string) {
       return <Dashboard />;
     case '/admin/users':
       return <Users />;
-    case '/admin/video':
-      return <VideoLibraries />;
-    case '/admin/audio':
-      return <AudioLibraries />;
+    case '/admin/libraries':
+      return <Libraries />;
     case '/admin/podcasts':
       return <Podcasts />;
     case '/admin/downloads':
@@ -71,7 +68,7 @@ export function route(path: string) {
   }
   let id = under(path, '/admin/users/');
   if (id) return <UserDetail id={id} />;
-  id = under(path, '/admin/video/scans/');
+  id = under(path, '/admin/libraries/scans/');
   if (id) return <ScanReport id={id} />;
   return <NotFound home="/admin" />;
 }

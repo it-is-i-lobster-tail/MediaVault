@@ -124,6 +124,14 @@ const messages: Record<string, string> = {
   request_limit: 'Too many requests. Wait a minute.',
   worker_unavailable: 'The media worker cannot be reached.',
   preparing: 'Search is still getting ready. Try again in a moment.',
+  owner_has_libraries: 'This user owns libraries: give them another owner first.',
+  native_disabled: 'Native libraries cannot be created on this server.',
+  native_admin_only: 'Only an admin may create a native library.',
+  source_mode_not_allowed: 'This kind of library cannot use that storage.',
+  native_root_unknown: 'The server has no native root of that name.',
+  native_folder_unsuitable: 'That folder is not a directory on a supported local file system.',
+  folder_already_bound: 'Another library already reads that folder.',
+  folder_overlaps_binding: 'A folder above or below it is already read by another library.',
 };
 
 export function describe(code: string): string {
@@ -219,7 +227,9 @@ export function Confirm({
       prev?.focus?.();
     };
   }, []);
-  const ok = !phrase || typed === plain(phrase);
+  // A phrase that is all bidi controls would match an empty field.
+  const want = phrase === undefined ? undefined : plain(phrase) || 'delete';
+  const ok = want === undefined || typed === want;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (ok && !busy) onConfirm();
@@ -240,10 +250,10 @@ export function Confirm({
         <h2 id={tid}>{plain(title)}</h2>
         <form onSubmit={submit}>
           <div className="dialog-body">{children}</div>
-          {phrase && (
+          {want !== undefined && (
             <div className="field">
               <label htmlFor={iid}>
-                Type <code>{plain(phrase)}</code> to confirm
+                Type <code>{want}</code> to confirm
               </label>
               <input id={iid} value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} />
             </div>
