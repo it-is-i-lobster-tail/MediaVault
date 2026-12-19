@@ -7,7 +7,7 @@ export const ADMIN_EMAIL = 'admin@example.test';
 
 /**
  * The media pages' users, one per spec file (made by media.ts): not admins,
- * granted every library. An address gets 10 sign-in codes an hour, so no
+ * granted each fixture library. An address gets 10 sign-in codes an hour, so no
  * file spends another's.
  */
 export const VIEWERS = ['browse', 'search', 'progress', 'subtitles', 'longplay'] as const;

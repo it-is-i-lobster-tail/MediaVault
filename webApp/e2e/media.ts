@@ -126,6 +126,9 @@ export async function startMedia(repo: string, dir: string, bin: string, env: No
     MEDIAVAULT_MEDIA_LISTEN: `127.0.0.1:${port}`,
     MEDIAVAULT_MEDIA_ROOTS: roots,
     MEDIAVAULT_MEDIA_SCRATCH: scratch,
+    // The run's directory is on whatever disk TMPDIR is, not a tmpfs; the
+    // media is synthetic, so the worker's test override is enough.
+    MEDIAVAULT_MEDIA_SCRATCH_ON_DISK: 'allow',
     MEDIAVAULT_MEDIA_FFMPEG: '/usr/bin/ffmpeg',
     MEDIAVAULT_MEDIA_FFPROBE: '/usr/bin/ffprobe',
   });
@@ -147,9 +150,10 @@ async function call(base: string, token: string, method: string, path: string, b
 
 /**
  * Signs the first admin in through the API, makes the media pages' users
- * and the two video libraries, scans them, grants the audiobook library to
- * the admin and the users, and waits until both searches
- * find the fixture titles. The admin's session is signed out at the end.
+ * and the two video libraries, scans them, grants the audiobook library
+ * and both video libraries to the admin and the users, and waits until
+ * both searches find the fixture titles. The admin's session is signed
+ * out at the end.
  */
 export async function stockLibraries(base: string, mail: string, until: Until): Promise<void> {
   const start = await fetch(`${base}/core/v1/auth/email/start`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: ADMIN_EMAIL }) });
@@ -170,15 +174,17 @@ export async function stockLibraries(base: string, mail: string, until: Until): 
     const me = (await api('GET', '/core/v1/me')) as { id: string };
     const ids = [me.id];
     for (const v of VIEWERS) {
-      const u = (await api('POST', '/api/v1/admin/users', { display_name: `Viewer ${v}`, email: viewerEmail(v), is_admin: false, all_libraries: true, may_download: true })) as { id: string };
+      const u = (await api('POST', '/api/v1/admin/users', { display_name: `Viewer ${v}`, email: viewerEmail(v), is_admin: false, all_libraries: false, may_download: true })) as { id: string };
       ids.push(u.id);
     }
     for (const id of ids) await api('PUT', `/v1/admin/accounts/${id}/grants`, { libraries: ['books'] });
+    const videoLibraries: string[] = [];
     for (const [name, kind, root] of [
       [FIXTURE.filmLibrary, 'movies', 'films'],
       [FIXTURE.showLibrary, 'shows', 'shows'],
     ] as const) {
       const lib = (await api('POST', '/api/v1/admin/libraries', { name, kind, folders: [{ root, path: '.' }] })) as { id: string };
+      videoLibraries.push(lib.id);
       const scan = (await api('POST', `/api/v1/admin/libraries/${lib.id}/scans`, { force: false })) as { id: string };
       await until(
         `the scan of ${kind}`,
@@ -190,6 +196,11 @@ export async function stockLibraries(base: string, mail: string, until: Until): 
         () => {},
       );
     }
+    // An admin sees no library it was not given (core/docs/sharing.md),
+    // and the video service still reads its own per-user library access
+    // until it moves to core's shares: grant both fixture libraries by id,
+    // the admin's own access included.
+    for (const id of ids) await api('PUT', `/api/v1/admin/users/${id}/libraries`, { all_libraries: false, library_ids: videoLibraries });
     // The searches are fed after the writes: wait until they answer, so
     // that no test races the feed.
     const q = encodeURIComponent;

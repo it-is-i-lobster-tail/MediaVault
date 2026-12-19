@@ -15,9 +15,8 @@ starts the fake SMTP relay of the passkey deployment test
 (`video/deploy/test/passkey`, `mail` mode: it writes each emailed code to
 a file), starts the server on a free port of 127.0.0.1 with SQLite in a
 temporary directory (none of the caller's `MEDIAVAULT_*` settings),
-creates the first admin with `mediavault user create --admin
---all-libraries --email admin@example.test`, and removes it all
-afterwards. It needs Go, Node, `ffmpeg`, `ffprobe` and, for Postgres,
+creates the first admin with `mediavault user create --admin --email
+admin@example.test`, and removes it all afterwards. It needs Go, Node, `ffmpeg`, `ffprobe` and, for Postgres,
 `psql` on the path.
 
 Media (`media.ts`): a small library generated with ffmpeg's lavfi sources
@@ -26,11 +25,18 @@ a film with a text subtitle and an episode of a series (two video
 libraries, scanned by the real media worker), and an audiobook library of
 103 books (one long, one in two short parts, the rest one second each, so
 the list has a second page), indexed by `mediavault-catalog-indexer` and
-imported as the server starts. Set-up signs the admin in through the API,
-makes one non-admin user per media spec file (`viewer-<file>@example.test`,
-see `VIEWERS` in `lib.ts`; an address gets 10 sign-in codes an hour),
-creates and scans the libraries, grants the audiobooks and waits until
-both searches answer. Each media spec signs in once and its tests share
+imported as the server starts. The worker's scratch is in the run's
+directory, not a tmpfs (`MEDIAVAULT_MEDIA_SCRATCH_ON_DISK=allow`, its
+test override). Set-up signs the admin in through the API, makes one
+non-admin user per media spec file (`viewer-<file>@example.test`, see
+`VIEWERS` in `lib.ts`; an address gets 10 sign-in codes an hour), creates
+and scans the libraries and waits until both searches answer. An admin
+sees no library it was not given, so the admin and every viewer are
+granted each fixture library through the products' admin routes: the
+audiobooks by `PUT /v1/admin/accounts/{id}/grants`, the two video
+libraries by id with `PUT /api/v1/admin/users/{id}/libraries` (the video
+service reads its own per-user library access until it moves to core's
+shares). Each media spec signs in once and its tests share
 that page; the server starts at most 10 sign-ins per 30 s from one
 address, and `signInByEmail` waits out a 429 as long as Retry-After says.
 
