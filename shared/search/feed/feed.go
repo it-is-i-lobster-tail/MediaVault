@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/search"
 )
 
@@ -47,7 +48,7 @@ type Options struct {
 	GapWait    time.Duration    // how long a missing seq is waited for; 1 min
 	RetryMax   time.Duration    // longest backoff after a failure; 1 min
 	Now        func() time.Time // clock for prune ages and gaps; time.Now
-	Logger     *slog.Logger     // slog.Default()
+	Logger     *slog.Logger     // nil: logging.Discard()
 }
 
 func (o *Options) fill() {
@@ -74,7 +75,7 @@ func (o *Options) fill() {
 		o.Now = time.Now
 	}
 	if o.Logger == nil {
-		o.Logger = slog.Default()
+		o.Logger = logging.Discard()
 	}
 }
 
@@ -321,7 +322,7 @@ func (f *Feeder) run(ctx context.Context) {
 }
 
 func (f *Feeder) fail(err error) {
-	f.log.Error("search feed", "err", err)
+	f.log.Error("search feed", "error", err)
 	f.mu.Lock()
 	f.st.LastError, f.st.LastErrorAt = err.Error(), f.opt.Now()
 	f.mu.Unlock()

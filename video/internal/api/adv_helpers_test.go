@@ -71,7 +71,7 @@ func newAdvEnv(t *testing.T, o advOpts) *env {
 	e := &env{t: t, f: f, is: is, dataDir: t.TempDir(), media: t.TempDir(), scans: &fakeScans{store: f.Store}}
 	var h http.Handler = http.NotFoundHandler()
 	e.ts = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.ServeHTTP(w, r) }))
-	e.ts.Config.ConnContext = api.ConnContext // as cmd/mediavault-video wires it
+	e.ts.Config.ConnContext = api.ConnContext // as core/cmd/mediavault wires it
 	e.ts.Start()
 	t.Cleanup(e.ts.Close)
 	cfg := auth.DefaultConfig()
@@ -107,7 +107,7 @@ func newAdvEnv(t *testing.T, o advOpts) *env {
 	e.srv, err = api.New(api.Deps{
 		Auth: e.auth, Access: e.acc, Library: f.Store, Scans: e.scans, Worker: o.worker, Playback: e.pb, Events: e.hub,
 		Roots: roots, DataDir: e.dataDir, TrustedProxies: proxies,
-		Version: "test", OIDCEnabled: true, SchemaVersion: 1, Limits: lim, Logger: o.logger, Now: o.now,
+		Version: "test", Services: videoOnly, OIDCEnabled: true, SchemaVersion: 1, Limits: lim, Logger: o.logger, Now: o.now,
 	})
 	if err != nil {
 		t.Fatal(err)

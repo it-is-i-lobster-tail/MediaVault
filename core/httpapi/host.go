@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 )
 
 // GlobalKey is the one key of the all-callers limiters.
@@ -97,7 +98,7 @@ func New(o Options) (*Host, error) {
 		o.Now = time.Now
 	}
 	if o.Logger == nil {
-		o.Logger = slog.New(slog.DiscardHandler)
+		o.Logger = logging.Discard()
 	}
 	if o.Realm == "" {
 		o.Realm = "mediavault"

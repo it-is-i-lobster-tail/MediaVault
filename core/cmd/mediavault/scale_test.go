@@ -108,9 +108,6 @@ func TestSearchScale(t *testing.T) {
 
 	built := make(chan slog.Record, 8)
 	log := slog.New(&buildLog{out: built})
-	prev := slog.Default()
-	slog.SetDefault(log) // the audio feeders log through the default logger
-	t.Cleanup(func() { slog.SetDefault(prev) })
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

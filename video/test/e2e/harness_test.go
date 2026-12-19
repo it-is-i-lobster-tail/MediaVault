@@ -106,7 +106,13 @@ func (p *proc) term() { _ = p.cmd.Process.Signal(syscall.SIGTERM) }
 
 // baseEnv is what an operator's shell would hold.
 func baseEnv(home string) []string {
-	return append([]string{"PATH=" + os.Getenv("PATH"), "HOME=" + home}, dbEnv(home)...)
+	env := append([]string{"PATH=" + os.Getenv("PATH"), "HOME=" + home}, dbEnv(home)...)
+	// E2E_LOG_LEVEL=debug makes the log checks (step 18) see everything
+	// the binaries can say.
+	if lv := os.Getenv("E2E_LOG_LEVEL"); lv != "" {
+		env = append(env, "MEDIAVAULT_LOG_LEVEL="+lv)
+	}
+	return env
 }
 
 // Postgres runs (db.TestPostgresEnv set): every home directory, which is
@@ -412,7 +418,7 @@ func (st *stack) stopWorker(kill bool) {
 
 func (st *stack) startServer() {
 	st.t.Helper()
-	p, err := startProc("server", filepath.Join(binDir, "mediavault-video"), st.serverEnv(), "serve")
+	p, err := startProc("server", filepath.Join(binDir, "mediavault"), st.serverEnv(), "serve")
 	if err != nil {
 		st.t.Fatal(err)
 	}
