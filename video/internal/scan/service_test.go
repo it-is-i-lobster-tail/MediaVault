@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	scanfw "github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"

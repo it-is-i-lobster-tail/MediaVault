@@ -65,7 +65,7 @@ type Server struct {
 	log     *slog.Logger
 }
 
-// Edges builds the core link with the server’s database, sessions and access
+// Edges builds the core link with the server's database, sessions and access
 // service so share changes also reach connected edges. A nil builder or
 // result disables the link.
 type Edges func(d *sql.DB, sessions edgecore.Sessions, a *access.Service) (*edgecore.Service, error)
@@ -158,8 +158,7 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, ed
 	}
 	acc := access.New(d, noLibraryKeys{}, nil)
 	pb, err := playback.New(playback.Deps{
-		Access: acc,
-		DB:     d, Library: store, Worker: wc, Signer: signer, Roots: cfg.RootMap(), DataDir: cfg.DataDir, Logger: log,
+		DB: d, Access: acc, Library: store, Worker: wc, Signer: signer, Roots: cfg.RootMap(), DataDir: cfg.DataDir, Logger: log,
 		Downloads: playback.DownloadSettings{
 			Enabled: cfg.Downloads.Enabled, Levels: cfg.Downloads.Levels, LossyHDR: cfg.Downloads.LossyHDR,
 			MaxPerDevice: cfg.Downloads.MaxPerDevice, Lifetime: cfg.Downloads.Lifetime,

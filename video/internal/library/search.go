@@ -2,8 +2,8 @@ package library
 
 import (
 	"context"
-	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/search"
 )
 

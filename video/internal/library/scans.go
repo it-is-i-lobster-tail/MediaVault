@@ -5,11 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
+
 	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
-	"slices"
-
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarydb"
 )
 

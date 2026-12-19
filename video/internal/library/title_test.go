@@ -3,10 +3,11 @@ package library_test
 import (
 	"context"
 	"errors"
+	"testing"
+
 	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
-	"testing"
 )
 
 func TestTitleInheritanceAndSeasonMove(t *testing.T) {

@@ -6,11 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/it-is-i-lobster-tail/mediavault/core/db"
-	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"slices"
 	"strings"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/db"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarydb"
 )
 

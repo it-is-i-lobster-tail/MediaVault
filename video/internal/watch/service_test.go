@@ -3,7 +3,6 @@ package watch
 import (
 	"context"
 	"fmt"
-	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"log/slog"
 	"os"
 	"runtime"
@@ -12,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"

@@ -332,7 +332,6 @@ func (s *Service) fireUserData(e UserDataEvent) {
 
 // Session is a play session row.
 type Session struct {
-	scope         access.Set
 	ID            string
 	UserID        string
 	AuthSessionID string
@@ -356,6 +355,8 @@ type Session struct {
 	// from then on the plan does not change.
 	MasterServed bool
 
+	// scope lets media handlers reuse the access set checked for this request.
+	scope access.Set
 	// download marks a download grant resolved for its signed URLs (see
 	// ResolveDownload): the media methods then read and check the grant
 	// rather than a play session. State is then the grant's state.
@@ -660,8 +661,7 @@ func (s *Service) Create(ctx context.Context, p auth.Principal, req CreateReques
 	}
 	nowMs := s.now().UnixMilli()
 	sess := Session{
-		scope: a,
-		ID:    s.newID(), UserID: p.UserID, AuthSessionID: p.SessionID, DeviceID: p.DeviceID,
+		ID: s.newID(), scope: a, UserID: p.UserID, AuthSessionID: p.SessionID, DeviceID: p.DeviceID,
 		ItemID: item.ID, MediaFileID: part.MediaFileID, Mode: plan.Mode, Capabilities: req.Capabilities,
 		Plan: plan, PositionMs: resume, State: StatePlaying, CreatedAt: nowMs, LastSeenAt: nowMs, LastAPIAt: nowMs,
 	}

@@ -135,7 +135,7 @@ func (e *env) playbackDeps(roots []config.Root) {
 	}
 	e.pw = playbacktest.New()
 	e.pb, err = playback.New(playback.Deps{
-		Access: e.acc, DB: e.f.DB, Library: e.f.Store, Worker: e.pw, Signer: signer, Roots: rm, DataDir: e.dataDir, PrepareWait: e.prepareWait,
+		DB: e.f.DB, Access: e.acc, Library: e.f.Store, Worker: e.pw, Signer: signer, Roots: rm, DataDir: e.dataDir, PrepareWait: e.prepareWait,
 		Downloads: playback.DownloadSettings{Enabled: !e.noDownloads, Levels: playback.DownloadLevels, LossyHDR: true, MaxPerDevice: e.maxDownloads},
 	})
 	if err != nil {

@@ -81,7 +81,7 @@ func TestWatchWiring(t *testing.T) {
 		t.Fatal(err)
 	}
 	acc := access.New(d, noLibraryKeys{}, nil)
-	pb, err := playback.New(playback.Deps{Access: acc, DB: d, Library: store, Worker: wc, Signer: signer, Roots: cfg.RootMap(), DataDir: cfg.DataDir, Logger: log})
+	pb, err := playback.New(playback.Deps{DB: d, Access: acc, Library: store, Worker: wc, Signer: signer, Roots: cfg.RootMap(), DataDir: cfg.DataDir, Logger: log})
 	if err != nil {
 		t.Fatal(err)
 	}

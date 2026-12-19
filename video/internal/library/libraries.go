@@ -5,10 +5,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"path"
 	"strings"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarydb"
 )
@@ -34,7 +34,7 @@ func (s *Store) listLibraries(ctx context.Context, a access.Set, all bool) ([]Li
 	}
 	libs := make([]Library, len(rows))
 	for i, r := range rows {
-		libs[i] = Library{CanDownload: a.Can(access.Download, access.Ref{LibraryID: r.ID}), ID: r.ID, Name: r.Name, Kind: r.Kind, OwnerID: r.OwnerID, OwnerName: r.OwnerName, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
+		libs[i] = Library{ID: r.ID, CanDownload: a.Can(access.Download, access.Ref{LibraryID: r.ID}), Name: r.Name, Kind: r.Kind, OwnerID: r.OwnerID, OwnerName: r.OwnerName, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
 	}
 	if err := s.fillLibraries(ctx, libs); err != nil {
 		return nil, err

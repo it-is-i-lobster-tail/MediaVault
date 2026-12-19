@@ -2,10 +2,10 @@ package scan
 
 import (
 	"context"
-	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	scanfw "github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 )
