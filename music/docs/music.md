@@ -229,7 +229,10 @@ albums of changed tracks, including credits present before the write.
 If an artist's name, sort name or MusicBrainz ID changes, or a genre is
 renamed, every album linked to that credit before or after the write in
 the imported library receives a change. A whole-library viewer receives a single
-library copy. An item still visible is an upsert with reason `changed`.
+library copy. Each album-specific artist change also refreshes the
+favourite for accounts that hold it. Sync resolves a favourite once per
+page across all visible albums and deletes it from the client when the
+artist leaves the last visible album. An item still visible is an upsert with reason `changed`.
 An item that left the visible catalog is a delete with reason `deleted`.
 A track that entered and left a shared album between polls can produce a
 delete for a random track ID the client never received.

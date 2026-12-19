@@ -134,6 +134,9 @@ func (l *ChangeLog) ChangesSince(ctx context.Context, app *App, p Principal, sco
 		}
 	}
 	var out []Change
+	// A favourite may have several visible album rows. Resolve its current
+	// state once per page, advancing past every row and filling any free slots.
+	favourites := map[string]bool{}
 	for len(out) < limit {
 		room := limit - len(out)
 		if s := c.Snap; s != nil {
@@ -208,6 +211,12 @@ func (l *ChangeLog) ChangesSince(ctx context.Context, app *App, p Principal, sco
 		}
 		c.Seq = last
 		for _, x := range page {
+			if x.kind == "favourite" {
+				if favourites[x.id] {
+					continue
+				}
+				favourites[x.id] = true
+			}
 			changes, e := l.resolve(ctx, tx, p, x.kind, []string{x.id}, false)
 			if e != nil {
 				return nil, "", false, e

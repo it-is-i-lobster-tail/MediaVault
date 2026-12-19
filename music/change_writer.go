@@ -3,6 +3,7 @@ package music
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"time"
 )
 
@@ -79,10 +80,40 @@ func logCredits(ctx context.Context, tx *sql.Tx, lib string, gen int64, before [
 				touched[c.id][c.album] = true
 			}
 		}
-		for _, id := range sortedKeys(touched) {
+		// Fetch holders of the affected artists in one query.
+		ids := sortedKeys(touched)
+		holders := map[string][]string{}
+		if kind == "artist" && len(touched) > 0 {
+			raw, _ := json.Marshal(ids) // []string always marshals
+			rows, err := tx.QueryContext(ctx, `SELECT item_id,account_id FROM music_favourites
+ WHERE kind='artist' AND item_id IN (SELECT value FROM json_each(?)) ORDER BY item_id,account_id`, string(raw))
+			if err != nil {
+				return err
+			}
+			for rows.Next() {
+				var id, account string
+				if err := rows.Scan(&id, &account); err != nil {
+					rows.Close()
+					return err
+				}
+				holders[id] = append(holders[id], account)
+			}
+			rows.Close()
+			if err := rows.Err(); err != nil {
+				return err
+			}
+		}
+		for _, id := range ids {
 			for _, album := range sortedKeys(touched[id]) {
 				if err := catalogChange(ctx, tx, lib, gen, album, kind, id); err != nil {
 					return err
+				}
+				if album != "" {
+					for _, account := range holders[id] {
+						if err := accountChange(ctx, tx, account, "favourite", "artist:"+id, lib, album); err != nil {
+							return err
+						}
+					}
 				}
 			}
 		}

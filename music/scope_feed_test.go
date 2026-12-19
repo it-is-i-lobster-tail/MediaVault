@@ -223,3 +223,65 @@ func TestSharedArtistSortChange(t *testing.T) {
 		t.Error("expected only the shared artist")
 	}
 }
+
+func TestFavouriteArtistCredits(t *testing.T) {
+	for _, mode := range []string{"rescan", "link"} {
+		t.Run(mode, func(t *testing.T) {
+			l := newLib(t)
+			a := catalog.MusicTrack{Title: "Song", Album: "A", AlbumArtist: "Group", Artists: []string{"Singer"}}
+			b := a
+			b.Album = "B"
+			l.add("a.mp3", "first", a)
+			l.add("b.mp3", "second", b)
+			l.mustPublish()
+			old := l.trackID("a.mp3")
+			l.shareAlbum(old)
+			id := artistID("Singer", "")
+			fav := "artist:" + id
+			l.f.Share(t, "admin", "demo")
+			for _, who := range []*audiocoretest.Caller{l.alice, l.bob} {
+				if w := l.do(who, "PUT", "/v1/me/favourites/artist/"+id, "", nil); w.Code != 204 {
+					t.Fatal(w.Code)
+				}
+			}
+			if mode == "link" {
+				l.remove("a.mp3")
+				l.add("new.mp3", "replacement", a)
+				l.mustPublish()
+			}
+			whole := l.page(l.alice, "")
+			title := l.page(l.bob, "")
+			nonholder := l.page(l.f.Admin, "")
+			title.check(t, "upsert", "favourite", fav)
+			var head int64
+			if err := l.f.App.Read().QueryRow("SELECT max(seq) FROM music_changes").Scan(&head); err != nil {
+				t.Fatal(err)
+			}
+			want := "delete"
+			if mode == "rescan" {
+				a.Artists = []string{"Other"}
+				l.add("a.mp3", "changed", a)
+				l.add("b.mp3", "changed too", b)
+				l.mustPublish()
+			} else {
+				want = "upsert"
+				fresh := l.trackID("new.mp3")
+				if w := l.f.Req(l.h, "POST", "/v1/admin/libraries/demo/links", `{"track_id":"`+fresh+`","replaces_track_id":"`+old+`"}`, nil); w.Code != 200 {
+					t.Fatal(w.Code)
+				}
+			}
+			delta := l.page(l.bob, title.Next)
+			delta.check(t, want, "artist", id)
+			delta.check(t, want, "favourite", fav)
+			l.page(l.alice, whole.Next).check(t, "upsert", "favourite", fav)
+			l.page(l.f.Admin, nonholder.Next).check(t, "", "favourite", fav)
+			var holders, others int
+			if err := l.f.App.Read().QueryRow(`SELECT count(DISTINCT account_id),count(*) FILTER (WHERE account_id NOT IN ('alice','bob')) FROM music_changes WHERE seq>? AND kind='favourite' AND item_id=?`, head, fav).Scan(&holders, &others); err != nil {
+				t.Fatal(err)
+			}
+			if holders != 2 || others != 0 {
+				t.Fatal("incorrect favourite recipients")
+			}
+		})
+	}
+}
