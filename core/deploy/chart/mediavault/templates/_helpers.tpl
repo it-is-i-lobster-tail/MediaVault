@@ -239,23 +239,14 @@ roots never share a claim. Call with (dict "ctx" $ "root" .).
       - key: {{ $s.oidc.clientSecret.key | toString | quote }}
         path: oidc-client-secret
 {{- end }}
-{{- if $s.urlSigningKey.existingSecret }}
-- name: url-signing-key
+{{- if $s.keyFile.existingSecret }}
+- name: key-file
   secret:
-    secretName: {{ $s.urlSigningKey.existingSecret | toString | quote }}
+    secretName: {{ $s.keyFile.existingSecret | toString | quote }}
     defaultMode: 0440
     items:
-      - key: {{ $s.urlSigningKey.key | toString | quote }}
-        path: url-signing-key
-{{- end }}
-{{- if $s.authKey.existingSecret }}
-- name: auth-key
-  secret:
-    secretName: {{ $s.authKey.existingSecret | toString | quote }}
-    defaultMode: 0440
-    items:
-      - key: {{ $s.authKey.key | toString | quote }}
-        path: auth-key
+      - key: {{ $s.keyFile.key | toString | quote }}
+        path: key-file
 {{- end }}
 {{- include "mediavault.postgresVolume" . }}
 {{- if $s.smtp.password.existingSecret }}
@@ -294,14 +285,9 @@ roots never share a claim. Call with (dict "ctx" $ "root" .).
   mountPath: {{ include "mediavault.secretsDir" . }}/oidc
   readOnly: true
 {{- end }}
-{{- if $s.urlSigningKey.existingSecret }}
-- name: url-signing-key
-  mountPath: {{ include "mediavault.secretsDir" . }}/url-signing
-  readOnly: true
-{{- end }}
-{{- if $s.authKey.existingSecret }}
-- name: auth-key
-  mountPath: {{ include "mediavault.secretsDir" . }}/auth
+{{- if $s.keyFile.existingSecret }}
+- name: key-file
+  mountPath: {{ include "mediavault.secretsDir" . }}/keys
   readOnly: true
 {{- end }}
 {{- include "mediavault.postgresMount" . }}

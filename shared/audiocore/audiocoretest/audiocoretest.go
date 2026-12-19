@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
+	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 )
 
@@ -44,7 +45,8 @@ type Fixture struct {
 func New(t testing.TB, mods func() []audiocore.Module) *Fixture {
 	t.Helper()
 	d := t.TempDir()
-	c := audiocore.Config{StateDir: d + "/state", ExchangeDir: d + "/exchange", ScratchDir: d + "/scratch", Libraries: map[string]string{"demo": d + "/media"}}
+	c := audiocore.Config{StateDir: d + "/state", ExchangeDir: d + "/exchange", ScratchDir: d + "/scratch", Libraries: map[string]string{"demo": d + "/media"},
+		SyncCursorKey: SyncCursorKey(t, vault.GenerateKeyFile())}
 	for _, p := range []string{c.StateDir, c.ExchangeDir, c.ScratchDir, c.Libraries["demo"]} {
 		if e := os.Mkdir(p, 0700); e != nil {
 			t.Fatal(e)
@@ -90,6 +92,21 @@ func (f *Fixture) Open(t testing.TB) *audiocore.App {
 	t.Cleanup(a.Close)
 	f.App = a
 	return a
+}
+
+// SyncCursorKey is the sync-cursor key of the key file keyFile, as the
+// server derives it.
+func SyncCursorKey(t testing.TB, keyFile []byte) vault.Key {
+	t.Helper()
+	kr, e := vault.ParseKeyFile(keyFile)
+	if e != nil {
+		t.Fatal(e)
+	}
+	k, e := kr.SyncCursorKey()
+	if e != nil {
+		t.Fatal(e)
+	}
+	return k
 }
 
 // Quiet discards logs.

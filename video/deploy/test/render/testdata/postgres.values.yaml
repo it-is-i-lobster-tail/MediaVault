@@ -22,3 +22,6 @@ networkPolicy:
           matchLabels:
             cnpg.io/cluster: mediavault
     ports: [5432]
+server:
+  keyFile:
+    existingSecret: mediavault-keys

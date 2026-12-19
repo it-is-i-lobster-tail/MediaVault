@@ -643,7 +643,6 @@ CREATE TABLE removal_approvals(library_id TEXT COLLATE "C" PRIMARY KEY REFERENCE
 CREATE TABLE idempotency(account_id TEXT COLLATE "C" NOT NULL REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,key TEXT COLLATE "C" NOT NULL,fingerprint TEXT COLLATE "C" NOT NULL,status BIGINT NOT NULL,etag TEXT COLLATE "C" NOT NULL,location TEXT COLLATE "C" NOT NULL,content_type TEXT COLLATE "C" NOT NULL,body BYTEA NOT NULL,created_ns BIGINT NOT NULL,PRIMARY KEY(account_id,key));
 CREATE INDEX idempotency_by_age ON idempotency(created_ns);
 CREATE INDEX audit_by_time ON audit(created DESC, id DESC);
-CREATE TABLE server_keys(name TEXT COLLATE "C" PRIMARY KEY,key BYTEA NOT NULL,created_ns BIGINT NOT NULL);
 CREATE TABLE creation_keys(account_id TEXT COLLATE "C" NOT NULL REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,key TEXT COLLATE "C" NOT NULL,fingerprint TEXT COLLATE "C" NOT NULL,module TEXT COLLATE "C" NOT NULL,object_id TEXT COLLATE "C" NOT NULL,PRIMARY KEY(account_id,key));
 
 -- Audiobooks.

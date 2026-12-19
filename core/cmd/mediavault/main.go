@@ -111,7 +111,11 @@ func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audios
 	var audioH http.Handler
 	audioBg := make(chan struct{})
 	if acfg != nil {
-		if as, err = audioserver.Open(*acfg, vs.DB()); err != nil {
+		c := *acfg
+		if c.SyncCursorKey, err = vcfg.Keyring.SyncCursorKey(); err == nil {
+			as, err = audioserver.Open(c, vs.DB())
+		}
+		if err != nil {
 			stop()
 			vs.Close(context.Background())
 			return fmt.Errorf("MEDIAVAULT_AUDIO_CONFIG: %w", err)

@@ -195,8 +195,7 @@ data:
   MEDIAVAULT_OIDC_ADMIN_GROUP: ""
   MEDIAVAULT_OIDC_GROUPS_CLAIM: ""
   MEDIAVAULT_OIDC_AUTO_PROVISION: ""
-  MEDIAVAULT_URL_SIGNING_KEY_FILE: ""
-  MEDIAVAULT_AUTH_KEY_FILE: ""
+  MEDIAVAULT_KEY_FILE: "/run/secrets/mediavault/keys/key-file"
   MEDIAVAULT_SMTP_ADDR: ""
   MEDIAVAULT_SMTP_FROM: ""
   MEDIAVAULT_SMTP_USERNAME: ""
@@ -388,7 +387,7 @@ spec:
         app.kubernetes.io/managed-by: "Helm"
         helm.sh/chart: "mediavault-0.1.0"
       annotations:
-        checksum/config: 67ed9953d9c0b58e4506855b864f1a03a8bf10f116ad35dc95f35d6c0a4e7ec9
+        checksum/config: 11a03c66177657c1d71813692c95555ca9fc369155853848914210716c5b3727
     spec:
       serviceAccountName: "cm-mediavault"
       automountServiceAccountToken: false
@@ -464,6 +463,9 @@ spec:
             - name: media-0
               mountPath: "/media/films"
               readOnly: true
+            - name: key-file
+              mountPath: /run/secrets/mediavault/keys
+              readOnly: true
       volumes:
         - name: data
           persistentVolumeClaim:
@@ -475,6 +477,13 @@ spec:
           persistentVolumeClaim:
             claimName: "films"
             readOnly: true
+        - name: key-file
+          secret:
+            secretName: "mediavault-keys"
+            defaultMode: 0440
+            items:
+              - key: "key-file"
+                path: key-file
 ---
 # Source: mediavault/templates/worker-deployment.yaml
 apiVersion: apps/v1
