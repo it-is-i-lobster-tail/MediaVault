@@ -73,8 +73,8 @@ func stepFirstRun(t *testing.T, st *stack) {
 	if err := json.Unmarshal([]byte(r.out), &info); err != nil || !info.SetupRequired {
 		t.Fatalf("server info before setup: %s", r.out)
 	}
-	// mediavault-video runs video alone: that is the whole list, searched
-	// at the core.
+	// The suite runs mediavault without an audio configuration or a web
+	// build, so video is the whole list, searched at the core.
 	if len(info.Services) != 1 || info.Services[0] != "video" || len(info.Search) != 1 || info.Search["video"].At != "core" {
 		t.Errorf("server info lists services %v, search %v; want video alone, at core", info.Services, info.Search)
 	}
