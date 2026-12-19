@@ -35,8 +35,9 @@ func (m *mailbox) SendSignInCode(_, code string, _ time.Duration) {
 func (m *mailbox) SendNothing() {}
 
 // signIn makes a user in the video database and signs a device in by
-// email code, before the server opens the database.
-func signIn(t *testing.T, cfg video.Config) auth.TokenSet {
+// email code, before the server opens the database; admin makes the user
+// an admin.
+func signIn(t *testing.T, cfg video.Config, admin ...bool) auth.TokenSet {
 	t.Helper()
 	ctx := context.Background()
 	d, err := video.OpenDB(ctx, cfg, slog.New(slog.DiscardHandler))
@@ -51,7 +52,7 @@ func signIn(t *testing.T, cfg video.Config) auth.TokenSet {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateUser(ctx, auth.CreateUserParams{DisplayName: "Ada", Email: "ada@example.com"}); err != nil {
+	if _, err := s.CreateUser(ctx, auth.CreateUserParams{DisplayName: "Ada", Email: "ada@example.com", IsAdmin: len(admin) > 0 && admin[0]}); err != nil {
 		t.Fatal(err)
 	}
 	id, err := s.EmailStart(ctx, "ada@example.com")

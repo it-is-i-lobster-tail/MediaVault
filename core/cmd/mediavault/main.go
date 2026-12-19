@@ -204,8 +204,7 @@ func edges(vcfg video.Config, origin objectstore.Store, log *slog.Logger) video.
 		log.Info("MEDIAVAULT_KEY_FILE is not set: the edge link is off")
 		return nil
 	}
-	return func(d *sql.DB, sessions edgecore.Sessions) (*edgecore.Service, error) {
-		a := access.New(d, nil, nil)
+	return func(d *sql.DB, sessions edgecore.Sessions, a *access.Service) (*edgecore.Service, error) {
 		// No audit log yet: the core's (MV-221) becomes Audit here.
 		// The catalog gets no library keys and no store, so nothing on
 		// the link can publish or decrypt; the link reads the origin's
@@ -215,6 +214,8 @@ func edges(vcfg video.Config, origin objectstore.Store, log *slog.Logger) video.
 		if err != nil {
 			return nil, err
 		}
+		// The server's one access service: a change made anywhere in the
+		// process wakes the waiting policy polls at once.
 		a.OnChange(func(context.Context, access.Change) { svc.AccessChanged() })
 		return svc, nil
 	}

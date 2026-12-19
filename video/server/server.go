@@ -68,10 +68,11 @@ type Server struct {
 	log     *slog.Logger
 }
 
-// Edges builds the core's half of the edge link on the server's database
-// and sign-in sessions (core/cmd/mediavault); nil, or a nil answer, leaves
-// the link off.
-type Edges func(d *sql.DB, sessions edgecore.Sessions) (*edgecore.Service, error)
+// Edges builds the core's half of the edge link on the server's database,
+// sign-in sessions and its one access service, whose cache and change
+// hooks the link shares (core/cmd/mediavault); nil, or a nil answer,
+// leaves the link off.
+type Edges func(d *sql.DB, sessions edgecore.Sessions, acc *access.Service) (*edgecore.Service, error)
 
 // Start opens the database and starts every service and background job;
 // they run until ctx ends. The caller serves Handler and, on shutdown,
@@ -168,15 +169,16 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, ed
 		return nil, fmt.Errorf("playback service: %w", err)
 	}
 	hub := events.New(events.Options{})
+	acc := access.New(d, noLibraryKeys{}, nil)
 	var edgeSvc *edgecore.Service
 	if edges != nil {
-		if edgeSvc, err = edges(d, authSvc); err != nil {
+		if edgeSvc, err = edges(d, authSvc, acc); err != nil {
 			return nil, err
 		}
 	}
 
 	srv, err := api.New(api.Deps{
-		Auth: authSvc, Access: access.New(d, noLibraryKeys{}, nil), Library: store, Scans: scans, Worker: wc, Playback: pb, Events: hub,
+		Auth: authSvc, Access: acc, Library: store, Scans: scans, Worker: wc, Playback: pb, Events: hub,
 		Roots: cfg.Roots, DataDir: cfg.DataDir, ServerName: cfg.ServerName, Version: version,
 		OIDCEnabled: cfg.OIDC.Issuer != "", TrustedProxies: cfg.TrustedProxies,
 		AppleAppIDs:   cfg.SignIn.AppleAppIDs,
