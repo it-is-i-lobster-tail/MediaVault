@@ -63,6 +63,7 @@ var ConnContext = api.ConnContext
 
 // Server is a running video service.
 type Server struct {
+	access  *access.Service
 	db      *sql.DB
 	auth    *auth.Service
 	handler http.Handler
@@ -282,7 +283,7 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, ed
 		}
 	}()
 
-	return &Server{db: d, auth: authSvc, handler: srv.Handler(), hub: hub, edges: edgeSvc,
+	return &Server{db: d, access: acc, auth: authSvc, handler: srv.Handler(), hub: hub, edges: edgeSvc,
 		trusted: cfg.TrustedProxies, routes: srv.Routes(), scans: scans, pb: pb, search: searchIx, log: log,
 		waitBg:  func() { waitWatch(); waitWarm(); <-bg; <-bg; <-bg },
 		objects: objects, keys: keys, blobs: blobSvc, retireGrace: cfg.Store.RetireGrace}, nil
@@ -480,3 +481,6 @@ func newAccess(d *sql.DB, keys *librarykeys.Keys, b *blobs.Service, grace time.D
 	})
 	return acc
 }
+
+// Access shares the server's revision cache and library hooks with audio.
+func (s *Server) Access() *access.Service { return s.access }

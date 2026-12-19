@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access/accesstest"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 	podfeed "github.com/it-is-i-lobster-tail/mediavault/podcasts/feed"
@@ -74,7 +75,7 @@ func startServerWith(t *testing.T, tune func(c *audioserver.Config, d string)) *
 	database, e := db.OpenTest(context.Background(), c.StateDir+"/mediavault.db")
 	must(t, e)
 	t.Cleanup(func() { database.Close() })
-	a, e := audioserver.Open(c, database, audiocoretest.Quiet())
+	a, e := audioserver.Open(c, database, accesstest.Service(database), audiocoretest.Quiet())
 	must(t, e)
 	t.Cleanup(a.Close)
 	x := audiocoretest.On(c, database)

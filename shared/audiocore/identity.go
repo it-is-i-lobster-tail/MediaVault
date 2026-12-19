@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 )
 
 // streamLife bounds one stream: the access token lives 15 minutes and is
@@ -17,6 +19,7 @@ const streamLife = 24 * time.Hour
 // belongs to, as the server's account directory (core/auth) resolved the
 // request's access token.
 type Principal struct {
+	Scope     access.Set
 	DeviceID  string
 	AccountID string    // the user's id
 	Admin     bool      // may call admin routes
@@ -25,6 +28,7 @@ type Principal struct {
 
 // TokenOwner is who an access token was issued to.
 type TokenOwner struct {
+	Revision         int64
 	UserID, DeviceID string
 	Admin            bool
 }
@@ -58,7 +62,7 @@ func (a *App) authenticate(r *http.Request, check TokenCheck, access Access, rat
 		a.Metrics.Denied.Add(1)
 		return Principal{}, Problem{401, "unauthenticated"}
 	case e != nil:
-		a.Log.Warn("token_check_unavailable", "reason", e.Error())
+		a.Log.Warn("token_check_unavailable")
 		return Principal{}, Problem{503, "auth_unavailable"}
 	}
 	now := time.Now()
@@ -69,6 +73,10 @@ func (a *App) authenticate(r *http.Request, check TokenCheck, access Access, rat
 	}
 	if !rates.allow(p.DeviceID, now) {
 		return Principal{}, Problem{429, "request_limit"}
+	}
+	p.Scope, e = a.Access.For(r.Context(), p.AccountID, owner.Revision)
+	if e != nil {
+		return Principal{}, Problem{503, "auth_unavailable"}
 	}
 	return p, nil
 }

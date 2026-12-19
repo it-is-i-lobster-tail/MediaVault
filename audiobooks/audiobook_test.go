@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access/accesstest"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore/audiocoretest"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
@@ -30,7 +31,7 @@ type testingApp struct {
 
 func modules() []audiocore.Module { return []audiocore.Module{New()} }
 func Open(c audiocore.Config) (*audiocore.App, error) {
-	return audiocore.Open(c, audiocoretest.DB(c), audiocoretest.Quiet(), modules()...)
+	return audiocore.Open(c, audiocoretest.DB(c), accesstest.Service(audiocoretest.DB(c)), audiocoretest.Quiet(), modules()...)
 }
 func fixture(t *testing.T) testingApp {
 	t.Helper()

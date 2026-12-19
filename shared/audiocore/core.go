@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edge"
 	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
@@ -63,6 +64,7 @@ func ValidID(s string) bool {
 // library grants, streaming, manifest imports and the module registry.
 // Accounts, devices and sign-in are the server's own (core/auth).
 type App struct {
+	Access  *access.Service
 	C       Config
 	Log     *slog.Logger
 	Metrics *Metrics
@@ -88,12 +90,12 @@ type App struct {
 // migrated by core/db), registers the configured libraries and opens every
 // module, logging to log. The caller keeps ownership of d and closes it
 // after Close.
-func Open(c Config, d *sql.DB, log *slog.Logger, mods ...Module) (*App, error) {
+func Open(c Config, d *sql.DB, acc *access.Service, log *slog.Logger, mods ...Module) (*App, error) {
 	l, e := acquire(c.StateDir)
 	if e != nil {
 		return nil, e
 	}
-	a := &App{C: c, Log: log, Metrics: NewMetrics(), db: d, lock: l, modules: mods, active: map[string]map[uint64]context.CancelFunc{}, scanFailure: map[string]string{}}
+	a := &App{C: c, Access: acc, Log: log, Metrics: NewMetrics(), db: d, lock: l, modules: mods, active: map[string]map[uint64]context.CancelFunc{}, scanFailure: map[string]string{}}
 	fail := func(e error) (*App, error) { a.Close(); return nil, e }
 	ctx := context.Background()
 	if a.syncKey, e = c.SyncCursorKey.Clone(); e != nil {

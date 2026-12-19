@@ -141,7 +141,7 @@ func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audios
 	if acfg != nil {
 		c := *acfg
 		if c.SyncCursorKey, err = vcfg.Keyring.SyncCursorKey(); err == nil {
-			as, err = audioserver.Open(c, vs.DB(), log)
+			as, err = audioserver.Open(c, vs.DB(), vs.Access(), log)
 		}
 		if err != nil {
 			stop()
@@ -382,6 +382,6 @@ func tokenCheck(dir *auth.Service) audiocore.TokenCheck {
 		case err != nil:
 			return audiocore.TokenOwner{}, err
 		}
-		return audiocore.TokenOwner{UserID: p.UserID, DeviceID: p.DeviceID, Admin: p.IsAdmin}, nil
+		return audiocore.TokenOwner{UserID: p.UserID, DeviceID: p.DeviceID, Admin: p.IsAdmin, Revision: p.AccessRevision}, nil
 	}
 }

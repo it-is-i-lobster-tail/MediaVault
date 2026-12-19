@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access/accesstest"
 	podfeed "github.com/it-is-i-lobster-tail/mediavault/podcasts/feed"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore/audiocoretest"
@@ -24,7 +25,7 @@ type testApp struct {
 
 func Open(c audiocore.Config) (testApp, error) {
 	m := New()
-	a, e := audiocore.Open(c, audiocoretest.DB(c), audiocoretest.Quiet(), m)
+	a, e := audiocore.Open(c, audiocoretest.DB(c), accesstest.Service(audiocoretest.DB(c)), audiocoretest.Quiet(), m)
 	if e != nil {
 		return testApp{}, e
 	}

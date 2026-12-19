@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access/accesstest"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
@@ -63,7 +64,7 @@ func New(t testing.TB, mods func() []audiocore.Module) *Fixture {
 	t.Cleanup(func() { databases.Delete(c.StateDir); database.Close() })
 	f := &Fixture{Config: c, DB: database, Modules: mods, callers: map[string]*Caller{}}
 	f.Open(t)
-	if same, e := audiocore.Open(c, database, Quiet(), mods()...); e == nil {
+	if same, e := audiocore.Open(c, database, accesstest.Service(database), Quiet(), mods()...); e == nil {
 		same.Close()
 		t.Fatal("accepted a second server on the state directory")
 	}
@@ -84,7 +85,7 @@ func DB(c audiocore.Config) *sql.DB {
 // at cleanup.
 func (f *Fixture) Open(t testing.TB) *audiocore.App {
 	t.Helper()
-	a, e := audiocore.Open(f.Config, f.DB, Quiet(), f.Modules()...)
+	a, e := audiocore.Open(f.Config, f.DB, accesstest.Service(f.DB), Quiet(), f.Modules()...)
 	if e != nil {
 		t.Fatal(e)
 	}
