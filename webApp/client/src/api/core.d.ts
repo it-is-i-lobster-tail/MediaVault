@@ -800,7 +800,9 @@ export interface paths {
         put?: never;
         /**
          * Drop every unpinned object from the edge's hot cache.
-         * @description Raises the policy's `purge_seq` (a new revision); the edge purges on its next poll.
+         * @description Raises the policy's `purge_seq` (a new revision); the edge purges on
+         *     its next poll. The purge is done once the edge's `applied_revision`
+         *     is at or past that revision.
          */
         post: operations["purgeEdge"];
         delete?: never;
@@ -1505,7 +1507,10 @@ export interface components {
             policy_revision: number;
             /**
              * Format: int64
-             * @description The policy revision the edge last reported applying.
+             * @description The last policy revision the edge reported having finished
+             *     acting on, its purge included. The policy takes effect at the
+             *     core at once; this follows the edge's work. A purge is done
+             *     once this is at or past the revision the purge made.
              */
             applied_revision: number | null;
             status?: components["schemas"]["EdgeStatus"];
@@ -1602,6 +1607,16 @@ export interface components {
         EdgeErrorStatus: {
             /** Format: int64 */
             at: number;
+            /**
+             * @description One of a closed list; nothing else (no message, no object id:
+             *     either could carry a title, name or path):
+             *     - `policy_unavailable`: a policy poll failed or the core answered an error.
+             *     - `policy_invalid`: the core's policy did not validate; the last one stays.
+             *     - `policy_not_saved`: the policy could not be written to the edge's disk.
+             *     - `hot_evict_failed`: the hot cache could not delete what it should (a purge included).
+             *     - `state_not_saved`: the edge's state file could not be written.
+             *     - `report_failed`: an earlier report did not reach the core.
+             */
             code: string;
         };
         /**

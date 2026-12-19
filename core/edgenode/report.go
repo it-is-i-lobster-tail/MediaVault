@@ -53,7 +53,7 @@ func (n *node) sendReports(ctx context.Context) {
 			n.refused()
 			return
 		case err != nil && ctx.Err() == nil:
-			n.fail("report_failed")
+			n.fail(codeReportFailed)
 			delay = min(max(2*delay, firstBackoff), maxBackoff)
 			n.log.Warn("edge report failed; retrying", "err", err, "retry_in", delay.String())
 		default:
@@ -95,7 +95,7 @@ func (n *node) report(ctx context.Context) error {
 func (n *node) reportBody() edgegen.EdgeReport {
 	n.pmu.Lock()
 	r := edgegen.EdgeReport{
-		AppliedRevision: n.sy.policy.Revision, Version: n.version,
+		AppliedRevision: n.sy.applied, Version: n.version,
 		Tiers: []edgegen.EdgeTierReport{}, Placements: []edgegen.EdgePlacementReport{},
 		Indexes: []edgegen.EdgeIndexReport{}, Errors: slices.Clone(n.sy.errs),
 	}

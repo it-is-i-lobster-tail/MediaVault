@@ -465,3 +465,29 @@ func TestWaitingPollsAreCapped(t *testing.T) {
 		t.Errorf("after the slots were freed: %d", a.status)
 	}
 }
+
+// TestReportErrorsAreCodesOnly: an error entry with anything beside at
+// and code is refused whole, and what the admin API serves of errors is
+// at and code alone.
+func TestReportErrorsAreCodesOnly(t *testing.T) {
+	e := newLinkEnv(t)
+	ed, code := e.createEdge()
+	r := e.enrol(code)
+	m := validReport()
+	m["errors"] = []any{map[string]any{"at": 1, "code": "policy_invalid", "message": "Film Title.mkv"}}
+	e.problem(e.do("POST", "/edge/v1/report", r.Credential, m), 400, "invalid_request")
+	m["errors"] = []any{map[string]any{"at": 1, "code": "policy_invalid", "object_id": edgeA}}
+	e.problem(e.do("POST", "/edge/v1/report", r.Credential, m), 400, "invalid_request")
+	if a := e.do("POST", "/edge/v1/report", r.Credential, validReport()); a.status != 200 {
+		t.Fatalf("report: %d %s", a.status, a.body)
+	}
+	got, err := e.svc.GetEdge(context.Background(), coregen.GetEdgeRequestObject{EdgeID: ed.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(coregen.Edge(got.(coregen.GetEdge200JSONResponse)).Status.Errors)
+	var errs []map[string]any
+	if json.Unmarshal(b, &errs) != nil || len(errs) != 1 || len(errs[0]) != 2 || errs[0]["code"] == nil || errs[0]["at"] == nil {
+		t.Fatalf("served errors %s", b)
+	}
+}

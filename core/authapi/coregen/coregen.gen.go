@@ -459,7 +459,10 @@ type DevicePlatform string
 
 // Edge defines model for Edge.
 type Edge struct {
-	// AppliedRevision The policy revision the edge last reported applying.
+	// AppliedRevision The last policy revision the edge reported having finished
+	// acting on, its purge included. The policy takes effect at the
+	// core at once; this follows the edge's work. A purge is done
+	// once this is at or past the revision the purge made.
 	AppliedRevision *int64 `json:"applied_revision"`
 	CreatedAt       int64  `json:"created_at"`
 	EnrolledAt      *int64 `json:"enrolled_at"`
@@ -505,7 +508,16 @@ type EdgeCreated struct {
 
 // EdgeErrorStatus defines model for EdgeErrorStatus.
 type EdgeErrorStatus struct {
-	At   int64  `json:"at"`
+	At int64 `json:"at"`
+
+	// Code One of a closed list; nothing else (no message, no object id:
+	// either could carry a title, name or path):
+	// - `policy_unavailable`: a policy poll failed or the core answered an error.
+	// - `policy_invalid`: the core's policy did not validate; the last one stays.
+	// - `policy_not_saved`: the policy could not be written to the edge's disk.
+	// - `hot_evict_failed`: the hot cache could not delete what it should (a purge included).
+	// - `state_not_saved`: the edge's state file could not be written.
+	// - `report_failed`: an earlier report did not reach the core.
 	Code string `json:"code"`
 }
 
@@ -1627,7 +1639,9 @@ type ClientInterface interface {
 
 	// PurgeEdge Drop every unpinned object from the edge's hot cache.
 	//
-	// Raises the policy's `purge_seq` (a new revision); the edge purges on its next poll.
+	// Raises the policy's `purge_seq` (a new revision); the edge purges on
+	// its next poll. The purge is done once the edge's `applied_revision`
+	// is at or past that revision.
 	//
 	// Corresponds with POST /admin/edges/{edge_id}/purge (the `PurgeEdge` operationId).
 	PurgeEdge(ctx context.Context, edgeID EdgeIDPath, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2391,7 +2405,9 @@ func (c *Client) PutEdgePolicy(ctx context.Context, edgeID EdgeIDPath, params *P
 
 // PurgeEdge Drop every unpinned object from the edge's hot cache.
 //
-// Raises the policy's `purge_seq` (a new revision); the edge purges on its next poll.
+// Raises the policy's `purge_seq` (a new revision); the edge purges on
+// its next poll. The purge is done once the edge's `applied_revision`
+// is at or past that revision.
 //
 // Corresponds with POST /admin/edges/{edge_id}/purge (the `PurgeEdge` operationId).
 func (c *Client) PurgeEdge(ctx context.Context, edgeID EdgeIDPath, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -5212,7 +5228,9 @@ type ClientWithResponsesInterface interface {
 
 	// PurgeEdgeWithResponse Drop every unpinned object from the edge's hot cache.
 	//
-	// Raises the policy's `purge_seq` (a new revision); the edge purges on its next poll.
+	// Raises the policy's `purge_seq` (a new revision); the edge purges on
+	// its next poll. The purge is done once the edge's `applied_revision`
+	// is at or past that revision.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -8550,7 +8568,9 @@ func (c *ClientWithResponses) PutEdgePolicyWithResponse(ctx context.Context, edg
 
 // PurgeEdgeWithResponse Drop every unpinned object from the edge's hot cache.
 //
-// Raises the policy's `purge_seq` (a new revision); the edge purges on its next poll.
+// Raises the policy's `purge_seq` (a new revision); the edge purges on
+// its next poll. The purge is done once the edge's `applied_revision`
+// is at or past that revision.
 //
 // Returns a wrapper object for the known response body format(s).
 //

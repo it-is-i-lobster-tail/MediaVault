@@ -126,7 +126,7 @@ func TestSyncNeverPrintsSecrets(t *testing.T) {
 	core.put(t, n.st.edgeID, p)
 	waitFor(t, 2*time.Second, "applied", func() bool { return n.applied().Revision == 1 })
 	stop() // a rotation waits for a waiting poll, up to its 25 s
-	n.fail("policy_unavailable")
+	n.fail(codePolicyUnavailable)
 	if err := n.report(context.Background()); err != nil {
 		t.Fatal(err)
 	}

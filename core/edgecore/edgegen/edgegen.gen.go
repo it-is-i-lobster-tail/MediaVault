@@ -275,7 +275,14 @@ type EdgeArtwork string
 type EdgeErrorReport struct {
 	At int64 `json:"at"`
 
-	// Code A stable error code. Never a title, file name, path, URL or query.
+	// Code One of a closed list; nothing else (no message, no object id:
+	// either could carry a title, name or path):
+	// - `policy_unavailable`: a policy poll failed or the core answered an error.
+	// - `policy_invalid`: the core's policy did not validate; the last one stays.
+	// - `policy_not_saved`: the policy could not be written to the edge's disk.
+	// - `hot_evict_failed`: the hot cache could not delete what it should (a purge included).
+	// - `state_not_saved`: the edge's state file could not be written.
+	// - `report_failed`: an earlier report did not reach the core.
 	Code string `json:"code"`
 }
 
@@ -395,7 +402,10 @@ type EdgePolicyState struct {
 
 // EdgeReport defines model for EdgeReport.
 type EdgeReport struct {
-	// AppliedRevision The policy revision the edge applies.
+	// AppliedRevision The last policy revision the edge has finished acting on: its
+	// limits set, evictions and a purge done (the hot tier emptied of
+	// every unpinned object). A revision in effect whose work failed
+	// is not reported until a retry finishes it.
 	AppliedRevision int64 `json:"applied_revision"`
 
 	// ClockOffsetMs The edge's clock minus the core's, in milliseconds, measured at
