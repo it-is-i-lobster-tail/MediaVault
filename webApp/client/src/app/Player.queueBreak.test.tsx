@@ -604,6 +604,61 @@ describe('position write queue under stress', () => {
     expect(b.rev).toBe(3);
   });
 
+  // After a long outage the lost list must not change what is sent: only the newest body, on the right revision.
+  const outage = async (letter: string, applied: 'none' | 'first' | 'other-device') => {
+    const w = world([letter]);
+    const { b, puts, pos } = w.of(letter);
+    const el = await play(b.id);
+    b.mode = applied === 'first' ? 'lost' : 'network';
+    await pauseAt(el, 5);
+    b.mode = 'network';
+    const timers = vi.getTimerCount();
+    for (let i = 0; i < 180; i++) {
+      await pauseAt(el, 10 + i);
+      await advance(10_000);
+    }
+    expect(vi.getTimerCount()).toBeLessThanOrEqual(timers);
+    expect(b.maxInFlight).toBe(1);
+    if (applied === 'other-device') {
+      b.stored = { ...other, position_ms: 4321 };
+      b.rev = 9;
+    }
+    const n = puts().length;
+    b.mode = 'ok';
+    await advance(60_000);
+    return { b, puts, pos, el, n };
+  };
+
+  it('after a 30-minute outage in which nothing was applied, the newest body is saved on the original revision', async () => {
+    const { b, puts, pos, n } = await outage('z', 'none');
+    expect(pos().at(-1)).toBe(10_000 + 179 * 1000);
+    expect(b.stored).toMatchObject({ position_ms: 189_000 });
+    expect(puts().slice(n).map((p) => p.headers.get('If-Match'))).toEqual([`"${rv(1)}"`]);
+    expect(b.rev).toBe(2);
+  }, 60_000);
+
+  it('after a 30-minute outage in which an early body was applied, it is adopted and only the newest goes on its revision', async () => {
+    const { b, puts, pos, el, n } = await outage('1', 'first');
+    // The 412, then the newest body on the adopted revision: nothing in between is sent.
+    expect(puts().slice(n).map((p) => p.headers.get('If-Match'))).toEqual([`"${rv(1)}"`, `"${rv(2)}"`]);
+    expect(pos().slice(n)).toEqual([189_000, 189_000]);
+    expect(b.stored).toMatchObject({ position_ms: 189_000 });
+    expect(b.rev).toBe(3);
+    await pauseAt(el, 300);
+    expect(puts().at(-1)!.headers.get('If-Match')).toBe(`"${rv(3)}"`);
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+  }, 60_000);
+
+  it('after a 30-minute outage in which another device saved, the writing ends and its place stands', async () => {
+    const { b, puts, el, n } = await outage('2', 'other-device');
+    expect(puts().length).toBe(n + 1);
+    await pauseAt(el, 400);
+    await advance(300_000);
+    expect(puts().length).toBe(n + 1);
+    expect(b.stored).toMatchObject({ position_ms: 4321 });
+    expect(b.rev).toBe(9);
+  }, 60_000);
+
   // (f)
   it('a failure that comes after the sign-out raises no alert', async () => {
     const w = world(['y']);
