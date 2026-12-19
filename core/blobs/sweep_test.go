@@ -520,3 +520,88 @@ func (s *syncBuffer) String() string {
 	defer s.mu.Unlock()
 	return s.b.String()
 }
+
+// TestSweepHolderFailsSafe: a registered holder that does not answer in
+// time, or panics, holds the blob; it waits for a later pass.
+func TestSweepHolderFailsSafe(t *testing.T) {
+	saved := holdTimeout
+	holdTimeout = 20 * time.Millisecond
+	t.Cleanup(func() { holdTimeout = saved })
+	stuck := make(chan struct{})
+	t.Cleanup(func() { close(stuck) })
+	for name, holder := range map[string]func(context.Context, string) bool{
+		"ignores its context": func(context.Context, string) bool { <-stuck; return false },
+		"times out":           func(ctx context.Context, _ string) bool { <-ctx.Done(); time.Sleep(time.Millisecond); return false },
+		"panics":              func(context.Context, string) bool { panic("holder broke") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := setup(t)
+			lib := f.library(t)
+			b := f.committed(t, lib)
+			f.retire(t, b.ID, time.Minute)
+			f.s.RegisterHold(holder)
+			if c := f.sweep(t, time.Now().Add(time.Hour)); c.Held != 1 || c.Deleted != 0 || !f.row(t, b.ID) || !f.has(t, Key(b.ID)) {
+				t.Fatalf("%+v", c)
+			}
+		})
+	}
+}
+
+// pagedStore lists one object a page and runs between once after the
+// first k/ page.
+type pagedStore struct {
+	objectstore.Store
+	between func()
+	ran     bool
+}
+
+func (p *pagedStore) List(ctx context.Context, prefix, after string, _ int) ([]objectstore.Entry, string, error) {
+	es, next, err := p.Store.List(ctx, prefix, after, 1)
+	if prefix == "k/" && !p.ran {
+		p.ran = true
+		p.between()
+	}
+	return es, next, err
+}
+
+// TestSweepKeysOrder: a library created while the k/ pass runs, between
+// a page's listing and its row read and before a later page lists it,
+// keeps its key object.
+func TestSweepKeysOrder(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	first := f.library(t)
+	if err := f.keys.PutObject(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	gone := db.NewID()
+	f.put(t, "k/"+gone+"/1")
+	var created []string
+	p := &pagedStore{Store: f.fs, between: func() {
+		// Until one sorts after every key listed so far, so a later
+		// page lists it.
+		for range 64 {
+			lib := f.library(t)
+			if err := f.keys.PutObject(ctx, lib); err != nil {
+				t.Error(err)
+			}
+			created = append(created, lib)
+			if lib > first && lib > gone {
+				return
+			}
+		}
+		t.Error("no library id sorted last")
+	}}
+	c, err := f.with(p).SweepStrays(ctx, time.Now())
+	if err != nil || c.Keys != 1 || c.Failed != 0 {
+		t.Fatalf("%+v %v", c, err)
+	}
+	for _, lib := range append(created, first) {
+		if !f.has(t, "k/"+lib+"/1") {
+			t.Errorf("a live library's key object went")
+		}
+	}
+	if f.has(t, "k/"+gone+"/1") {
+		t.Fatal("the deleted library's key object is left")
+	}
+}

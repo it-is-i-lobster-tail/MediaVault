@@ -25,8 +25,9 @@ const (
 	readyTTL     = 2 * time.Second
 	readyTimeout = 2 * time.Second
 	// staleUploadAge is how old an unfinished multipart upload must be
-	// before the start-up sweep aborts it: older than any upload a
-	// process that just restarted beside this one could still be sending.
+	// before the blob sweep's daily pass aborts it: older than any upload
+	// a process that just restarted beside this one could still be
+	// sending.
 	staleUploadAge = 24 * time.Hour
 )
 

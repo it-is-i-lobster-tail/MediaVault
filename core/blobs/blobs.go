@@ -455,7 +455,9 @@ func (s *Service) Release(ctx context.Context, id, holder string) error {
 // RegisterHold adds a holder the sweep asks about every retired blob it
 // would delete (live play sessions, download grants): one that answers
 // true keeps the blob until a later pass. It must not write to the
-// database.
+// database. Its context ends after holdTimeout; a holder that has not
+// answered by then, or panics, counts as holding: a blob is never
+// deleted on a holder's failure.
 func (s *Service) RegisterHold(f func(ctx context.Context, id string) bool) {
 	s.mu.Lock()
 	s.holders = append(s.holders, f)
@@ -480,11 +482,36 @@ func (s *Service) held(ctx context.Context, id string, now time.Time) (bool, err
 	holders := s.holders
 	s.mu.Unlock()
 	for _, f := range holders {
-		if f(ctx, id) {
+		if askHolder(ctx, f, id) {
 			return true, nil
 		}
 	}
 	return false, nil
+}
+
+// holdTimeout bounds one holder's answer.
+var holdTimeout = 5 * time.Second
+
+// askHolder runs f in its own goroutine, so a holder that ignores its
+// context costs the pass holdTimeout, not the pass itself.
+func askHolder(ctx context.Context, f func(context.Context, string) bool, id string) bool {
+	ctx, cancel := context.WithTimeout(ctx, holdTimeout)
+	defer cancel()
+	answer := make(chan bool, 1)
+	go func() {
+		held := true
+		defer func() {
+			_ = recover() // a panicking holder holds
+			answer <- held
+		}()
+		held = f(ctx, id)
+	}()
+	select {
+	case held := <-answer:
+		return held
+	case <-ctx.Done():
+		return true
+	}
 }
 
 // String returns "[redacted]": a Service reaches the library keys.

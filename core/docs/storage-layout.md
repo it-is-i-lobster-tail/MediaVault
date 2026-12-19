@@ -58,11 +58,12 @@ reads back and deletes a canary object under `health/`, and writes
 `health/ready`. It logs one line with the store's kind and the result;
 a failure stops start-up with one line naming the setting at fault (the
 access or secret key file, the bucket, the region, or the endpoint, with
-the clock skew when the store refused the time). MediaVault never sets
-bucket lifecycle rules: once the check has passed, on S3 it aborts its
-own multipart uploads (objects over 16 MiB go up in parts) left
-unfinished for more than a day, and a failed sweep only logs a warning.
-Then it writes any library key object (`k/`) the store lacks. Its
+the clock skew when the store refused the time). Then it writes any
+library key object (`k/`) the store lacks. MediaVault never sets bucket
+lifecycle rules: the blob sweep's daily pass, which also runs at
+start-up, aborts on S3 its own multipart uploads (objects over 16 MiB go
+up in parts) left unfinished for more than a day, and a failure there
+only shows in the pass's log line. Its
 readiness check heads `health/ready`, remembering the answer for two
 seconds, so a store that went away or lost its objects reads as not
 ready within a few seconds.

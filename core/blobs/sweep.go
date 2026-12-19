@@ -235,6 +235,11 @@ func (s *Service) SweepStrays(ctx context.Context, now time.Time) (StrayCounts, 
 				libs[i] = lib
 			}
 		}
+		// The order is load-bearing: the page is listed before the rows
+		// are read, and a library's k/ object is written only after its
+		// row commits, so every listed object of a library that exists
+		// finds its row here. Reading the rows first would let a library
+		// created in between lose its key.
 		known, err := s.known(ctx, s.q.KnownLibraries, libs)
 		if err != nil {
 			return err
