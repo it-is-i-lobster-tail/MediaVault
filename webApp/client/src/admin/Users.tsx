@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { core, unwrap, video, type Video } from '../api/client';
-import { Badge, Confirm, ErrorNote, Field, Loading, Name, Page, ResourceTable, Section } from '../components/ui';
+import { api, core, unwrap, video, type Video } from '../api/client';
+import { Badge, Confirm, ErrorNote, Field, LoadMore, Loading, Name, Page, ResourceTable, Section } from '../components/ui';
 import { dateTimeMs, relativeMs } from '../format';
 import { useAction, useLoad, usePaged } from '../hooks';
 import { Link, navigate } from '../router';
@@ -8,6 +8,10 @@ import { Link, navigate } from '../router';
 type User = Video['AdminUser'];
 
 const userPage = async (cursor?: string) => unwrap(await video.GET('/admin/users', { params: { query: { cursor, limit: 200 } } }));
+const videoLibraryPage = async (cursor?: string) => unwrap(await video.GET('/admin/libraries', { params: { query: { cursor, limit: 200 } } }));
+
+/** The video libraries, a page at a time. */
+export const useVideoLibraries = () => usePaged(videoLibraryPage, (p) => p.items);
 
 function Flags({ u }: { u: User }) {
   return (
@@ -57,7 +61,7 @@ export function Users() {
   return (
     <Page title="Users">
       <Section title="Everyone who can sign in">
-        <ResourceTable list={users} caption="Users" head={['Name', 'Email', 'Created', '']}>
+        <ResourceTable list={users} caption="Users" head={['Name', 'Email', 'Video libraries', 'Created', '']}>
           {(u) => (
             <tr key={u.id}>
               <td>
@@ -67,6 +71,7 @@ export function Users() {
                 <Flags u={u} />
               </td>
               <td>{u.email ?? '—'}</td>
+              <td>{u.all_libraries ? 'all' : u.library_ids.length}</td>
               <td title={dateTimeMs(u.created_at)}>{relativeMs(u.created_at)}</td>
               <td />
             </tr>
@@ -110,11 +115,97 @@ function Details({ u, self, onChange }: { u: User; self: boolean; onChange: () =
           <input type="checkbox" checked={u.is_admin} disabled={patch.busy || self} onChange={(e) => void patch.run({ is_admin: e.target.checked })} /> Admin
         </label>
         <label className="check">
+          <input type="checkbox" checked={u.may_download} disabled={patch.busy} onChange={(e) => void patch.run({ may_download: e.target.checked })} /> May download video
+        </label>
+        <label className="check">
           <input type="checkbox" checked={u.disabled} disabled={patch.busy || self} onChange={(e) => void patch.run({ disabled: e.target.checked })} /> Disabled (ends every session, refuses every sign-in)
         </label>
       </div>
       {self && <p className="muted small">This is you: you cannot remove your own admin right or disable yourself here.</p>}
       <ErrorNote error={patch.error} />
+    </Section>
+  );
+}
+
+function VideoAccess({ u, onChange }: { u: User; onChange: () => void }) {
+  const libs = useVideoLibraries();
+  const [allLibs, setAllLibs] = useState(u.all_libraries);
+  const [ids, setIds] = useState(() => new Set(u.library_ids));
+  const save = useAction(async () => {
+    unwrap(await video.PUT('/admin/users/{user_id}/libraries', { params: { path: { user_id: u.id } }, body: { all_libraries: allLibs, library_ids: [...ids] } }));
+    onChange();
+  });
+  return (
+    <Section title="Video libraries">
+      <ErrorNote error={libs.error} onRetry={libs.reload} />
+      <label className="check">
+        <input type="checkbox" checked={allLibs} onChange={(e) => setAllLibs(e.target.checked)} /> All libraries, including ones added later
+      </label>
+      {!allLibs &&
+        libs.items?.map((l) => (
+          <label className="check" key={l.id}>
+            <input
+              type="checkbox"
+              checked={ids.has(l.id)}
+              onChange={(e) => {
+                const next = new Set(ids);
+                if (e.target.checked) next.add(l.id);
+                else next.delete(l.id);
+                setIds(next);
+              }}
+            />{' '}
+            <Name>{l.name}</Name> <span className="muted small">({l.kind})</span>
+          </label>
+        ))}
+      {!allLibs && libs.items?.length === 0 && <p className="muted">No video libraries yet.</p>}
+      {!allLibs && <LoadMore list={libs} />}
+      <ErrorNote error={save.error} />
+      <button type="button" disabled={save.busy} onClick={() => void save.run()}>
+        Save video access
+      </button>
+    </Section>
+  );
+}
+
+/** Music, audiobook and podcast grants are a separate list, replaced as a whole. */
+function AudioAccess({ u }: { u: User }) {
+  const libs = useLoad(async () => [...new Set(unwrap(await api.GET('/admin/scans')).scans.map((s) => s.library_id))].sort());
+  const [ids, setIds] = useState(() => new Set<string>());
+  const [saved, setSaved] = useState(false);
+  const save = useAction(async () => {
+    unwrap(await api.PUT('/admin/accounts/{id}/grants', { params: { path: { id: u.id } }, body: { libraries: [...ids] } }));
+    setSaved(true);
+  });
+  if (libs.notAvailable) return null;
+  return (
+    <Section title="Music, audiobook and podcast libraries">
+      <ErrorNote error={libs.error} onRetry={libs.reload} />
+      <p className="muted">Saving replaces whatever this user was granted before. The server does not list current grants, so tick everything they should have.</p>
+      {libs.data?.map((id) => (
+        <label className="check" key={id}>
+          <input
+            type="checkbox"
+            checked={ids.has(id)}
+            onChange={(e) => {
+              const next = new Set(ids);
+              if (e.target.checked) next.add(id);
+              else next.delete(id);
+              setIds(next);
+              setSaved(false);
+            }}
+          />{' '}
+          <Name>{id}</Name>
+        </label>
+      ))}
+      <ErrorNote error={save.error} />
+      <button type="button" disabled={save.busy} onClick={() => void save.run()}>
+        Replace grants
+      </button>{' '}
+      {saved && (
+        <span role="status" className="muted">
+          Saved.
+        </span>
+      )}
     </Section>
   );
 }
@@ -185,6 +276,8 @@ export function UserDetail({ id }: { id: string }) {
             <Flags u={u} />
           </p>
           <Details key={u.updated_at} u={u} self={self} onChange={user.reload} />
+          <VideoAccess key={`v${u.updated_at}`} u={u} onChange={user.reload} />
+          <AudioAccess u={u} />
           <Devices u={u} />
           {!self && (
             <Section title="Delete">

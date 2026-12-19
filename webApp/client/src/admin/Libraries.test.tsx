@@ -302,18 +302,3 @@ describe('the libraries page', () => {
     expect(r.violations.map((v) => v.id)).toEqual([]);
   });
 });
-
-describe('the users page', () => {
-  it('has no library access panels and no download switch', async () => {
-    const m = mockApi();
-    window.history.replaceState(null, '', `/admin/users/${fx.viewerUser.id}`);
-    render(<Console />);
-    await screen.findByRole('heading', { level: 1, name: 'Vic Viewer' });
-    await screen.findByRole('region', { name: 'Devices' });
-    expect(screen.queryByRole('region', { name: 'Video libraries' })).toBeNull();
-    expect(screen.queryByRole('region', { name: 'Music, audiobook and podcast libraries' })).toBeNull();
-    expect(screen.queryByRole('checkbox', { name: /download/i })).toBeNull();
-    expect(m.find('GET', '/api/v1/admin/libraries')).toHaveLength(0);
-    expect(m.find('GET', '/v1/admin/scans')).toHaveLength(0);
-  });
-});
