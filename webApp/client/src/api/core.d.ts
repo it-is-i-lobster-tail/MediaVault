@@ -546,6 +546,45 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/objects/{blob_id}/ticket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A fresh URL for a stored object whose key the client holds.
+         * @description Renews the `url` of an object reference: ask again here when a
+         *     ticket has expired, or when `getObject` answered its uniform 404
+         *     (access changed since the ticket was made). The answer carries no
+         *     key: the product that handed out the reference gave it once.
+         *
+         *     Through the edge, for a service in `serve` mode there whose
+         *     placements (or, for artwork, its `artwork` setting) cover the
+         *     object, `url` is on the edge's objects name; otherwise it is on
+         *     this server's own origin. A ticket is made only for a committed,
+         *     sound object, after the caller's session and right are checked
+         *     again; it expires at the earliest of 24 hours and the end of the
+         *     share that allows the access, and stops working once access
+         *     changes.
+         *
+         *     Only a right on the whole library counts here: an object the
+         *     caller sees through a title share alone is 404 (the product's own
+         *     reference route checks titles). 404 for an unknown, unfinished,
+         *     retired or hidden object and for one of a service that is not
+         *     available at this entry point; 503 `media_unavailable` for an
+         *     object found damaged. Answers are `Cache-Control: no-store`.
+         */
+        get: operations["getObjectTicket"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/o/v1/{ticket}": {
         parameters: {
             query?: never;
@@ -843,7 +882,8 @@ export interface components {
              *       built yet.
              *     - 503 `issuer_unavailable`: the OIDC issuer cannot be reached;
              *       `unavailable`: the server is shutting down or the request
-             *       timed out; `index_not_ready`: the edge's search index is not
+             *       timed out; `media_unavailable`: the stored object is damaged
+             *       and cannot be served; `index_not_ready`: the edge's search index is not
              *       built yet (see `Retry-After`).
              */
             code: string;
@@ -1204,6 +1244,20 @@ export interface components {
         };
         /** @enum {string} */
         SearchPassAt: "edge" | "core";
+        ObjectTicket: {
+            /** Format: uuid */
+            blob_id: string;
+            /**
+             * @description The absolute ticket URL (`getObject`), on the edge's objects
+             *     name or this server's origin. Opaque; never log it.
+             */
+            url: string;
+            /**
+             * Format: int64
+             * @description When the URL stops working (unix ms) at the latest.
+             */
+            expires_at: number;
+        };
         SearchPass: {
             at: components["schemas"]["SearchPassAt"];
             /**
@@ -1565,7 +1619,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description A dependency is unavailable (`issuer_unavailable`, `unavailable`). */
+        /** @description A dependency is unavailable (`issuer_unavailable`, `unavailable`, `media_unavailable`). */
         ServiceUnavailable: {
             headers: {
                 [name: string]: unknown;
@@ -2373,6 +2427,35 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
             501: components["responses"]["NotImplemented"];
+        };
+    };
+    getObjectTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                blob_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The object's URL and when it stops working. */
+            200: {
+                headers: {
+                    /** @description Always `no-store`. */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ObjectTicket"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            501: components["responses"]["NotImplemented"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     getObject: {

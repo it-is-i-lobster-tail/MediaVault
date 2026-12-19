@@ -368,6 +368,7 @@ func TestSpecConformance(t *testing.T) {
 		body             any
 	}{
 		{"createSearchPass", "POST", "/core/v1/search-passes", map[string]any{"service": "video"}},
+		{"getObjectTicket", "GET", "/core/v1/objects/" + missingID + "/ticket", nil},
 		{"listEdges", "GET", "/core/v1/admin/edges", nil},
 		{"createEdge", "POST", "/core/v1/admin/edges", map[string]any{"name": "edge", "object_url": "https://objects.example"}},
 		{"getEdge", "GET", edgePath, nil},

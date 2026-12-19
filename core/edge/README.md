@@ -96,10 +96,14 @@ and unused trailing bits zero, so each value has one spelling.
   revoked share stops working at once: the client asks the core again). A
   newer access revision than the verifier knows is accepted (an edge that
   has not synced yet).
-- Minting (the core): the expiry is the earliest of the ticket lifetime
-  setting (at most 24 hours), the end of the sign-in session and the
-  expiry of the share that allowed the access; the access revision is
-  `core/access`'s global revision at the time. `EncodeTicket` refuses an
+- Minting (the core, `core/edgecore`'s `Service.Ticket`): only for a
+  committed, sound blob the caller may view, after the session is
+  checked live; the expiry is the earliest of 24 hours and the access
+  set's `ValidUntil` (the earliest share expiry in it); the access
+  revision is that set's own (read with its rows in one statement). The
+  audience is the edge only for a request through it, for a service in
+  `serve` mode whose placements (artwork: its `artwork` setting) cover
+  the blob's vault library. `EncodeTicket` refuses an
   expiry outside (now, now + 24 h].
 - An object URL is `<base>/o/v1/<ticket>`: under 140 characters for a base
   of up to 23 characters (`https://objects.example`).

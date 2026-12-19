@@ -21,6 +21,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth/oidctest"
 	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
+	"github.com/it-is-i-lobster-tail/mediavault/core/blobs"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore"
 	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
@@ -198,7 +199,11 @@ func newEnv(t *testing.T, o envOpts) *env {
 	e.pw.KeyframesGate = o.keyframesGate
 	// The edge link rides on the same host, so the access matrix walks
 	// its routes too.
-	edges, err := edgecore.New(edgecore.Deps{DB: f.DB, Keys: testTicketKeys{}, Access: access.New(f.DB, nil)})
+	acc := access.New(f.DB, nil)
+	edges, err := edgecore.New(edgecore.Deps{
+		DB: f.DB, Keys: testTicketKeys{}, Access: acc, Rights: acc, Sessions: e.auth,
+		Catalog: blobs.New(f.DB, nil, nil), PublicURL: "https://media.example",
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,11 +224,20 @@ func newEnv(t *testing.T, o envOpts) *env {
 	return e
 }
 
-// testTicketKeys gives every edge one fixed ticket key.
+// testTicketKeys gives every edge one fixed ticket key, and the core
+// two others.
 type testTicketKeys struct{}
 
 func (testTicketKeys) EdgeTicketKey(string) (vault.Key, error) {
 	return vault.KeyFromBytes(bytes.Repeat([]byte{0x42}, 32))
+}
+
+func (testTicketKeys) CoreTicketKey() (vault.Key, error) {
+	return vault.KeyFromBytes(bytes.Repeat([]byte{0x43}, 32))
+}
+
+func (testTicketKeys) CoreAudienceTicketKey() (vault.Key, error) {
+	return vault.KeyFromBytes(bytes.Repeat([]byte{0x44}, 32))
 }
 
 // tokens is a signed-in session.

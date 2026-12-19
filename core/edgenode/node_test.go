@@ -40,6 +40,10 @@ func (coreKeys) EdgeTicketKey(id string) (vault.Key, error) {
 	return vault.KeyFromBytes(h[:])
 }
 
+func (k coreKeys) CoreTicketKey() (vault.Key, error) { return k.EdgeTicketKey("core") }
+
+func (k coreKeys) CoreAudienceTicketKey() (vault.Key, error) { return k.EdgeTicketKey("core audience") }
+
 type coreRevision struct{}
 
 func (coreRevision) Revision(context.Context) (int64, error) { return 1, nil }

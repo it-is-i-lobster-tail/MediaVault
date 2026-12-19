@@ -129,6 +129,7 @@ func TestAccessMatrix(t *testing.T) {
 		"{play_session_id}": missingID, "{token}": strings.Repeat("A", 54), "{resource...}": "file",
 		"{passkey_id}": missingID, "{download_id}": missingID,
 		"{ticket}": strings.Repeat("A", 40), "{object_id}": missingID, "{index}": "video",
+		"{blob_id}": missingID,
 	}
 	adminIDs := map[string]string{
 		"{user_id}": missingID, "{library_id}": missingID, "{device_id}": missingID,

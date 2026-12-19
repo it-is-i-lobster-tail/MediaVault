@@ -97,7 +97,7 @@ func (s *Service) readEntry(ctx context.Context) (edge.Entry, bool) {
 		s.log.ErrorContext(ctx, "edge: the stored policy could not be read: requests through the edge are refused", "edge_id", row.ID, "err", err)
 		return edge.Entry{}, false
 	}
-	return edge.Entry{Policy: p, ObjectURL: row.ObjectUrl}, true
+	return edge.Entry{ID: row.ID, Policy: p, ObjectURL: row.ObjectUrl}, true
 }
 
 // Enforce checks every request that came through the edge (from a

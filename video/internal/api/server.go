@@ -181,8 +181,9 @@ func New(d Deps) (*Server, error) {
 	// Interfaces holding a nil *Service would not read as nil.
 	var edgeAuth httpapi.EdgeAuthenticator
 	var edgeAdmin authapi.EdgeAdmin
+	var objects authapi.ObjectTickets
 	if d.Edges != nil {
-		edgeAuth, edgeAdmin = d.Edges, d.Edges
+		edgeAuth, edgeAdmin, objects = d.Edges, d.Edges, d.Edges
 	}
 	host, err := httpapi.New(httpapi.Options{
 		Auth: d.Auth, EdgeAuth: edgeAuth, TrustedProxies: d.TrustedProxies,
@@ -197,7 +198,7 @@ func New(d Deps) (*Server, error) {
 	s.core, err = authapi.Mount(host, authapi.Deps{
 		Auth: d.Auth, ServerName: d.ServerName, Version: d.Version, OIDCEnabled: d.OIDCEnabled,
 		AppleAppIDs: d.AppleAppIDs, Limits: limits.authLimits(), Now: d.Now, Logger: d.Logger,
-		Edges: edgeAdmin, Services: serviceNames(d.Services),
+		Edges: edgeAdmin, Objects: objects, Services: serviceNames(d.Services),
 	})
 	if err != nil {
 		return nil, err

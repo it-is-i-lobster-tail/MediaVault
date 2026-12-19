@@ -18,11 +18,9 @@ import (
 // caller passes two keys derived under different labels). The layout is
 // in README.md.
 //
-// Minting (the core's job, not this package's): the expiry is the
-// earliest of the ticket lifetime setting (at most MaxTicketLife), the
-// end of the sign-in session and the expiry of the share that allowed
-// the access; the access revision is core/access's global revision at
-// the time.
+// Minting is the core's job (core/edgecore's Service.Ticket): the expiry
+// is capped by MaxTicketLife and the access set's earliest share expiry,
+// and the access revision is that set's own.
 //
 // Verifying: an expiry up to MaxTicketLife plus MaxClockSkew ahead of
 // the verifier's clock is accepted. Every failure is ErrInvalid, the

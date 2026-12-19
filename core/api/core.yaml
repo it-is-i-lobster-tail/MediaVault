@@ -93,6 +93,8 @@ tags:
     description: First-admin setup.
   - name: search
     description: Search passes for searching on the edge.
+  - name: objects
+    description: Tickets for stored objects.
   - name: edge
     description: |
       Served on the edge's objects name, at the root of its origin, not
@@ -859,6 +861,63 @@ paths:
         '501':
           $ref: '#/components/responses/NotImplemented'
 
+  # ------------------------------------------------------------------ objects
+  /objects/{blob_id}/ticket:
+    get:
+      operationId: getObjectTicket
+      tags: [objects]
+      summary: A fresh URL for a stored object whose key the client holds.
+      description: |
+        Renews the `url` of an object reference: ask again here when a
+        ticket has expired, or when `getObject` answered its uniform 404
+        (access changed since the ticket was made). The answer carries no
+        key: the product that handed out the reference gave it once.
+
+        Through the edge, for a service in `serve` mode there whose
+        placements (or, for artwork, its `artwork` setting) cover the
+        object, `url` is on the edge's objects name; otherwise it is on
+        this server's own origin. A ticket is made only for a committed,
+        sound object, after the caller's session and right are checked
+        again; it expires at the earliest of 24 hours and the end of the
+        share that allows the access, and stops working once access
+        changes.
+
+        Only a right on the whole library counts here: an object the
+        caller sees through a title share alone is 404 (the product's own
+        reference route checks titles). 404 for an unknown, unfinished,
+        retired or hidden object and for one of a service that is not
+        available at this entry point; 503 `media_unavailable` for an
+        object found damaged. Answers are `Cache-Control: no-store`.
+      parameters:
+        - name: blob_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The object's URL and when it stops working.
+          headers:
+            Cache-Control:
+              description: Always `no-store`.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ObjectTicket'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
   # ------------------------------------------------------------------ edge
   /o/v1/{ticket}:
     get:
@@ -1397,7 +1456,7 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
     ServiceUnavailable:
-      description: A dependency is unavailable (`issuer_unavailable`, `unavailable`).
+      description: A dependency is unavailable (`issuer_unavailable`, `unavailable`, `media_unavailable`).
       content:
         application/problem+json:
           schema:
@@ -1495,7 +1554,8 @@ components:
               built yet.
             - 503 `issuer_unavailable`: the OIDC issuer cannot be reached;
               `unavailable`: the server is shutting down or the request
-              timed out; `index_not_ready`: the edge's search index is not
+              timed out; `media_unavailable`: the stored object is damaged
+              and cannot be served; `index_not_ready`: the edge's search index is not
               built yet (see `Retry-After`).
         request_id:
           type: string
@@ -2127,6 +2187,23 @@ components:
     SearchPassAt:
       type: string
       enum: [edge, core]
+
+    ObjectTicket:
+      type: object
+      required: [blob_id, url, expires_at]
+      properties:
+        blob_id:
+          type: string
+          format: uuid
+        url:
+          type: string
+          description: |
+            The absolute ticket URL (`getObject`), on the edge's objects
+            name or this server's origin. Opaque; never log it.
+        expires_at:
+          type: integer
+          format: int64
+          description: When the URL stops working (unix ms) at the latest.
 
     SearchPass:
       type: object

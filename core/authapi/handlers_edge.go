@@ -27,6 +27,20 @@ type EdgeAdmin interface {
 	PurgeEdge(context.Context, coregen.PurgeEdgeRequestObject) (coregen.PurgeEdgeResponseObject, error)
 }
 
+// ObjectTickets serves getObjectTicket (core/edgecore.Service).
+type ObjectTickets interface {
+	GetObjectTicket(context.Context, coregen.GetObjectTicketRequestObject) (coregen.GetObjectTicketResponseObject, error)
+}
+
+// GetObjectTicket is served by core/edgecore: tickets need the key file
+// as the edge link does.
+func (s *Server) GetObjectTicket(ctx context.Context, r coregen.GetObjectTicketRequestObject) (coregen.GetObjectTicketResponseObject, error) {
+	if s.d.Objects == nil {
+		return nil, errNoEdges
+	}
+	return s.d.Objects.GetObjectTicket(ctx, r)
+}
+
 // errNoEdges answers the admin edge routes on a server without the edge
 // link (no key file).
 var errNoEdges = &httpapi.Error{Status: http.StatusNotImplemented, Code: "not_implemented", Detail: "the edge link needs the key file (MEDIAVAULT_KEY_FILE)"}

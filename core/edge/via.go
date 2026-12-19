@@ -20,9 +20,10 @@ func Via(ctx context.Context) bool {
 }
 
 // Entry is what the edge offers at its entry point: the active edge's
-// policy and its objects origin (where search lives for a service whose
-// search is on the edge).
+// id (the audience of the tickets made for requests through it), policy
+// and objects origin (where its tickets and search live).
 type Entry struct {
+	ID        string
 	Policy    Policy
 	ObjectURL string
 }

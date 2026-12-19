@@ -183,7 +183,7 @@ func edges(vcfg video.Config, log *slog.Logger) video.Edges {
 		// The inventory only lists the catalog: no library keys and no
 		// store, so nothing on the link can publish or read an object.
 		catalog := blobs.New(d, nil, nil)
-		svc, err := edgecore.New(edgecore.Deps{DB: d, Keys: vcfg.Keyring, Access: a, Sessions: sessions, Placements: libraryPlacements{a}, Catalog: catalog, Logger: log})
+		svc, err := edgecore.New(edgecore.Deps{DB: d, Keys: vcfg.Keyring, Access: a, Rights: a, Sessions: sessions, Placements: libraryPlacements{a}, Catalog: catalog, PublicURL: vcfg.PublicURL, Logger: log})
 		if err != nil {
 			return nil, err
 		}
