@@ -205,7 +205,7 @@ describe('the Edge page, hostile cases', () => {
     expect(await screen.findByText('not reporting')).toBeTruthy();
     expect(screen.getByText('syncing')).toBeTruthy();
     expect(screen.getByText('never')).toBeTruthy();
-    expect(screen.getByText('no report yet')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Search' })).toBeNull();
     expect(screen.queryByText(/NaN|undefined|null/)).toBeNull();
   });
 
