@@ -600,8 +600,9 @@ step "4. watcher"
 # The current server's watcher, as configured by the chart: inotify on
 # both libraries, and a change on the node starting a scan by itself.
 logs=$(kubectl logs -n "$NS" "$SERVER_POD_2")
-grep '"msg":"watch: starting"' <<<"$logs" | grep '"mode":"auto"' | grep '"poll_interval":"30s"' | grep '"quiet":"2s"' |
-	grep '"max_dirs":5000' | grep '"scan_interval":"0s"' | grep '"inotify":true' >/dev/null ||
+# Durations are logged as whole milliseconds under keys ending in _ms.
+grep '"msg":"watch: starting"' <<<"$logs" | grep '"mode":"auto"' | grep '"poll_interval_ms":30000,' | grep '"quiet_ms":2000,' |
+	grep '"max_dirs":5000,' | grep '"scan_interval_ms":0,' | grep '"inotify":true' >/dev/null ||
 	fail "the watcher did not start with the chart's settings: $(grep 'watch: ' <<<"$logs" | head -n 5)"
 n=$(grep '"msg":"watch: watching library"' <<<"$logs" | grep '"mode":"inotify"' | grep -c '"complete":true' || true)
 [ "$n" -ge 2 ] || fail "want both libraries watched with inotify, got $n: $(grep 'watch: ' <<<"$logs" | head -n 5)"
