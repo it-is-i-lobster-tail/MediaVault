@@ -514,7 +514,7 @@ func (s *Service) edgeOf(ctx context.Context, e edgedb.Edge) coregen.Edge {
 	if e.Report.Valid && e.ReportedAt.Valid {
 		var r edgegen.EdgeReport
 		if err := json.Unmarshal([]byte(e.Report.String), &r); err != nil {
-			s.log.WarnContext(ctx, "an edge's stored report does not read", "edge_id", e.ID, "err", err)
+			s.log.WarnContext(ctx, "an edge's stored report does not read", "edge_id", e.ID, "error", err)
 		} else {
 			out.Status = statusOf(r, e.ReportedAt.Int64)
 		}

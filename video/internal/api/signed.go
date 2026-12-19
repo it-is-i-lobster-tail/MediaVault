@@ -302,7 +302,7 @@ func (s *Server) serveTaggedSegment(w http.ResponseWriter, r *http.Request, body
 		if ctx.Err() != nil {
 			return // the client left
 		}
-		s.log.WarnContext(ctx, "api: send segment", "request_id", httpapi.RequestID(ctx), "err", err)
+		s.log.WarnContext(ctx, "api: send segment", "request_id", httpapi.RequestID(ctx), "error", err)
 		// A truncated segment must not end as a clean 200 or 206.
 		panic(http.ErrAbortHandler)
 	default:
