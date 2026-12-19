@@ -124,7 +124,6 @@ const messages: Record<string, string> = {
   request_limit: 'Too many requests. Wait a minute.',
   worker_unavailable: 'The media worker cannot be reached.',
   preparing: 'Search is still getting ready. Try again in a moment.',
-  not_owner: 'Only the library’s owner may do that.',
   owner_has_libraries: 'This user owns libraries: give them another owner first.',
   native_disabled: 'Native libraries cannot be created on this server.',
   native_admin_only: 'Only an admin may create a native library.',

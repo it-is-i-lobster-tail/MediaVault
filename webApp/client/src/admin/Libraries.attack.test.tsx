@@ -344,7 +344,7 @@ describe('transfer', () => {
     await userEvent.click(within(detail).getByRole('button', { name: 'Transfer' }));
     const dialog = screen.getByRole('alertdialog');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Transfer' }));
-    expect((await within(dialog).findByRole('alert')).textContent).toContain('Only the library’s owner');
+    expect((await within(dialog).findByRole('alert')).textContent).toContain('Only the owner of the library may do this.');
     expect(within(detail).queryByRole('alert')).toBeNull();
   });
 });
