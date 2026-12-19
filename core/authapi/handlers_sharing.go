@@ -81,8 +81,8 @@ func toShareOut(sh access.Share) coregen.Share {
 		CreatedBy: sh.CreatedBy, CreatedAt: sh.CreatedAt, UpdatedAt: sh.UpdatedAt,
 	}
 	if sh.GranteeID != "" {
-		id := sh.GranteeID
-		out.Grantee = coregen.ShareGrantee{Kind: "user", UserID: &id}
+		id, name := sh.GranteeID, sh.GranteeName
+		out.Grantee = coregen.ShareGrantee{Kind: "user", UserID: &id, UserDisplayName: &name}
 	}
 	if sh.ExpiresAt != 0 {
 		at := sh.ExpiresAt

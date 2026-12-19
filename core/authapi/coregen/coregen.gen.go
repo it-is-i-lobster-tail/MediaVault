@@ -1487,7 +1487,8 @@ type Share struct {
 	ExpiresAt *int64 `json:"expires_at"`
 
 	// Grantee A user, or everyone on the server (users created later included).
-	// `user_id` is present exactly when `kind` is `user`.
+	// `user_id` is present exactly when `kind` is `user`, and so, in a
+	// read, is `user_display_name`: the user's name as it is now.
 	Grantee   ShareGrantee  `json:"grantee"`
 	ID        string        `json:"id"`
 	LibraryID string        `json:"library_id"`
@@ -1510,16 +1511,19 @@ type ShareCreate struct {
 	ExpiresAt *int64 `json:"expires_at,omitempty"`
 
 	// Grantee A user, or everyone on the server (users created later included).
-	// `user_id` is present exactly when `kind` is `user`.
+	// `user_id` is present exactly when `kind` is `user`, and so, in a
+	// read, is `user_display_name`: the user's name as it is now.
 	Grantee  ShareGrantee  `json:"grantee"`
 	Resource ShareResource `json:"resource"`
 }
 
 // ShareGrantee A user, or everyone on the server (users created later included).
-// `user_id` is present exactly when `kind` is `user`.
+// `user_id` is present exactly when `kind` is `user`, and so, in a
+// read, is `user_display_name`: the user's name as it is now.
 type ShareGrantee struct {
-	Kind   ShareGranteeKind `json:"kind"`
-	UserID *string          `json:"user_id,omitempty"`
+	Kind            ShareGranteeKind `json:"kind"`
+	UserDisplayName *string          `json:"user_display_name,omitempty"`
+	UserID          *string          `json:"user_id,omitempty"`
 }
 
 // ShareGranteeKind defines model for ShareGranteeKind.
