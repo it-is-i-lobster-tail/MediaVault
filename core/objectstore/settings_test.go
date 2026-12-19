@@ -90,9 +90,9 @@ func TestLoadSettings(t *testing.T) {
 		{map[string]string{EnvStore: "fs"}, EnvStoreDir},
 		{map[string]string{EnvStore: "fs", EnvStoreDir: "relative"}, EnvStoreDir},
 		{map[string]string{EnvStore: "s3"}, strings.Join([]string{EnvS3URL, EnvS3Region, EnvS3Bucket, EnvS3Access, EnvS3Secret}, " ")},
-		{map[string]string{EnvStore: "s3", EnvS3URL: "ftp://x", EnvS3Region: "r", EnvS3Bucket: "b", EnvS3Access: s3[EnvS3Access], EnvS3Secret: s3[EnvS3Secret]}, EnvS3URL},
+		{map[string]string{EnvStore: "s3", EnvS3URL: "ftp://x", EnvS3Region: "r", EnvS3Bucket: "bkt", EnvS3Access: s3[EnvS3Access], EnvS3Secret: s3[EnvS3Secret]}, EnvS3URL},
 		{map[string]string{EnvStore: "s3", EnvS3URL: "http://x", EnvS3Region: "r", EnvS3Bucket: "B_", EnvS3Access: s3[EnvS3Access], EnvS3Secret: s3[EnvS3Secret]}, EnvS3Bucket},
-		{map[string]string{EnvStore: "s3", EnvS3URL: "http://x", EnvS3Region: "r", EnvS3Bucket: "b", EnvS3Access: filepath.Join(dir, "none"), EnvS3Secret: write("empty", "")}, EnvS3Access + " " + EnvS3Secret},
+		{map[string]string{EnvStore: "s3", EnvS3URL: "http://x", EnvS3Region: "r", EnvS3Bucket: "bkt", EnvS3Access: filepath.Join(dir, "none"), EnvS3Secret: write("empty", "")}, EnvS3Access + " " + EnvS3Secret},
 	} {
 		_, err := LoadSettings(settingsEnv(c.env), "")
 		if got := strings.Join(settingVars(err), " "); got != c.want {

@@ -85,9 +85,17 @@ func LoadSettings(getenv func(string) string, def string) (Settings, error) {
 		}
 		return env(v)
 	}
-	cfg := Config{Endpoint: need(EnvS3URL), Region: need(EnvS3Region)}
+	// Each value is checked as it is read, so one bad value hides no
+	// other.
+	cfg := Config{Endpoint: need(EnvS3URL)}
+	if _, err := parseEndpoint(cfg.Endpoint); cfg.Endpoint != "" && err != nil {
+		bad(EnvS3URL, "want an http(s) base URL without credentials or query")
+	}
+	cfg.Region = need(EnvS3Region)
 	var s Settings
-	s.Bucket = need(EnvS3Bucket)
+	if s.Bucket = need(EnvS3Bucket); s.Bucket != "" && checkBucket(s.Bucket) != nil {
+		bad(EnvS3Bucket, "not a valid bucket name")
+	}
 	for _, k := range []struct {
 		v   string
 		dst *Secret
@@ -111,12 +119,7 @@ func LoadSettings(getenv func(string) string, def string) (Settings, error) {
 	}
 	cl, err := New(cfg)
 	if err != nil {
-		bad(EnvS3URL, "want an http(s) base URL without credentials or query")
-		return Settings{}, errors.Join(errs...)
-	}
-	if _, err := NewS3(cl, s.Bucket, ""); err != nil {
-		bad(EnvS3Bucket, "not a valid bucket name")
-		return Settings{}, errors.Join(errs...)
+		return Settings{}, fmt.Errorf("objectstore: %w", err)
 	}
 	s.Client = cl
 	return s, nil
