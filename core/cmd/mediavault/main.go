@@ -33,6 +33,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgenode"
 	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/core/websession"
+	podcast "github.com/it-is-i-lobster-tail/mediavault/podcasts"
 	audiocore "github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audioserver"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/storagelayout"
@@ -109,7 +110,7 @@ func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audios
 
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	vs, err := video.Start(ctx, vcfg, logging.BuildVersion(), log, edges(vcfg, log), services(acfg != nil, web != nil))
+	vs, err := video.Start(ctx, vcfg, logging.BuildVersion(), log, edges(vcfg, log), services(acfg, web != nil))
 	if err != nil {
 		return err
 	}
@@ -176,12 +177,16 @@ func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audios
 	return result
 }
 
-// services are what serve mounts: video always, the audio products with
-// their configuration, the web app with its build directory.
-func services(audio, web bool) []coregen.ServiceName {
+// services are what serve mounts: video always, music and audiobooks
+// with the audio configuration, podcasts only with its podcasts section,
+// the web app with its build directory.
+func services(audio *audioserver.Config, web bool) []coregen.ServiceName {
 	out := []coregen.ServiceName{coregen.ServiceNameVideo}
-	if audio {
-		out = append(out, coregen.ServiceNameMusic, coregen.ServiceNameAudiobooks, coregen.ServiceNamePodcasts)
+	if audio != nil {
+		out = append(out, coregen.ServiceNameMusic, coregen.ServiceNameAudiobooks)
+		if podcast.Configured(*audio) {
+			out = append(out, coregen.ServiceNamePodcasts)
+		}
 	}
 	if web {
 		out = append(out, coregen.ServiceNameWeb)

@@ -47,10 +47,14 @@ func New() *Module {
 
 func (m *Module) Name() string { return "podcast" }
 
-func (m *Module) Enabled() bool { return m.app != nil && m.app.C.Podcasts != nil }
+// Configured reports whether c mounts the podcasts: the server lists the
+// service from it before the module is open, so the two cannot disagree.
+func Configured(c audiocore.Config) bool { return c.Podcasts != nil }
+
+func (m *Module) Enabled() bool { return m.app != nil && Configured(m.app.C) }
 func (m *Module) Open(app *audiocore.App) error {
 	m.app = app
-	if app.C.Podcasts == nil {
+	if !Configured(app.C) {
 		return nil
 	}
 	if e := m.openSearch(); e != nil {

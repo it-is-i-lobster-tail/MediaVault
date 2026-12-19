@@ -117,19 +117,22 @@ func status(t *testing.T, url string) int {
 }
 
 // TestServerInfoServicesMatchWhatAnswers: for every combination of the
-// audio configuration and the web build, the services in the server info
-// are exactly those whose own prefix answers, and no unlisted one does.
+// audio configuration (with and without its podcasts section) and the web
+// build, the services in the server info are exactly those whose own
+// prefix answers, and no unlisted one does.
 func TestServerInfoServicesMatchWhatAnswers(t *testing.T) {
 	yes := true
 	for _, c := range []struct {
-		name         string
-		audio, web   bool
-		wantServices []string
+		name                 string
+		audio, podcasts, web bool
+		wantServices         []string
 	}{
-		{"video only", false, false, []string{"video"}},
-		{"audio only", true, false, []string{"video", "music", "audiobooks", "podcasts"}},
-		{"web only", false, true, []string{"video", "web"}},
-		{"audio and web", true, true, []string{"video", "music", "audiobooks", "podcasts", "web"}},
+		{"video only", false, false, false, []string{"video"}},
+		{"audio only", true, true, false, []string{"video", "music", "audiobooks", "podcasts"}},
+		{"audio without podcasts", true, false, false, []string{"video", "music", "audiobooks"}},
+		{"web only", false, false, true, []string{"video", "web"}},
+		{"audio and web", true, true, true, []string{"video", "music", "audiobooks", "podcasts", "web"}},
+		{"audio without podcasts and web", true, false, true, []string{"video", "music", "audiobooks", "web"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var a *bool
@@ -138,7 +141,7 @@ func TestServerInfoServicesMatchWhatAnswers(t *testing.T) {
 			}
 			// The audio products answer once their configuration is
 			// there, the podcasts only with their own section of it.
-			base := startServerFor(t, a, c.audio, c.web)
+			base := startServerFor(t, a, c.podcasts, c.web)
 			res, err := http.Get(base + "/core/v1/server")
 			if err != nil {
 				t.Fatal(err)
