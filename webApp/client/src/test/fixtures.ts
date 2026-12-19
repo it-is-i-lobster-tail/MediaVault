@@ -167,3 +167,12 @@ export const edge: Core['Edge'] = {
   applied_revision: 4,
   status: { reported_at: nowMs - 20 * 1000, services: [], placements: [], indexes: [{ index: 'video', state: 'ready', built_at: nowMs - 3600 * 1000, documents: 1500, applied_seq: 90, lag: 0, queries: 3 }], errors: [] },
 };
+
+export const edgePolicy: Core['EdgePolicy'] = {
+  revision: 4,
+  services: { video: { mode: 'serve', on_miss: 'fetch', search: 'edge', index: 'placed', index_seq: 2, artwork: 'placed', hot_max_bytes: 100 * 2 ** 30 }, music: { mode: 'pass' }, web: { mode: 'pass' } },
+  hot: { max_bytes: 500 * 2 ** 30 },
+  cold: { max_bytes: 4e12 },
+  placements: [{ id: '77777777-7777-4777-8777-777777777777', service: 'video', scope: 'library', ref_id: '88888888-8888-4888-8888-888888888888', tier: 'cold', objects: 'all' }],
+  purge_seq: 3,
+};
