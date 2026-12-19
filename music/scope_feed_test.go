@@ -3,6 +3,7 @@ package music
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"testing"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/access"
@@ -157,5 +158,68 @@ func TestTrackChangesTitle(t *testing.T) {
 			v.check(t, "delete", "favourite", "music_track:"+track)
 			v.check(t, "upsert", "playlist", pl.ID)
 		})
+	}
+}
+
+func TestBoundedCreditRows(t *testing.T) {
+	l := newLib(t)
+	for i := range 50 {
+		l.add(fmt.Sprintf("%d/song.mp3", i), fmt.Sprint(i), catalog.MusicTrack{Title: "Song", Artists: []string{"Singer"}, Album: fmt.Sprint(i), Genres: []string{"Jazz"}})
+	}
+	l.mustPublish()
+	const path = "0/song.mp3"
+	l.shareAlbum(l.trackID(path))
+	snap := l.page(l.bob, "")
+	var head int64
+	d := l.f.App.Read()
+	if err := d.QueryRow("SELECT max(seq) FROM music_changes").Scan(&head); err != nil {
+		t.Fatal(err)
+	}
+	tr := l.files[path]
+	tr.Title = "Edited"
+	l.add(path, "new", tr)
+	l.mustPublish()
+	var total, genres, artists int
+	if err := d.QueryRow("SELECT count(*),count(*) FILTER (WHERE kind='genre'),count(*) FILTER (WHERE kind='artist') FROM music_changes WHERE seq>?", head).Scan(&total, &genres, &artists); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("rows %d, genre %d, artist %d", total, genres, artists)
+	if total != 5 || genres != 2 || artists != 2 {
+		t.Error("single retag reached unrelated albums")
+	}
+	delta := l.page(l.bob, snap.Next)
+	delta.check(t, "upsert", "genre", genreID("Jazz"))
+	delta.check(t, "upsert", "artist", artistID("Singer", ""))
+}
+
+func TestSharedArtistSortChange(t *testing.T) {
+	l := newLib(t)
+	for _, name := range []string{"A", "B"} {
+		l.add(name+".mp3", name, catalog.MusicTrack{Title: "Song", Artists: []string{"Singer"}, Album: name, AlbumArtist: "Group"})
+	}
+	l.mustPublish()
+	// Album credits are written in album ID order. Change only the last
+	// album's sort tag, leaving the first album and both track rows alone.
+	var first, last string
+	if err := l.f.App.Read().QueryRow("SELECT min(id),max(id) FROM music_albums").Scan(&first, &last); err != nil {
+		t.Fatal(err)
+	}
+	var track, path string
+	if err := l.f.App.Read().QueryRow("SELECT id FROM music_tracks WHERE album_id=?", first).Scan(&track); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.f.App.Read().QueryRow("SELECT path FROM music_tracks WHERE album_id=?", last).Scan(&path); err != nil {
+		t.Fatal(err)
+	}
+	l.shareAlbum(track)
+	snap := l.page(l.bob, "")
+	tr := l.files[path]
+	tr.AlbumArtistSort = "Changed"
+	l.files[path] = tr
+	l.mustPublish()
+	delta := l.page(l.bob, snap.Next)
+	delta.check(t, "upsert", "artist", artistID("Group", ""))
+	if len(delta.Changes) != 1 {
+		t.Error("expected only the shared artist")
 	}
 }

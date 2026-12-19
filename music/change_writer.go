@@ -17,12 +17,21 @@ func catalogChange(ctx context.Context, tx *sql.Tx, lib string, gen int64, title
 
 // Capture both sides of a write. A credit can leave its last visible
 // album even while it remains in the library.
-type creditLink struct{ kind, id, album, track string }
+type creditLink struct {
+	kind, id, album, track string
+	fields                 creditFields
+}
+type creditFields struct{ name, sort, mbid string }
 
 func creditLinks(ctx context.Context, tx *sql.Tx, lib string) ([]creditLink, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT 'artist',artist_id,id,'' FROM music_albums WHERE library_id=?1 AND available=1
- UNION ALL SELECT 'artist',a.artist_id,t.album_id,t.id FROM music_tracks t JOIN music_track_artists a ON a.track_id=t.id WHERE t.library_id=?1 AND t.available=1
- UNION ALL SELECT 'genre',g.genre_id,t.album_id,t.id FROM music_tracks t JOIN music_track_genres g ON g.track_id=t.id WHERE t.library_id=?1 AND t.available=1`, lib)
+	rows, err := tx.QueryContext(ctx, `SELECT 'artist',a.id,b.id,'',a.name,a.sort_name,a.mbid
+ FROM music_albums b JOIN music_artists a ON a.id=b.artist_id WHERE b.library_id=?1 AND b.available=1
+ UNION ALL SELECT 'artist',a.id,t.album_id,t.id,a.name,a.sort_name,a.mbid
+ FROM music_tracks t JOIN music_track_artists ta ON ta.track_id=t.id JOIN music_artists a ON a.id=ta.artist_id
+ WHERE t.library_id=?1 AND t.available=1
+ UNION ALL SELECT 'genre',g.id,t.album_id,t.id,g.name,'',''
+ FROM music_tracks t JOIN music_track_genres tg ON tg.track_id=t.id JOIN music_genres g ON g.id=tg.genre_id
+ WHERE t.library_id=?1 AND t.available=1`, lib)
 	if err != nil {
 		return nil, err
 	}
@@ -30,7 +39,7 @@ func creditLinks(ctx context.Context, tx *sql.Tx, lib string) ([]creditLink, err
 	var links []creditLink
 	for rows.Next() {
 		var c creditLink
-		if err := rows.Scan(&c.kind, &c.id, &c.album, &c.track); err != nil {
+		if err := rows.Scan(&c.kind, &c.id, &c.album, &c.track, &c.fields.name, &c.fields.sort, &c.fields.mbid); err != nil {
 			return nil, err
 		}
 		links = append(links, c)
@@ -43,16 +52,30 @@ func logCredits(ctx context.Context, tx *sql.Tx, lib string, gen int64, before [
 	if err != nil {
 		return err
 	}
-	links := append(before, after...)
+	// Counts and artwork depend on visible albums alone. Only a change
+	// to the stored credit fields reaches otherwise unchanged albums.
 	for _, kind := range []string{"artist", "genre"} {
-		touched := map[string]map[string]bool{}
-		for _, c := range links {
-			if c.kind == kind && (tracks[c.track] || c.track == "" && albums[c.album]) {
-				touched[c.id] = map[string]bool{"": true} // one copy for the whole library
+		old := map[string]creditFields{}
+		for _, c := range before {
+			if c.kind == kind {
+				old[c.id] = c.fields
 			}
 		}
-		for _, c := range links {
-			if c.kind == kind && touched[c.id] != nil {
+		changed := map[string]bool{}
+		for _, c := range after {
+			if prior, ok := old[c.id]; c.kind == kind && ok && prior != c.fields {
+				changed[c.id] = true
+			}
+		}
+		touched := map[string]map[string]bool{}
+		for _, links := range [][]creditLink{before, after} {
+			for _, c := range links {
+				if c.kind != kind || !(changed[c.id] || tracks[c.track] || albums[c.album]) {
+					continue
+				}
+				if touched[c.id] == nil {
+					touched[c.id] = map[string]bool{"": true}
+				}
 				touched[c.id][c.album] = true
 			}
 		}
