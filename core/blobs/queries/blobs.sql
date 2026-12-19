@@ -36,20 +36,26 @@ DELETE FROM blob_holds WHERE blob_id = ? AND holder = ?;
 -- name: CountHolds :one
 SELECT COUNT(*) FROM blob_holds WHERE blob_id = ? AND until > ?;
 
--- The committed, sound blobs of vault libraries in the given lists, by
--- kind, in id order. Native libraries are left out: their blobs
--- are publications, and which of them may leave the core is not known
--- here (hybrid H10.1).
+-- One library's committed, sound blobs of the chosen kinds, in id order.
+-- blobs_library (library_id, state, id) serves the range and the order on
+-- both databases, so paging a library is linear in what it lists. The
+-- kinds are flags, not a list: Postgres turns a list subquery into a hash
+-- join and sorts, where plain filters keep the index walk.
 -- name: ListSound :many
-SELECT b.id, b.library_id, b.kind, l.kind AS library_kind, b.cipher_size, b.cipher_sha384
-FROM blobs b JOIN libraries l ON l.id = b.library_id
-WHERE b.state = 'committed' AND b.damaged_at IS NULL AND l.source_mode = 'vault'
-  AND b.id > sqlc.arg(after)
-  AND (
-    (b.kind IN ('original', 'podcast') AND b.library_id IN (SELECT value FROM json_each(sqlc.arg(originals))))
-    OR (b.kind IN ('rendition', 'subtitle') AND b.library_id IN (SELECT value FROM json_each(sqlc.arg(derived))))
-    OR (b.kind = 'artwork' AND (b.library_id IN (SELECT value FROM json_each(sqlc.arg(artwork)))
-        OR l.kind IN (SELECT value FROM json_each(sqlc.arg(artwork_kinds)))))
-  )
-ORDER BY b.id
+SELECT id, kind, cipher_size, cipher_sha384 FROM blobs
+WHERE library_id = sqlc.arg(library_id) AND state = 'committed' AND id > sqlc.arg(after)
+  AND damaged_at IS NULL
+  AND ((CAST(sqlc.arg(originals) AS INTEGER) = 1 AND kind IN ('original', 'podcast'))
+    OR (CAST(sqlc.arg(derived) AS INTEGER) = 1 AND kind IN ('rendition', 'subtitle'))
+    OR (CAST(sqlc.arg(artwork) AS INTEGER) = 1 AND kind = 'artwork'))
+ORDER BY id
 LIMIT sqlc.arg(lim);
+
+-- The vault libraries named or of the given kinds. Native libraries are
+-- left out: their blobs are publications, and which of them may leave
+-- the core is not known here (hybrid H10.1).
+-- name: ListVaultLibraries :many
+SELECT id, kind FROM libraries
+WHERE source_mode = 'vault' AND (id IN (SELECT value FROM json_each(sqlc.arg(ids)))
+    OR kind IN (SELECT value FROM json_each(sqlc.arg(kinds))))
+ORDER BY id;

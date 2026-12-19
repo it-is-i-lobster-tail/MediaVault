@@ -150,7 +150,7 @@ CREATE TABLE blobs (
     CHECK ((state = 'committed') = (expires_at IS NULL)),
     CHECK (state <> 'committed' OR (plain_sha384 IS NOT NULL AND cipher_sha384 IS NOT NULL))
 ) STRICT;
-CREATE INDEX blobs_library ON blobs(library_id);
+CREATE INDEX blobs_library ON blobs(library_id, state, id);
 CREATE INDEX blobs_expires ON blobs(expires_at) WHERE expires_at IS NOT NULL;
 
 -- Who still reads a blob (a reader, a download, a replica transfer) and

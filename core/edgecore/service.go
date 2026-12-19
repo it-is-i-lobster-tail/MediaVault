@@ -59,9 +59,11 @@ type Placements interface {
 	CheckPlacement(ctx context.Context, p edge.Placement) (problem string, err error)
 }
 
-// Catalog lists the blob catalog's committed, sound blobs (core/blobs):
-// the inventory reads it and nothing else, never a store listing.
+// Catalog lists the blob catalog's committed, sound blobs and the vault
+// libraries they may come from (core/blobs): the inventory reads it and
+// nothing else, never a store listing.
 type Catalog interface {
+	ListVaultLibraries(ctx context.Context, ids, kinds []string) ([]blobs.Library, error)
 	ListSound(ctx context.Context, q blobs.SoundQuery) ([]blobs.Sound, error)
 }
 

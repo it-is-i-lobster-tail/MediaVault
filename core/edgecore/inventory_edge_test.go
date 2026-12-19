@@ -16,6 +16,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/blobs"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edge"
+	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore/edgegen"
 )
 
 func (e *invEnv) placeAll(lib string) {
@@ -152,18 +153,14 @@ func TestInventoryScale(t *testing.T) {
 	if db.DialectOf(e.d) != db.SQLite {
 		explain = "EXPLAIN (ANALYZE, BUFFERS) "
 	}
-	rows, err := e.d.QueryContext(context.Background(), explain+`SELECT b.id, b.library_id, b.kind, l.kind AS library_kind, b.cipher_size, b.cipher_sha384
-FROM blobs b JOIN libraries l ON l.id = b.library_id
-WHERE b.state = 'committed' AND b.damaged_at IS NULL AND l.source_mode = 'vault'
-  AND b.id > ?1
-  AND (
-    (b.kind IN ('original', 'podcast') AND b.library_id IN (SELECT value FROM json_each(?2)))
-    OR (b.kind IN ('rendition', 'subtitle') AND b.library_id IN (SELECT value FROM json_each(?3)))
-    OR (b.kind = 'artwork' AND (b.library_id IN (SELECT value FROM json_each(?4))
-        OR l.kind IN (SELECT value FROM json_each(?5))))
-  )
-ORDER BY b.id
-LIMIT ?6`, "", `["`+lib+`"]`, `["`+lib+`"]`, `["`+lib+`"]`, `["movies"]`, 1000)
+	rows, err := e.d.QueryContext(context.Background(), explain+`SELECT id, kind, cipher_size, cipher_sha384 FROM blobs
+WHERE library_id = ?1 AND state = 'committed' AND id > ?2
+  AND damaged_at IS NULL
+  AND ((CAST(?3 AS INTEGER) = 1 AND kind IN ('original', 'podcast'))
+    OR (CAST(?4 AS INTEGER) = 1 AND kind IN ('rendition', 'subtitle'))
+    OR (CAST(?5 AS INTEGER) = 1 AND kind = 'artwork'))
+ORDER BY id
+LIMIT ?6`, lib, "", 1, 0, 0, 1001)
 	if err != nil {
 		t.Logf("explain: %v", err)
 		return
@@ -188,4 +185,57 @@ func scaleN() int {
 		return v
 	}
 	return 20000
+}
+
+// TestInventoryTrailingEmptyPage: a later page that ends the list has no
+// cursor, even when it is full.
+func TestInventoryTrailingEmptyPage(t *testing.T) {
+	e := newInvEnv(t)
+	lib := e.library("movies", "vault")
+	e.placeAll(lib)
+	for range 6 {
+		e.blob(lib, blobs.Original, "committed", false)
+	}
+	// Later pages: a last page of exactly limit entries must not leave a
+	// cursor to an empty page.
+	_, p := e.page("?limit=3", "")
+	_, p2 := e.page("?limit=3&cursor="+url.QueryEscape(*p.NextCursor), "")
+	if len(p2.Items) != 3 || p2.NextCursor != nil {
+		t.Errorf("second page of exactly two full pages: %d items, next cursor %v (a trailing empty page)", len(p2.Items), p2.NextCursor != nil)
+	}
+}
+
+// TestInventoryPodcastAndPlacementOrder: podcast audio is an original;
+// a library placed under the wrong service first and the right one second
+// still lists under the right one.
+func TestInventoryPodcastAndPlacementOrder(t *testing.T) {
+	e := newInvEnv(t)
+	pod := e.library("podcasts", "vault")
+	ep := e.blob(pod, blobs.Podcast, "committed", false)
+	films := e.library("movies", "vault")
+	f := e.blob(films, blobs.Original, "committed", false)
+	e.setPolicy(func(p *edge.Policy) {
+		p.Services.Podcasts = serve("")
+		p.Services.Music = serve("")
+		p.Services.Video = serve("")
+		p.Placements = []edge.Placement{
+			place(edge.Podcasts, pod, edge.TierHot, edge.ObjectsOriginals),
+			place(edge.Music, films, edge.TierHot, edge.ObjectsOriginals), // wrong kind, first
+			place(edge.Video, films, edge.TierCold, edge.ObjectsOriginals),
+		}
+	})
+	items, _ := e.pull(10)
+	got := map[string]edgegen.EdgeService{}
+	for _, it := range items {
+		got[it.ObjectID] = it.Service
+		if it.ObjectID == f && it.Tier != edgegen.EdgeTierCold {
+			t.Errorf("the wrong-kind placement's hot tier counted: %s", it.Tier)
+		}
+	}
+	if got[ep] != edgegen.EdgeServicePodcasts {
+		t.Errorf("podcast audio: %v", got)
+	}
+	if got[f] != edgegen.EdgeServiceVideo {
+		t.Errorf("a valid video placement of a library is lost when a wrong-kind placement of it comes first: %v", got)
+	}
 }
