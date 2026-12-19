@@ -17,7 +17,8 @@ a file), starts the server on a free port of 127.0.0.1 with SQLite in a
 temporary directory (none of the caller's `MEDIAVAULT_*` settings),
 creates the first admin with `mediavault user create --admin --email
 admin@example.test`, and removes it all afterwards. It needs Go, Node, `ffmpeg`, `ffprobe` and, for Postgres,
-`psql` on the path.
+`psql` on the path. Set-up resolves `ffprobe` and `ffmpeg` from `PATH` and
+passes their absolute paths to both the catalog indexer and media worker.
 
 Media (`media.ts`): a small library generated with ffmpeg's lavfi sources
 at set-up (synthetic pictures and tones, fixture titles only, about 20 s):

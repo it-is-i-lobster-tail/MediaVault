@@ -1,10 +1,23 @@
 import { execFile, execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { accessSync, constants, copyFileSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { delimiter, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { ADMIN_EMAIL, FIXTURE, VIEWERS, sharingFilm, sharingLibrary, sharingOwner, sharingRecipient, viewerEmail } from './lib';
 
 const run = promisify(execFile);
+
+function executable(name: string, env: NodeJS.ProcessEnv): string {
+  for (const dir of env.PATH?.split(delimiter) ?? []) {
+    const file = resolve(dir, name);
+    try {
+      accessSync(file, constants.X_OK);
+      if (statSync(file).isFile()) return file;
+    } catch {
+      // Keep looking past missing or inaccessible entries.
+    }
+  }
+  throw new Error(`Browser tests require an executable ${name} on PATH`);
+}
 
 /** ffmpeg with lavfi sources only: every byte of the library is synthetic. */
 const ffmpeg = (args: string[]) => run('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args]);
@@ -117,11 +130,16 @@ type Until = (what: string, ok: () => Promise<boolean>, alive: () => void) => Pr
  * for all of it.
  */
 export async function startMedia(repo: string, dir: string, bin: string, env: NodeJS.ProcessEnv, start: Start, until: Until, port: number): Promise<NodeJS.ProcessEnv> {
+  const ffprobePath = executable('ffprobe', env);
+  const ffmpegPath = executable('ffmpeg', env);
   for (const cmd of ['video/cmd/mediavault-media', 'shared/catalog/cmd/mediavault-catalog-indexer']) {
     execFileSync('go', ['build', '-o', bin, `./${cmd}`], { cwd: repo, stdio: 'inherit', env });
   }
   const { roots, audioConfig } = await makeMedia(dir);
-  execFileSync(join(bin, 'mediavault-catalog-indexer'), [], { env: { ...env, MEDIAVAULT_AUDIO_CONFIG: audioConfig }, stdio: ['ignore', 'ignore', 'inherit'] });
+  execFileSync(join(bin, 'mediavault-catalog-indexer'), ['-ffprobe', ffprobePath, '-ffmpeg', ffmpegPath], {
+    env: { ...env, MEDIAVAULT_AUDIO_CONFIG: audioConfig },
+    stdio: ['ignore', 'ignore', 'inherit'],
+  });
   const scratch = join(dir, 'worker-scratch');
   mkdirSync(scratch, { recursive: true });
   const url = `http://127.0.0.1:${port}`;
@@ -133,8 +151,8 @@ export async function startMedia(repo: string, dir: string, bin: string, env: No
     // The run's directory is on whatever disk TMPDIR is, not a tmpfs; the
     // media is synthetic, so the worker's test override is enough.
     MEDIAVAULT_MEDIA_SCRATCH_ON_DISK: 'allow',
-    MEDIAVAULT_MEDIA_FFMPEG: '/usr/bin/ffmpeg',
-    MEDIAVAULT_MEDIA_FFPROBE: '/usr/bin/ffprobe',
+    MEDIAVAULT_MEDIA_FFMPEG: ffmpegPath,
+    MEDIAVAULT_MEDIA_FFPROBE: ffprobePath,
   });
   await until('the media worker', async () => (await fetch(`${url}/healthz`).catch(() => undefined))?.ok === true, alive);
   return { MEDIAVAULT_MEDIA_URL: url, MEDIAVAULT_MEDIA_ROOTS: roots, MEDIAVAULT_AUDIO_CONFIG: audioConfig };
