@@ -9,7 +9,7 @@ LDFLAGS := -s -w -buildid=$(if $(VERSION), -X github.com/it-is-i-lobster-tail/me
 GOBUILD = go build -trimpath -ldflags='$(LDFLAGS)'
 
 build:
-	$(GOBUILD) -o bin/ ./cmd/...
+	$(GOBUILD) -o bin/ ../core/cmd/mediavault ./cmd/...
 
 # One build per image, with the flags of build.
 # The one server (core/cmd/mediavault) with the command-line client.

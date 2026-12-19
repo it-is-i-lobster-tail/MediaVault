@@ -1,4 +1,4 @@
-// Package e2e runs the real MediaVault, mediavault-media and mediavaultctl binaries
+// Package e2e runs the real mediavault, mediavault-media and mediavaultctl binaries
 // together against the generated fixture library, with a fake OIDC issuer in
 // the test process. Skipped with -short or without ffmpeg.
 package e2e
@@ -13,7 +13,7 @@ import (
 )
 
 var (
-	binDir  string // mediavault-video, mediavault-media, mediavaultctl
+	binDir  string // mediavault, mediavault-media, mediavaultctl
 	fxDir   string // the fixture library
 	skipWhy string
 )
@@ -44,7 +44,7 @@ func TestMain(m *testing.M) {
 		binDir = filepath.Join(tmp, "bin")
 		fxDir = filepath.Join(tmp, "fixtures")
 		if pre := os.Getenv("E2E_BINDIR"); pre != "" {
-			// Development shortcut: binaries built earlier (MediaVault,
+			// Development shortcut: binaries built earlier (mediavault,
 			// mediavault-media, mediavaultctl, fixtures).
 			binDir = pre
 		} else {
@@ -52,7 +52,7 @@ func TestMain(m *testing.M) {
 				fmt.Fprintln(os.Stderr, "e2e:", err)
 				return 1
 			}
-			build := exec.Command("go", "build", "-o", binDir, "./cmd/mediavault-video", "./cmd/mediavault-media", "./cmd/mediavaultctl", "./tools/fixtures")
+			build := exec.Command("go", "build", "-o", binDir, "../core/cmd/mediavault", "./cmd/mediavault-media", "./cmd/mediavaultctl", "./tools/fixtures")
 			build.Dir = repoRoot()
 			build.Env = append(os.Environ(), "CGO_ENABLED=0")
 			if out, err := build.CombinedOutput(); err != nil {

@@ -412,7 +412,7 @@ func (st *stack) stopWorker(kill bool) {
 
 func (st *stack) startServer() {
 	st.t.Helper()
-	p, err := startProc("server", filepath.Join(binDir, "mediavault-video"), st.serverEnv(), "serve")
+	p, err := startProc("server", filepath.Join(binDir, "mediavault"), st.serverEnv(), "serve")
 	if err != nil {
 		st.t.Fatal(err)
 	}

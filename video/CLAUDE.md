@@ -1,18 +1,18 @@
 # MediaVault
 
-The product is MediaVault; this is its video service, and its standalone server
-binary is `mediavault-video` (the combined server is `core/cmd/mediavault`).
+The product is MediaVault; this is its video service. It runs inside the one
+server binary, `mediavault` (`core/cmd/mediavault`).
 
 A Go video server with its own API, built for one future native SwiftUI app
 (iOS, iPadOS, macOS, tvOS). No Jellyfin compatibility, no web app. Admin is the
 CLI and the admin API. Copy behaviour from other servers if useful, never code
 (Jellyfin is GPL-2.0).
 
-Three binaries:
+Three binaries run it:
 
 | Binary | Role |
 | --- | --- |
-| `cmd/mediavault-video` | The server: users, libraries, metadata, the API, direct-play bytes. `mediavault-video serve`, plus local admin subcommands such as `mediavault-video user create --admin`. |
+| `../core/cmd/mediavault` | The server: users, libraries, metadata, the API, direct-play bytes. `mediavault serve`, plus local admin subcommands (`servercmd`) such as `mediavault user create --admin`. |
 | `cmd/mediavault-media` | The media worker. The only process that opens media files with ffprobe/ffmpeg. No database, no secrets, no outbound network. |
 | `cmd/mediavaultctl` | The CLI: admin commands and the scripted test client that stands in for the app. Talks only to the public API. |
 
@@ -46,7 +46,7 @@ Build tools are `tool` lines in go.mod and run as `go tool sqlc`,
 `go tool oapi-codegen`, `go tool staticcheck`, `go tool govulncheck`.
 
 ### Trust boundary
-- Media files are untrusted. Only `mediavault-media` parses them. `mediavault-video` may
+- Media files are untrusted. Only `mediavault-media` parses them. `mediavault` may
   `stat`, list directories, read small sidecar text files (NFO, info.json,
   subtitles) with a size cap, and stream bytes for direct play; it never
   decodes media or images.
@@ -210,10 +210,9 @@ Build tools are `tool` lines in go.mod and run as `go tool sqlc`,
 
 ```
 api/video.yaml             the API spec
-cmd/mediavault-video  cmd/mediavault-media  cmd/mediavaultctl
-servercmd/       the server's command line (serve, user, version,
-                 healthcheck): cmd/mediavault-video runs it as it is,
-                 core/cmd/mediavault with its own serve
+cmd/mediavault-media  cmd/mediavaultctl
+servercmd/       the server's command line (serve, user, keys, version,
+                 healthcheck); core/cmd/mediavault gives it serve
 internal/
   config/        env-based configuration for all three binaries
   (auth, passkey, mail and db live in ../core: core/auth, core/passkey,
@@ -270,13 +269,13 @@ clients/swift/   Swift package generated from the spec (CI build check)
 
 Dependency direction: `api` -> `auth`, `library`, `scan`, `playback`,
 `events`; `auth` -> `passkey`, `mail` (only `mail.ValidAddress`; sending
-goes through an interface that `cmd/mediavault-video` fills with `mail`);
+goes through an interface that `server` fills with `mail`);
 `playback` -> `auth`, `library`, `worker`; `scan` -> `shared/scan`,
 `library`, `naming`, `metadata`, `worker`; `watch` -> `library`,
 `shared/scan`, `naming`; `library` -> `shared/scan` (its scan types);
 `mediaworker` -> `worker`; `ctl` -> `api/apigen`, `passkey/passkeytest`; everything ->
 `db`/`config` as needed. `naming`, `metadata` and `events` import nothing
-from MediaVault. `cmd/mediavault-video` wires the hooks (auth and scan to events and
+from MediaVault. `server` wires the hooks (auth and scan to events and
 playback; playback to events).
 
 ## Design decisions
@@ -328,9 +327,9 @@ that ends their sessions and refuses every sign-in method.
 previous refresh hash is kept; presenting it again revokes the session.
 One session per device.
 
-**First admin.** While no admin exists, `mediavault-video serve` logs a one-time setup
+**First admin.** While no admin exists, `mediavault serve` logs a one-time setup
 code valid 30 minutes. A signed-in user (any sign-in method) redeems it at
-`POST /setup/claim` to become admin. Or run `mediavault-video user create --admin
+`POST /setup/claim` to become admin. Or run `mediavault user create --admin
 --email <addr>` (or `--oidc-subject <sub>`, which needs the issuer configured)
 against the database directly.
 
@@ -566,7 +565,7 @@ and ends the response once it has ended.
 (`playback`, `download*.go`, table `downloads`) authorises one device to
 fetch one file as HLS through `/api/v1/dl/{id}/{token}/<resource>`, a
 second `Signed` route with the play route's resources minus `file`. The
-token is an HMAC over the id only (domain `mediavault-video-download-v1`, 43
+token is an HMAC over the id only (domain `mediavault-download-v1`, 43
 characters), so the URL survives renewal; the grant's plan stores its
 segment plan and job ids, so every playlist and URI stays the same for its
 life. It is resolved to a `playback.Session` with `download` set and served

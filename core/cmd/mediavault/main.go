@@ -39,29 +39,26 @@ import (
 	webhost "github.com/it-is-i-lobster-tail/mediavault/webApp/host"
 )
 
-// The command line is the video server's (video/servercmd): the same
-// database and settings, so `mediavault user` and `healthcheck` are its
-// subcommands unchanged; only serve differs. `mediavault edge` is the edge node: the same binary in its own mode,
-// reading only its own settings (core/edgenode).
+// The command line is video/servercmd's: `mediavault user`, `keys` and
+// `healthcheck` work without a running server; serve is run. `mediavault
+// edge` is the edge node: the same binary in its own mode, reading only its
+// own settings (core/edgenode).
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "edge" {
 		os.Exit(runEdge(os.Args[2:], os.Environ(), os.Stderr))
 	}
-	os.Exit(servercmd.RunAs("mediavault", run, os.Args[1:], os.Getenv, os.Stdout, os.Stderr))
+	os.Exit(servercmd.Main(run, os.Args[1:], os.Getenv, os.Stdout, os.Stderr))
 }
 
 func runEdge(args, environ []string, stderr io.Writer) int {
 	return edgenode.Main(args, environ, servercmd.BuildVersion(), stderr)
 }
 
-func run(args []string, getenv func(string) string, stderr io.Writer) error {
-	if len(args) > 0 {
-		return errors.New("serve takes no arguments")
-	}
+func run(getenv func(string) string, stderr io.Writer) error {
 	video.RestrictUmask()
 	vcfg, err := video.LoadConfig(getenv)
 	if err != nil {
-		return err
+		return servercmd.ConfigError(err)
 	}
 	// The audio side still reads its JSON configuration file; without one
 	// music, audiobooks and podcasts are off.
@@ -69,18 +66,21 @@ func run(args []string, getenv func(string) string, stderr io.Writer) error {
 	if path := getenv("MEDIAVAULT_AUDIO_CONFIG"); path != "" {
 		c, err := audioserver.LoadConfig(path)
 		if err != nil {
-			return fmt.Errorf("MEDIAVAULT_AUDIO_CONFIG: %w", err)
+			return servercmd.ConfigError(fmt.Errorf("MEDIAVAULT_AUDIO_CONFIG: %w", err))
 		}
 		acfg = &c
 	}
 	// The web app is optional too: without its build directory the server
 	// is the APIs alone.
-	var web *webhost.Handler
+	// web stays a nil interface without it: routes tells the two apart.
+	var web http.Handler
 	if dir := getenv("MEDIAVAULT_WEB_DIR"); dir != "" {
-		if web, err = webhost.Open(dir); err != nil {
-			return fmt.Errorf("MEDIAVAULT_WEB_DIR: %w", err)
+		h, err := webhost.Open(dir)
+		if err != nil {
+			return servercmd.ConfigError(fmt.Errorf("MEDIAVAULT_WEB_DIR: %w", err))
 		}
-		defer web.Close()
+		defer h.Close()
+		web = h
 	}
 	log := slog.New(slog.NewJSONHandler(stderr, nil))
 	slog.SetDefault(log)

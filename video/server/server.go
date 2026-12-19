@@ -1,6 +1,6 @@
 // Package server runs the video service: its database, sign-in, scans,
-// playback and API, ready to be mounted on a listener by MediaVault or by
-// the combined MediaVault server.
+// playback and API, ready to be mounted on a listener by the MediaVault
+// server (core/cmd/mediavault).
 package server
 
 import (

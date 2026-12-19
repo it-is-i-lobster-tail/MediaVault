@@ -179,7 +179,7 @@ func newEnv(t *testing.T, o envOpts) *env {
 	e := &env{t: t, f: f, is: is, dataDir: t.TempDir(), media: t.TempDir(), scans: &fakeScans{store: f.Store}}
 	var h http.Handler = http.NotFoundHandler()
 	e.ts = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.ServeHTTP(w, r) }))
-	e.ts.Config.ConnContext = api.ConnContext // as cmd/mediavault-video wires it
+	e.ts.Config.ConnContext = api.ConnContext // as core/cmd/mediavault wires it
 	e.ts.Start()
 	t.Cleanup(e.ts.Close)
 

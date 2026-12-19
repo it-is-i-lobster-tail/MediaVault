@@ -1,4 +1,4 @@
-package servercmd
+package main
 
 import (
 	"os"
@@ -12,7 +12,7 @@ import (
 // TestServeRefusesBadKeyFiles: `serve` with no key file, an empty, a
 // malformed, a world-readable or a linked-to-world-readable one exits 2
 // with one stderr line naming MEDIAVAULT_KEY_FILE, no key text, and no
-// file made anywhere.
+// file made anywhere. serve is the shipped binary's, so this lives here.
 func TestServeRefusesBadKeyFiles(t *testing.T) {
 	base := t.TempDir()
 	data, media, keys := filepath.Join(base, "data"), filepath.Join(base, "media"), filepath.Join(base, "keys")
@@ -51,7 +51,7 @@ func TestServeRefusesBadKeyFiles(t *testing.T) {
 	}
 	before := snap()
 	for name, path := range cases {
-		out, errOut, code := runCmd(map[string]string{
+		out, errOut, code := runMain(map[string]string{
 			"MEDIAVAULT_DATA_DIR": data, "MEDIAVAULT_MEDIA_ROOTS": "m=" + media, "MEDIAVAULT_KEY_FILE": path,
 		}, "serve")
 		lines := strings.Split(strings.TrimSpace(errOut), "\n")

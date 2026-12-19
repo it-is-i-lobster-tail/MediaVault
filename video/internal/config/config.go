@@ -109,7 +109,7 @@ type OIDC struct {
 	AutoProvision bool
 }
 
-// Server is the configuration of `mediavault-video serve`.
+// Server is the configuration of `mediavault serve`.
 type Server struct {
 	Listen  string
 	DataDir string

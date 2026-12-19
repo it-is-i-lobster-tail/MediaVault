@@ -73,7 +73,7 @@ resolve_prev() {
 	fi
 	# A commit from before the video service came to MediaVault has nothing
 	# to install: the upgrade starts from HEAD instead (and says so).
-	if ! git_ cat-file -e "$PREV_COMMIT:video/cmd/mediavault-video" 2>/dev/null; then
+	if ! git_ cat-file -e "$PREV_COMMIT:video/servercmd" 2>/dev/null; then
 		PREV_WHAT="$PREV_WHAT (${PREV_COMMIT:0:12} has no video service; using HEAD)"
 		PREV_COMMIT=$(git_ rev-parse HEAD)
 	fi
