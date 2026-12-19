@@ -25,6 +25,8 @@ type EdgeAdmin interface {
 	GetEdgePolicyAdmin(context.Context, coregen.GetEdgePolicyAdminRequestObject) (coregen.GetEdgePolicyAdminResponseObject, error)
 	PutEdgePolicy(context.Context, coregen.PutEdgePolicyRequestObject) (coregen.PutEdgePolicyResponseObject, error)
 	PurgeEdge(context.Context, coregen.PurgeEdgeRequestObject) (coregen.PurgeEdgeResponseObject, error)
+	RebuildEdgeSearch(context.Context, coregen.RebuildEdgeSearchRequestObject) (coregen.RebuildEdgeSearchResponseObject, error)
+	DropEdgeSearch(context.Context, coregen.DropEdgeSearchRequestObject) (coregen.DropEdgeSearchResponseObject, error)
 }
 
 // errNoEdges answers the admin edge routes on a server without the edge
@@ -108,12 +110,18 @@ func (s *Server) PurgeEdge(ctx context.Context, r coregen.PurgeEdgeRequestObject
 	return s.d.Edges.PurgeEdge(ctx, r)
 }
 
-// RebuildEdgeSearch is not built yet.
-func (s *Server) RebuildEdgeSearch(context.Context, coregen.RebuildEdgeSearchRequestObject) (coregen.RebuildEdgeSearchResponseObject, error) {
-	return nil, errNotImplemented
+// RebuildEdgeSearch is served by core/edgecore.
+func (s *Server) RebuildEdgeSearch(ctx context.Context, r coregen.RebuildEdgeSearchRequestObject) (coregen.RebuildEdgeSearchResponseObject, error) {
+	if s.d.Edges == nil {
+		return nil, errNoEdges
+	}
+	return s.d.Edges.RebuildEdgeSearch(ctx, r)
 }
 
-// DropEdgeSearch is not built yet.
-func (s *Server) DropEdgeSearch(context.Context, coregen.DropEdgeSearchRequestObject) (coregen.DropEdgeSearchResponseObject, error) {
-	return nil, errNotImplemented
+// DropEdgeSearch is served by core/edgecore.
+func (s *Server) DropEdgeSearch(ctx context.Context, r coregen.DropEdgeSearchRequestObject) (coregen.DropEdgeSearchResponseObject, error) {
+	if s.d.Edges == nil {
+		return nil, errNoEdges
+	}
+	return s.d.Edges.DropEdgeSearch(ctx, r)
 }

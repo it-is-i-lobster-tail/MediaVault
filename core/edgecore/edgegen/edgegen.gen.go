@@ -446,7 +446,10 @@ type EdgeServicePolicy struct {
 	// default) or `placed` (libraries with a placement).
 	Index *EdgeIndexScope `json:"index,omitempty"`
 
-	// IndexSeq An admin's rebuild raises it; the edge then pulls a fresh snapshot of the service's index.
+	// IndexSeq An admin's rebuild raises it. The edge builds the service's
+	// index anew from a fresh snapshot whenever this differs from the
+	// value its index was built under, higher or lower. It is
+	// dropped, with every other member, when the service is set off.
 	IndexSeq *int64 `json:"index_seq,omitempty"`
 
 	// Mode `off`: the core refuses the service's requests that came through the

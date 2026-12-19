@@ -85,6 +85,17 @@ func TestEdgeRoutesRefuseBeforeNotImplemented(t *testing.T) {
 					(got.status >= 500 && got.status != http.StatusNotImplemented) {
 					t.Errorf("%s as admin: %d %s", label, got.status, got.body)
 				}
+				// The search rebuild and drop are built: a missing edge is
+				// 404, a service the path does not name 400.
+				if strings.Contains(rt.path, "/search/") {
+					want := http.StatusNotFound
+					if !strings.Contains(rt.path, "/search/video") {
+						want = http.StatusBadRequest
+					}
+					if got.status != want {
+						t.Errorf("%s as admin: %d, want %d: %s", label, got.status, want, got.body)
+					}
+				}
 			} else {
 				for name, tok := range map[string]string{"bob": bob.AccessToken, "alice": alice.AccessToken, "admin": admin.AccessToken} {
 					if got := do(tok); got.status != http.StatusNotImplemented && got.status != http.StatusBadRequest {

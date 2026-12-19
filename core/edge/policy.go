@@ -146,6 +146,16 @@ func (s *ServicePolicies) member(sv Service) **ServicePolicy {
 	return nil
 }
 
+// Member is the service's stored member, nil when absent or unknown: an
+// edit changes it in place, defaults left unset.
+func (s *ServicePolicies) Member(sv Service) *ServicePolicy {
+	m := s.member(sv)
+	if m == nil {
+		return nil
+	}
+	return *m
+}
+
 // Service returns the service's policy with every default filled in; a
 // missing or unknown service is off.
 func (p Policy) Service(sv Service) ServicePolicy {

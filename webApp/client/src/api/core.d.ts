@@ -740,7 +740,9 @@ export interface paths {
          * Rebuild the edge's search index of a service.
          * @description Raises the service's `index_seq` (a new revision); the edge pulls a
          *     fresh snapshot on its next poll. The service's search must be
-         *     `edge` (else 409 `conflict`).
+         *     `edge` (else 409 `conflict`). Like every policy change it is
+         *     audited and refused for a revoked edge (409 `conflict`). A server
+         *     without the edge link (no key file) answers 501.
          */
         post: operations["rebuildEdgeSearch"];
         delete?: never;
@@ -764,9 +766,14 @@ export interface paths {
         post?: never;
         /**
          * Drop the edge's search index of a service.
-         * @description Sets the service's search to `core` (a new revision); the edge
+         * @description Sets the service's search to `core` (a new revision; `index`
+         *     goes with it, as it applies only to `search: edge`); the edge
          *     frees the index on its next poll and apps are told to search at
-         *     the core. Setting `search: edge` again or a rebuild builds it anew.
+         *     the core. Setting `search: edge` again builds it anew. A service
+         *     whose search is not `edge` holds no index: it is left as it is,
+         *     with no new revision, and the answer is still 204. Audited; a
+         *     revoked edge is 409 `conflict`. A server without the edge link (no
+         *     key file) answers 501.
          */
         delete: operations["dropEdgeSearch"];
         options?: never;
@@ -1419,7 +1426,10 @@ export interface components {
             index?: components["schemas"]["EdgeIndexScope"];
             /**
              * Format: int64
-             * @description An admin's rebuild raises it; the edge then pulls a fresh snapshot of the service's index.
+             * @description An admin's rebuild raises it. The edge builds the service's
+             *     index anew from a fresh snapshot whenever this differs from the
+             *     value its index was built under, higher or lower. It is
+             *     dropped, with every other member, when the service is set off.
              */
             index_seq?: number;
             upload?: components["schemas"]["EdgeUpload"];
@@ -2790,7 +2800,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Dropped. */
+            /** @description Dropped, or there was nothing to drop. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -2800,6 +2810,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             501: components["responses"]["NotImplemented"];
         };
     };

@@ -1093,7 +1093,11 @@ components:
           type: integer
           format: int64
           minimum: 0
-          description: An admin's rebuild raises it; the edge then pulls a fresh snapshot of the service's index.
+          description: |
+            An admin's rebuild raises it. The edge builds the service's
+            index anew from a fresh snapshot whenever this differs from the
+            value its index was built under, higher or lower. It is
+            dropped, with every other member, when the service is set off.
         upload:
           $ref: '#/components/schemas/EdgeUpload'
         artwork:
