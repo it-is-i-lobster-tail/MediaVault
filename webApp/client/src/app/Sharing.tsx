@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ApiError, api, core, unwrap, video, type Core } from '../api/client';
 import { Confirm, ErrorNote, Field, LoadMore, Name, Page, ResourceTable, Section, plain } from '../components/ui';
 import { dateTimeMs } from '../format';
@@ -67,19 +67,32 @@ function EndsField({ value, onChange }: { value: string; onChange: (day: string)
   );
 }
 
+/** How long typing pauses before the search is sent. */
+const searchPause = 250;
+
 /** Users to share with, found by the start of their name. */
-function RecipientField({ value, onChange }: { value: string; onChange: (id: string) => void }) {
+function useRecipients() {
   const [q, setQ] = useState('');
-  const people = usePaged(async (cursor) => unwrap(await core.GET('/share-recipients', { params: { query: { ...(q ? { q } : {}), ...at(cursor), limit: 50 } } })), (p) => p.items, [q]);
+  const [term, setTerm] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setTerm(q), searchPause);
+    return () => clearTimeout(t);
+  }, [q]);
+  const list = usePaged(async (cursor) => unwrap(await core.GET('/share-recipients', { params: { query: { ...(term ? { q: term } : {}), ...at(cursor), limit: 50 } } })), (p) => p.items, [term]);
+  return { q, setQ, list };
+}
+
+function RecipientField({ people, value, onChange }: { people: ReturnType<typeof useRecipients>; value: string; onChange: (id: string) => void }) {
+  const { q, setQ, list } = people;
   return (
     <>
       <Field label="Find a user">{(id) => <input id={id} type="search" value={q} maxLength={100} autoComplete="off" onChange={(e) => setQ(e.target.value)} />}</Field>
-      <ErrorNote error={people.error} onRetry={people.reload} />
+      <ErrorNote error={list.error} onRetry={list.reload} />
       <Field label="User">
         {(id) => (
           <select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
-            <option value="">{people.items?.length === 0 ? 'Nobody matches' : 'Choose…'}</option>
-            {people.items?.map((u) => (
+            <option value="">{list.items?.length === 0 ? 'Nobody matches' : 'Choose…'}</option>
+            {list.items?.map((u) => (
               <option key={u.id} value={u.id}>
                 {plain(u.display_name)}
               </option>
@@ -87,14 +100,19 @@ function RecipientField({ value, onChange }: { value: string; onChange: (id: str
           </select>
         )}
       </Field>
-      <LoadMore list={people} />
+      <LoadMore list={list} />
     </>
   );
 }
 
 function NewShare({ resource, what, onDone, onCancel }: { resource: Core['ShareResource']; what: string; onDone: () => void; onCancel: () => void }) {
   const [who, setWho] = useState<'user' | 'everyone'>('user');
-  const [user, setUser] = useState('');
+  const [chosen, setChosen] = useState('');
+  const people = useRecipients();
+  // Only a user the list shows can be shared with: a pick a later search
+  // hid is dropped, never sent to someone the dialog no longer names.
+  const user = people.list.items?.some((u) => u.id === chosen) ? chosen : '';
+  if (chosen && !user) setChosen('');
   const [action, setAction] = useState<Action>('view');
   const [day, setDay] = useState('');
   const [missing, setMissing] = useState(false);
@@ -119,7 +137,7 @@ function NewShare({ resource, what, onDone, onCancel }: { resource: Core['ShareR
           Everyone on this server
         </label>
       </fieldset>
-      {who === 'user' && <RecipientField value={user} onChange={setUser} />}
+      {who === 'user' && <RecipientField people={people} value={user} onChange={setChosen} />}
       {missing && (
         <p className="field-error" role="alert">
           Choose the user to share with.
@@ -134,7 +152,8 @@ function NewShare({ resource, what, onDone, onCancel }: { resource: Core['ShareR
 
 function ChangeShare({ share, who, onDone, onConflict, onCancel }: { share: Share; who: string; onDone: () => void; onConflict: () => void; onCancel: () => void }) {
   const [action, setAction] = useState<Action>(share.action);
-  const [day, setDay] = useState(dayOf(share.expires_at));
+  const opened = dayOf(share.expires_at);
+  const [day, setDay] = useState(opened);
   const change = useAction(async (body: Core['SharePatch']) => {
     try {
       return unwrap(await core.PATCH('/shares/{share_id}', { params: { path: { share_id: share.id } }, body }));
@@ -145,7 +164,9 @@ function ChangeShare({ share, who, onDone, onConflict, onCancel }: { share: Shar
     }
   });
   const submit = async () => {
-    const r = await change.run({ revision: share.revision, action, expires_at: (day && endOfDay(day)) || 0 });
+    // An untouched day leaves the end exactly as it is (it need not fall at a day's end).
+    const ends = day === opened ? {} : { expires_at: (day && endOfDay(day)) || 0 };
+    const r = await change.run({ revision: share.revision, action, ...ends });
     if (r !== undefined) onDone();
   };
   return (
@@ -236,11 +257,15 @@ const coreId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 /** The caller's core library with this id, read from the list a page at a time. */
 async function findLibrary(id: string): Promise<Core['Library'] | null> {
   let cursor: string | undefined;
+  const seen = new Set<string>();
   do {
     const p = unwrap(await core.GET('/libraries', { params: { query: { ...at(cursor), limit: corePage } } }));
     const hit = p.items.find((l) => l.id === id);
     if (hit) return hit;
     cursor = p.next_cursor ?? undefined;
+    // A cursor answered twice would loop forever.
+    if (cursor && seen.has(cursor)) return null;
+    if (cursor) seen.add(cursor);
   } while (cursor);
   return null;
 }
@@ -253,9 +278,20 @@ async function findLibrary(id: string): Promise<Core['Library'] | null> {
  */
 export function Sharing({ libraryId, resource, what }: { libraryId: string; resource: Core['ShareResource']; what?: string }) {
   const known = coreId.test(libraryId);
-  const lib = useLoad(async () => (known ? findLibrary(libraryId) : null), [libraryId]);
-  if (lib.data?.my_role !== 'owner') return null;
-  return <Shares libraryId={libraryId} resource={resource} what={what ?? lib.data.name} />;
+  const lib = useLoad(async () => ({ for: libraryId, library: known ? await findLibrary(libraryId) : null }), [libraryId]);
+  if (lib.error && !lib.loading)
+    return (
+      <div className="notice notice-info" role="status">
+        Sharing is unavailable right now.{' '}
+        <button type="button" className="link" onClick={lib.reload}>
+          Retry
+        </button>
+      </div>
+    );
+  // While another library loads, the last answer is for the one before.
+  const mine = lib.data && lib.data.for === libraryId ? lib.data.library : null;
+  if (mine?.my_role !== 'owner') return null;
+  return <Shares libraryId={libraryId} resource={resource} what={what ?? mine.name} />;
 }
 
 const videoKinds: Core['LibraryKind'][] = ['movies', 'shows', 'youtube'];
@@ -283,8 +319,21 @@ async function titleName(e: Entry): Promise<string> {
   return unwrap(await api.GET('/shows/{id}', { params: { path: { id } } })).title;
 }
 
-function TitleLink({ e }: { e: Entry }) {
-  const name = useLoad(() => titleName(e), [e.share_id]);
+/** One lookup per distinct title, however many entries share it. */
+type Names = Map<string, Promise<string>>;
+
+function TitleLink({ e, names }: { e: Entry; names: Names }) {
+  const key = `${e.library.kind}/${e.resource.id}`;
+  const name = useLoad(() => {
+    let p = names.get(key);
+    if (!p) {
+      p = titleName(e);
+      names.set(key, p);
+      // A failed lookup is tried again the next time the row is read.
+      p.catch(() => names.delete(key));
+    }
+    return p;
+  }, [key]);
   return (
     <Link to={titlePath(e)}>
       <Name>{name.data ?? 'A title'}</Name>
@@ -293,6 +342,7 @@ function TitleLink({ e }: { e: Entry }) {
 }
 
 export function SharedWithMe() {
+  const [names] = useState<Names>(() => new Map());
   const list = usePaged(async (cursor) => unwrap(await core.GET('/me/shared-with-me', { params: { query: { ...at(cursor), limit: corePage } } })), (p) => p.items);
   return (
     <Page title="Shared with me">
@@ -306,7 +356,7 @@ export function SharedWithMe() {
                     <Name>{e.library.name}</Name>
                   </Link>
                 ) : (
-                  <TitleLink e={e} />
+                  <TitleLink e={e} names={names} />
                 )}
               </td>
               <td>

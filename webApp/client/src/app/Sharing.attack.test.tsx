@@ -506,7 +506,7 @@ describe("end days", () => {
   });
 
   // DEFECT: ChangeShare always sends expires_at, rounded to the end of its day (Sharing.tsx:148).
-  it.fails("changing only the access leaves the end as it was", async () => {
+  it("changing only the access leaves the end as it was", async () => {
     // A share ending at noon UTC (made by another client, or by the apps)
     // must not be stretched to the end of its day by an access change.
     const noon = Date.UTC(2031, 0, 2, 12);
@@ -634,7 +634,7 @@ describe("recipients", () => {
   });
 
   // DEFECT: the picked id outlives its option when the search changes (Sharing.tsx:63-80, 91-92).
-  it.fails(
+  it(
     "a user picked and then filtered out of the list is not shared with unseen",
     async () => {
       const m = mockApi({
@@ -961,7 +961,7 @@ describe("the owner check", () => {
     }
   });
   // DEFECT: useLoad keeps the previous library's answer while the next loads (hooks.ts:34, Sharing.tsx:255-257).
-  it.fails(
+  it(
     "moving from a library you own to one you only view shows no controls for the second",
     async () => {
       const other = fx.sharedLibrary.id;

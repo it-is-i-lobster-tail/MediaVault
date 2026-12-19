@@ -354,6 +354,46 @@ describe('only the owner shares', () => {
   });
 });
 
+describe('the owner check and the lookups behind it', () => {
+  it('a failed library list says sharing is unavailable, and Retry reads it again', async () => {
+    let fail = true;
+    mockApi({ ...ownerRoutes(), 'GET /core/v1/libraries': () => (fail ? problem(500, 'internal_error') : page([lib])) });
+    open(`/video/libraries/${lib.id}`);
+    expect((await screen.findByText(/Sharing is unavailable right now/)).getAttribute('role')).toBe('status');
+    expect(screen.queryByRole('button', { name: 'Share…' })).toBeNull();
+    fail = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('button', { name: 'Share…' })).toBeTruthy();
+  });
+
+  it('a library list whose cursor repeats ends, with no controls', async () => {
+    const m = mockApi({ ...ownerRoutes(), 'GET /core/v1/libraries': page([fx.sharedLibrary], 'again') });
+    open(`/video/libraries/${lib.id}`);
+    await screen.findByText('This library is empty.');
+    await new Promise((r) => setTimeout(r, 50));
+    expect(m.find('GET', '/core/v1/libraries').map((c) => c.query.get('cursor') ?? '')).toEqual(['', 'again']);
+    expect(screen.queryByRole('button', { name: 'Share…' })).toBeNull();
+  });
+
+  it('typing a name sends one search once the typing pauses', async () => {
+    const m = mockApi(ownerRoutes());
+    open(`/video/libraries/${lib.id}`);
+    const d = await openShareDialog();
+    await within(d).findByRole('option', { name: 'Vic Viewer' });
+    await userEvent.type(within(d).getByLabelText('Find a user'), 'vic');
+    await waitFor(() => expect(m.find('GET', '/core/v1/share-recipients').some((c) => c.query.get('q') === 'vic')).toBe(true));
+    expect(m.find('GET', '/core/v1/share-recipients').filter((c) => c.query.has('q')).map((c) => c.query.get('q'))).toEqual(['vic']);
+  });
+
+  it('shared with me looks each distinct title up once', async () => {
+    const entry = (n: number, kind: 'user' | 'everyone') => ({ ...fx.sharedWithMe, share_id: `e000000${n}-0000-4000-8000-000000000000`, resource: { kind: 'title' as const, id: film.id }, action: kind === 'user' ? ('download' as const) : ('view' as const) });
+    const m = mockApi({ 'GET /core/v1/me/shared-with-me': page([entry(1, 'user'), entry(2, 'everyone')]), [`GET /api/v1/items/${film.id}`]: { body: film } });
+    open('/shared');
+    await waitFor(() => expect(screen.getAllByRole('link', { name: 'Harbour Lights' })).toHaveLength(2));
+    expect(m.find('GET', `/api/v1/items/${film.id}`)).toHaveLength(1);
+  });
+});
+
 describe('audio libraries known only by a label', () => {
   // Audio libraries get core ids later; until then core is never asked.
   const id = 'a'.repeat(32);
