@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { api, ApiError, keepSessionFresh, refreshSession, unwrap, video, type Schemas, type Video } from '../api/client';
+import { api, ApiError, getSession, keepSessionFresh, onRefreshed, refreshSession, retryWaits, subscribeSession, unwrap, video, type Schemas, type Video } from '../api/client';
 import { Badge, ErrorNote, Loading, Name } from '../components/ui';
 import { useAction, useLoad } from '../hooks';
 
@@ -239,38 +239,76 @@ const writers = new Map<string, Writer<never>>();
  * each against the revision the last returned, and none that repeats the
  * last. A stale revision (another device saved meanwhile) ends the writing
  * until the next play: the server's rule is to let the listener choose,
- * never to overwrite.
+ * never to overwrite. Any other failure keeps the newest unsaved position
+ * and tries it again, sooner when a refresh works, until the session ends:
+ * a listener's place is not lost to a server or network that was away.
  */
 function revisionWriter<B>(key: string, put: (body: B, pre: Precondition) => Promise<{ revision: string }>): Writer<B> {
   const known = writers.get(key) as Writer<B> | undefined;
   if (known) return known;
-  let queue = Promise.resolve();
+  let pending: { body: B; key: string } | undefined;
+  let busy = false;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let failures = 0;
   let revision: string | undefined;
   let last = '';
   let stale = false;
   let failed: (e: Error) => void = () => {};
   let answered = 0;
+  const send = async () => {
+    if (busy) return;
+    busy = true;
+    clearTimeout(retry);
+    retry = undefined;
+    while (pending && !stale) {
+      const p = pending;
+      if (p.key === last) {
+        pending = undefined;
+        continue;
+      }
+      try {
+        revision = (await put(p.body, revision ? { 'If-Match': `"${revision}"` } : { 'If-None-Match': '*' })).revision;
+        answered++;
+        last = p.key;
+        failures = 0;
+        if (pending === p) pending = undefined;
+      } catch (e) {
+        stale = e instanceof ApiError && e.status === 412;
+        if (stale) pending = undefined;
+        // One report per run of failures: the page shows that saving is behind, not each try.
+        if (stale || failures === 0) failed(e instanceof Error ? e : new Error(String(e)));
+        if (pending) retry = setTimeout(() => void send(), retryWaits[Math.min(failures, retryWaits.length - 1)]);
+        failures++;
+        break;
+      }
+    }
+    busy = false;
+  };
+  const drop = () => {
+    pending = undefined;
+    clearTimeout(retry);
+    retry = undefined;
+  };
+  subscribeSession(() => {
+    if (getSession().status === 'signed-out') drop();
+  });
+  onRefreshed(() => {
+    if (retry) void send();
+  });
   const w: Writer<B> = {
     answered: () => answered,
     arm: (r, n, onError) => {
       if (n === answered) revision = r;
       last = '';
       stale = false;
+      failures = 0;
       failed = onError;
     },
+    // A new position goes at once, backoff or not: a pause or a closing page must not wait for a timer.
     write: (body) => {
-      const key = JSON.stringify(body);
-      queue = queue.then(async () => {
-        if (stale || key === last) return;
-        try {
-          revision = (await put(body, revision ? { 'If-Match': `"${revision}"` } : { 'If-None-Match': '*' })).revision;
-          answered++;
-          last = key;
-        } catch (e) {
-          stale = e instanceof ApiError && e.status === 412;
-          failed(e instanceof Error ? e : new Error(String(e)));
-        }
-      });
+      if (stale || getSession().status === 'signed-out') return;
+      pending = { body, key: JSON.stringify(body) };
+      void send();
     },
   };
   writers.set(key, w as Writer<never>);
