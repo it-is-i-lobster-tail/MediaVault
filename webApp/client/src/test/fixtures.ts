@@ -184,7 +184,7 @@ export const edgePolicy: Core['EdgePolicy'] = {
 export const ownLibrary: Core['Library'] = { id: '99999999-9999-4999-8999-999999999999', name: 'Home Films', kind: 'movies', source_mode: 'vault', owner: { id: adminUser.id, display_name: adminUser.display_name }, my_role: 'owner', can_download: true, created_at: nowMs, updated_at: nowMs };
 export const sharedLibrary: Core['Library'] = { ...ownLibrary, id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: 'Their Films', owner: { id: viewerUser.id, display_name: viewerUser.display_name }, my_role: 'viewer', can_download: false };
 
-export const share: Core['Share'] = { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', library_id: ownLibrary.id, resource: { kind: 'library', id: ownLibrary.id }, grantee: { kind: 'user', user_id: viewerUser.id }, action: 'view', expires_at: null, revision: 3, created_by: adminUser.id, created_at: nowMs, updated_at: nowMs };
+export const share: Core['Share'] = { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', library_id: ownLibrary.id, resource: { kind: 'library', id: ownLibrary.id }, grantee: { kind: 'user', user_id: viewerUser.id, user_display_name: viewerUser.display_name }, action: 'view', expires_at: null, revision: 3, created_by: adminUser.id, created_at: nowMs, updated_at: nowMs };
 
 export const recipients: Core['UserRefPage'] = { items: [{ id: viewerUser.id, display_name: viewerUser.display_name }], next_cursor: null };
 

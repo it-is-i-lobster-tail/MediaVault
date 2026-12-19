@@ -3,6 +3,7 @@
 // lookups, and who may see the controls.
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -73,6 +74,8 @@ function ownerRoutes(shares: () => Core["Share"][] = () => []) {
 }
 async function openShareDialog() {
   await userEvent.click(await screen.findByRole("button", { name: "Share…" }));
+  // The recipient search's first pause ends inside act, not after the test.
+  await sleep(300);
   return dialog();
 }
 
@@ -99,6 +102,9 @@ beforeEach(() => {
   );
 });
 afterEach(() => {
+  // Unmounting first stops the recipient search's pending pause, which would
+  // otherwise land outside act and log.
+  cleanup();
   expect(logged.flatMap((s) => s.mock.calls)).toEqual([]);
 });
 
@@ -556,7 +562,11 @@ describe("hostile names", () => {
     const shares = evil.map((u, i) => ({
       ...fx.share,
       id: `20000000-0000-4000-8000-00000000000${i}`,
-      grantee: { kind: "user" as const, user_id: u.id },
+      grantee: {
+        kind: "user" as const,
+        user_id: u.id,
+        user_display_name: u.display_name,
+      },
     }));
     mockApi({
       ...ownerRoutes(() => shares),
@@ -699,7 +709,47 @@ describe("recipients", () => {
     ).toEqual({ kind: "user", user_id: all[60]!.id });
   });
 
-  it("a share to a user past the first 200 recipients reads “a user”, never a raw id", async () => {
+  it("a user grantee past every recipients page is named from the share, isolated, with no recipients call", async () => {
+    const people = Array.from({ length: 200 }, (_, i) => ({
+      id: `50000000-0000-4000-8000-${String(i).padStart(12, "0")}`,
+      display_name: `P${i}`,
+    }));
+    const name = "\u202Eنور <b>far</b>";
+    const far = {
+      ...fx.share,
+      grantee: {
+        kind: "user" as const,
+        user_id: "50000000-0000-4000-8000-999999999999",
+        user_display_name: name,
+      },
+    };
+    const m = mockApi({
+      ...ownerRoutes(() => [far]),
+      "GET /core/v1/share-recipients": (c: Call) =>
+        c.query.get("cursor") === "more" ? page([]) : page(people, "more"),
+    });
+    const { container } = open(`/video/libraries/${lib.id}`);
+    const cell = await screen.findByRole("cell", { name });
+    expect(cell.querySelector("bdi.name")!.textContent).toBe(name);
+    expect(container.querySelector("b")).toBeNull();
+    expect(container.textContent).not.toContain("99999999");
+    expect(
+      screen
+        .getByRole("button", { name: /^Revoke the share with/ })
+        .getAttribute("aria-label"),
+    ).toBe(`Revoke the share with ${name.slice(1)}`);
+    await sleep(30);
+    // Naming the grantees reads only the shares; the picker's search waits
+    // for its dialog.
+    expect(m.find("GET", "/core/v1/share-recipients")).toHaveLength(0);
+    const d = await openShareDialog();
+    await within(d).findByRole("option", { name: "P0" });
+    expect(m.find("GET", "/core/v1/share-recipients").length).toBeGreaterThan(
+      0,
+    );
+  });
+
+  it("a user grantee the share does not name reads “a user”, never a raw id", async () => {
     const people = Array.from({ length: 200 }, (_, i) => ({
       id: `50000000-0000-4000-8000-${String(i).padStart(12, "0")}`,
       display_name: `P${i}`,
@@ -1205,8 +1255,15 @@ describe("axe and the console", () => {
     );
   };
   it("every state of the owner dialogs: error, empty search, revoke, hostile names", async () => {
+    const hostile = {
+      ...fx.share,
+      grantee: {
+        ...fx.share.grantee,
+        user_display_name: "\u202Eevil <b>x</b>",
+      },
+    };
     mockApi({
-      ...ownerRoutes(() => [fx.share]),
+      ...ownerRoutes(() => [hostile]),
       "GET /core/v1/share-recipients": (c: Call) =>
         c.query.get("q")
           ? page([])
