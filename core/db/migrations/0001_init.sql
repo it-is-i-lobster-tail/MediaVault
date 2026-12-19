@@ -697,7 +697,7 @@ CREATE TABLE grants(account_id TEXT REFERENCES users(id) ON DELETE CASCADE,libra
 CREATE TABLE audio_scans(library_id TEXT PRIMARY KEY REFERENCES audio_libraries(id),generation INTEGER NOT NULL,digest TEXT NOT NULL,accepted_ns INTEGER NOT NULL,files INTEGER NOT NULL,errors INTEGER NOT NULL, media_kind TEXT NOT NULL DEFAULT 'audiobook' CHECK(media_kind IN ('audiobook','music')));
 CREATE TABLE audit(id TEXT PRIMARY KEY,actor TEXT NOT NULL,operation TEXT NOT NULL,target TEXT NOT NULL,created INTEGER NOT NULL);
 CREATE TABLE removal_approvals(library_id TEXT PRIMARY KEY REFERENCES audio_libraries(id),digest TEXT NOT NULL);
-CREATE TABLE idempotency(account_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,key TEXT NOT NULL,fingerprint TEXT NOT NULL,status INTEGER NOT NULL,etag TEXT NOT NULL,location TEXT NOT NULL,content_type TEXT NOT NULL,body BLOB NOT NULL,created_ns INTEGER NOT NULL,PRIMARY KEY(account_id,key));
+CREATE TABLE idempotency(account_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,key TEXT NOT NULL,fingerprint TEXT NOT NULL,status INTEGER NOT NULL,etag TEXT NOT NULL,location TEXT NOT NULL,content_type TEXT NOT NULL,body BLOB NOT NULL,created_ns INTEGER NOT NULL,modules TEXT NOT NULL DEFAULT '',PRIMARY KEY(account_id,key));
 CREATE INDEX idempotency_by_age ON idempotency(created_ns);
 CREATE INDEX audit_by_time ON audit(created DESC, id DESC);
 CREATE TABLE server_keys(name TEXT PRIMARY KEY,key BLOB NOT NULL,created_ns INTEGER NOT NULL);

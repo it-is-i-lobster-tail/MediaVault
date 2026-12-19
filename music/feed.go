@@ -244,6 +244,7 @@ func (m *Module) ChangesSince(ctx context.Context, p audiocore.Principal, raw st
 		granted = append(granted, l)
 	}
 	rows.Close()
+	granted = m.app.VisibleLibraries(ctx, granted)
 	out := []audiocore.Change{}
 	more := false
 	for len(out) < limit {

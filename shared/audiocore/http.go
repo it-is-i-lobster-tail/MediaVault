@@ -358,6 +358,9 @@ func (a *App) addBookmark(w http.ResponseWriter, r *http.Request, p Principal) e
 	if chosen == nil || !slices.Contains(a.bookmarkProviders(r.Context(), false), chosen) {
 		return ErrInvalid
 	}
+	if m, ok := chosen.(Module); ok {
+		touch(r.Context(), m)
+	}
 	return chosen.AddBookmark(w, r, p, b)
 }
 func (a *App) deleteBookmark(w http.ResponseWriter, r *http.Request, p Principal) error {

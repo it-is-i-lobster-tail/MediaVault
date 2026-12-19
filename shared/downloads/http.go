@@ -203,7 +203,11 @@ func (m *Module) load(ctx context.Context, p audiocore.Principal, id, device str
 	if e := m.reconcile(ctx, p, id); e != nil {
 		return Download{}, e
 	}
-	return m.read(ctx, id, files)
+	d, e := m.read(ctx, id, files)
+	if e == nil {
+		m.app.TouchDownloadKind(ctx, d.Kind)
+	}
+	return d, e
 }
 
 // read renders a download from the database without reconciling.
@@ -536,6 +540,7 @@ func (m *Module) plan(ctx context.Context, p audiocore.Principal, it itemRequest
 	if slices.Contains(m.app.DownloadKindsOff(ctx), it.Kind) {
 		return nil, audiocore.ErrNotFound // as for a module that is not enabled
 	}
+	m.app.TouchDownloadKind(ctx, it.Kind)
 	e := m.app.Read().QueryRowContext(ctx, "SELECT id FROM audio_downloads WHERE account=? AND device=? AND kind=? AND item_id=? AND profile=? AND state NOT IN ('failed','stale') ORDER BY created_ns DESC LIMIT 1",
 		p.AccountID, p.DeviceID, it.Kind, it.ID, it.Profile).Scan(&pd.id)
 	if e == nil {

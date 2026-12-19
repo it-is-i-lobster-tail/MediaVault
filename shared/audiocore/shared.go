@@ -202,6 +202,17 @@ func (a *App) visibleMedia(ctx context.Context, lib string) (media []string, ok 
 	return media, len(media) > 0 || len(all) == 0
 }
 
+// VisibleLibraries is libs without the libraries the request of ctx may
+// not see (visibleMedia), in the same order. The change feeds track
+// these grants, so a sync cursor names no library of a service that is
+// off; directly it is libs.
+func (a *App) VisibleLibraries(ctx context.Context, libs []string) []string {
+	return slices.DeleteFunc(slices.Clone(libs), func(lib string) bool {
+		_, ok := a.visibleMedia(ctx, lib)
+		return !ok
+	})
+}
+
 func (a *App) sync(w http.ResponseWriter, r *http.Request, p Principal) error {
 	ctx := r.Context()
 	kinds, kindKey, e := kindSet(r.URL.Query().Get("kinds"), syncKinds)
@@ -233,15 +244,17 @@ func (a *App) sync(w http.ResponseWriter, r *http.Request, p Principal) error {
 	if e != nil {
 		return e
 	}
+	granted = a.VisibleLibraries(ctx, granted)
 	changes := []any{}
 	want := func(k string) bool { return kinds == nil || kinds[k] }
 	for _, lib := range cur.Grants {
-		if _, ok := a.visibleMedia(ctx, lib); ok && !slices.Contains(granted, lib) && want("library") {
+		if !slices.Contains(granted, lib) && want("library") {
 			changes = append(changes, map[string]any{"op": "delete", "kind": "library", "id": lib, "reason": "access_revoked"})
 		}
 	}
 	for _, lib := range granted {
-		if media, ok := a.visibleMedia(ctx, lib); ok && !slices.Contains(cur.Grants, lib) && want("library") {
+		if !slices.Contains(cur.Grants, lib) && want("library") {
+			media, _ := a.visibleMedia(ctx, lib)
 			changes = append(changes, map[string]any{"op": "upsert", "kind": "library", "id": lib, "reason": "access_granted",
 				"library": map[string]any{"library_id": lib, "name": lib, "media": media}})
 		}

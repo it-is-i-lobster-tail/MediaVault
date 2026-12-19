@@ -31,7 +31,8 @@ info:
     in a cursor (its items, bookmarks, progress, downloads and libraries
     holding only its media are absent, `features` and `media_kinds` do not
     name it, and the operations its module serves, such as music's
-    favourites, ratings and plays, answer `404 not_found`); a search over
+    favourites, ratings and plays, answer `404 not_found`, as does an
+    `Idempotency-Key` replay of a response that holds something of it); a search over
     several scopes leaves out each whose search there is not `core`. A
     sync cursor is good only for the services it was issued with: used
     directly after the edge, or after the edge's services changed, it is
