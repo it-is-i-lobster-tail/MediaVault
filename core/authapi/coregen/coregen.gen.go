@@ -95,6 +95,27 @@ func (e EdgeIndexScope) Valid() bool {
 	}
 }
 
+// Defines values for EdgeIndexState.
+const (
+	EdgeIndexStateBuilding EdgeIndexState = "building"
+	EdgeIndexStateFailed   EdgeIndexState = "failed"
+	EdgeIndexStateReady    EdgeIndexState = "ready"
+)
+
+// Valid indicates whether the value is a known member of the EdgeIndexState enum.
+func (e EdgeIndexState) Valid() bool {
+	switch e {
+	case EdgeIndexStateBuilding:
+		return true
+	case EdgeIndexStateFailed:
+		return true
+	case EdgeIndexStateReady:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for EdgeMode.
 const (
 	EdgeModeOff   EdgeMode = "off"
@@ -602,7 +623,10 @@ type DevicePlatform string
 
 // Edge defines model for Edge.
 type Edge struct {
-	// AppliedRevision The policy revision the edge last reported applying.
+	// AppliedRevision The last policy revision the edge reported having finished
+	// acting on, its purge included. The policy takes effect at the
+	// core at once; this follows the edge's work. A purge is done
+	// once this is at or past the revision the purge made.
 	AppliedRevision *int64 `json:"applied_revision"`
 	CreatedAt       int64  `json:"created_at"`
 	EnrolledAt      *int64 `json:"enrolled_at"`
@@ -648,7 +672,17 @@ type EdgeCreated struct {
 
 // EdgeErrorStatus defines model for EdgeErrorStatus.
 type EdgeErrorStatus struct {
-	At   int64  `json:"at"`
+	At int64 `json:"at"`
+
+	// Code One of a closed list; nothing else (no message, no object id:
+	// either could carry a title, name or path):
+	// - `policy_unavailable`: a policy poll failed or the core answered an error.
+	// - `policy_invalid`: the core's policy did not validate; the last one stays.
+	// - `policy_not_saved`: the policy could not be written to the edge's disk.
+	// - `hot_evict_failed`: the hot cache could not delete what it should (a purge included).
+	// - `state_not_saved`: the edge's state file could not be written.
+	// - `report_failed`: an earlier report did not reach the core.
+	// - `index_build_failed`: a search index could not be built from its snapshot.
 	Code string `json:"code"`
 }
 
@@ -656,10 +690,20 @@ type EdgeErrorStatus struct {
 // default) or `placed` (libraries with a placement).
 type EdgeIndexScope string
 
-// EdgeIndexStatus defines model for EdgeIndexStatus.
+// EdgeIndexState `building` (a snapshot is being read; an index built before keeps
+// serving until it is done), `ready` (serving and following the
+// changes) or `failed` (the last build failed; also reported in
+// `errors` as `index_build_failed`).
+type EdgeIndexState string
+
+// EdgeIndexStatus One search index the edge reported; none when it holds none.
 type EdgeIndexStatus struct {
 	AppliedSeq int64 `json:"applied_seq"`
-	Documents  int64 `json:"documents"`
+
+	// BuiltAt When the index the edge now serves was built from its snapshot,
+	// unix milliseconds; null while it serves none.
+	BuiltAt   *int64 `json:"built_at"`
+	Documents int64  `json:"documents"`
 
 	// Index A service that has objects and a search index.
 	Index EdgeService `json:"index"`
@@ -669,6 +713,12 @@ type EdgeIndexStatus struct {
 
 	// Queries Searches the edge answered in the last report's minute.
 	Queries int64 `json:"queries"`
+
+	// State `building` (a snapshot is being read; an index built before keeps
+	// serving until it is done), `ready` (serving and following the
+	// changes) or `failed` (the last build failed; also reported in
+	// `errors` as `index_build_failed`).
+	State EdgeIndexState `json:"state"`
 }
 
 // EdgeMode `off`: the core refuses the service's requests that came through the
@@ -716,10 +766,16 @@ type EdgePlacementScope string
 
 // EdgePlacementStatus defines model for EdgePlacementStatus.
 type EdgePlacementStatus struct {
-	Desired int64  `json:"desired"`
-	Failed  int64  `json:"failed"`
-	Held    int64  `json:"held"`
-	ID      string `json:"id"`
+	Desired int64 `json:"desired"`
+
+	// DesiredBytes The ciphertext bytes of the objects the placement asks for.
+	DesiredBytes int64 `json:"desired_bytes"`
+	Failed       int64 `json:"failed"`
+	Held         int64 `json:"held"`
+
+	// HeldBytes The ciphertext bytes of those the edge holds, verified.
+	HeldBytes int64  `json:"held_bytes"`
+	ID        string `json:"id"`
 }
 
 // EdgePolicy The edge's policy: one document per edge, edited by an admin, with
@@ -733,7 +789,9 @@ type EdgePolicy struct {
 	Hot        EdgeTierLimit   `json:"hot"`
 	Placements []EdgePlacement `json:"placements"`
 
-	// PurgeSeq An admin's purge raises it; the edge then drops every hot object no hot placement pins.
+	// PurgeSeq An admin's purge raises it. Whenever it differs from the last
+	// one the edge applied (lower too, since a PUT may set it back),
+	// the edge drops every hot object no hot placement pins.
 	PurgeSeq int64 `json:"purge_seq"`
 
 	// Revision Goes up by one on every change.
@@ -2042,7 +2100,9 @@ type ClientInterface interface {
 
 	// PurgeEdge Drop every unpinned object from the edge's hot cache.
 	//
-	// Raises the policy's `purge_seq` (a new revision); the edge purges on its next poll.
+	// Raises the policy's `purge_seq` (a new revision); the edge purges on
+	// its next poll. The purge is done once the edge's `applied_revision`
+	// is at or past that revision.
 	//
 	// Corresponds with POST /admin/edges/{edge_id}/purge (the `PurgeEdge` operationId).
 	PurgeEdge(ctx context.Context, edgeID EdgeIDPath, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -3010,7 +3070,9 @@ func (c *Client) PutEdgePolicy(ctx context.Context, edgeID EdgeIDPath, params *P
 
 // PurgeEdge Drop every unpinned object from the edge's hot cache.
 //
-// Raises the policy's `purge_seq` (a new revision); the edge purges on its next poll.
+// Raises the policy's `purge_seq` (a new revision); the edge purges on
+// its next poll. The purge is done once the edge's `applied_revision`
+// is at or past that revision.
 //
 // Corresponds with POST /admin/edges/{edge_id}/purge (the `PurgeEdge` operationId).
 func (c *Client) PurgeEdge(ctx context.Context, edgeID EdgeIDPath, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -6878,7 +6940,9 @@ type ClientWithResponsesInterface interface {
 
 	// PurgeEdgeWithResponse Drop every unpinned object from the edge's hot cache.
 	//
-	// Raises the policy's `purge_seq` (a new revision); the edge purges on its next poll.
+	// Raises the policy's `purge_seq` (a new revision); the edge purges on
+	// its next poll. The purge is done once the edge's `applied_revision`
+	// is at or past that revision.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -11237,7 +11301,9 @@ func (c *ClientWithResponses) PutEdgePolicyWithResponse(ctx context.Context, edg
 
 // PurgeEdgeWithResponse Drop every unpinned object from the edge's hot cache.
 //
-// Raises the policy's `purge_seq` (a new revision); the edge purges on its next poll.
+// Raises the policy's `purge_seq` (a new revision); the edge purges on
+// its next poll. The purge is done once the edge's `applied_revision`
+// is at or past that revision.
 //
 // Returns a wrapper object for the known response body format(s).
 //

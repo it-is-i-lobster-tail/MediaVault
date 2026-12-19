@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { core, unwrap, type Core } from '../../api/client';
 import { Badge, Confirm, ErrorNote, LoadMore, Loading, Name, plain, Table } from '../../components/ui';
-import { count } from '../../format';
+import { bytes, count } from '../../format';
 import { useAction, usePaged, type Load, type Paged } from '../../hooks';
 import { problemsOf, putPolicy, type Policy, type Problems, type Svc } from './policy';
 import { changes } from './Services';
@@ -233,7 +233,7 @@ export function Placements({ edge, policy: load, onSaved }: { edge: Core['Edge']
   return (
     <>
       <h3>Placements</h3>
-      <p className="muted small">Whole libraries the edge keeps ahead of requests: cold in its own bucket, hot pinned in its hot cache. Counts are objects, as the edge last reported them.</p>
+      <p className="muted small">Whole libraries the edge keeps ahead of requests: cold in its own bucket, hot pinned in its hot cache. Counts are objects, with the stored bytes they take on the edge, as the edge last reported them.</p>
       <ErrorNote error={libs.error} onRetry={libs.reload} />
       <Table caption="Placements on the edge" head={['Library', 'Service', 'Tier', 'Objects', 'Desired', 'Held', 'Failed', '']} empty="Nothing placed: the edge fetches on request only.">
         {base.placements.map((p) => {
@@ -257,8 +257,12 @@ export function Placements({ edge, policy: load, onSaved }: { edge: Core['Edge']
               <td>{p.objects}</td>
               {s ? (
                 <>
-                  <td>{count(s.desired)}</td>
-                  <td>{count(s.held)}</td>
+                  <td>
+                    {count(s.desired)} <span className="muted small">{bytes(s.desired_bytes)}</span>
+                  </td>
+                  <td>
+                    {count(s.held)} <span className="muted small">{bytes(s.held_bytes)}</span>
+                  </td>
                   <td>
                     {count(s.failed)}
                     {s.failed > 0 && (

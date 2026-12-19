@@ -10,7 +10,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"mime"
 	"net/http"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
@@ -41,6 +44,13 @@ type Revisions interface {
 	Revision(ctx context.Context) (int64, error)
 }
 
+// Sessions tells whether a sign-in session is still active
+// (core/auth's SessionActive): signed out, expired, of a disabled user or
+// never made all read inactive.
+type Sessions interface {
+	SessionActive(ctx context.Context, sessionID string) (bool, error)
+}
+
 // Placements checks that what a placement names exists and belongs to its
 // service. The products know their libraries; the core imports none of
 // them, so the composition root fills this in. Only whole-library
@@ -64,6 +74,8 @@ type Deps struct {
 	DB     *sql.DB
 	Keys   TicketKeys
 	Access Revisions
+	// Sessions nil reads every session as ended: none can be checked.
+	Sessions Sessions
 	// Placements nil refuses every placement: none can be checked.
 	Placements Placements
 	Audit      Audit
@@ -85,11 +97,18 @@ type Service struct {
 	q      *edgedb.Queries
 	keys   TicketKeys
 	access Revisions
+	sess   Sessions
 	places Placements
 	audit  Audit
 	limit  *auth.Limiter
 	now    func() time.Time
 	log    *slog.Logger
+
+	waiters wakeup      // the waiting policy polls
+	ending  atomic.Bool // EndWaits was called
+
+	pollMu  sync.Mutex
+	polling map[string]int // waiting policy polls per edge
 }
 
 // New builds the service.
@@ -106,7 +125,7 @@ func New(d Deps) (*Service, error) {
 	if d.EnrolLimit == nil {
 		d.EnrolLimit = DefaultEnrolLimit(d.Now)
 	}
-	return &Service{db: d.DB, q: edgedb.New(d.DB), keys: d.Keys, access: d.Access, places: d.Placements, audit: d.Audit, limit: d.EnrolLimit, now: d.Now, log: d.Logger}, nil
+	return &Service{db: d.DB, q: edgedb.New(d.DB), keys: d.Keys, access: d.Access, sess: d.Sessions, polling: map[string]int{}, places: d.Placements, audit: d.Audit, limit: d.EnrolLimit, now: d.Now, log: d.Logger}, nil
 }
 
 // Scope is the route class the generated link wrapper marked on ctx.
@@ -120,7 +139,7 @@ func Scope(ctx context.Context) httpapi.Class {
 // Mount puts the link on h under BaseURL. The host must have been built
 // with this service as its EdgeAuth.
 func (s *Service) Mount(h *httpapi.Host) error {
-	strict := edgegen.NewStrictHandlerWithOptions(link{s}, []edgegen.StrictMiddlewareFunc{httpapi.StrictBody(nil)}, edgegen.StrictHTTPServerOptions{
+	strict := edgegen.NewStrictHandlerWithOptions(link{s}, []edgegen.StrictMiddlewareFunc{httpapi.StrictBody(bodyOps), jsonBodies}, edgegen.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  h.BodyError,
 		ResponseErrorHandlerFunc: h.WriteError,
 	})
@@ -144,7 +163,30 @@ func (s *Service) Mount(h *httpapi.Host) error {
 	if err := h.Limit("POST "+BaseURL+"/enrol", s.limit, true); err != nil {
 		return fmt.Errorf("edgecore: %w", err)
 	}
+	// The long poll waits up to 30 s, the host's handler deadline.
+	if err := h.Streaming("GET " + BaseURL + "/policy"); err != nil {
+		return fmt.Errorf("edgecore: %w", err)
+	}
 	return nil
+}
+
+// bodyOps are the link's operations that take a body: it must be JSON,
+// with every member the spec requires, since a missing array or count
+// would otherwise read as an empty one and replace a stored report.
+var bodyOps = map[string]bool{"EnrolEdge": true, "PostEdgeReport": true, "CheckEdgeSessions": true}
+
+// jsonBodies refuses a body of those operations sent as anything but
+// application/json.
+func jsonBodies(f httpapi.StrictHandlerFunc, operationID string) httpapi.StrictHandlerFunc {
+	if !bodyOps[operationID] {
+		return f
+	}
+	return func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
+			return nil, httpapi.BadRequest("Content-Type must be application/json")
+		}
+		return f(ctx, w, r, request)
+	}
 }
 
 // Problems of the link. Every refusal of a code is the one 401, so a

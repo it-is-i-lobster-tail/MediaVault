@@ -85,16 +85,20 @@ type linkEnv struct {
 
 // newLinkEnv serves the link and one user route on a host, the way the
 // server mounts them.
-func newLinkEnv(t *testing.T) *linkEnv {
+func newLinkEnv(t *testing.T, opts ...func(*Deps)) *linkEnv {
 	t.Helper()
 	e := &linkEnv{t: t, d: openEdges(t), now: time.UnixMilli(1_000_000), logs: &syncBuffer{}}
 	log := slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	now := func() time.Time { return e.now }
-	var err error
-	e.svc, err = New(Deps{
+	d := Deps{
 		DB: e.d, Keys: fixedKeys{}, Access: fixedRevision(7), EnrolLimit: auth.NewLimiter(time.Millisecond, 1000, 0, now), Now: now, Logger: log,
 		Placements: knownLibraries{}, Audit: e.audit.record,
-	})
+	}
+	for _, o := range opts {
+		o(&d)
+	}
+	var err error
+	e.svc, err = New(d)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,10 +280,10 @@ func TestRotationReuseRevokes(t *testing.T) {
 	e.noSecretLogged(r.Credential, cred2, cred3, r.TicketKey)
 }
 
-// use makes a link call the gate lets through (a route not built yet).
+// use makes a link call the gate lets through.
 func (e *linkEnv) use(cred string) {
 	e.t.Helper()
-	if a := e.do("GET", "/edge/v1/policy", cred, nil); a.status != http.StatusNotImplemented {
+	if a := e.do("GET", "/edge/v1/policy", cred, nil); a.status != http.StatusOK {
 		e.t.Fatalf("the credential is refused: %d %s", a.status, a.body)
 	}
 }

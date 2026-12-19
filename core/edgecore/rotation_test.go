@@ -129,11 +129,11 @@ func TestPromotionRacesOldCredential(t *testing.T) {
 		}
 		close(start)
 		wg.Wait()
-		if got[n].status != http.StatusNotImplemented {
+		if got[n].status != http.StatusOK {
 			t.Fatalf("the new credential's first use: %d %s", got[n].status, got[n].body)
 		}
 		for _, a := range got[:n] {
-			if a.status != http.StatusNotImplemented {
+			if a.status != http.StatusOK {
 				e.problem(a, 401, "unauthenticated")
 			}
 		}
