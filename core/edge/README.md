@@ -149,7 +149,7 @@ test walks every operation of the three specs.
 
 ## Search pass (`pass.go`)
 
-Unpadded base64url, at most 8192 bytes (10923 characters). Integers are
+Unpadded base64url, at most 16055 bytes (21407 characters). Integers are
 big-endian. The app treats it as opaque and sends it only in the body of
 `POST /s/v1/{service}/search`; nothing logs it.
 
@@ -177,9 +177,10 @@ big-endian. The app treats it as opaque and sends it only in the body of
   repeats give one encoding per scope; `EncodePass` sorts and drops
   repeats, `VerifyPass` refuses anything else. `Scope` maps to
   `shared/search`'s scopes (`All`, library `IDs`, title ids).
-- Size: 55 bytes plus 16 per id, so at most 508 ids. A scope that does not
-  fit is not minted (`ErrPassTooLarge`): that user's search is at the
-  core.
+- Size: 55 bytes plus 16 per id, at most `MaxPassIDs` (1000) ids in
+  all. A larger scope is not minted (`ErrPassTooLarge`): the core answers
+  409 `search_scope_too_large` and searches nowhere for that user; there
+  is no fallback to the core.
 - `VerifyPass(pass, key, edge id, service, access revision, now)` refuses,
   with the one `ErrInvalid`: a bad shape or MAC, another edge, another
   service, an expiry at or before now or more than 5 minutes plus 60

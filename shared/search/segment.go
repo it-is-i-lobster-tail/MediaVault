@@ -55,6 +55,7 @@ type segment struct {
 	idOff    []uint32 // ndocs+1
 	keyHash  []uint64 // ascending, parallel to keyDoc
 	keyDoc   []uint32
+	sorted   []uint32        // doc numbers in (kind, id) byte order, for paging keys
 	killed   []atomic.Uint64 // change number that removed the doc, 0 = alive
 }
 
@@ -76,7 +77,7 @@ func (s *segment) bytes() int64 {
 	n := int64(cap(s.termArena)) + 4*int64(cap(s.termOff)+cap(s.postOff)+cap(s.postings)) + int64(cap(s.postBest)) +
 		8*int64(cap(s.dels)) + 4*int64(cap(s.fwdOff)+cap(s.fwd)) + int64(cap(s.fieldLen)) +
 		2*int64(cap(s.kind)) + 4*int64(cap(s.scope)) + 8*int64(cap(s.tie)) +
-		int64(cap(s.idArena)) + 4*int64(cap(s.idOff)) + 12*int64(cap(s.keyHash)) + 8*int64(cap(s.killed))
+		int64(cap(s.idArena)) + 4*int64(cap(s.idOff)) + 12*int64(cap(s.keyHash)) + 4*int64(cap(s.sorted)) + 8*int64(cap(s.killed))
 	for _, k := range s.kinds {
 		n += 16 + int64(len(k))
 	}
@@ -115,6 +116,32 @@ func (s *segment) delLookup(h uint32, fn func(t uint32)) {
 	for ; i < len(s.dels) && s.dels[i]>>32 == uint64(h); i++ {
 		fn(uint32(s.dels[i]))
 	}
+}
+
+// cmpDocKey orders document d's key against kind and id, in byte order.
+func (s *segment) cmpDocKey(d uint32, kind, id string) int {
+	if c := strings.Compare(s.kinds[s.kind[d]], kind); c != 0 {
+		return c
+	}
+	return compareBytesString(s.id(d), id)
+}
+
+// cmpDocs orders documents a and b of s by key, in byte order.
+func (s *segment) cmpDocs(a, b uint32) int {
+	if c := strings.Compare(s.kinds[s.kind[a]], s.kinds[s.kind[b]]); c != 0 {
+		return c
+	}
+	return bytes.Compare(s.id(a), s.id(b))
+}
+
+// sortedKeys lists the doc numbers of s in (kind, id) byte order.
+func (s *segment) sortedKeys() []uint32 {
+	out := make([]uint32, s.numDocs())
+	for d := range out {
+		out[d] = uint32(d)
+	}
+	slices.SortFunc(out, s.cmpDocs)
+	return out
 }
 
 // findDoc returns the document with kind and id, dead or alive.
@@ -446,6 +473,7 @@ func (b *builder) finish() *segment {
 			s.keyDoc = append(s.keyDoc, nd)
 		}
 	}
+	s.sorted = s.sortedKeys()
 	s.killed = make([]atomic.Uint64, live)
 	return s
 }
@@ -688,6 +716,26 @@ func mergeSegment(ctx context.Context, base *segment, delta []*deltaDoc, seq uin
 		nb.keyHash = append(nb.keyHash, addK[ai].h)
 		nb.keyDoc = append(nb.keyDoc, addK[ai].d)
 	}
+	// Key order: the base's, renumbered, merged with the delta's sorted.
+	addS := make([]uint32, len(liveDelta))
+	for j := range liveDelta {
+		addS[j] = uint32(nBase + j)
+	}
+	slices.SortFunc(addS, nb.cmpDocs)
+	nb.sorted = make([]uint32, 0, n)
+	ai = 0
+	for _, d := range base.sorted {
+		nd := remapB[d]
+		if nd == noDoc {
+			continue
+		}
+		for ai < len(addS) && nb.cmpDocs(addS[ai], nd) < 0 {
+			nb.sorted = append(nb.sorted, addS[ai])
+			ai++
+		}
+		nb.sorted = append(nb.sorted, nd)
+	}
+	nb.sorted = append(nb.sorted, addS[ai:]...)
 	nb.killed = make([]atomic.Uint64, n)
 	return nb, remapB, remapD, nil
 }

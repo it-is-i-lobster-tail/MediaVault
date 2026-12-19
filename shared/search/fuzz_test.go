@@ -87,6 +87,27 @@ func changeOps(t *testing.T, data []byte, sync bool) {
 			t.Fatalf("query %+v:\n got %v\nwant %v", q, got, want)
 		}
 	}
+	// Keys pages in key order through base, merged base and delta alike.
+	compareKeys := func(limit int) {
+		t.Helper()
+		var want []Key
+		for k := range ref.docs {
+			want = append(want, Key{k.kind, k.id})
+		}
+		slices.SortFunc(want, cmpKey)
+		var got []Key
+		for after := (Key{}); ; {
+			page := ix.Keys(after, limit, nil)
+			if len(page) == 0 {
+				break
+			}
+			got = append(got, page...)
+			after = page[len(page)-1]
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("keys by %d:\n got %v\nwant %v", limit, got, want)
+		}
+	}
 	for len(data) > 0 {
 		switch next() % 8 {
 		case 0, 1, 2:
@@ -112,6 +133,7 @@ func changeOps(t *testing.T, data []byte, sync bool) {
 			ref.load(docs)
 		case 5:
 			compare(Query{Text: text(), Scopes: everyone, Limit: 50})
+			compareKeys(1 + next()%3)
 		case 6:
 			q := Query{Text: text(), Limit: 1 + next()%5}
 			if next()%2 == 0 {
@@ -132,6 +154,7 @@ func changeOps(t *testing.T, data []byte, sync bool) {
 	if st := ix.Stats(); st.Documents != len(ref.docs) {
 		t.Fatalf("documents = %d, reference has %d", st.Documents, len(ref.docs))
 	}
+	compareKeys(2)
 	for _, w := range fuzzWords {
 		compare(Query{Text: w, Scopes: everyone, Limit: 50})
 		compare(Query{Text: "the " + w, Scopes: everyone, Limit: 50})

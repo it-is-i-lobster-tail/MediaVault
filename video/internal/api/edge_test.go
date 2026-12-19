@@ -109,7 +109,7 @@ func TestEdgePolicyAtTheHost(t *testing.T) {
 		t.Fatalf("direct: %+v", info)
 	}
 
-	put(map[string]any{"video": map[string]any{"mode": "pass", "search": "edge"}})
+	put(map[string]any{"video": map[string]any{"mode": "serve", "search": "edge"}})
 	e.mustJSON(via("GET", "/api/v1/libraries", alice.AccessToken), 200, nil)
 	e.problem(via("GET", "/api/v1/search?q=matrix", alice.AccessToken), 404, "service_unavailable_here")
 	e.mustJSON(via("GET", "/core/v1/server", ""), 200, &info)

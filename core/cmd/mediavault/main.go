@@ -12,6 +12,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -37,6 +38,8 @@ import (
 	podcast "github.com/it-is-i-lobster-tail/mediavault/podcasts"
 	audiocore "github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audioserver"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/search"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/search/feed"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/storagelayout"
 	video "github.com/it-is-i-lobster-tail/mediavault/video/server"
 	"github.com/it-is-i-lobster-tail/mediavault/video/servercmd"
@@ -153,6 +156,17 @@ func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audios
 		log.Info("MEDIAVAULT_AUDIO_CONFIG is not set: music, audiobooks and podcasts are off")
 	}
 
+	if es := vs.Edges(); es != nil {
+		es.SetSearchIndex(edge.Video, feederIndex{vs.SearchFeeder()})
+		if as != nil {
+			for _, sv := range []edge.Service{edge.Music, edge.Audiobooks, edge.Podcasts} {
+				if f := as.SearchFeeder(string(sv)); f != nil {
+					es.SetSearchIndex(sv, feederIndex{f})
+				}
+			}
+		}
+	}
+
 	hs := &http.Server{
 		Handler:           vs.EdgeGate(routes(vs.Handler(), audioH, web, vcfg.TrustedProxies)),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -232,6 +246,59 @@ func edges(vcfg video.Config, origin objectstore.Store, log *slog.Logger) video.
 		a.OnChange(func(context.Context, access.Change) { svc.AccessChanged() })
 		return svc, nil
 	}
+}
+
+// feederIndex is a product's search index as the edge link reads it.
+type feederIndex struct{ f *feed.Feeder }
+
+func (x feederIndex) Name() string { return x.f.Status().Index }
+
+func (x feederIndex) Applied() (int64, bool) {
+	st := x.f.Status()
+	return st.AppliedSeq, st.Ready
+}
+
+func (x feederIndex) Keys(after edgecore.SearchKey, limit int, keep func(string) bool) []edgecore.SearchKey {
+	keys := x.f.Keys(feed.Key{Kind: after.Kind, ID: after.ID}, limit, keep)
+	out := make([]edgecore.SearchKey, len(keys))
+	for i, k := range keys {
+		out[i] = edgecore.SearchKey{Kind: k.Kind, ID: k.ID}
+	}
+	return out
+}
+
+// Load hands the link each document whole (linkDoc), from one Feeder.Load,
+// so a page is one state of the database.
+func (x feederIndex) Load(ctx context.Context, keys []edgecore.SearchKey) ([]edgecore.SearchDoc, error) {
+	in := make([]feed.Key, len(keys))
+	for i, k := range keys {
+		in[i] = feed.Key{Kind: k.Kind, ID: k.ID}
+	}
+	docs, err := x.f.Load(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]edgecore.SearchDoc, len(docs))
+	for i, d := range docs {
+		if out[i], err = linkDoc(d); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// linkDoc is d as the edge link carries it: the whole document in its own
+// JSON, so whatever shared/search.Document holds reaches the edge, and its
+// key and scope beside it for the link to page and filter on.
+func linkDoc(d search.Document) (edgecore.SearchDoc, error) {
+	if d.Fields == nil {
+		d.Fields = []string{} // the wire's fields are a list, never null
+	}
+	b, err := json.Marshal(d)
+	if err != nil {
+		return edgecore.SearchDoc{}, fmt.Errorf("search document for the edge: %w", err)
+	}
+	return edgecore.SearchDoc{Kind: d.Kind, ID: d.ID, Library: d.Scope, JSON: b}, nil
 }
 
 // libraryPlacements checks edge placements against the libraries table.

@@ -163,6 +163,15 @@ func (a *App) searchFeed(scope string) *searchFeed {
 	return nil
 }
 
+// SearchFeeder is scope's running feeder, nil when the scope runs no
+// index, for the edge link's copy of it.
+func (a *App) SearchFeeder(scope string) *feed.Feeder {
+	if f := a.searchFeed(scope); f != nil {
+		return f.feeder
+	}
+	return nil
+}
+
 // SearchStatus pairs a scope with its feeder's status.
 type SearchStatus struct {
 	Scope string

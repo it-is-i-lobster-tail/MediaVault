@@ -288,13 +288,3 @@ func (l link) RotateEdgeCredential(ctx context.Context, _ edgegen.RotateEdgeCred
 func (link) FetchEdgeMiss(context.Context, edgegen.FetchEdgeMissRequestObject) (edgegen.FetchEdgeMissResponseObject, error) {
 	return nil, errNotBuilt
 }
-
-// GetSearchChanges is not built yet.
-func (link) GetSearchChanges(context.Context, edgegen.GetSearchChangesRequestObject) (edgegen.GetSearchChangesResponseObject, error) {
-	return nil, errNotBuilt
-}
-
-// GetSearchSnapshot is not built yet.
-func (link) GetSearchSnapshot(context.Context, edgegen.GetSearchSnapshotRequestObject) (edgegen.GetSearchSnapshotResponseObject, error) {
-	return nil, errNotBuilt
-}

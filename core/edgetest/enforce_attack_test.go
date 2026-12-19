@@ -19,7 +19,7 @@ func TestEnforceSpellingsAndForgedMarks(t *testing.T) {
 	h.SetPolicy(func(p map[string]any) {
 		on := map[string]any{"mode": "serve"}
 		p["services"] = map[string]any{
-			"video": map[string]any{"mode": "pass", "search": "edge"}, "music": on, "audiobooks": on, "podcasts": on,
+			"video": map[string]any{"mode": "serve", "search": "edge"}, "music": on, "audiobooks": on, "podcasts": on,
 			"web": map[string]any{"mode": "pass"},
 		}
 	})

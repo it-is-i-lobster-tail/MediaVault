@@ -135,6 +135,9 @@ type Service struct {
 
 	publicURL string
 
+	searchMu sync.RWMutex
+	search   map[edge.Service]SearchIndex // SetSearchIndex
+
 	waiters wakeup      // the waiting policy polls
 	entries entryCache  // the active edge, for requests through it
 	ending  atomic.Bool // EndWaits was called

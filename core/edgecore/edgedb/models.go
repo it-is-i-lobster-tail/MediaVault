@@ -29,3 +29,11 @@ type Edge struct {
 	EnrolledAt            sql.NullInt64
 	LastSeenAt            sql.NullInt64
 }
+
+type SearchChange struct {
+	Seq       int64
+	IndexName string
+	Kind      string
+	RefID     string
+	At        int64
+}

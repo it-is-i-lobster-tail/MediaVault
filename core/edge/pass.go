@@ -19,9 +19,10 @@ import (
 //
 // Minting (the core's job): the expiry is the earlier of PassLife from now
 // and the earliest expiry of a share in the scope; the access revision is
-// core/access's global revision at the time. A scope whose pass would be
-// over MaxPassBytes is not minted (ErrPassTooLarge): the user's search is
-// then at the core.
+// core/access's global revision at the time. A scope of more than
+// MaxPassIDs ids is not minted (ErrPassTooLarge); the core refuses that
+// user's pass rather than search for them, so the edge's answers and the
+// core's never differ by who asked where.
 //
 // Verifying: an expiry up to PassLife plus MaxClockSkew ahead of the
 // edge's clock is accepted. Every failure is ErrInvalid. A pass minted
@@ -32,11 +33,11 @@ import (
 // PassLife is how long a pass lives at most.
 const PassLife = 5 * time.Minute
 
-// MaxPassBytes bounds a pass in bytes; its text form is at most
-// MaxPassTextLen characters. With no libraries flag it holds up to
-// (MaxPassBytes-passFixed)/16 = 508 library and title ids together.
+// MaxPassIDs is the most library and title ids a pass holds together;
+// MaxPassBytes and MaxPassTextLen follow from it.
 const (
-	MaxPassBytes   = 8192
+	MaxPassIDs     = 1000
+	MaxPassBytes   = passFixed + 16*MaxPassIDs
 	MaxPassTextLen = (MaxPassBytes*8 + 5) / 6
 )
 
@@ -103,7 +104,7 @@ func EncodePass(p Pass, edgeKey vault.Key, edgeID string, now time.Time) (string
 		return "", errors.New("edge: pass expiry must be within 5 minutes from now")
 	case p.Scope.AllLibraries && (len(libs) > 0 || len(titles) > 0):
 		return "", errors.New("edge: a pass for every library lists no ids")
-	case passFixed+16*(len(libs)+len(titles)) > MaxPassBytes:
+	case len(libs)+len(titles) > MaxPassIDs:
 		return "", ErrPassTooLarge
 	}
 	b := make([]byte, passHeadSize, passFixed+16*(len(libs)+len(titles)))
