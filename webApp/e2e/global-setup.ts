@@ -64,11 +64,17 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     c.stdout?.pipe(log);
     c.stderr?.pipe(log);
     children.push(c);
+    // The tail is kept from the pipes, and the exit is noticed on 'close'
+    // (pipes drained), not 'exit': at 'exit' the last output, usually the
+    // reason, may not have reached the log file yet.
+    let tail = '';
+    const keep = (b: Buffer) => (tail = (tail + b.toString()).slice(-4000));
+    c.stdout?.on('data', keep);
+    c.stderr?.on('data', keep);
+    let closed = false;
+    c.once('close', () => (closed = true));
     return () => {
-      if (c.exitCode !== null || c.signalCode !== null) {
-        const tail = existsSync(join(dir, `${name}.log`)) ? readFileSync(join(dir, `${name}.log`), 'utf8').slice(-4000) : '';
-        throw new Error(`${name} exited (${c.exitCode ?? c.signalCode}):\n${tail}`);
-      }
+      if (closed) throw new Error(`${name} exited (${c.exitCode ?? c.signalCode}):\n${tail}`);
     };
   };
 
