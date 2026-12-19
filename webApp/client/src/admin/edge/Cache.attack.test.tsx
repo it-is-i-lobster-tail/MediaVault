@@ -126,6 +126,20 @@ describe('purge failures and repeats', () => {
     expect(screen.queryByText('purge pending')).toBeNull();
   });
 
+  it('does not take another admin\'s later save for the purge: it waits for the revision read after the purge', async () => {
+    const policyRoute = `/core/v1/admin/edges/${fx.edge.id}/policy`;
+    // Page knew revision 4; another admin saved 5; the purge made 6.
+    mockApi({ [`POST ${purgeRoute}`]: { status: 202 }, [`GET ${policyRoute}`]: { body: withPolicy({ revision: 6 }) } });
+    const edge = edgeWith({}, { policy_revision: 4, applied_revision: 4 });
+    const { rerender } = render(<Cache edge={edge} policy={fx.edgePolicy} onRefresh={noop} onPurged={noop} />);
+    await purgeOnce();
+    await screen.findByText('purge pending');
+    rerender(<Cache edge={{ ...edge, policy_revision: 6, applied_revision: 5 }} policy={fx.edgePolicy} onRefresh={noop} onPurged={noop} />);
+    expect(screen.getByText('purge pending')).toBeTruthy();
+    rerender(<Cache edge={{ ...edge, policy_revision: 6, applied_revision: 6 }} policy={fx.edgePolicy} onRefresh={noop} onPurged={noop} />);
+    expect(screen.queryByText('purge pending')).toBeNull();
+  });
+
   it('is pending while the edge has applied nothing at all', async () => {
     mockApi({ [`POST ${purgeRoute}`]: { status: 202 } });
     const edge = edgeWith({}, { applied_revision: null, policy_revision: 0 });
