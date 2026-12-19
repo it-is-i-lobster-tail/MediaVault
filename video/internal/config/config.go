@@ -391,9 +391,13 @@ func (o OIDC) LogValue() slog.Value {
 
 // Worker is the configuration of mediavault-media.
 type Worker struct {
-	Listen        string
-	Roots         []Root
-	ScratchDir    string
+	Listen     string
+	Roots      []Root
+	ScratchDir string
+	// ScratchOnDisk lets the worker start on a scratch dir that is not a
+	// tmpfs (MEDIAVAULT_MEDIA_SCRATCH_ON_DISK=allow): tests, development
+	// and macOS only; no shipped deployment sets it.
+	ScratchOnDisk bool
 	MaxConcurrent int // 0 = the worker's default
 	FFmpeg        string
 	FFprobe       string
@@ -532,6 +536,13 @@ func LoadWorker(lookup func(string) (string, bool)) (Worker, error) {
 	}
 	if w.ScratchDir == "" {
 		w.ScratchDir = os.TempDir()
+	}
+	switch v := get("MEDIAVAULT_MEDIA_SCRATCH_ON_DISK"); v {
+	case "":
+	case "allow":
+		w.ScratchOnDisk = true
+	default:
+		errs = append(errs, errf("MEDIAVAULT_MEDIA_SCRATCH_ON_DISK", "want allow or unset, got %q", v))
 	}
 	if v := get("MEDIAVAULT_MEDIA_MAX_CONCURRENT"); v != "" {
 		n, err := strconv.Atoi(v)

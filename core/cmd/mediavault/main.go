@@ -176,7 +176,7 @@ func edges(vcfg video.Config, log *slog.Logger) video.Edges {
 		return nil
 	}
 	return func(d *sql.DB, sessions edgecore.Sessions) (*edgecore.Service, error) {
-		a := access.New(d, nil)
+		a := access.New(d, nil, nil)
 		// No audit log yet: the core's (MV-221) becomes Audit here.
 		svc, err := edgecore.New(edgecore.Deps{DB: d, Keys: vcfg.Keyring, Access: a, Sessions: sessions, Placements: libraryPlacements{a}, Logger: log})
 		if err != nil {

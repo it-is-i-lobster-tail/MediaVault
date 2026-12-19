@@ -55,7 +55,7 @@ func TestX6LastScanTimesByState(t *testing.T) {
 		}
 	}
 	// A deleted library leaves no entry.
-	if _, err := s.DeleteLibrary(ctx, done.ID); err != nil {
+	if _, err := s.DeleteLibraryForTest(ctx, done.ID); err != nil {
 		t.Fatal(err)
 	}
 	last, err = s.LastScanTimes(ctx)

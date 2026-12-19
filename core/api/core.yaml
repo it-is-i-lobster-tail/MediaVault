@@ -90,6 +90,13 @@ tags:
     description: The signed-in user and their devices.
   - name: setup
     description: First-admin setup.
+  - name: libraries
+    description: The libraries of every product, each with one owner.
+  - name: shares
+    description: |
+      Shares of a library, or of a title in it, to a user or to everyone,
+      to view or to download, until an optional expiry. Only a library's
+      owner shares it; nobody reshares.
   - name: search
     description: Search passes for searching on the edge.
   - name: objects
@@ -789,6 +796,368 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+
+  # ------------------------------------------------------------------ libraries and sharing
+  /libraries:
+    get:
+      operationId: listLibraries
+      tags: [libraries]
+      summary: The libraries the caller owns or was given, of every product.
+      description: |
+        A library is listed when the caller owns it or holds a live share on
+        it or on a title in it. An admin passing `all=true` gets every
+        library: its name, kind, owner and mode, never its contents (an
+        admin sees and plays only what it owns or was given).
+      parameters:
+        - name: all
+          in: query
+          description: Every library (admins only; 403 `forbidden` for anyone else).
+          schema:
+            type: boolean
+            default: false
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of libraries, by name.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LibraryPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createLibrary
+      tags: [libraries]
+      summary: Create a library.
+      description: |
+        An admin, or a user an admin allowed to create libraries, creates a
+        library, which starts with no folder (folders are attached by the
+        product's admin routes, or the library takes uploads). An admin may
+        name its owner (default: the admin); anyone else becomes its owner
+        and may not name another (403 `forbidden`).
+
+        `source_mode` is fixed here and never changed. `vault` (the
+        default) keeps everything as encrypted objects; `native` reads the
+        owner's files in place from `native_folder`, which is required for
+        it and refused without it. Native is for `music` libraries only
+        (422 `source_mode_not_allowed` for any other kind, `podcasts`
+        included), is bound by an admin only (403 `native_admin_only`), and
+        is answered 409 `native_disabled` while native creation is off on
+        this server. A bound folder that is unknown, unsuitable, already
+        bound or overlapping a binding is 422 `native_root_unknown`, 422
+        `native_folder_unsuitable`, 409 `folder_already_bound` or 409
+        `folder_overlaps_binding`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LibraryCreate'
+      responses:
+        '201':
+          description: The library.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Library'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
+  /libraries/{library_id}:
+    parameters:
+      - $ref: '#/components/parameters/LibraryIdPath'
+    get:
+      operationId: getLibrary
+      tags: [libraries]
+      summary: One library.
+      description: |
+        Its owner, anyone with a share in it, and admins (name, kind, owner
+        and mode only) see it; for anyone else it is 404.
+      responses:
+        '200':
+          description: The library.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Library'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: updateLibrary
+      tags: [libraries]
+      summary: Rename a library, or give it another owner.
+      description: |
+        The owner or an admin renames it. Only an admin names a new owner
+        (audited; the new owner's own share on it goes, and the former owner
+        keeps nothing). Someone who sees the library but does not own it
+        gets 403 `not_owner`; someone who does not see it, 404. The mode
+        cannot be changed: the body has no `source_mode`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LibraryPatch'
+      responses:
+        '200':
+          description: The library after the change.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Library'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    delete:
+      operationId: deleteLibrary
+      tags: [libraries]
+      summary: Delete a library, its catalog and its shares.
+      description: |
+        The owner or an admin (audited). The source files of an import
+        folder or a native folder are never touched. 403 `not_owner` for
+        someone who sees it without owning it; 404 for anyone else.
+      responses:
+        '204':
+          description: Deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /shares:
+    get:
+      operationId: listShares
+      tags: [shares]
+      summary: Shares on the caller's libraries (an admin's, on every library).
+      parameters:
+        - name: library_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: resource_kind
+          in: query
+          schema:
+            $ref: '#/components/schemas/ShareResourceKind'
+        - name: resource_id
+          in: query
+          schema:
+            type: string
+            maxLength: 128
+        - name: grantee_id
+          in: query
+          description: Shares to this user; shares to everyone are not included.
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of shares, oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SharePage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      operationId: createShare
+      tags: [shares]
+      summary: Share a library, or a title in it, with a user or everyone.
+      description: |
+        Only the library's owner shares it. Someone who sees the resource
+        through a share gets 403 `reshare_not_allowed`; an admin who does
+        not own the library, 403 `not_owner`; anyone else, 404 (as for a
+        resource that does not exist). A title is the top-level thing an
+        app opens (a movie, series, channel, album, book or show), never an
+        episode or a track. One share per resource and grantee: 409
+        `share_exists` while one is live (an expired one is replaced).
+        `download` includes `view`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShareCreate'
+      responses:
+        '201':
+          description: The share.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Share'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /shares/{share_id}:
+    parameters:
+      - $ref: '#/components/parameters/ShareIdPath'
+    get:
+      operationId: getShare
+      tags: [shares]
+      summary: One share, to the library's owner, an admin or its grantee.
+      responses:
+        '200':
+          description: The share.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Share'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: updateShare
+      tags: [shares]
+      summary: Change a share's action or expiry.
+      description: |
+        The library's owner only (403 `not_owner` for its grantee or an
+        admin; 404 for anyone else). `revision` is the share's revision the
+        caller read: a share changed since is 409 `share_conflict`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SharePatch'
+      responses:
+        '200':
+          description: The share after the change.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Share'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    delete:
+      operationId: revokeShare
+      tags: [shares]
+      summary: Revoke a share.
+      description: |
+        The library's owner, or an admin (audited). 403 `not_owner` for its
+        grantee; 404 for anyone else. The grantee's next request no longer
+        sees what it gave.
+      responses:
+        '204':
+          description: Revoked.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /me/shared-with-me:
+    get:
+      operationId: listSharedWithMe
+      tags: [shares]
+      summary: Live shares to the caller or to everyone, from other owners.
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of shares, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SharedWithMePage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /me/access:
+    get:
+      operationId: getMyAccess
+      tags: [shares]
+      summary: Everything the caller may view and download, as ids.
+      description: |
+        The caller's access as of `revision`, valid until `valid_until` (the
+        earliest expiry of a share in it) or until the revision moves.
+      responses:
+        '200':
+          description: The caller's access.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /share-recipients:
+    get:
+      operationId: listShareRecipients
+      tags: [shares]
+      summary: Users a library owner may share with.
+      description: |
+        Enabled users other than the caller, by display name, for picking a
+        grantee. Names are shown only to admins and to callers who own a
+        library: anyone else gets an empty page.
+      parameters:
+        - name: q
+          in: query
+          description: Only names that start with this (case-insensitive).
+          schema:
+            type: string
+            maxLength: 100
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of users.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserRefPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
 
   # ------------------------------------------------------------------ setup
   /setup/claim:
@@ -1529,6 +1898,20 @@ components:
       required: true
       schema:
         $ref: '#/components/schemas/EdgeService'
+    LibraryIdPath:
+      name: library_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ShareIdPath:
+      name: share_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
 
     Deliveries:
       name: MediaVault-Deliveries
@@ -1601,6 +1984,12 @@ components:
           schema:
             type: integer
             format: int32
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    UnprocessableEntity:
+      description: The request is well formed but names something this server cannot do.
       content:
         application/problem+json:
           schema:
@@ -1872,6 +2261,10 @@ components:
               pairing tried to approve a pairing;
               `paired_session_cannot_register`: a session signed in by
               pairing tried to register a passkey.
+              `not_owner`: only the library's owner may do this;
+              `reshare_not_allowed`: a resource seen through a share
+              cannot be shared on; `native_admin_only`: only an admin
+              binds a native folder.
             - 404 `not_found`: no such resource, the caller cannot see it, or
               no such route; `oidc_disabled`: OIDC sign-in is not configured;
               `email_disabled`: email sign-in is not configured;
@@ -1890,6 +2283,13 @@ components:
               `passkey_limit`: the account already has 20 passkeys;
               `edge_limit`: an edge that is not revoked already exists
               (one edge in this version).
+              `share_exists`: the resource already has a live share to
+              that grantee; `share_conflict`: the share changed since the
+              revision sent; `owner_has_libraries`: a user who owns a
+              library cannot be deleted (give it another owner first);
+              `native_disabled`: native creation is off on this server;
+              `folder_already_bound`, `folder_overlaps_binding`: the
+              native folder, or one above or below it, is bound already.
             - 412 `revision_mismatch`: `If-Match` does not name the current
               revision.
             - 422 `placement_scope_unsupported`: an edge placement names a
@@ -1901,7 +2301,10 @@ components:
             - 422 `delivery_not_accepted`: the original can be delivered
               only in a way the client did not list in
               `MediaVault-Deliveries`; `required` names it (any MediaVault
-              API).
+              API); `source_mode_not_allowed`: the library's kind cannot
+              have that `source_mode`; `native_root_unknown`: no native
+              root has that name; `native_folder_unsuitable`: the folder
+              is not a directory on a supported local file system.
             - 429 `rate_limited`: see `Retry-After`.
             - 500 `internal_error`: see `request_id` in the server log.
             - 501 `not_implemented`: the operation is specified but not
@@ -2541,6 +2944,325 @@ components:
         next_cursor:
           type: string
           nullable: true
+
+    # -------------------------------------------------------------- libraries and sharing
+    LibraryKind:
+      type: string
+      enum: [movies, shows, youtube, music, audiobooks, podcasts]
+
+    LibrarySourceMode:
+      type: string
+      description: |
+        Where a library's originals live, fixed at create. `vault`: imported
+        or uploaded files, kept as encrypted objects. `native`: the owner's
+        files, read in place from a bound folder and never changed.
+      enum: [vault, native]
+
+    LibraryRole:
+      type: string
+      description: |
+        The caller's relation to a library: `owner`; `viewer` (through a
+        share); `admin` (an admin who neither owns it nor holds a share).
+      enum: [owner, viewer, admin]
+
+    UserRef:
+      type: object
+      required: [id, display_name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        display_name:
+          type: string
+
+    UserRefPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserRef'
+        next_cursor:
+          type: string
+          nullable: true
+
+    NativeFolder:
+      type: object
+      description: A folder of the owner's files, bound to one native library.
+      required: [root, path]
+      properties:
+        root:
+          type: string
+          description: A native root's name, as the server's configuration names it.
+          minLength: 1
+          maxLength: 64
+        path:
+          type: string
+          description: Relative to the root, `/`-separated, without `.` or `..` segments.
+          minLength: 1
+          maxLength: 1024
+
+    Library:
+      type: object
+      required: [id, name, kind, source_mode, owner, my_role, can_download, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        kind:
+          $ref: '#/components/schemas/LibraryKind'
+        source_mode:
+          $ref: '#/components/schemas/LibrarySourceMode'
+        owner:
+          $ref: '#/components/schemas/UserRef'
+        my_role:
+          $ref: '#/components/schemas/LibraryRole'
+        can_download:
+          type: boolean
+          description: The caller may download from the whole library.
+        created_at:
+          type: integer
+          format: int64
+        updated_at:
+          type: integer
+          format: int64
+
+    LibraryPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Library'
+        next_cursor:
+          type: string
+          nullable: true
+
+    LibraryCreate:
+      type: object
+      required: [name, kind]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        kind:
+          $ref: '#/components/schemas/LibraryKind'
+        owner_id:
+          type: string
+          format: uuid
+          description: The owner (admins only); the caller when absent.
+        source_mode:
+          $ref: '#/components/schemas/LibrarySourceMode'
+        native_folder:
+          $ref: '#/components/schemas/NativeFolder'
+
+    LibraryPatch:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        owner_id:
+          type: string
+          format: uuid
+          description: A new owner (admins only).
+
+    ShareResourceKind:
+      type: string
+      enum: [library, title]
+
+    ShareResource:
+      type: object
+      required: [kind, id]
+      properties:
+        kind:
+          $ref: '#/components/schemas/ShareResourceKind'
+        id:
+          type: string
+          description: The library's id, or the title's (its product's id).
+          minLength: 1
+          maxLength: 128
+
+    ShareGranteeKind:
+      type: string
+      enum: [user, everyone]
+
+    ShareGrantee:
+      type: object
+      description: |
+        A user, or everyone on the server (users created later included).
+        `user_id` is present exactly when `kind` is `user`.
+      required: [kind]
+      properties:
+        kind:
+          $ref: '#/components/schemas/ShareGranteeKind'
+        user_id:
+          type: string
+          format: uuid
+
+    ShareAction:
+      type: string
+      description: '`view`: browse, search and play. `download`: that and offline copies.'
+      enum: [view, download]
+
+    Share:
+      type: object
+      required: [id, library_id, resource, grantee, action, expires_at, revision, created_by, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        library_id:
+          type: string
+          format: uuid
+        resource:
+          $ref: '#/components/schemas/ShareResource'
+        grantee:
+          $ref: '#/components/schemas/ShareGrantee'
+        action:
+          $ref: '#/components/schemas/ShareAction'
+        expires_at:
+          type: integer
+          format: int64
+          nullable: true
+          description: When the share ends; null when it does not.
+        revision:
+          type: integer
+          format: int64
+          description: Counts the share's changes; send it back with `updateShare`.
+        created_by:
+          type: string
+          format: uuid
+        created_at:
+          type: integer
+          format: int64
+        updated_at:
+          type: integer
+          format: int64
+
+    SharePage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Share'
+        next_cursor:
+          type: string
+          nullable: true
+
+    ShareCreate:
+      type: object
+      required: [resource, grantee, action]
+      properties:
+        resource:
+          $ref: '#/components/schemas/ShareResource'
+        grantee:
+          $ref: '#/components/schemas/ShareGrantee'
+        action:
+          $ref: '#/components/schemas/ShareAction'
+        expires_at:
+          type: integer
+          format: int64
+          description: When the share ends, in the future; absent for never.
+
+    SharePatch:
+      type: object
+      required: [revision]
+      properties:
+        revision:
+          type: integer
+          format: int64
+        action:
+          $ref: '#/components/schemas/ShareAction'
+        expires_at:
+          type: integer
+          format: int64
+          minimum: 0
+          description: A new end, in the future; 0 makes the share never expire.
+
+    LibraryRef:
+      type: object
+      required: [id, name, kind]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        kind:
+          $ref: '#/components/schemas/LibraryKind'
+
+    SharedWithMeEntry:
+      type: object
+      required: [share_id, resource, library, owner, action, expires_at]
+      properties:
+        share_id:
+          type: string
+          format: uuid
+        resource:
+          $ref: '#/components/schemas/ShareResource'
+        library:
+          $ref: '#/components/schemas/LibraryRef'
+        owner:
+          $ref: '#/components/schemas/UserRef'
+        action:
+          $ref: '#/components/schemas/ShareAction'
+        expires_at:
+          type: integer
+          format: int64
+          nullable: true
+
+    SharedWithMePage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SharedWithMeEntry'
+        next_cursor:
+          type: string
+          nullable: true
+
+    AccessScope:
+      type: object
+      required: [library_ids, title_ids]
+      properties:
+        library_ids:
+          type: array
+          items:
+            type: string
+        title_ids:
+          type: array
+          description: Titles shared alone, outside the libraries listed.
+          items:
+            type: string
+
+    AccessSummary:
+      type: object
+      required: [revision, valid_until, view, download]
+      properties:
+        revision:
+          type: integer
+          format: int64
+          description: The server's access revision this was read at.
+        valid_until:
+          type: integer
+          format: int64
+          nullable: true
+          description: The earliest expiry of a share in it; null when none expires.
+        view:
+          $ref: '#/components/schemas/AccessScope'
+        download:
+          $ref: '#/components/schemas/AccessScope'
 
     # -------------------------------------------------------------- search
     SearchPassRequest:

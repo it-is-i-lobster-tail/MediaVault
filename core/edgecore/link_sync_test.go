@@ -149,7 +149,7 @@ func accessEnv(t *testing.T) (*linkEnv, *access.Service) {
 	t.Helper()
 	var a *access.Service
 	e := newLinkEnv(t, func(d *Deps) {
-		a = access.New(d.DB, nil)
+		a = access.New(d.DB, nil, nil)
 		d.Access = a
 	})
 	a.OnChange(func(context.Context, access.Change) { e.svc.AccessChanged() })

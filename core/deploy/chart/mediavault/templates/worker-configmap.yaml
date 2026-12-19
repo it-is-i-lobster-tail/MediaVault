@@ -1,33 +1,12 @@
 {{- $w := .Values.worker -}}
 {{- $c := $w.config -}}
-{{- /* Scratch: the HLS byte caps stay inside the emptyDir's size limit. */ -}}
+{{- /* Scratch, a memory emptyDir, holds the HLS total, the download cache
+beside it (not inside it) and 512Mi of segments being written and kept by
+encoded downloads: the worst case is in media/mediaworker/hls.go. */ -}}
 {{- $scratch := include "mediavault.bytes" (dict "v" $w.scratch.sizeLimit "path" "worker.scratch.sizeLimit") | int64 -}}
 {{- $minHLS := 67108864 -}}
-{{- $total := 0 -}}
-{{- if include "mediavault.str" $c.hlsTotalScratchBytes -}}
-{{- $total = include "mediavault.bytes" (dict "v" $c.hlsTotalScratchBytes "path" "worker.config.hlsTotalScratchBytes") | int64 -}}
-{{- else -}}
-{{- $total = include "mediavault.tenths" (dict "n" $scratch "num" 8) | int64 -}}
-{{- end -}}
-{{- if lt $total $minHLS -}}
-{{- fail (printf "worker.config.hlsTotalScratchBytes: %d bytes is below the worker's minimum of 64Mi (raise worker.scratch.sizeLimit or set it)" $total) -}}
-{{- end -}}
-{{- if gt $total $scratch -}}
-{{- fail (printf "worker.config.hlsTotalScratchBytes: %d bytes exceeds worker.scratch.sizeLimit (%d bytes); the kubelet would evict the worker" $total $scratch) -}}
-{{- end -}}
-{{- $perJob := 0 -}}
-{{- if include "mediavault.str" $c.hlsScratchBytes -}}
-{{- $perJob = include "mediavault.bytes" (dict "v" $c.hlsScratchBytes "path" "worker.config.hlsScratchBytes") | int64 -}}
-{{- else -}}
-{{- $perJob = min 4294967296 $total -}}
-{{- end -}}
-{{- if lt $perJob $minHLS -}}
-{{- fail "worker.config.hlsScratchBytes: below the worker's minimum of 64Mi" -}}
-{{- end -}}
-{{- if gt $perJob $total -}}
-{{- fail (printf "worker.config.hlsScratchBytes: %d bytes exceeds the total of %d bytes" $perJob $total) -}}
-{{- end -}}
-{{- /* The download cache shares the scratch directory with the HLS jobs. */ -}}
+{{- /* mediaworker.ScratchMarginBytes: the worker refuses to start without it. */ -}}
+{{- $inFlight := 536870912 -}}
 {{- $cache := 0 -}}
 {{- if include "mediavault.str" $c.downloadCacheBytes -}}
 {{- $cache = include "mediavault.bytes" (dict "v" $c.downloadCacheBytes "path" "worker.config.downloadCacheBytes") | int64 -}}
@@ -35,8 +14,33 @@
 {{- if and (gt $cache 0) (lt $cache $minHLS) -}}
 {{- fail "worker.config.downloadCacheBytes: 0 or at least 64Mi" -}}
 {{- end -}}
-{{- if gt (add $total $cache) $scratch -}}
-{{- fail (printf "worker.config.downloadCacheBytes: %d bytes with hlsTotalScratchBytes (%d bytes) exceeds worker.scratch.sizeLimit (%d bytes); raise sizeLimit or lower hlsTotalScratchBytes" $cache $total $scratch) -}}
+{{- $total := 0 -}}
+{{- if include "mediavault.str" $c.hlsTotalScratchBytes -}}
+{{- $total = include "mediavault.bytes" (dict "v" $c.hlsTotalScratchBytes "path" "worker.config.hlsTotalScratchBytes") | int64 -}}
+{{- else -}}
+{{- $total = min 2147483648 (sub (sub $scratch $cache) $inFlight) -}}
+{{- end -}}
+{{- if lt $total $minHLS -}}
+{{- fail (printf "worker.config.hlsTotalScratchBytes: %d bytes is below the worker's minimum of 64Mi (raise worker.scratch.sizeLimit or set it)" $total) -}}
+{{- end -}}
+{{- if gt $cache $total -}}
+{{- fail (printf "worker.config.downloadCacheBytes: %d bytes exceeds hlsTotalScratchBytes (%d bytes); the worker refuses a cache larger than its HLS total" $cache $total) -}}
+{{- end -}}
+{{- /* Subtracted, not added: huge totals and caches would wrap int64 and pass. */ -}}
+{{- if or (lt (sub $scratch $inFlight) $total) (gt $cache (sub (sub $scratch $inFlight) $total)) -}}
+{{- fail (printf "worker.config.hlsTotalScratchBytes: %d bytes, with downloadCacheBytes (%d bytes) beside it and 512Mi for segments being written, exceeds worker.scratch.sizeLimit (%d bytes); raise sizeLimit or lower them" $total $cache $scratch) -}}
+{{- end -}}
+{{- $perJob := 0 -}}
+{{- if include "mediavault.str" $c.hlsScratchBytes -}}
+{{- $perJob = include "mediavault.bytes" (dict "v" $c.hlsScratchBytes "path" "worker.config.hlsScratchBytes") | int64 -}}
+{{- else -}}
+{{- $perJob = min 536870912 $total -}}
+{{- end -}}
+{{- if lt $perJob $minHLS -}}
+{{- fail "worker.config.hlsScratchBytes: below the worker's minimum of 64Mi" -}}
+{{- end -}}
+{{- if gt $perJob $total -}}
+{{- fail (printf "worker.config.hlsScratchBytes: %d bytes exceeds the total of %d bytes" $perJob $total) -}}
 {{- end -}}
 {{- range $k := list "downloadMaxRateHigh" "downloadMaxRateMedium" "downloadMaxRateLow" -}}
 {{- $r := include "mediavault.int" (index $c $k) -}}

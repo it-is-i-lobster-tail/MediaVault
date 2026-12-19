@@ -11,7 +11,6 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -245,9 +244,6 @@ func (a *App) ApproveRemoval(ctx context.Context, library, digest string) error 
 		return Audit(ctx, tx, NewID(), "offline", "approve-removal", library+":"+digest)
 	})
 }
-
-// RevETag quotes a revision or digest as a strong entity tag.
-func RevETag(v string) string { return strconv.Quote(v) }
 
 func (a *App) Healthy(ctx context.Context) bool {
 	var i int

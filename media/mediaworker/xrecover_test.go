@@ -90,7 +90,7 @@ func TestXStaleScratchRemovedAtStart(t *testing.T) {
 	os.WriteFile(filepath.Join(scratch, "other.txt"), []byte("keep"), 0o600)
 	root := filepath.Join(base, "root")
 	os.MkdirAll(root, 0o755)
-	srv, err := New(t.Context(), Config{Roots: map[string]string{"films": root}, ScratchDir: scratch})
+	srv, err := New(t.Context(), Config{Roots: map[string]string{"films": root}, ScratchDir: scratch, ScratchOnDisk: true})
 	if err != nil {
 		t.Fatal(err)
 	}

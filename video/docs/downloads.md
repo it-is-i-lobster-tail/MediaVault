@@ -651,9 +651,10 @@ Separate from live playback's `MEDIAVAULT_MEDIA_X264_PRESET`. The chart gets
 matching values (`server.downloads.*`; the worker's are
 `worker.config.maxDownloadEncodes`, `downloadX265Preset`,
 `downloadCRFHigh`/`Medium`/`Low`, `downloadMaxRateHigh`/`Medium`/`Low` and
-`downloadCacheBytes`) with the same ranges in its schema; the cache needs a scratch volume large enough
-(emptyDir `sizeLimit`). The cache default is 0 so an upgrade never fills a
-node's disk unasked; the preset default favours speed because with cache 0
+`downloadCacheBytes`) with the same ranges in its schema; the cache is held
+beside the HLS total in the worker's memory scratch, whose `sizeLimit` must
+hold both plus 512Mi, and may not exceed the total. The cache default is 0
+so an upgrade never takes a node's memory unasked; the preset default favours speed because with cache 0
 the encoder must keep up with the device.
 
 ## Stage A (grants, `highest`, options, progress `at`)

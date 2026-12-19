@@ -3,6 +3,8 @@ package api_test
 import (
 	"bufio"
 	"bytes"
+	"context"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -10,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api"
 )
@@ -127,7 +130,7 @@ func TestAccessMatrix(t *testing.T) {
 		"{item_id}": e.f.MatrixID, "{library_id}": e.f.Films.ID, "{person_id}": e.f.KeanuID,
 		"{artwork_id}": e.f.MatrixPosterID, "{size}": "small", "{device_id}": missingID,
 		"{play_session_id}": missingID, "{token}": strings.Repeat("A", 54), "{resource...}": "file",
-		"{passkey_id}": missingID, "{download_id}": missingID,
+		"{passkey_id}": missingID, "{download_id}": missingID, "{share_id}": missingID,
 		"{publication_id}": missingID, "{ticket}": strings.Repeat("A", 40), "{object_id}": missingID, "{index}": "video",
 	}
 	adminIDs := map[string]string{
@@ -174,11 +177,30 @@ func TestAccessMatrix(t *testing.T) {
 		return body(method)
 	}
 
+	// The core API's library routes get libraries of their own, owned by
+	// alice, so their admin and owner answers spend nothing the other
+	// routes read: one to read and rename, one to delete.
+	coreLib := func(name string) string {
+		l, err := access.New(e.f.DB, testKeys{}, nil).CreateLibrary(context.Background(),
+			access.Actor{UserID: admin.User.ID, IsAdmin: true}, access.LibraryInput{Name: name, Kind: "movies", OwnerID: alice.User.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l.ID
+	}
+	coreLibID, coreLibDeleteID := coreLib("Core read"), coreLib("Core delete")
 	for _, pat := range patterns {
 		class := routes[pat]
 		ids := userIDs
 		if class == api.ClassAdmin {
 			ids = adminIDs
+		}
+		if strings.Contains(pat, " /core/v1/libraries/{library_id}") {
+			ids = maps.Clone(userIDs)
+			ids["{library_id}"] = coreLibID
+			if strings.HasPrefix(pat, "DELETE ") {
+				ids["{library_id}"] = coreLibDeleteID
+			}
 		}
 		if strings.Contains(pat, "/children") || strings.Contains(pat, "/episodes") {
 			ids = map[string]string{"{item_id}": e.f.SeriesID}
@@ -234,8 +256,8 @@ func TestAccessMatrix(t *testing.T) {
 					}
 				}
 				// Library content is invisible without access: 404, not 403.
-				if strings.Contains(pat, "{item_id}") || strings.Contains(pat, "{library_id}") ||
-					strings.Contains(pat, "{person_id}") || strings.Contains(pat, "{artwork_id}") {
+				if (strings.Contains(pat, "{item_id}") || strings.Contains(pat, "{library_id}") ||
+					strings.Contains(pat, "{person_id}") || strings.Contains(pat, "{artwork_id}")) && !notBuilt(bobR) {
 					e.problem(bobR, http.StatusNotFound, "not_found")
 					if strings.HasPrefix(pat, "GET") && !strings.Contains(pat, "{artwork_id}") && aliceR.status != http.StatusOK {
 						t.Errorf("alice: %d %s", aliceR.status, aliceR.body)

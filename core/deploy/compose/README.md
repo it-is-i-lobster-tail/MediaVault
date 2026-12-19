@@ -44,18 +44,30 @@ frontdoor | grep tls_refused` says what a refused client offered).
 | What | Setting | Belongs on |
 | --- | --- | --- |
 | Data: the database (with SQLite), artwork, subtitle caches | `MEDIAVAULT_DATA_DIR` (default: the Docker volume `data`) | fast storage (NVMe) |
-| Worker scratch: transcoding segments, emptied at every start | `MEDIAVAULT_SCRATCH_DIR` (default: the Docker volume `scratch`) | fast storage |
 | Media, read-only | `MEDIAVAULT_MEDIA_DIR` | the large disks |
 
 The Docker volumes live under Docker's data root, wherever that is on
-your machine; name folders to put data and scratch on the fast disks.
-The set-up container gives the folders you
-name to the service user (65532) and makes them private to it.
+your machine; name a folder to put data on the fast disks. The set-up
+container gives the folder you name to the service user (65532) and
+makes it private to it.
 
 The server's Go heap is capped by `MEDIAVAULT_SERVER_GOMEMLIMIT` (2GiB)
 and it has no container memory limit on purpose: artwork it serves stays
 in the page cache, which such a limit would cap too. The worker has a
-hard limit, `MEDIAVAULT_MEDIA_MEMORY` (4g).
+hard limit, `MEDIAVAULT_MEDIA_MEMORY` (7g).
+
+The worker's scratch (HLS segments, transcodes and the download
+encode-ahead cache: plaintext media) is a tmpfs, never a disk; the worker
+refuses to start on anything else. Its size, `MEDIAVAULT_MEDIA_SCRATCH_SIZE`
+(3g), must cover the worker's HLS total (2 GiB), plus its download
+cache, which is held beside that total (none by default), plus 512 MiB
+for segments being written and the segments an encoded download always
+keeps. Its pages count against the worker's memory limit, so
+`MEDIAVAULT_MEDIA_MEMORY` must be the scratch size plus about 4g for
+ffmpeg (a 2160p download encode and two transcodes). The worker gets no
+swap (`memswap_limit` equals its memory limit), so decrypted media never
+reaches a swap device; the worker refuses to start when its caps do not
+fit in the scratch size.
 
 ## Sign-in
 

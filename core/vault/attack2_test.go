@@ -12,20 +12,35 @@ import (
 	"testing"
 )
 
-// leaks reports whether s shows three consecutive bytes of k in any
-// common rendering: hex, spaced hex, 0x-prefixed, decimal, octal, binary,
-// raw bytes.
+// leaks reports whether s shows consecutive bytes of k in any common
+// rendering: hex, spaced hex, 0x-prefixed, decimal, octal, binary, raw
+// bytes. Three bytes are enough for the forms with a separator, which an
+// address never has; the unseparated hex and binary forms need four,
+// because %x, %v and %b of a pointer print its address as one run of
+// digits and, with a randomised heap base, 16 bits (binary) or 24 bits
+// (hex) of adjacent key bytes turn up in an address often enough to fail
+// a run.
 func leaks(s string, k []byte) bool {
 	for i := 0; i+3 <= len(k); i++ {
 		b := k[i : i+3]
 		for _, n := range []string{
-			fmt.Sprintf("%x", b), fmt.Sprintf("%X", b), fmt.Sprintf("% x", b), fmt.Sprintf("% X", b),
+			fmt.Sprintf("% x", b), fmt.Sprintf("% X", b),
 			fmt.Sprintf("%#x, %#x, %#x", b[0], b[1], b[2]), fmt.Sprintf("%#x %#x %#x", b[0], b[1], b[2]),
 			fmt.Sprintf("%d %d %d", b[0], b[1], b[2]), fmt.Sprintf("%d, %d, %d", b[0], b[1], b[2]),
-			fmt.Sprintf("%o %o %o", b[0], b[1], b[2]), fmt.Sprintf("%08b%08b", b[0], b[1]),
+			fmt.Sprintf("%o %o %o", b[0], b[1], b[2]),
+			// What fmt prints for bytes under %b: unpadded groups, one space apart.
+			fmt.Sprintf("%b %b %b", b[0], b[1], b[2]),
 			string(b), fmt.Sprintf("%q", b), fmt.Sprintf("%v", b), fmt.Sprintf("%#v", b),
 		} {
 			if strings.Contains(s, n) {
+				return true
+			}
+		}
+		if i+4 <= len(k) {
+			c := k[i : i+4]
+			if strings.Contains(s, fmt.Sprintf("%x", c)) || strings.Contains(s, fmt.Sprintf("%X", c)) ||
+				strings.Contains(s, fmt.Sprintf("%08b%08b%08b%08b", c[0], c[1], c[2], c[3])) ||
+				strings.Contains(s, fmt.Sprintf("%b %b %b %b", c[0], c[1], c[2], c[3])) {
 				return true
 			}
 		}

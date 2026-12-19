@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth/oidctest"
 	"github.com/it-is-i-lobster-tail/mediavault/core/authapi"
@@ -44,7 +45,7 @@ func TestReusedRefreshCookieEndsTheSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := authapi.Mount(host, authapi.Deps{Auth: svc, Limits: authapi.DefaultLimits(time.Now)}); err != nil {
+	if _, err := authapi.Mount(host, authapi.Deps{Auth: svc, Access: access.New(d, nil, nil), Limits: authapi.DefaultLimits(time.Now)}); err != nil {
 		t.Fatal(err)
 	}
 	h := websession.Wrap(host.Handler())

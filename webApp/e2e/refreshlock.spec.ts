@@ -85,7 +85,9 @@ test.beforeAll(async ({ browser, baseURL }) => {
   await page.goto('/admin');
   await signInByEmail(page, ADMIN_EMAIL);
   users = [];
-  for (let i = 0; i < 9; i++) {
+  // One per sign-in below: 3a and 3c two each (their loops), 3h two, the
+  // other five tests one each.
+  for (let i = 0; i < 12; i++) {
     const email = `lock${i}-${run}@example.test`;
     const r = await page.request.post('/api/v1/admin/users', { headers: admin, data: { display_name: `Lock ${i}`, email, is_admin: true, all_libraries: false, may_download: true } });
     expect(r.status()).toBe(201);
@@ -409,13 +411,22 @@ test('4: after sign-in and refreshes nothing secret is in the page: storage, Ind
     idb: JSON.stringify(await indexedDB.databases()),
     caches: JSON.stringify(await caches.keys()),
   }));
-  console.log('4 page state:', JSON.stringify({ ...seen, cookie: seen.cookie || '(empty)' }));
-  expect(seen.cookie).toBe('');
-  expect(seen.local).toBe('{}');
+  // Names only, in the log and in failure messages: a value found here
+  // would be the very token the test guards, and CI logs are kept.
+  const names = {
+    cookie: seen.cookie ? seen.cookie.split(';').map((kv) => kv.split('=')[0]!.trim()) : [],
+    local: Object.keys(JSON.parse(seen.local) as object),
+    session: Object.keys(JSON.parse(seen.session) as object),
+  };
+  console.log('4 page state:', JSON.stringify({ ...names, idb: seen.idb, caches: seen.caches }));
+  expect(names.cookie).toEqual([]);
+  expect(names.local).toEqual([]);
   expect(seen.idb).toBe('[]');
   expect(seen.caches).toBe('[]');
   for (const c of cookies) {
-    for (const v of [seen.local, seen.session, seen.idb, seen.caches, a.url()]) expect(v).not.toContain(c.value);
+    for (const [where, v] of Object.entries({ local: seen.local, session: seen.session, idb: seen.idb, caches: seen.caches, url: a.url() })) {
+      expect(v.includes(c.value), `${c.name}'s value in ${where}`).toBe(false);
+    }
   }
   await context.close();
 });

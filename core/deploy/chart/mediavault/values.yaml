@@ -256,12 +256,12 @@ worker:
     # MEDIAVAULT_MEDIA_DOWNLOAD_MAX_JOBS (1-1024): HLS jobs that serve
     # download grants, counted apart from play sessions' (6).
     maxDownloadJobs: ""
-    # MEDIAVAULT_MEDIA_HLS_SCRATCH_BYTES: bytes or a quantity (4Gi). Empty:
-    # 4Gi, or hlsTotalScratchBytes if smaller.
+    # MEDIAVAULT_MEDIA_HLS_SCRATCH_BYTES: bytes or a quantity (512Mi). Empty:
+    # 512Mi, or hlsTotalScratchBytes if smaller.
     hlsScratchBytes: ""
-    # MEDIAVAULT_MEDIA_HLS_TOTAL_SCRATCH_BYTES: bytes or a quantity. Empty: 80%
-    # of scratch.sizeLimit, so the worker trims segments before the kubelet
-    # evicts the pod for filling its emptyDir.
+    # MEDIAVAULT_MEDIA_HLS_TOTAL_SCRATCH_BYTES: bytes or a quantity. Empty:
+    # 2Gi, or less to leave downloadCacheBytes and 512Mi of scratch.sizeLimit
+    # for segments being written (see scratch below).
     hlsTotalScratchBytes: ""
     # MEDIAVAULT_MEDIA_MAX_TRANSCODES (1-64)
     maxTranscodes: ""
@@ -285,9 +285,8 @@ worker:
     downloadMaxRateLow: ""
     # MEDIAVAULT_MEDIA_DOWNLOAD_CACHE_BYTES: bytes or a quantity of encoded
     # segments kept ahead of downloaders, 0 or at least 64Mi. Empty or 0:
-    # no cache, the worker encodes only while a device fetches. It lives
-    # in the scratch directory beside hlsTotalScratchBytes: the two
-    # together must fit in scratch.sizeLimit.
+    # no cache, the worker encodes only while a device fetches. At most
+    # hlsTotalScratchBytes; it is held beside that total, not inside it.
     downloadCacheBytes: ""
     # MEDIAVAULT_MEDIA_HWACCEL: auto, none, nvidia, vaapi. Empty: with
     # gpu.enabled, nvidia for gpu.vendor nvidia and vaapi for intel and
@@ -308,17 +307,14 @@ worker:
     ffmpeg: /usr/local/bin/ffmpeg
     ffprobe: /usr/local/bin/ffprobe
 
-  # The worker's scratch directory (MEDIAVAULT_MEDIA_SCRATCH), an emptyDir.
-  # medium: "" (node disk) or Memory (counts against the memory limit, so
-  # sizeLimit may not exceed limits.memory).
-  # existingClaim puts it on a claim of yours instead (fast storage: the
-  # node disk an emptyDir uses is wherever the kubelet's directory is);
-  # sizeLimit then still sets the worker's own scratch caps, and medium
-  # must be empty. The worker empties its scratch at every start.
+  # The worker's scratch directory (MEDIAVAULT_MEDIA_SCRATCH): plaintext
+  # segments and encodes, so always a memory emptyDir (the worker refuses
+  # anything but a tmpfs). sizeLimit holds hlsTotalScratchBytes plus
+  # downloadCacheBytes plus 512Mi for segments being written; it counts
+  # against resources.limits.memory and may not exceed it. The worker
+  # empties its scratch at every start.
   scratch:
-    sizeLimit: 20Gi
-    medium: ""
-    existingClaim: ""
+    sizeLimit: 3Gi
 
   gpu:
     enabled: false
@@ -360,12 +356,14 @@ worker:
   # GOMEMLIMIT is set to 90% of limits.memory (none without a memory
   # limit).
   resources:
+    # limits.memory: the scratch (3Gi) plus about 4Gi for ffmpeg, a 2160p
+    # download encode and two transcodes.
     requests:
       cpu: 500m
       memory: 512Mi
     limits:
       cpu: "4"
-      memory: 4Gi
+      memory: 7Gi
 
   podAnnotations: {}
   podLabels: {}
