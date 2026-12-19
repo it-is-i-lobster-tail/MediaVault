@@ -14,6 +14,8 @@ import (
 	"io"
 	"math/big"
 	"net"
+	"runtime/pprof"
+	"strings"
 	"testing"
 	"time"
 
@@ -160,6 +162,50 @@ func waitUntil(t *testing.T, c *pgx.Conn) {
 	}
 }
 
+// parkReader starts a goroutine that blocks in Read on c, as pgconn's
+// background reader does, and returns once it is observed blocked rather
+// than after a guessed sleep. On a connection pgx's own reader already
+// holds, the extra reader waits for the lock behind it, which is as parked.
+// done is closed when the reader returns.
+func parkReader(t *testing.T, c net.Conn) (done <-chan struct{}) {
+	t.Helper()
+	d := make(chan struct{})
+	go func() {
+		defer close(d)
+		var b [1]byte
+		_, _ = c.Read(b[:])
+	}()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var sb strings.Builder
+		_ = pprof.Lookup("goroutine").WriteTo(&sb, 2)
+		for _, g := range strings.Split(sb.String(), "\n\n") {
+			if !strings.Contains(g, "db.parkReader.func1") {
+				continue
+			}
+			hdr, _, _ := strings.Cut(g, "\n")
+			if strings.Contains(hdr, "IO wait") || strings.Contains(hdr, "Mutex") || strings.Contains(hdr, "semacquire") {
+				return d
+			}
+		}
+		select {
+		case <-d:
+			t.Fatal("the reader returned before it was parked")
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the reader never blocked in Read")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// Every case below holds whether or not pgx's own background reader is
+// also parked on the connection: after a slow startup write (over TLS and
+// under -race on a loaded machine that is common) it is, and it then
+// takes anything the server sends before a peek can see it. That is why
+// "the server sent data" is not tested through pgx but on sockets the test
+// owns end to end (TestSentUnasked); a close is still seen either way.
 func TestReuseCheck(t *testing.T) {
 	for _, useTLS := range []bool{false, true} {
 		name := "tcp"
@@ -180,70 +226,31 @@ func TestReuseCheck(t *testing.T) {
 				t.Error("a connection the server closed would be reused")
 			}
 		})
-		t.Run(name+"/sent", func(t *testing.T) {
-			c, s := idleConn(t, useTLS)
-			// A NoticeResponse with no fields: one message the server sent
-			// unasked, the connection left open.
-			if _, err := s.Write([]byte{'N', 0, 0, 0, 5, 0}); err != nil {
-				t.Fatal(err)
-			}
-			waitUntil(t, c)
-			if !checkWithin(t, c) {
-				t.Error("a connection the server wrote to would be reused")
-			}
-		})
 		// pgconn's background reader, started by a slow write, can still
 		// be parked in Read on the connection when it goes back to the
 		// pool; the check must not wait for that read to end.
 		t.Run(name+"/reader_parked", func(t *testing.T) {
 			c, _ := idleConn(t, useTLS)
-			nc := c.PgConn().Conn()
-			go func() {
-				var b [1]byte
-				_, _ = nc.Read(b[:])
-			}()
-			time.Sleep(100 * time.Millisecond)
+			parkReader(t, c.PgConn().Conn())
 			if checkWithin(t, c) {
 				t.Error("a quiet open connection would be pinged")
 			}
 		})
-		// The parked reader takes the end of the stream as well, but a
-		// closed socket stays readable, so the close is still seen.
-		t.Run(name+"/reader_parked_closed", func(t *testing.T) {
+		// Parked readers take the end of the stream too, but a closed
+		// socket stays readable, so the close is still seen after they
+		// have returned.
+		t.Run(name+"/closed_after_readers_took_eof", func(t *testing.T) {
 			c, s := idleConn(t, useTLS)
-			nc := c.PgConn().Conn()
-			read := make(chan struct{})
-			go func() {
-				defer close(read)
-				var b [1]byte
-				_, _ = nc.Read(b[:])
-			}()
-			time.Sleep(100 * time.Millisecond)
+			read := parkReader(t, c.PgConn().Conn())
 			s.Close()
 			<-read
 			if !checkWithin(t, c) {
 				t.Error("a connection the server closed would be reused")
 			}
 		})
-	}
-}
-
-// Many checks at once on a connection whose reader is parked all return,
-// and a peek leaves what the server sent for the reader that follows.
-func TestReuseCheckParallelAndNonConsuming(t *testing.T) {
-	for _, useTLS := range []bool{false, true} {
-		name := "tcp"
-		if useTLS {
-			name = "tls"
-		}
 		t.Run(name+"/parallel_parked", func(t *testing.T) {
 			c, _ := idleConn(t, useTLS)
-			nc := c.PgConn().Conn()
-			go func() {
-				var b [1]byte
-				_, _ = nc.Read(b[:])
-			}()
-			time.Sleep(100 * time.Millisecond)
+			parkReader(t, c.PgConn().Conn())
 			const n = 32
 			done := make(chan bool, n)
 			for i := 0; i < n; i++ {
@@ -262,23 +269,105 @@ func TestReuseCheckParallelAndNonConsuming(t *testing.T) {
 				}
 			}
 		})
-		t.Run(name+"/peek_keeps_byte", func(t *testing.T) {
-			c, s := idleConn(t, useTLS)
+	}
+}
+
+// socketPair is both ends of a loopback connection with no pgx on it, so
+// nothing reads the client end but the test. With useTLS the ends are TLS
+// connections whose handshake is complete.
+func socketPair(t *testing.T, useTLS bool) (client, server net.Conn) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	acc := make(chan net.Conn, 1)
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			acc <- nil
+			return
+		}
+		acc <- c
+	}()
+	client, err = net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	server = <-acc
+	if server == nil {
+		t.Fatal("accept failed")
+	}
+	if useTLS {
+		tc := tls.Client(client, &tls.Config{InsecureSkipVerify: true}) // our own throwaway certificate on loopback
+		ts := tls.Server(server, testServerTLS(t))
+		errs := make(chan error, 1)
+		go func() { errs <- ts.Handshake() }()
+		if err := tc.Handshake(); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+		client, server = tc, ts
+	}
+	t.Cleanup(func() { client.Close(); server.Close() })
+	return client, server
+}
+
+// pollSent waits for what the server sent to reach the client's socket.
+func pollSent(t *testing.T, c net.Conn) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for !sentUnasked(c) {
+		if time.Now().After(deadline) {
+			t.Fatal("what the server sent never reached the socket")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// The peek sees what a server sent on an open connection, never consumes
+// it, and sees a close.
+func TestSentUnasked(t *testing.T) {
+	for _, useTLS := range []bool{false, true} {
+		name := "tcp"
+		if useTLS {
+			name = "tls"
+		}
+		t.Run(name+"/quiet", func(t *testing.T) {
+			c, _ := socketPair(t, useTLS)
+			if sentUnasked(c) {
+				t.Error("a quiet open connection reads as sent")
+			}
+		})
+		t.Run(name+"/sent_keeps_byte", func(t *testing.T) {
+			c, s := socketPair(t, useTLS)
+			// A NoticeResponse with no fields: one message the server sent
+			// unasked, the connection left open.
 			if _, err := s.Write([]byte{'N', 0, 0, 0, 5, 0}); err != nil {
 				t.Fatal(err)
 			}
-			waitUntil(t, c)
+			pollSent(t, c)
 			for i := 0; i < 3; i++ {
-				if !sentUnasked(c.PgConn().Conn()) {
-					t.Fatalf("check %d lost the byte", i)
+				if !sentUnasked(c) {
+					t.Fatalf("check %d lost the data", i)
 				}
 			}
-			nc := c.PgConn().Conn()
-			_ = nc.SetReadDeadline(time.Now().Add(3 * time.Second))
-			var b [1]byte
-			if _, err := io.ReadFull(nc, b[:]); err != nil || b[0] != 'N' {
-				t.Fatalf("read after the checks = %q, %v; want N", b[0], err)
+			_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+			var b [6]byte
+			if _, err := io.ReadFull(c, b[:]); err != nil || b != [6]byte{'N', 0, 0, 0, 5, 0} {
+				t.Fatalf("read after the checks = %v, %v; want the notice", b, err)
 			}
+			if sentUnasked(c) {
+				t.Error("a drained connection reads as sent")
+			}
+		})
+		t.Run(name+"/closed", func(t *testing.T) {
+			c, s := socketPair(t, useTLS)
+			s.Close()
+			pollSent(t, c)
 		})
 	}
 }
