@@ -31,9 +31,14 @@ import (
 type Config = config.Server
 
 // LoadConfig reads the configuration from getenv and checks that the
-// media roots exist, reporting every problem at once.
+// key file is set and the media roots exist, reporting every problem at
+// once. The admin subcommands read config.LoadServer, which leaves the
+// key file optional: they make no codes, URLs or cursors.
 func LoadConfig(getenv func(string) string) (Config, error) {
 	cfg, err := config.LoadServer(getenv)
+	if cfg.KeyFile == "" {
+		err = errors.Join(err, &config.Error{Var: "MEDIAVAULT_KEY_FILE", Msg: "required: every server secret comes from it (make one with `mediavault keys init --out PATH`)"})
+	}
 	if rerr := config.CheckRoots("MEDIAVAULT_MEDIA_ROOTS", cfg.Roots); rerr != nil {
 		err = errors.Join(err, rerr)
 	}
@@ -67,6 +72,9 @@ type Edges func(d *sql.DB, sessions edgecore.Sessions) (*edgecore.Service, error
 // they run until ctx ends. The caller serves Handler and, on shutdown,
 // calls EndStreams before stopping its listener and Close after.
 func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, edges Edges) (s *Server, err error) {
+	if cfg.Keyring == nil {
+		return nil, errors.New("MEDIAVAULT_KEY_FILE: required: every server secret comes from it")
+	}
 	d, err := OpenDB(ctx, cfg, log)
 	if err != nil {
 		return nil, err
@@ -136,9 +144,9 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, ed
 		log.Warn("neither MEDIAVAULT_OIDC_ISSUER nor MEDIAVAULT_SMTP_ADDR is set: nobody can sign in except by passkeys already registered and devices they pair")
 	}
 
-	key, err := signingKey(cfg)
+	key, err := cfg.Keyring.URLSigningKey()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("MEDIAVAULT_KEY_FILE: URL-signing key: %w", err)
 	}
 	signer, err := playback.NewSigner(key)
 	if err != nil {
@@ -363,19 +371,3 @@ const (
 	// sweepInterval is how often idle and over-age play sessions are ended.
 	sweepInterval = time.Minute
 )
-
-// signingKey returns the URL signing key: the configured one, else the key
-// generated once and kept in the data directory (0600), so signed URLs
-// survive a restart.
-func signingKey(cfg config.Server) ([]byte, error) {
-	root, err := os.OpenRoot(cfg.DataDir)
-	if err != nil {
-		return nil, fmt.Errorf("MEDIAVAULT_DATA_DIR: %w", err)
-	}
-	defer root.Close()
-	key, err := playback.LoadOrCreateKey(root, []byte(cfg.URLSigningKey.Reveal()))
-	if err != nil {
-		return nil, fmt.Errorf("url signing key: %w", err)
-	}
-	return key, nil
-}

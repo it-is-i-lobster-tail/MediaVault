@@ -56,6 +56,8 @@ function defaults(): Record<string, Reply> {
     'GET /core/v1/server': { body: fx.serverInfo },
     'GET /core/v1/me/devices': page([fx.device]),
     'GET /core/v1/auth/passkeys': page([]),
+    'GET /core/v1/admin/edges': page([fx.edge]),
+    'GET /core/v1/admin/edges/:edge_id': { body: fx.edge },
     'GET /api/v1/admin/status': { body: fx.videoStatus },
     'GET /api/v1/admin/users': page([fx.adminRow, fx.viewerRow]),
     'GET /api/v1/admin/users/:user_id': { body: fx.viewerRow },

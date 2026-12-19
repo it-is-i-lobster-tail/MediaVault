@@ -1,5 +1,5 @@
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
-import { createWriteStream, existsSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
 import { ADMIN_EMAIL } from './lib';
@@ -92,12 +92,20 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     const relayAlive = start('relay', join(bin, 'passkey-tools'), ['mail', '-dir', mail], env);
     await until('the mail relay', () => existsSync(join(mail, 'smtp-addr')), relayAlive);
 
+    // The key file serve requires, in its own directory beside the data
+    // directory, never inside it.
+    const keys = join(dir, 'keys');
+    mkdirSync(keys, { mode: 0o700 });
+    chmodSync(keys, 0o700);
+    const keyFile = join(keys, 'key-file');
+
     const port = await freePort();
     // localhost, not 127.0.0.1: the passkey relying party needs a host name.
     const base = `http://localhost:${port}`;
     const serverEnv: NodeJS.ProcessEnv = {
       ...env,
       MEDIAVAULT_DATA_DIR: join(dir, 'data'),
+      MEDIAVAULT_KEY_FILE: keyFile,
       MEDIAVAULT_LISTEN: `127.0.0.1:${port}`,
       MEDIAVAULT_PUBLIC_URL: base,
       MEDIAVAULT_WEB_DIR: join(client, 'dist'),
@@ -107,6 +115,8 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
       MEDIAVAULT_VIDEO_WATCH: 'off',
       MEDIAVAULT_VIDEO_SCAN_INTERVAL: '0',
     };
+    execFileSync(join(bin, 'mediavault'), ['keys', 'init', '--out', keyFile], { env: serverEnv, stdio: ['ignore', 'ignore', 'inherit'] });
+    chmodSync(keyFile, 0o400);
     execFileSync(join(bin, 'mediavault'), ['user', 'create', '--admin', '--email', ADMIN_EMAIL], { env: serverEnv, stdio: ['ignore', 'ignore', 'inherit'] });
     const serverAlive = start('server', join(bin, 'mediavault'), [], serverEnv);
     await until(

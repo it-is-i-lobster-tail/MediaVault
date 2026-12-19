@@ -22,12 +22,10 @@ func signinEnv(t *testing.T, extra map[string]string) map[string]string {
 func TestSignInConfig(t *testing.T) {
 	dir := t.TempDir()
 	pw := filepath.Join(dir, "pw")
-	key := filepath.Join(dir, "key")
 	os.WriteFile(pw, []byte("relay-password\n"), 0o600)
-	os.WriteFile(key, []byte(strings.Repeat("k", 40)), 0o600)
 	c, err := LoadServer(envOf(signinEnv(t, map[string]string{
 		"MEDIAVAULT_SMTP_ADDR": "smtp.example.com:587", "MEDIAVAULT_SMTP_FROM": "MediaVault <noreply@example.com>",
-		"MEDIAVAULT_SMTP_USERNAME": "relay", "MEDIAVAULT_SMTP_PASSWORD_FILE": pw, "MEDIAVAULT_AUTH_KEY_FILE": key,
+		"MEDIAVAULT_SMTP_USERNAME": "relay", "MEDIAVAULT_SMTP_PASSWORD_FILE": pw,
 		"MEDIAVAULT_SMTP_CA_FILE":  "/etc/ssl/relay.pem",
 		"MEDIAVAULT_APPLE_APP_IDS": "ABCDE12345.net.example.app, ABCDE12345.net.example.tv",
 	})))
@@ -36,13 +34,13 @@ func TestSignInConfig(t *testing.T) {
 	}
 	s := c.SignIn
 	if !s.EmailEnabled() || s.SMTP.TLS != SMTPStartTLS || s.SMTP.Password.Reveal() != "relay-password" ||
-		len(s.AuthKey.Reveal()) != 40 || len(s.AppleAppIDs) != 2 {
+		len(s.AppleAppIDs) != 2 {
 		t.Fatalf("%+v", s)
 	}
 	var buf bytes.Buffer
 	slog.New(slog.NewTextHandler(&buf, nil)).Info("cfg", "config", c)
 	out := buf.String() + fmt.Sprintf("%v %+v %#v", c, c, c)
-	if strings.Contains(out, "relay-password") || strings.Contains(out, strings.Repeat("k", 40)) {
+	if strings.Contains(out, "relay-password") {
 		t.Fatal("secret printed")
 	}
 	if !strings.Contains(buf.String(), "smtp_password_set=true") {
@@ -51,22 +49,17 @@ func TestSignInConfig(t *testing.T) {
 
 	// Defaults: nothing configured, email off.
 	c, err = LoadServer(envOf(signinEnv(t, nil)))
-	if err != nil || c.SignIn.EmailEnabled() || c.SignIn.AuthKey.IsSet() {
+	if err != nil || c.SignIn.EmailEnabled() {
 		t.Fatalf("%v %+v", err, c.SignIn)
 	}
 }
 
 func TestSignInConfigErrors(t *testing.T) {
-	dir := t.TempDir()
-	short := filepath.Join(dir, "short")
-	os.WriteFile(short, []byte("short"), 0o600)
 	for name, tc := range map[string]struct {
 		env  map[string]string
 		vars []string
 	}{
 		"plain password":    {map[string]string{"MEDIAVAULT_SMTP_PASSWORD": "x"}, []string{"MEDIAVAULT_SMTP_PASSWORD"}},
-		"plain auth key":    {map[string]string{"MEDIAVAULT_AUTH_KEY": "x"}, []string{"MEDIAVAULT_AUTH_KEY"}},
-		"short auth key":    {map[string]string{"MEDIAVAULT_AUTH_KEY_FILE": short}, []string{"MEDIAVAULT_AUTH_KEY_FILE"}},
 		"no from":           {map[string]string{"MEDIAVAULT_SMTP_ADDR": "smtp.example.com:587"}, []string{"MEDIAVAULT_SMTP_FROM"}},
 		"from with CRLF":    {map[string]string{"MEDIAVAULT_SMTP_ADDR": "s:25", "MEDIAVAULT_SMTP_FROM": "a@example.com\r\nBcc: e@example.com"}, []string{"MEDIAVAULT_SMTP_FROM"}},
 		"bad from":          {map[string]string{"MEDIAVAULT_SMTP_ADDR": "s:25", "MEDIAVAULT_SMTP_FROM": "nope"}, []string{"MEDIAVAULT_SMTP_FROM"}},

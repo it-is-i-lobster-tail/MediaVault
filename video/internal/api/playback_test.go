@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/playback"
 )
@@ -343,7 +344,7 @@ func TestSignedRoutesUniform404(t *testing.T) {
 	otherTok := strings.Split(strings.TrimPrefix(bobPS.URL, "/api/v1/play/"), "/")[1]
 	signer, _ := playback.NewSigner(testSigningKey)
 	expired := signer.Sign(id, time.Now().Add(-time.Second))
-	wrongKey, _ := playback.NewSigner([]byte(strings.Repeat("z", 32)))
+	wrongKey, _ := playback.NewSigner(urlSigningKey(vault.GenerateKeyFile()))
 	tampered := []byte(tok)
 	if tampered[30] == 'A' {
 		tampered[30] = 'B'

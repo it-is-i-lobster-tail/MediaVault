@@ -12,8 +12,8 @@ const (
 )
 
 // Database says where MediaVault keeps its metadata: a SQLite file in the
-// data directory (the default), or an external Postgres database. Artwork,
-// subtitle caches and generated keys stay in the data directory either way.
+// data directory (the default), or an external Postgres database. Artwork
+// and subtitle caches stay in the data directory either way.
 type Database struct {
 	// Kind is DatabaseSQLite or DatabasePostgres (MEDIAVAULT_DATABASE).
 	Kind string

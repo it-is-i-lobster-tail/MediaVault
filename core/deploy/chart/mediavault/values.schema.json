@@ -417,10 +417,7 @@
             "clientSecret"
           ]
         },
-        "urlSigningKey": {
-          "$ref": "#/definitions/secretRef"
-        },
-        "authKey": {
+        "keyFile": {
           "$ref": "#/definitions/secretRef"
         },
         "caBundle": {
@@ -643,8 +640,7 @@
       "required": [
         "image",
         "oidc",
-        "urlSigningKey",
-        "authKey",
+        "keyFile",
         "caBundle",
         "watch",
         "smtp",

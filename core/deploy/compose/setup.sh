@@ -7,6 +7,20 @@ umask 077
 chown 65532:65532 /vol/data /vol/scratch
 chmod 0700 /vol/data /vol/scratch
 
+# The key file (MEDIAVAULT_KEY_FILE), the same format as `mediavault
+# keys init` writes, made once: every server secret comes from its server
+# line and its root key wraps the library keys. A file that is already
+# there is left alone; it lives beside the other secrets, never in the
+# data volume, and needs a backup of its own.
+if [ ! -s /secrets/keys ]; then
+	b64u() { openssl rand 32 | openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+	printf 'mediavault-keyfile v1\nroot %s\nserver %s\n' "$(b64u)" "$(b64u)" > /secrets/.keys.tmp
+	chown 65532:65532 /secrets/.keys.tmp
+	chmod 0400 /secrets/.keys.tmp
+	mv /secrets/.keys.tmp /secrets/keys
+	echo "setup: made the key file secrets/keys; back it up: without it the encrypted media cannot be read"
+fi
+
 # The front door's certificate: ECDSA P-256, the only kind its profile
 # serves. A bundle that is already there (your own: leaf, chain, key) is
 # left alone.

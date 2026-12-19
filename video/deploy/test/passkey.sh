@@ -55,7 +55,7 @@ cleanup() {
 	fi
 	docker rm -f "$P-server" "$P-proxy" "$P-backend" "$P-client" "$P-client2" "$P-ipserver" "$P-ipholder" >/dev/null 2>&1 || true
 	docker network rm "$NET" >/dev/null 2>&1 || true
-	docker volume rm "$P-shared" "$P-data" "$P-data2" >/dev/null 2>&1 || true
+	docker volume rm "$P-shared" "$P-data" "$P-data2" "$P-keys" >/dev/null 2>&1 || true
 	docker rmi "$TOOLS" >/dev/null 2>&1 || true
 	echo "passkey: exit $rc after ${SECONDS}s"
 	exit $rc
@@ -65,12 +65,18 @@ trap cleanup EXIT
 step "tooling image"
 docker build -q --load -f deploy/test/passkey/Dockerfile -t "$TOOLS" .. >/dev/null
 
-step "network, volumes, test CA"
+step "network, volumes, test CA, key file"
 docker network create --internal "$NET" >/dev/null
 SUBNET=$(docker network inspect -f '{{(index .IPAM.Config 0).Subnet}}' "$NET")
-for v in shared data data2; do docker volume create "$P-$v" >/dev/null; done
-docker run --rm --user 0 --network none -v "$P-shared:/shared" -v "$P-data:/d" -v "$P-data2:/d2" "$TOOLS" \
-	sh -c 'chown 65532:65532 /shared /d /d2 && chmod 0700 /d /d2'
+for v in shared data data2 keys; do docker volume create "$P-$v" >/dev/null; done
+docker run --rm --user 0 --network none -v "$P-shared:/shared" -v "$P-data:/d" -v "$P-data2:/d2" -v "$P-keys:/k" "$TOOLS" \
+	sh -c 'chown 65532:65532 /shared /d /d2 /k && chmod 0700 /d /d2 /k'
+# The key file from the image's own keys init, on a volume apart from the
+# data (keys init refuses a place inside it), mounted read-only into every
+# server container.
+docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 65532:65532 \
+	-v "$P-keys:/keys" "$SERVER_IMAGE" keys init --out /keys/key-file >/dev/null
+docker run --rm --user 0 --network none -v "$P-keys:/k" "$TOOLS" chmod 0400 /k/key-file
 docker run --rm --user 65532:65532 --network none -v "$P-shared:/shared" "$TOOLS" \
 	passkey-tools certs -dir /shared -names "$HOST,$OTHER"
 
@@ -86,6 +92,7 @@ done
 [ -n "$SMTP_ADDR" ] || fail "the relay wrote no address"
 
 harden=(--read-only --cap-drop ALL --security-opt no-new-privileges --user 65532:65532 --pids-limit 256 --tmpfs /tmp:size=16m,mode=1777)
+keys=(-v "$P-keys:/keys:ro" -e MEDIAVAULT_KEY_FILE=/keys/key-file)
 server_env=(
 	-e MEDIAVAULT_DATA_DIR=/data
 	-e MEDIAVAULT_LISTEN=0.0.0.0:8080
@@ -100,10 +107,10 @@ server_env=(
 )
 
 step "first admin (mediavault user create --admin --email) and the server"
-docker run --rm --network "container:$P-backend" "${harden[@]}" -v "$P-data:/data" -v "$P-shared:/shared:ro" \
+docker run --rm --network "container:$P-backend" "${harden[@]}" "${keys[@]}" -v "$P-data:/data" -v "$P-shared:/shared:ro" \
 	"${server_env[@]}" "$SERVER_IMAGE" user create --admin --email "$ADMIN" >/dev/null
 docker run -d --name "$P-server" --network "container:$P-backend" "${harden[@]}" \
-	-v "$P-data:/data" -v "$P-shared:/shared:ro" "${server_env[@]}" "$SERVER_IMAGE" >/dev/null
+	"${keys[@]}" -v "$P-data:/data" -v "$P-shared:/shared:ro" "${server_env[@]}" "$SERVER_IMAGE" >/dev/null
 for _ in $(seq 60); do
 	docker exec "$P-server" /mediavault healthcheck >/dev/null 2>&1 && break
 	[ "$(docker inspect -f '{{.State.Running}}' "$P-server")" = true ] || fail "the server exited"
@@ -201,11 +208,11 @@ docker run -d --name "$P-ipholder" --network "$NET" --user 65532:65532 "$TOOLS" 
 IP=$(docker inspect -f "{{(index .NetworkSettings.Networks \"$NET\").IPAddress}}" "$P-ipholder")
 ip_env=(-e MEDIAVAULT_DATA_DIR=/data -e MEDIAVAULT_LISTEN=0.0.0.0:8080 -e MEDIAVAULT_VIDEO_WATCH=off -e MEDIAVAULT_VIDEO_SCAN_INTERVAL=0)
 rc=0
-out=$(docker run --rm --network "container:$P-ipholder" "${harden[@]}" -v "$P-data2:/data" "${ip_env[@]}" \
+out=$(docker run --rm --network "container:$P-ipholder" "${harden[@]}" "${keys[@]}" -v "$P-data2:/data" "${ip_env[@]}" \
 	-e MEDIAVAULT_PUBLIC_URL="http://$IP:8080" "$SERVER_IMAGE" 2>&1) || rc=$?
 [ "$rc" != 0 ] && grep -q MEDIAVAULT_PUBLIC_URL <<<"$out" || fail "plain http to $IP was accepted (exit $rc)"
 echo "MEDIAVAULT_PUBLIC_URL=http://$IP:8080 refused at start-up (exit $rc)"
-docker run -d --name "$P-ipserver" --network "container:$P-ipholder" "${harden[@]}" -v "$P-data2:/data" "${ip_env[@]}" \
+docker run -d --name "$P-ipserver" --network "container:$P-ipholder" "${harden[@]}" "${keys[@]}" -v "$P-data2:/data" "${ip_env[@]}" \
 	-e MEDIAVAULT_PUBLIC_URL="https://$IP" "$SERVER_IMAGE" >/dev/null
 for _ in $(seq 60); do
 	docker exec "$P-ipserver" /mediavault healthcheck >/dev/null 2>&1 && break

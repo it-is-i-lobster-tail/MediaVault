@@ -153,3 +153,17 @@ export const system: Schemas['AdminSystem'] = {
     podcasts: { sources: 6, max_bytes: 2 ** 30 },
   },
 };
+
+export const edge: Core['Edge'] = {
+  id: '66666666-6666-4666-8666-666666666666',
+  name: 'Cabin',
+  object_url: 'https://objects.cabin.example.test',
+  state: 'active',
+  created_at: nowMs - 7 * day * 1000,
+  enrolled_at: nowMs - 6 * day * 1000,
+  last_seen_at: nowMs - 20 * 1000,
+  version: '0.1.0',
+  policy_revision: 4,
+  applied_revision: 4,
+  status: { reported_at: nowMs - 20 * 1000, services: [], placements: [], indexes: [{ index: 'video', documents: 1500, applied_seq: 90, lag: 0, queries: 3 }], errors: [] },
+};
