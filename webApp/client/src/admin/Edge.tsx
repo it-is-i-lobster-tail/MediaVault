@@ -4,6 +4,7 @@ import { Badge, Confirm, CopyButton, ErrorNote, Field, LoadMore, Loading, Page, 
 import { count, dateTimeMs, relative, relativeMs } from '../format';
 import { useAction, useLoad, useNow, usePaged } from '../hooks';
 import { Cache } from './edge/Cache';
+import { Placements } from './edge/Placements';
 import { Search } from './edge/Search';
 import { usePolicy } from './edge/policy';
 import { Services } from './edge/Services';
@@ -169,6 +170,7 @@ function EdgeCard({ row, onCode, onGone }: { row: EdgeRow; onCode: (c: Code) => 
       </dl>
       {e.state !== 'revoked' && <Details key={`${e.name}|${e.object_url}`} e={e} onChange={one.reload} />}
       {e.state !== 'revoked' && <Services edgeId={e.id} policy={policy} onSaved={changed} />}
+      {e.state !== 'revoked' && <Placements edge={e} policy={policy} onSaved={changed} />}
       {e.state === 'active' && e.status && <Cache edge={e} policy={policy.data} onRefresh={one.reload} onPurged={changed} />}
       {e.state === 'active' && e.status && <Search edge={e} policy={policy.data} onChanged={changed} />}
       <div className="row">

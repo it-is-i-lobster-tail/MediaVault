@@ -514,6 +514,10 @@ ul.plain {
   border-color: var(--bad);
   background: var(--bad-bg);
 }
+/* A row the edge reports failures for; its badge says so for those who cannot see the colour. */
+tr.row-failed {
+  background: var(--bad-bg);
+}
 .notice-info {
   border-color: var(--info);
   background: var(--info-bg);

@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from 'react';
-import { ApiError, core, unwrap, type Core } from '../../api/client';
+import { type Core } from '../../api/client';
 import { ErrorNote, Loading, Table } from '../../components/ui';
 import { useAction, type Load } from '../../hooks';
-import { SERVICES, type Policy, type Svc } from './policy';
+import { problemsOf, putPolicy, SERVICES, type Policy, type Problems, type Svc } from './policy';
 
 /**
  * Both kinds of unit are taken at their word: GB and TB are decimal
@@ -75,8 +75,6 @@ function toForm(p: Policy): Form {
   };
 }
 
-type Problems = Record<string, string[]>;
-
 /**
  * The whole policy to send: the loaded document with only its services and
  * limits replaced, so placements, the purge counter and the rebuild counters
@@ -115,18 +113,6 @@ function toPolicy(base: Policy, f: Form): { policy: Policy; problems: Problems }
   return { policy: { ...base, services, hot, cold }, problems };
 }
 
-/** The server's 400 detail: one "field: message" line per problem. */
-function serverProblems(e: unknown): Problems {
-  const out: Problems = {};
-  if (!(e instanceof ApiError) || e.status !== 400) return out;
-  for (const line of e.detail.split('\n')) {
-    const at = line.indexOf(': ');
-    if (at <= 0) continue;
-    (out[line.slice(0, at)] ??= []).push(line.slice(at + 2));
-  }
-  return out;
-}
-
 /** Every member of the document as "path: value", for showing what another admin changed. */
 function flat(p: Policy): Record<string, string> {
   const out: Record<string, string> = { purge_seq: String(p.purge_seq), 'hot.max_bytes': showBytes(p.hot.max_bytes), 'cold.max_bytes': showBytes(p.cold.max_bytes) };
@@ -134,11 +120,24 @@ function flat(p: Policy): Record<string, string> {
   return out;
 }
 
-function changes(was: Policy, now: Policy): string[] {
+/**
+ * What another admin changed, one line each. With `placement`, which names
+ * a placement for a person, placements are listed one by one; without it
+ * they are only counted.
+ */
+export function changes(was: Policy, now: Policy, placement?: (p: Core['EdgePlacement']) => string): string[] {
   const a = flat(was);
   const b = flat(now);
   const lines = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => a[k] !== b[k]).map((k) => `${k}: ${a[k] ?? 'unset'} → ${b[k] ?? 'unset'}`);
-  if (JSON.stringify(was.placements) !== JSON.stringify(now.placements)) lines.push(`placements: changed (${now.placements.length} now)`);
+  if (JSON.stringify(was.placements) === JSON.stringify(now.placements)) return lines;
+  if (!placement) return [...lines, `placements: changed (${now.placements.length} now)`];
+  const before = new Map(was.placements.map((p) => [p.id, JSON.stringify(p)]));
+  const after = new Set(now.placements.map((p) => p.id));
+  for (const p of now.placements) {
+    if (!before.has(p.id)) lines.push(`placement added: ${placement(p)}`);
+    else if (before.get(p.id) !== JSON.stringify(p)) lines.push(`placement changed: ${placement(p)}`);
+  }
+  for (const p of was.placements) if (!after.has(p.id)) lines.push(`placement removed: ${placement(p)}`);
   return lines;
 }
 
@@ -216,24 +215,23 @@ export function Services({ edgeId, policy: load, onSaved }: { edgeId: string; po
   }
   const save = useAction(async (was: Policy, policy: Policy) => {
     try {
-      const stored = unwrap(await core.PUT('/admin/edges/{edge_id}/policy', { params: { path: { edge_id: edgeId }, header: { 'If-Match': `"${policy.revision}"` } }, body: policy }));
-      setBase(stored);
-      setForm(toForm(stored));
+      const r = await putPolicy(edgeId, policy);
+      if ('fresh' in r) {
+        setConflict(changes(was, r.fresh));
+        setProblems({});
+        setBase(r.fresh);
+        onSaved();
+        return;
+      }
+      setBase(r.stored);
+      setForm(toForm(r.stored));
       setConflict(undefined);
       setProblems({});
       setDirty(false);
       setSaved(true);
       onSaved();
     } catch (e) {
-      if (e instanceof ApiError && e.status === 412) {
-        const fresh = unwrap(await core.GET('/admin/edges/{edge_id}/policy', { params: { path: { edge_id: edgeId } } }));
-        setConflict(changes(was, fresh));
-        setProblems({});
-        setBase(fresh);
-        onSaved();
-        return;
-      }
-      setProblems(serverProblems(e));
+      setProblems(problemsOf(e));
       throw e;
     }
   });
