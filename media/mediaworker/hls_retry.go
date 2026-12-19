@@ -83,8 +83,8 @@ func (j *hlsJob) produceEncode(ctx context.Context, r *hlsRun, produce func(cont
 			}
 			return err
 		}
-		j.m.s.log.Warn("hls encode run failed, retrying", "job", j.id, "segment", at, "try", tries,
-			"transient", je.transient, "code", je.code, "error", je.Error())
+		j.m.s.log.Warn("hls encode run failed, retrying", append([]any{"job", j.id, "segment", at, "try", tries,
+			"transient", je.transient}, failAttrs(err)...)...)
 		pause := j.m.encRetryPause << (tries - 1)
 		select {
 		case <-ctx.Done():

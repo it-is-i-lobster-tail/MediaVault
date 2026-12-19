@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/core/secrettest"
 	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
@@ -119,7 +120,7 @@ func TestLoadConfigKeyFileRefusals(t *testing.T) {
 			if err == nil {
 				t.Fatal("accepted")
 			}
-			ls := config.Lines(err)
+			ls := logging.Lines(err)
 			if len(ls) != 1 || !strings.Contains(ls[0], "MEDIAVAULT_KEY_FILE") {
 				t.Fatalf("want one line naming MEDIAVAULT_KEY_FILE, got %q", ls)
 			}
@@ -143,7 +144,7 @@ func TestLoadConfigKeyFileRefusals(t *testing.T) {
 	// Unset: the same one line, from LoadConfig's own requirement.
 	delete(e.env, "MEDIAVAULT_KEY_FILE")
 	_, err := LoadConfig(e.getenv)
-	if ls := config.Lines(err); len(ls) != 1 || !strings.Contains(ls[0], "MEDIAVAULT_KEY_FILE: required") {
+	if ls := logging.Lines(err); len(ls) != 1 || !strings.Contains(ls[0], "MEDIAVAULT_KEY_FILE: required") {
 		t.Fatalf("unset: %q", ls)
 	}
 	// Set but empty is unset.

@@ -43,7 +43,7 @@ func run(lookup func(string) (string, bool), stderr io.Writer) int {
 		err = errors.Join(err, rerr)
 	}
 	if err != nil {
-		return config.Report(stderr, prog, err)
+		return logging.Report(stderr, prog, err)
 	}
 	log := logging.New(stderr, cfg.LogLevel, cfg.LogFormat, prog)
 	slog.SetDefault(log)
@@ -58,7 +58,7 @@ func exitCode(err error, stderr io.Writer, log *slog.Logger) int {
 	case err == nil:
 		return 0
 	case errors.As(err, &se):
-		return config.Report(stderr, prog, se.err)
+		return logging.Report(stderr, prog, se.err)
 	}
 	log.Error("mediavault-media stopped", "error", err)
 	return 1

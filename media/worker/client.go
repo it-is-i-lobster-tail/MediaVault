@@ -68,8 +68,10 @@ type Error struct {
 	Message string
 }
 
+// Error leaves Message out: the worker's message can quote the file's
+// path, and an error ends up in log lines. Who needs it reads the field.
 func (e *Error) Error() string {
-	return fmt.Sprintf("media worker: %s (%d): %s", e.Code, e.Status, e.Message)
+	return fmt.Sprintf("media worker: %s (%d)", e.Code, e.Status)
 }
 
 // IsFileError reports whether err is the worker's verdict on the file

@@ -1993,7 +1993,7 @@ func (j *hlsJob) runLoop(ctx context.Context, r *hlsRun, prev chan struct{}) {
 		}
 		j.mu.Unlock()
 		if retry {
-			j.m.s.log.Warn("hls GPU decode failed, retrying with software decoding", "job", j.id, "segment", r.start, "error", asJobError(err).Error())
+			j.m.s.log.Warn("hls GPU decode failed, retrying with software decoding", append([]any{"job", j.id, "segment", r.start}, failAttrs(err)...)...)
 			j.m.s.gpu.runFailed()
 			err = j.produce(ctx, r)
 			nvencFailed = err != nil && ctx.Err() == nil
@@ -2014,8 +2014,7 @@ func (j *hlsJob) runLoop(ctx context.Context, r *hlsRun, prev chan struct{}) {
 	if failed {
 		je := asJobError(err)
 		j.failed = je
-		j.m.s.log.Warn("hls job failed, removed", "job", j.id, "root", j.req.Root, "path", j.req.Path,
-			"segment", r.next, "code", je.code, "error", je.Error())
+		j.m.s.log.Warn("hls job failed, removed", append([]any{"job", j.id, "root", j.req.Root, "segment", r.next}, failAttrs(err)...)...)
 	}
 	j.broadcastLocked()
 	j.mu.Unlock()
@@ -2832,7 +2831,7 @@ func (s *Server) handleHLSCreate(w http.ResponseWriter, r *http.Request) {
 		}
 		return s.hls.create(r.Context(), id, req)
 	}()
-	s.logRequest(r, start, req.Root, req.Path, err, "job", logJobID(id), "kind", req.Kind, "stream", req.Stream)
+	s.logRequest(r, start, req.Root, err, "job", logJobID(id), "kind", req.Kind, "stream", req.Stream)
 	if clientGone(r, err) {
 		return
 	}
@@ -2897,8 +2896,8 @@ func (s *Server) handleHLSSegment(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		if je := asJobError(err); je.code != worker.CodeJobNotFound && je.code != worker.CodeBusy {
-			s.log.Warn("hls segment failed", "job", logJobID(r.PathValue("id")), "segment", n,
-				"code", je.code, "error", je.Error(), "duration_ms", time.Since(start).Milliseconds())
+			s.log.Warn("hls segment failed", append([]any{"job", logJobID(r.PathValue("id")), "segment", n,
+				"duration_ms", time.Since(start).Milliseconds()}, failAttrs(je)...)...)
 		}
 		if !clientGone(r, err) {
 			writeError(w, err)

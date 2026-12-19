@@ -91,7 +91,7 @@ func stepHygiene(t *testing.T, st *stack) {
 		// the worker.
 		var errs []string
 		for _, l := range strings.Split(serverLogs, "\n") {
-			if strings.Contains(l, `"level":"ERROR"`) && !(strings.Contains(l, `"msg":"scan finished"`) && strings.Contains(l, "media worker unreachable")) {
+			if strings.Contains(l, `"level":"ERROR"`) && !(strings.Contains(l, `"msg":"scan finished"`) && strings.Contains(l, `"cause":"worker_unreachable"`)) {
 				errs = append(errs, tail(l, 300))
 			}
 		}

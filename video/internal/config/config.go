@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/warmcache"
 )
@@ -705,18 +706,13 @@ func LoadWorker(lookup func(string) (string, bool)) (Worker, error) {
 }
 
 // loadLog reads the log settings every binary shares.
-func loadLog(get func(string) string, add func(error)) (slog.Level, string) {
-	lvl, err := parseLevel(get("MEDIAVAULT_LOG_LEVEL"))
-	add(err)
-	switch f := strings.ToLower(get("MEDIAVAULT_LOG_FORMAT")); f {
-	case "", "json":
-		return lvl, "json"
-	case "text":
-		return lvl, f
-	default:
-		add(errf("MEDIAVAULT_LOG_FORMAT", "want json or text, got %q", f))
-		return lvl, "json"
+func loadLog(getenv func(string) string, add func(error)) (slog.Level, string) {
+	level, format, err := logging.Settings(getenv)
+	for _, l := range logging.Lines(err) {
+		v, msg, _ := strings.Cut(l, ": ")
+		add(&Error{Var: v, Msg: msg})
 	}
+	return level, format
 }
 
 var rootName = regexp.MustCompile(`^[a-z0-9_-]{1,32}$`)
@@ -957,46 +953,6 @@ func unwrapPathErr(err error) error {
 		return pe.Err
 	}
 	return err
-}
-
-// Report prints err one line per problem, each prefixed with prog, and
-// returns the exit code of a configuration error, 2. Every binary reports
-// its configuration this way.
-func Report(w io.Writer, prog string, err error) int {
-	for _, l := range Lines(err) {
-		fmt.Fprintf(w, "%s: %s\n", prog, l)
-	}
-	return 2
-}
-
-// Lines flattens a configuration error into one line per problem, for
-// printing at start-up.
-func Lines(err error) []string {
-	if err == nil {
-		return nil
-	}
-	if j, ok := err.(interface{ Unwrap() []error }); ok {
-		var out []string
-		for _, e := range j.Unwrap() {
-			out = append(out, Lines(e)...)
-		}
-		return out
-	}
-	return []string{strings.ReplaceAll(err.Error(), "\n", " ")}
-}
-
-func parseLevel(v string) (slog.Level, error) {
-	switch strings.ToLower(v) {
-	case "", "info":
-		return slog.LevelInfo, nil
-	case "debug":
-		return slog.LevelDebug, nil
-	case "warn", "warning":
-		return slog.LevelWarn, nil
-	case "error":
-		return slog.LevelError, nil
-	}
-	return slog.LevelInfo, errf("MEDIAVAULT_LOG_LEVEL", "want debug, info, warn or error, got %q", v)
 }
 
 // maxSecretFile bounds a secret file: a misconfigured path to a large file

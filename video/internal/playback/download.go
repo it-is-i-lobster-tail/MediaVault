@@ -958,7 +958,7 @@ func (s *Service) startPrepare(id string) *flight[struct{}] {
 	return s.prepareFlights.start(s, id, func(ctx context.Context) (struct{}, error) {
 		if err := s.prepare(ctx, id); err != nil {
 			if ctx.Err() == nil {
-				s.log.WarnContext(ctx, "playback: prepare download", "download_id", id, "err", err)
+				s.log.WarnContext(ctx, "playback: prepare download", "download_id", id, "error", err)
 			}
 			s.dlPrepMu.Lock()
 			if len(s.dlPrepRetry) >= renditionFailuresMax {
@@ -1123,7 +1123,7 @@ func (s *Service) deleteJobsNow(ctx context.Context, jobs []string) {
 	defer cancel()
 	for _, j := range jobs {
 		if err := s.w.HLSDelete(cctx, j); err != nil && !worker.IsJobNotFound(err) {
-			s.log.WarnContext(ctx, "playback: delete worker job", "job_id", j, "err", err)
+			s.log.WarnContext(ctx, "playback: delete worker job", "job_id", j, "error", err)
 		}
 	}
 }
@@ -1228,7 +1228,7 @@ func (s *Service) checkDownload(ctx context.Context, id string, revoke bool) (pl
 	}
 	if revoke {
 		if err := s.revokeDownload(ctx, id, reason); err != nil {
-			s.log.WarnContext(ctx, "playback: revoke download", "download_id", id, "reason", reason, "err", err)
+			s.log.WarnContext(ctx, "playback: revoke download", "download_id", id, "reason", reason, "error", err)
 		}
 	}
 	return row, ErrNotFound

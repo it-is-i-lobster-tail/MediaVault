@@ -36,7 +36,7 @@ func startArtworkWarm(ctx context.Context, cfg config.Server, log *slog.Logger) 
 	}
 	root, err := os.OpenRoot(cfg.DataDir)
 	if err != nil {
-		log.Warn("artwork warm-up: open the data directory", "err", err)
+		log.Warn("artwork warm-up: open the data directory", "error", err)
 		return func() {}
 	}
 	suffixes := make([]string, 0, len(grid))

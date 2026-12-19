@@ -136,7 +136,7 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, ed
 	if cfg.OIDC.Issuer != "" {
 		go func() {
 			if err := authSvc.CheckIssuer(ctx); err != nil {
-				log.Warn("OIDC issuer not reachable yet; sign-in will retry", "issuer", cfg.OIDC.Issuer, "err", err)
+				log.Warn("OIDC issuer not reachable yet; sign-in will retry", "issuer", cfg.OIDC.Issuer, "error", err)
 			}
 		}()
 	} else if !cfg.SignIn.EmailEnabled() {
@@ -201,7 +201,7 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, ed
 				return
 			case <-t.C:
 				if err := authSvc.Purge(ctx); err != nil && ctx.Err() == nil {
-					log.Warn("purge expired sessions", "err", err)
+					log.Warn("purge expired sessions", "error", err)
 				}
 			}
 		}
@@ -211,7 +211,7 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, ed
 		// Once at start: grants left preparing by the last run carry on,
 		// and with downloads turned off the live ones are revoked now.
 		if _, err := pb.SweepDownloads(ctx); err != nil && ctx.Err() == nil {
-			log.Warn("sweep download grants", "err", err)
+			log.Warn("sweep download grants", "error", err)
 		}
 		t := time.NewTicker(sweepInterval)
 		defer t.Stop()
@@ -221,10 +221,10 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, ed
 				return
 			case <-t.C:
 				if _, err := pb.Sweep(ctx); err != nil && ctx.Err() == nil {
-					log.Warn("end idle play sessions", "err", err)
+					log.Warn("end idle play sessions", "error", err)
 				}
 				if _, err := pb.SweepDownloads(ctx); err != nil && ctx.Err() == nil {
-					log.Warn("sweep download grants", "err", err)
+					log.Warn("sweep download grants", "error", err)
 				}
 			}
 		}
@@ -256,16 +256,16 @@ func (s *Server) Close(ctx context.Context) {
 	// No watcher or schedule starts a scan once the scans are closing.
 	s.waitBg()
 	if err := s.scans.Close(ctx); err != nil {
-		s.log.Warn("stop scans", "err", err)
+		s.log.Warn("stop scans", "error", err)
 	}
 	// Background playback work (keyframe indexes, subtitle conversions,
 	// worker job cleanup) is cancelled; what it had not stored is redone
 	// on demand.
 	if err := s.pb.Close(ctx); err != nil {
-		s.log.Warn("stop playback background work", "err", err)
+		s.log.Warn("stop playback background work", "error", err)
 	}
 	if err := s.search.Close(); err != nil {
-		s.log.Warn("stop the search index", "err", err)
+		s.log.Warn("stop the search index", "error", err)
 	}
 	s.db.Close()
 }
@@ -305,7 +305,7 @@ func OpenDB(ctx context.Context, cfg config.Server, log *slog.Logger) (*sql.DB, 
 	if perm := st.Mode().Perm(); perm&0o077 != 0 {
 		if ownedBySelf(st) {
 			if err := os.Chmod(cfg.DataDir, perm&0o700); err != nil {
-				log.Warn("could not restrict the data directory to its owner", "data_dir", cfg.DataDir, "mode", fmt.Sprintf("%04o", perm), "err", err)
+				log.Warn("could not restrict the data directory to its owner", "data_dir", cfg.DataDir, "mode", fmt.Sprintf("%04o", perm), "error", err)
 			}
 		} else {
 			log.Warn("the data directory is open to other users and owned by another user; restrict it to mode 0700", "data_dir", cfg.DataDir, "mode", fmt.Sprintf("%04o", perm))
@@ -333,7 +333,7 @@ func logPostgresTLS(ctx context.Context, d *sql.DB, log *slog.Logger) {
 	info, err := db.PostgresTLS(ctx, d)
 	switch {
 	case err != nil:
-		log.Warn("could not read the postgres connection's TLS state", "err", err)
+		log.Warn("could not read the postgres connection's TLS state", "error", err)
 	case info.PostQuantum:
 		log.Info("postgres connection is post-quantum", "key_exchange", info.Group)
 	case info.TLS:

@@ -158,7 +158,7 @@ func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audios
 	defer cancel()
 	vs.EndStreams()
 	if err := hs.Shutdown(shutCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		log.Warn("http shutdown", "err", err)
+		log.Warn("http shutdown", "error", err)
 	}
 	// The audio side goes first: it uses the database the video server
 	// closes.

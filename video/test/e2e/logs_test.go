@@ -187,10 +187,9 @@ func unique(problems []string) []string {
 // stepLogShape checks the lines every binary wrote over the whole run, the
 // lines a log system will ingest later: one JSON object each, with time,
 // level, msg, service and version; durations as numbers named *_ms; no
-// secret, signed media URL, query string or email address. With
-// E2E_LOG_STRICT=1 it also fails on what still breaks the logging rules:
-// the library's file names and paths in the worker's lines, a key with two
-// JSON types or two spellings. E2E_LOG_DUMP=dir writes the logs there.
+// secret, signed media URL, query string or email address; no library
+// file or folder name in any line; one JSON type and one spelling per key.
+// E2E_LOG_DUMP=dir writes the logs there.
 func stepLogShape(t *testing.T, st *stack) {
 	srcs := []logSrc{
 		{"server", st.allServerLogs(), "mediavault"},
@@ -219,9 +218,6 @@ func stepLogShape(t *testing.T, st *stack) {
 	}
 	for _, p := range unique(problems) {
 		t.Error(p)
-	}
-	if os.Getenv("E2E_LOG_STRICT") == "" {
-		return
 	}
 	var names []string
 	_ = filepath.WalkDir(fxDir, func(p string, d fs.DirEntry, err error) error {

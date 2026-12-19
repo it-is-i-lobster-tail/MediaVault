@@ -306,7 +306,7 @@ func (j *job) makeArt(ctx context.Context, data *os.Root, aj *artJob) error {
 			return ctx.Err()
 		}
 		// The item may have been pruned meanwhile; not worth failing a scan.
-		j.Log.Warn("scan: record artwork", "err", err)
+		j.Log.Warn("scan: record artwork", "error", err)
 		return nil
 	}
 	for i, size := range artSizes {
@@ -453,7 +453,7 @@ func (j *job) removeArtworkFiles(ids []string) {
 	}
 	data, err := os.OpenRoot(j.deps.DataDir)
 	if err != nil {
-		j.Log.Warn("scan: open data dir to remove artwork", "err", err)
+		j.Log.Warn("scan: open data dir to remove artwork", "error", err)
 		return
 	}
 	defer data.Close()
@@ -461,7 +461,7 @@ func (j *job) removeArtworkFiles(ids []string) {
 		for _, size := range artSizes {
 			if rel, ok := ArtworkRelPath(id, size); ok {
 				if err := data.Remove(rel); err != nil && !errors.Is(err, os.ErrNotExist) {
-					j.Log.Warn("scan: remove artwork file", "err", err)
+					j.Log.Warn("scan: remove artwork file", "error", err)
 				}
 			}
 		}

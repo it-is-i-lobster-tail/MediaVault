@@ -352,7 +352,7 @@ func (a *App) WarmArtwork(ctx context.Context) {
 	}
 	root, e := os.OpenRoot(a.C.StateDir)
 	if e != nil {
-		a.Log.Warn("artwork warm-up: open the state directory", "err", e)
+		a.Log.Warn("artwork warm-up: open the state directory", "error", e)
 		return
 	}
 	defer root.Close()
@@ -362,7 +362,7 @@ func (a *App) WarmArtwork(ctx context.Context) {
 	}
 	warmcache.Warm(ctx, root, warmcache.Options{
 		Label: "audio artwork", Dir: "artwork", Suffixes: suffixes, Budget: budget,
-		Delay: warmcache.DefaultDelay, Pause: warmcache.DefaultPause,
+		Delay: warmcache.DefaultDelay, Pause: warmcache.DefaultPause, Logger: a.Log,
 	})
 }
 

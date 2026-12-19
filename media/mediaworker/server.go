@@ -37,6 +37,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 )
 
@@ -184,7 +185,7 @@ type Config struct {
 	// MaxRequestBytes caps request bodies; default 64 KiB. HLS job
 	// creation, which carries the segment plan, has its own fixed cap.
 	MaxRequestBytes int64
-	// Logger defaults to slog.Default().
+	// Logger nil logs nothing.
 	Logger *slog.Logger
 }
 
@@ -383,7 +384,7 @@ func New(ctx context.Context, cfg Config) (*Server, error) {
 		return nil, fmt.Errorf("%w: %d bytes of cache, %d of HLS total", ErrCacheOverScratch, cfg.DownloadCacheBytes, cfg.HLSTotalScratchBytes)
 	}
 	if cfg.Logger == nil {
-		cfg.Logger = slog.Default()
+		cfg.Logger = logging.Discard()
 	}
 	if cfg.ScratchDir == "" {
 		return nil, errors.New("mediaworker: scratch dir not set")
@@ -719,6 +720,17 @@ func statusFor(code string) int {
 	return http.StatusInternalServerError
 }
 
+// failAttrs are what a log line says of a failure: its protocol code and,
+// when a tool ran, how it exited; never its message (see logRequest).
+func failAttrs(err error) []any {
+	a := []any{"code", asJobError(err).code}
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		a = append(a, "exit_status", ee.ExitCode())
+	}
+	return a
+}
+
 func asJobError(err error) *jobError {
 	var je *jobError
 	if errors.As(err, &je) {
@@ -829,12 +841,14 @@ func clientGone(r *http.Request, err error) bool {
 	return err != nil && r.Context().Err() != nil && errors.Is(err, context.Canceled)
 }
 
-func (s *Server) logRequest(r *http.Request, start time.Time, root, rel string, err error, attrs ...any) {
+// logRequest logs a finished job. The file's path stays out of it, and so
+// does the failure's text: tool stderr and path errors quote the path, and
+// the path names the title. The server has both in the typed answer.
+func (s *Server) logRequest(r *http.Request, start time.Time, root string, err error, attrs ...any) {
 	attrs = append(attrs,
 		"method", r.Method,
 		"route", r.URL.Path,
 		"root", root,
-		"path", rel,
 		"duration_ms", time.Since(start).Milliseconds(),
 	)
 	if err == nil {
@@ -842,7 +856,7 @@ func (s *Server) logRequest(r *http.Request, start time.Time, root, rel string, 
 		return
 	}
 	je := asJobError(err)
-	attrs = append(attrs, "code", je.code, "error", je.Error())
+	attrs = append(attrs, failAttrs(err)...)
 	switch je.code {
 	case worker.CodeInternal:
 		s.log.Error("job failed", attrs...)
@@ -880,7 +894,7 @@ func (s *Server) handleProbe(w http.ResponseWriter, r *http.Request) {
 		})
 		return res, err
 	}()
-	s.logRequest(r, start, req.Root, req.Path, err)
+	s.logRequest(r, start, req.Root, err)
 	if clientGone(r, err) {
 		return
 	}
@@ -965,7 +979,8 @@ func (s *Server) childError(ctx context.Context, tool string, res *runResult, er
 	if res != nil {
 		stderr = string(res.Stderr)
 	}
-	s.log.InfoContext(ctx, "child failed", "tool", tool, "exit", exitErr.ExitCode(), "stderr", sanitizeStderr(stderr))
+	// stderr quotes the input's path: it classifies, it is not logged.
+	s.log.InfoContext(ctx, "child failed", "tool", tool, "exit_status", exitErr.ExitCode())
 	code, msg := worker.CodeFailed, childFailMsg[tool]
 	// stderr only classifies; its text is not passed on.
 	if strings.Contains(stderr, "not on whitelist") || strings.Contains(stderr, "Invalid data found") {

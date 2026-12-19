@@ -122,11 +122,11 @@ func loadWatch(get func(string) string, add func(error)) Watch {
 func (w Watch) LogValue() slog.Value {
 	return slog.GroupValue(
 		slog.String("mode", w.Mode),
-		slog.String("poll_interval", w.PollInterval.String()),
-		slog.String("quiet", w.Quiet.String()),
+		slog.Duration("poll_interval", w.PollInterval),
+		slog.Duration("quiet", w.Quiet),
 		slog.Int("max_dirs", w.MaxDirs),
-		slog.String("scan_interval", w.ScanInterval.String()),
-		slog.String("missing_grace", w.MissingGrace.String()),
+		slog.Duration("scan_interval", w.ScanInterval),
+		slog.Duration("missing_grace", w.MissingGrace),
 	)
 }
 

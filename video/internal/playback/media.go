@@ -57,7 +57,7 @@ func (s *Service) ResolveSigned(ctx context.Context, playSessionID, token string
 		if err := s.touch(ctx, func(q *playbackdb.Queries) error {
 			return q.TouchPlaySessionMedia(ctx, playbackdb.TouchPlaySessionMediaParams{Seen: seen, ID: row.ID})
 		}); err != nil {
-			s.log.WarnContext(ctx, "playback: touch play session", "play_session_id", row.ID, "err", err)
+			s.log.WarnContext(ctx, "playback: touch play session", "play_session_id", row.ID, "error", err)
 		}
 	}
 	return sessionFromRow(row)
@@ -386,7 +386,7 @@ func (s *Service) withJobOnce(ctx context.Context, sess Session, rendition, jobI
 		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 		defer cancel()
 		if derr := s.w.HLSDelete(cctx, jobID); derr != nil && !worker.IsJobNotFound(derr) {
-			s.log.WarnContext(ctx, "playback: delete worker job of an ended play session", "play_session_id", sess.ID, "job_id", jobID, "err", derr)
+			s.log.WarnContext(ctx, "playback: delete worker job of an ended play session", "play_session_id", sess.ID, "job_id", jobID, "error", derr)
 		}
 		return err
 	}
@@ -807,7 +807,7 @@ func (s *Service) buildKeyframes(ctx context.Context, loc library.FileLocation, 
 	if err := s.lib.SetKeyframes(ctx, loc.ID, stream, idx); err != nil {
 		// The index is still good for the requests waiting on it; the next
 		// request without it builds it again.
-		s.log.WarnContext(ctx, "playback: write keyframe index", "media_file_id", loc.ID, "err", err)
+		s.log.WarnContext(ctx, "playback: write keyframe index", "media_file_id", loc.ID, "error", err)
 	}
 	return idx, nil
 }
@@ -1103,7 +1103,7 @@ func (s *Service) writeCache(ctx context.Context, dir, prefix, name string, data
 		return
 	}
 	fail := func(what string, err error) {
-		s.log.WarnContext(ctx, "playback: subtitle cache: "+what, "err", err)
+		s.log.WarnContext(ctx, "playback: subtitle cache: "+what, "error", err)
 	}
 	r, err := os.OpenRoot(s.dataDir)
 	if err != nil {

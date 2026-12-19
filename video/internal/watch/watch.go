@@ -40,6 +40,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
@@ -159,7 +160,7 @@ func New(d Deps) (*Service, error) {
 		o.Reconcile = 5 * time.Minute
 	}
 	if d.Logger == nil {
-		d.Logger = slog.Default()
+		d.Logger = logging.Discard()
 	}
 	if d.Clock == nil {
 		d.Clock = realClock{}
@@ -187,8 +188,8 @@ func (s *Service) Run(ctx context.Context) error {
 		default:
 		}
 	})
-	s.log.Info("watch: starting", "mode", s.o.Mode, "poll_interval", s.o.PollInterval.String(),
-		"quiet", s.o.Quiet.String(), "max_dirs", s.o.MaxDirs, "scan_interval", s.o.ScanInterval.String(),
+	s.log.Info("watch: starting", "mode", s.o.Mode, "poll_interval", s.o.PollInterval,
+		"quiet", s.o.Quiet, "max_dirs", s.o.MaxDirs, "scan_interval", s.o.ScanInterval,
 		"inotify", s.o.Mode == config.WatchAuto && inotifyAvailable && s.o.MaxDirs > 0)
 	s.wg.Add(1)
 	go func() {
@@ -319,7 +320,7 @@ func (s *Service) runSlots(ctx context.Context, deb *debouncer, slots map[string
 	last, err := s.d.Libraries.LastScanTimes(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
-			s.log.Warn("watch: read last scan times; scheduled scans wait for their next slot", "err", err)
+			s.log.Warn("watch: read last scan times; scheduled scans wait for their next slot", "error", err)
 		}
 		last = nil
 	}
@@ -364,11 +365,11 @@ func (s *Service) start(ctx context.Context, deb *debouncer, lib, trigger string
 	case trigger == scan.TriggerSchedule:
 		// A scan of it already running counts as one within the period.
 		if !busy(err) && ctx.Err() == nil {
-			s.log.Warn("watch: scheduled scan not started", "library_id", lib, "err", err)
+			s.log.Warn("watch: scheduled scan not started", "library_id", lib, "error", err)
 		}
 	default:
 		if !busy(err) && ctx.Err() == nil {
-			s.log.Warn("watch: scan not started; trying again", "library_id", lib, "err", err, "retry", s.o.Retry.String())
+			s.log.Warn("watch: scan not started; trying again", "library_id", lib, "error", err, "retry", s.o.Retry)
 		}
 		deb.refused(lib, now)
 	}
@@ -391,7 +392,7 @@ func (s *Service) manage(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			}
-			s.log.Warn("watch: list libraries", "err", err)
+			s.log.Warn("watch: list libraries", "error", err)
 		} else {
 			ids := make([]string, 0, len(libs))
 			for _, lib := range libs {
@@ -523,7 +524,7 @@ func (s *Service) watchLib(ctx context.Context, lib library.Library) {
 		var err error
 		ino, err = startInotify(log, s.d.Roots, folders, s.budget, notify)
 		if err != nil {
-			log.Warn("watch: inotify unavailable for this library; polling it", "err", err, "poll_interval", s.o.PollInterval.String())
+			log.Warn("watch: inotify unavailable for this library; polling it", "error", errCode(err), "poll_interval", s.o.PollInterval)
 			ino = nil
 		} else {
 			defer ino.close()
@@ -550,7 +551,7 @@ func (s *Service) watchLib(ctx context.Context, lib library.Library) {
 	if last, err := s.d.Libraries.LastScanTimes(ctx); err == nil {
 		if ms, ok := last[lib.ID]; ok && snap.newest > ms {
 			delay := startupDelay(lib.ID, s.o.Quiet)
-			log.Info("watch: library changed since its last scan", "scan_after", (delay + s.o.Quiet).String())
+			log.Info("watch: library changed since its last scan", "scan_after", delay+s.o.Quiet)
 			s.changedAt(lib.ID, s.clock.Now().Add(delay))
 		}
 	} else if ctx.Err() != nil {
@@ -561,7 +562,7 @@ func (s *Service) watchLib(ctx context.Context, lib library.Library) {
 		mode = "inotify"
 		log.Info("watch: watching library", "mode", mode, "directories", ino.watched(), "complete", ino.complete())
 	} else {
-		log.Info("watch: watching library", "mode", mode, "interval", s.o.PollInterval.String())
+		log.Info("watch: watching library", "mode", mode, "interval", s.o.PollInterval)
 	}
 
 	for {

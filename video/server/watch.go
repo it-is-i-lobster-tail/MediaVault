@@ -27,7 +27,7 @@ func startWatching(ctx context.Context, cfg config.Server, store *library.Store,
 	go func() {
 		defer close(done)
 		if err := w.Run(ctx); err != nil {
-			log.Error("watch: stopped", "err", err)
+			log.Error("watch: stopped", "error", err)
 		}
 	}()
 	return func() { <-done }, nil

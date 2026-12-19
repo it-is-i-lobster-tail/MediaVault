@@ -103,7 +103,7 @@ func (s *Server) serveSigned(w http.ResponseWriter, r *http.Request) {
 	sess, err := s.d.Playback.ResolveSigned(r.Context(), r.PathValue("play_session_id"), r.PathValue("token"))
 	if err != nil {
 		if !errors.Is(err, playback.ErrNotFound) {
-			s.log.ErrorContext(r.Context(), "api: resolve signed url", "request_id", httpapi.RequestID(r.Context()), "err", err)
+			s.log.ErrorContext(r.Context(), "api: resolve signed url", "request_id", httpapi.RequestID(r.Context()), "error", err)
 		}
 		signedNotFound(w)
 		return
@@ -268,7 +268,7 @@ func (s *Server) serveRendition(w http.ResponseWriter, r *http.Request, sess pla
 			return
 		}
 		if _, err = io.Copy(w, body); err != nil && ctx.Err() == nil {
-			s.log.WarnContext(ctx, "api: send segment", "request_id", httpapi.RequestID(ctx), "err", err)
+			s.log.WarnContext(ctx, "api: send segment", "request_id", httpapi.RequestID(ctx), "error", err)
 		}
 	default:
 		signedNotFound(w)
@@ -432,7 +432,7 @@ func (s *Server) watchDirect(ctx context.Context, dw *deadlineWriter, queue func
 					// A database hiccup does not cut a viewer off; the
 					// next check decides.
 					if ctx.Err() == nil {
-						s.log.WarnContext(ctx, "api: check play session of a direct-play response", "err", err)
+						s.log.WarnContext(ctx, "api: check play session of a direct-play response", "error", err)
 					}
 					continue
 				}

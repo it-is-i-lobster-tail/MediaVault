@@ -69,7 +69,7 @@ func (s *Service) Authenticate(ctx context.Context, accessToken string) (Princip
 		if err := s.touch(ctx, func(q *authdb.Queries) error {
 			return q.TouchDevice(ctx, authdb.TouchDeviceParams{LastSeenAt: now, ID: row.DeviceID, LastSeenAt_2: cutoff})
 		}); err != nil {
-			s.log.WarnContext(ctx, "auth: update device last seen", "device_id", row.DeviceID, "err", err)
+			s.log.WarnContext(ctx, "auth: update device last seen", "device_id", row.DeviceID, "error", err)
 		}
 	}
 	return Principal{
@@ -170,7 +170,7 @@ func (s *Service) Refresh(ctx context.Context, refreshToken, ip string) (TokenSe
 	}
 	if len(revoked) > 0 {
 		s.log.WarnContext(ctx, "auth: refresh token reuse; session revoked",
-			"session_id", revoked[0].sessionID, "device_id", revoked[0].deviceID, "ip", ip)
+			"session_id", revoked[0].sessionID, "device_id", revoked[0].deviceID, "client_ip", ip)
 		s.finish(after, revoked...)
 		return TokenSet{}, ErrTokenReused
 	}

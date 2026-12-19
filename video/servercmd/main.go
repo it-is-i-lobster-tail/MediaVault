@@ -91,7 +91,7 @@ func run(serve ServeFunc, args []string, getenv func(string) string, stdout, std
 		// -h or --help on a subcommand printed its usage as asked.
 		return 0
 	case errors.As(err, &ce):
-		return config.Report(stderr, prog, ce.err)
+		return logging.Report(stderr, prog, ce.err)
 	case errors.As(err, &ue):
 		if !ue.quiet {
 			fmt.Fprintf(stderr, prog+": %v\n", err)

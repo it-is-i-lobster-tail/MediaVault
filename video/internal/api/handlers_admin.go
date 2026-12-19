@@ -58,7 +58,7 @@ func (s *Server) AdminGetStatus(ctx context.Context, _ apigen.AdminGetStatusRequ
 			msg = "worker did not answer within 2s"
 		}
 		ws.Error = &msg
-		s.log.WarnContext(ctx, "api: worker health check failed", "err", herr)
+		s.log.WarnContext(ctx, "api: worker health check failed", "error", herr)
 	} else {
 		ws.Reachable = true
 		ws.FfmpegVersion = optStr(h.FFmpegVersion)
@@ -170,7 +170,7 @@ func (s *Server) AdminUpdateUser(ctx context.Context, req apigen.AdminUpdateUser
 		// request would end them too, this only does it at once and
 		// announces it.
 		if err := s.d.Playback.RevokeUserDownloads(ctx, u.ID); err != nil {
-			s.log.WarnContext(ctx, "api: revoke downloads of a user who may no longer download", "user_id", u.ID, "err", err)
+			s.log.WarnContext(ctx, "api: revoke downloads of a user who may no longer download", "user_id", u.ID, "error", err)
 		}
 	}
 	s.core.ForgetAdminCache()
@@ -403,7 +403,7 @@ func (s *Server) removeArtwork(ctx context.Context, ids []string) {
 	}
 	root, err := os.OpenRoot(s.d.DataDir)
 	if err != nil {
-		s.log.WarnContext(ctx, "api: open data dir to remove artwork", "err", err)
+		s.log.WarnContext(ctx, "api: open data dir to remove artwork", "error", err)
 		return
 	}
 	defer root.Close()
@@ -414,7 +414,7 @@ func (s *Server) removeArtwork(ctx context.Context, ids []string) {
 				continue
 			}
 			if err := root.Remove(rel); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				s.log.WarnContext(ctx, "api: remove artwork file", "artwork_id", id, "err", err)
+				s.log.WarnContext(ctx, "api: remove artwork file", "artwork_id", id, "error", err)
 			}
 		}
 	}

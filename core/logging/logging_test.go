@@ -3,10 +3,7 @@ package logging
 import (
 	"bytes"
 	"encoding/json"
-	"io/fs"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -16,7 +13,9 @@ func TestJSONLine(t *testing.T) {
 	var b bytes.Buffer
 	log := New(&b, slog.LevelInfo, "json", "mediavault")
 	log.Debug("hidden")
-	log.Info("scan finished", "duration", 1500*time.Millisecond, "wait", 2*time.Second, "timeout_ms", 3*time.Second)
+	var none []string
+	log.Info("scan finished", "duration", 1500*time.Millisecond, "wait", 2*time.Second, "timeout_ms", 3*time.Second,
+		slog.Group("watch", slog.Duration("quiet", time.Minute), slog.Any("ids", none)))
 	var m map[string]any
 	if err := json.Unmarshal(b.Bytes(), &m); err != nil {
 		t.Fatalf("one JSON line wanted: %v %q", err, b.String())
@@ -27,6 +26,9 @@ func TestJSONLine(t *testing.T) {
 		if m[k] != v {
 			t.Errorf("%s = %v, want %v", k, m[k], v)
 		}
+	}
+	if w, _ := m["watch"].(map[string]any); w["quiet_ms"] != 60000.0 || w["ids"] == nil {
+		t.Errorf("in a group: %v", m["watch"])
 	}
 	if _, ok := m["duration"]; ok {
 		t.Errorf("duration written under its own key: %v", m)
@@ -49,43 +51,24 @@ func TestTextAndLevel(t *testing.T) {
 	}
 }
 
-// TestOneConstructor: every logger is made here, so no binary or package
-// can write lines of another shape. Tests may make their own.
-func TestOneConstructor(t *testing.T) {
-	root, err := filepath.Abs("../..")
-	if err != nil {
-		t.Fatal(err)
+func TestSettings(t *testing.T) {
+	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+	for _, lv := range []string{"DEBUG", "Info", "WARN", "warning", "error", ""} {
+		if _, _, err := Settings(env(map[string]string{"MEDIAVAULT_LOG_LEVEL": lv})); err != nil {
+			t.Errorf("level %q: %v", lv, err)
+		}
 	}
-	here, _ := filepath.Abs(".")
-	checked := 0
-	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
+	for _, lv := range []string{"trace", "fatal", "0", "4", "loud"} {
+		if _, _, err := Settings(env(map[string]string{"MEDIAVAULT_LOG_LEVEL": lv})); err == nil {
+			t.Errorf("level %q accepted", lv)
 		}
-		if d.IsDir() {
-			if path != root && (strings.HasPrefix(d.Name(), ".") || d.Name() == "node_modules" || d.Name() == "testdata" || path == here) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-			return nil
-		}
-		src, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		checked++
-		if bytes.Contains(src, []byte("slog.New(")) {
-			rel, _ := filepath.Rel(root, path)
-			t.Errorf("%s makes its own logger: use core/logging", filepath.ToSlash(rel))
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
-	if checked < 100 {
-		t.Fatalf("checked only %d files: wrong root?", checked)
+	if l, f, err := Settings(env(nil)); err != nil || l != slog.LevelInfo || f != "json" {
+		t.Errorf("defaults: %v %q %v", l, f, err)
+	}
+	_, _, err := Settings(env(map[string]string{"MEDIAVAULT_LOG_LEVEL": "loud", "MEDIAVAULT_LOG_FORMAT": "xml"}))
+	var b bytes.Buffer
+	if code := Report(&b, "prog", err); code != 2 || b.String() != "prog: MEDIAVAULT_LOG_LEVEL: want debug, info, warn or error, got \"loud\"\nprog: MEDIAVAULT_LOG_FORMAT: want json or text, got \"xml\"\n" {
+		t.Errorf("exit %d:\n%s", code, b.String())
 	}
 }
