@@ -207,8 +207,8 @@ export function Services({ edgeId, policy: load, onSaved }: { edgeId: string; po
   const [saved, setSaved] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [seen, setSeen] = useState<Policy>();
-  // Services whose edge search an edit moved to the core, with the mode that moved it, said in the form until saved.
-  const [moved, setMoved] = useState<Partial<Record<Svc, Core['EdgeMode']>>>({});
+  // Services whose search is at the core because a mode edit moved it there; said in the form until saved, in the row's mode as it stands.
+  const [moved, setMoved] = useState<Partial<Record<Svc, true>>>({});
   // A newer policy from elsewhere (a purge) replaces an unedited form; edits stay, and a save then meets the 412 path.
   if (load.data && load.data !== seen) {
     setSeen(load.data);
@@ -251,8 +251,9 @@ export function Services({ edgeId, policy: load, onSaved }: { edgeId: string; po
   const editRow = (sv: Svc, next: Partial<Row>) => {
     const want = { ...form.rows[sv], ...next };
     const r = normaliseDraft(want);
-    if (r !== want) setMoved({ ...moved, [sv]: r.mode });
-    else if (r.search === 'edge' && moved[sv]) {
+    // Back in serve, or a search the admin chose, is no longer the move's doing.
+    if (r !== want) setMoved({ ...moved, [sv]: true });
+    else if (moved[sv] && (next.search !== undefined || edgeSearchAllowed(r.mode))) {
       const rest = { ...moved };
       delete rest[sv];
       setMoved(rest);
@@ -264,6 +265,7 @@ export function Services({ edgeId, policy: load, onSaved }: { edgeId: string; po
   const searchNote = id('search-rule');
   const cell = (show: boolean, control: () => ReactNode) => <td>{show ? control() : <span className="muted">—</span>}</td>;
   const shown = shownFields(form);
+  const movedNow = SERVICES.filter((sv) => moved[sv] && form.rows[sv].search === 'core' && !edgeSearchAllowed(form.rows[sv].mode));
   const other = Object.entries(problems).filter(([f]) => !shown.has(f));
 
   const submit = () => {
@@ -337,11 +339,11 @@ export function Services({ edgeId, policy: load, onSaved }: { edgeId: string; po
         </tr>
       </Table>
       <div role="status">
-        {Object.keys(moved).length > 0 && (
+        {movedNow.length > 0 && (
           <ul className="notice notice-warn">
-            {SERVICES.filter((sv) => moved[sv]).map((sv) => (
+            {movedNow.map((sv) => (
               <li key={sv}>
-                Search for {sv} moves to core: {moved[sv]} mode keeps nothing on the edge.
+                Search for {sv} moves to core: {form.rows[sv].mode} mode keeps nothing on the edge.
               </li>
             ))}
           </ul>

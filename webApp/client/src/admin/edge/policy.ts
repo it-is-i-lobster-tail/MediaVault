@@ -25,13 +25,27 @@ export function usePolicy(edgeId: string) {
 }
 
 /**
+ * A service as sent: every caller resends services it did not edit, so a
+ * stored edge search outside serve goes back at the core, without the index
+ * scope the server takes only with edge search.
+ */
+function toWire<T extends { mode?: Core['EdgeMode']; search?: Core['EdgeSearchAt']; index?: unknown }>(s: T): T {
+  const n = normaliseDraft(s);
+  if (n === s) return s;
+  const out = { ...n };
+  delete out.index;
+  return out;
+}
+
+/**
  * Replaces the whole policy, naming the revision it was edited from. When
  * another admin saved first, the fresh policy comes back instead, for the
  * panel to show what changed and keep its edits for the next save.
  */
 export async function putPolicy(edgeId: string, policy: Policy): Promise<{ stored: Policy } | { fresh: Policy }> {
   try {
-    return { stored: unwrap(await core.PUT('/admin/edges/{edge_id}/policy', { params: { path: { edge_id: edgeId }, header: { 'If-Match': `"${policy.revision}"` } }, body: policy })) };
+    const body = { ...policy, services: Object.fromEntries(Object.entries(policy.services).map(([sv, s]) => [sv, s && toWire(s)])) as Policy['services'] };
+    return { stored: unwrap(await core.PUT('/admin/edges/{edge_id}/policy', { params: { path: { edge_id: edgeId }, header: { 'If-Match': `"${policy.revision}"` } }, body })) };
   } catch (e) {
     if (e instanceof ApiError && e.status === 412) return { fresh: await getPolicy(edgeId) };
     throw e;

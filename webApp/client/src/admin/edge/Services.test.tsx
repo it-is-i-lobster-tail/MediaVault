@@ -248,7 +248,8 @@ describe('the edge search rule: edge only under serve', () => {
     for (const mode of ['off', 'serve'] as const) await userEvent.selectOptions(screen.getByLabelText('video mode'), mode);
     expect(value('video search')).toBe('core');
     expect(screen.queryByLabelText('video index scope')).toBeNull();
-    expect(screen.getByText(line('video', 'off'))).toBeTruthy();
+    // Back in serve the move is no longer what the row says; search stays where it went.
+    expect(screen.queryByText(/moves to core/)).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Save services' }));
     await screen.findByText('Saved as revision 5.');
     const v = sent(m).services.video!;
