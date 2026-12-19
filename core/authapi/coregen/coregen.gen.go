@@ -588,7 +588,10 @@ type EdgeServicePolicy struct {
 	// default) or `placed` (libraries with a placement).
 	Index *EdgeIndexScope `json:"index,omitempty"`
 
-	// IndexSeq An admin's rebuild raises it; the edge then pulls a fresh snapshot of the service's index.
+	// IndexSeq An admin's rebuild raises it. The edge builds the service's
+	// index anew from a fresh snapshot whenever this differs from the
+	// value its index was built under, higher or lower. It is
+	// dropped, with every other member, when the service is set off.
 	IndexSeq *int64 `json:"index_seq,omitempty"`
 
 	// Mode `off`: the core refuses the service's requests that came through the
@@ -1518,9 +1521,14 @@ type ClientInterface interface {
 
 	// DropEdgeSearch Drop the edge's search index of a service.
 	//
-	// Sets the service's search to `core` (a new revision); the edge
+	// Sets the service's search to `core` (a new revision; `index`
+	// goes with it, as it applies only to `search: edge`); the edge
 	// frees the index on its next poll and apps are told to search at
-	// the core. Setting `search: edge` again or a rebuild builds it anew.
+	// the core. Setting `search: edge` again builds it anew. A service
+	// whose search is not `edge` holds no index: it is left as it is,
+	// with no new revision, and the answer is still 204. Audited; a
+	// revoked edge is 409 `conflict`. A server without the edge link (no
+	// key file) answers 501.
 	//
 	// Corresponds with DELETE /admin/edges/{edge_id}/search/{service} (the `DropEdgeSearch` operationId).
 	DropEdgeSearch(ctx context.Context, edgeID EdgeIDPath, service EdgeServicePath, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -1529,7 +1537,9 @@ type ClientInterface interface {
 	//
 	// Raises the service's `index_seq` (a new revision); the edge pulls a
 	// fresh snapshot on its next poll. The service's search must be
-	// `edge` (else 409 `conflict`).
+	// `edge` (else 409 `conflict`). Like every policy change it is
+	// audited and refused for a revoked edge (409 `conflict`). A server
+	// without the edge link (no key file) answers 501.
 	//
 	// Corresponds with POST /admin/edges/{edge_id}/search/{service}/rebuild (the `RebuildEdgeSearch` operationId).
 	RebuildEdgeSearch(ctx context.Context, edgeID EdgeIDPath, service EdgeServicePath, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2228,9 +2238,14 @@ func (c *Client) PurgeEdge(ctx context.Context, edgeID EdgeIDPath, reqEditors ..
 
 // DropEdgeSearch Drop the edge's search index of a service.
 //
-// Sets the service's search to `core` (a new revision); the edge
+// Sets the service's search to `core` (a new revision; `index`
+// goes with it, as it applies only to `search: edge`); the edge
 // frees the index on its next poll and apps are told to search at
-// the core. Setting `search: edge` again or a rebuild builds it anew.
+// the core. Setting `search: edge` again builds it anew. A service
+// whose search is not `edge` holds no index: it is left as it is,
+// with no new revision, and the answer is still 204. Audited; a
+// revoked edge is 409 `conflict`. A server without the edge link (no
+// key file) answers 501.
 //
 // Corresponds with DELETE /admin/edges/{edge_id}/search/{service} (the `DropEdgeSearch` operationId).
 func (c *Client) DropEdgeSearch(ctx context.Context, edgeID EdgeIDPath, service EdgeServicePath, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -2249,7 +2264,9 @@ func (c *Client) DropEdgeSearch(ctx context.Context, edgeID EdgeIDPath, service 
 //
 // Raises the service's `index_seq` (a new revision); the edge pulls a
 // fresh snapshot on its next poll. The service's search must be
-// `edge` (else 409 `conflict`).
+// `edge` (else 409 `conflict`). Like every policy change it is
+// audited and refused for a revoked edge (409 `conflict`). A server
+// without the edge link (no key file) answers 501.
 //
 // Corresponds with POST /admin/edges/{edge_id}/search/{service}/rebuild (the `RebuildEdgeSearch` operationId).
 func (c *Client) RebuildEdgeSearch(ctx context.Context, edgeID EdgeIDPath, service EdgeServicePath, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -4792,9 +4809,14 @@ type ClientWithResponsesInterface interface {
 
 	// DropEdgeSearchWithResponse Drop the edge's search index of a service.
 	//
-	// Sets the service's search to `core` (a new revision); the edge
+	// Sets the service's search to `core` (a new revision; `index`
+	// goes with it, as it applies only to `search: edge`); the edge
 	// frees the index on its next poll and apps are told to search at
-	// the core. Setting `search: edge` again or a rebuild builds it anew.
+	// the core. Setting `search: edge` again builds it anew. A service
+	// whose search is not `edge` holds no index: it is left as it is,
+	// with no new revision, and the answer is still 204. Audited; a
+	// revoked edge is 409 `conflict`. A server without the edge link (no
+	// key file) answers 501.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -4805,7 +4827,9 @@ type ClientWithResponsesInterface interface {
 	//
 	// Raises the service's `index_seq` (a new revision); the edge pulls a
 	// fresh snapshot on its next poll. The service's search must be
-	// `edge` (else 409 `conflict`).
+	// `edge` (else 409 `conflict`). Like every policy change it is
+	// audited and refused for a revoked edge (409 `conflict`). A server
+	// without the edge link (no key file) answers 501.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -5967,6 +5991,8 @@ type DropEdgeSearchResponse struct {
 	ApplicationProblemJSON403 *Forbidden
 	// ApplicationProblemJSON404 the response for an HTTP 404 `application/problem+json` response
 	ApplicationProblemJSON404 *NotFound
+	// ApplicationProblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationProblemJSON409 *Conflict
 	// ApplicationProblemJSON501 the response for an HTTP 501 `application/problem+json` response
 	ApplicationProblemJSON501 *NotImplemented
 }
@@ -5984,6 +6010,11 @@ func (r DropEdgeSearchResponse) GetApplicationProblemJSON403() *Forbidden {
 // GetApplicationProblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
 func (r DropEdgeSearchResponse) GetApplicationProblemJSON404() *NotFound {
 	return r.ApplicationProblemJSON404
+}
+
+// GetApplicationProblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r DropEdgeSearchResponse) GetApplicationProblemJSON409() *Conflict {
+	return r.ApplicationProblemJSON409
 }
 
 // GetApplicationProblemJSON501 returns the response for an HTTP 501 `application/problem+json` response
@@ -7883,9 +7914,14 @@ func (c *ClientWithResponses) PurgeEdgeWithResponse(ctx context.Context, edgeID 
 
 // DropEdgeSearchWithResponse Drop the edge's search index of a service.
 //
-// Sets the service's search to `core` (a new revision); the edge
+// Sets the service's search to `core` (a new revision; `index`
+// goes with it, as it applies only to `search: edge`); the edge
 // frees the index on its next poll and apps are told to search at
-// the core. Setting `search: edge` again or a rebuild builds it anew.
+// the core. Setting `search: edge` again builds it anew. A service
+// whose search is not `edge` holds no index: it is left as it is,
+// with no new revision, and the answer is still 204. Audited; a
+// revoked edge is 409 `conflict`. A server without the edge link (no
+// key file) answers 501.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -7902,7 +7938,9 @@ func (c *ClientWithResponses) DropEdgeSearchWithResponse(ctx context.Context, ed
 //
 // Raises the service's `index_seq` (a new revision); the edge pulls a
 // fresh snapshot on its next poll. The service's search must be
-// `edge` (else 409 `conflict`).
+// `edge` (else 409 `conflict`). Like every policy change it is
+// audited and refused for a revoked edge (409 `conflict`). A server
+// without the edge link (no key file) answers 501.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -9220,6 +9258,13 @@ func ParseDropEdgeSearchResponse(rsp *http.Response) (*DropEdgeSearchResponse, e
 			return nil, err
 		}
 		response.ApplicationProblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON409 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
 		var dest NotImplemented
@@ -12871,6 +12916,22 @@ func (response DropEdgeSearch404ApplicationProblemPlusJSONResponse) VisitDropEdg
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DropEdgeSearch409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response DropEdgeSearch409ApplicationProblemPlusJSONResponse) VisitDropEdgeSearchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }
