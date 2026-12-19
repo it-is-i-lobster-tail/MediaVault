@@ -11,7 +11,6 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 )
 
 // Image subtitles (PGS, VobSub) go to the client as they are, for it to
@@ -102,7 +101,11 @@ func (s *Service) SubtitleImage(ctx context.Context, sess Session, key, ext stri
 	req := worker.SubtitleImageRequest{Root: loc.Root, Path: rootPath(loc.FolderPath, loc.RelPath), Stream: sp.Stream}
 	var size, mtime int64
 	if sp.External {
-		sl, err := s.lib.GetSubtitle(ctx, library.SystemAccess, sp.SubtitleID)
+		a, err := s.access.For(ctx, sess.UserID, 0)
+		if err != nil {
+			return nil, nil, err
+		}
+		sl, err := s.lib.GetSubtitle(ctx, a, sp.SubtitleID)
 		if err != nil {
 			return nil, nil, libErr(err)
 		}

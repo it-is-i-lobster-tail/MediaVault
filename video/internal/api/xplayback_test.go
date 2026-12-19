@@ -233,7 +233,7 @@ func TestXPlayHTTPAccess(t *testing.T) {
 		t.Errorf("bob's refused writes left data %d %d %d", p, c, pos)
 	}
 	// Stop by the owner after they lost access still succeeds.
-	if err := e.auth.SetLibraryAccess(context.Background(), alice.User.ID, false, nil); err != nil {
+	if err := e.setLibraries(context.Background(), alice.User.ID, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	e.mustJSON(e.do("DELETE", "/api/v1/playback/sessions/"+ps.ID, alice.AccessToken, nil), 204, nil)

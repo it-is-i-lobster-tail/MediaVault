@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarydb"
 )
@@ -16,7 +17,7 @@ import (
 // leaves the play count as it is (it still clears the position and moves
 // last_played_at). Favourite state and its ordering are not touched.
 // Returns the item's new user data.
-func (s *Store) SetPlayed(ctx context.Context, a Access, itemID string, played bool) (UserData, error) {
+func (s *Store) SetPlayed(ctx context.Context, a access.Set, itemID string, played bool) (UserData, error) {
 	ud, _, err := s.SetPlayedAt(ctx, a, itemID, played, nil)
 	return ud, err
 }
@@ -26,7 +27,7 @@ func (s *Store) SetPlayed(ctx context.Context, a Access, itemID string, played b
 // effectiveTime): a leaf whose last applied played-state change is later
 // than the change keeps its state. changed reports whether any leaf
 // changed; the user data returned is the item's current one either way.
-func (s *Store) SetPlayedAt(ctx context.Context, a Access, itemID string, played bool, at *int64) (ud UserData, changed bool, err error) {
+func (s *Store) SetPlayedAt(ctx context.Context, a access.Set, itemID string, played bool, at *int64) (ud UserData, changed bool, err error) {
 	if a.UserID == "" {
 		return UserData{}, false, invalid("user data needs a user")
 	}
@@ -93,7 +94,7 @@ func older(eff int64, last sql.NullInt64) bool {
 // SetFavourite marks a visible item a favourite of a.UserID, or not. The
 // time it became a favourite orders the home screen's favourites row and is
 // kept while it stays a favourite.
-func (s *Store) SetFavourite(ctx context.Context, a Access, itemID string, favourite bool) (UserData, error) {
+func (s *Store) SetFavourite(ctx context.Context, a access.Set, itemID string, favourite bool) (UserData, error) {
 	if a.UserID == "" {
 		return UserData{}, invalid("user data needs a user")
 	}
@@ -109,7 +110,7 @@ func (s *Store) SetFavourite(ctx context.Context, a Access, itemID string, favou
 	return s.userData(ctx, a, itemID)
 }
 
-func (s *Store) userData(ctx context.Context, a Access, itemID string) (UserData, error) {
+func (s *Store) userData(ctx context.Context, a access.Set, itemID string) (UserData, error) {
 	it, err := s.loadSummary(ctx, a, itemID)
 	if err != nil {
 		return UserData{}, err
@@ -166,7 +167,7 @@ type ProgressResult struct {
 // rewatching a played item does not unmark it. Favourite state is never
 // touched. Containers are ErrInvalid; an item the caller cannot see is
 // ErrNotFound.
-func (s *Store) SetProgress(ctx context.Context, a Access, itemID string, positionMs, durationMs int64, countPlay bool) (ProgressResult, error) {
+func (s *Store) SetProgress(ctx context.Context, a access.Set, itemID string, positionMs, durationMs int64, countPlay bool) (ProgressResult, error) {
 	return s.SetProgressWith(ctx, a, itemID, positionMs, durationMs, countPlay, nil)
 }
 
@@ -175,7 +176,7 @@ func (s *Store) SetProgress(ctx context.Context, a Access, itemID string, positi
 // the outcome so far (UserData is not filled yet). An error from within
 // rolls the progress back. The playback service uses it to update its
 // play session in the same commit.
-func (s *Store) SetProgressWith(ctx context.Context, a Access, itemID string, positionMs, durationMs int64, countPlay bool,
+func (s *Store) SetProgressWith(ctx context.Context, a access.Set, itemID string, positionMs, durationMs int64, countPlay bool,
 	within func(tx *sql.Tx, res ProgressResult) error) (ProgressResult, error) {
 	return s.setProgress(ctx, a, itemID, positionMs, durationMs, countPlay, nil, within)
 }
@@ -184,14 +185,14 @@ func (s *Store) SetProgressWith(ctx context.Context, a Access, itemID string, po
 // ms) on the device, nil meaning now: a change older than the item's last
 // applied played-state change is not applied (Skipped, with the current
 // user data), and an applied one dates last_played_at at the change.
-func (s *Store) SetProgressAt(ctx context.Context, a Access, itemID string, positionMs, durationMs int64, countPlay bool, at *int64) (ProgressResult, error) {
+func (s *Store) SetProgressAt(ctx context.Context, a access.Set, itemID string, positionMs, durationMs int64, countPlay bool, at *int64) (ProgressResult, error) {
 	if at != nil && *at < 0 {
 		return ProgressResult{}, invalid("at must not be negative")
 	}
 	return s.setProgress(ctx, a, itemID, positionMs, durationMs, countPlay, at, nil)
 }
 
-func (s *Store) setProgress(ctx context.Context, a Access, itemID string, positionMs, durationMs int64, countPlay bool, at *int64,
+func (s *Store) setProgress(ctx context.Context, a access.Set, itemID string, positionMs, durationMs int64, countPlay bool, at *int64,
 	within func(tx *sql.Tx, res ProgressResult) error) (ProgressResult, error) {
 	if a.UserID == "" {
 		return ProgressResult{}, invalid("user data needs a user")

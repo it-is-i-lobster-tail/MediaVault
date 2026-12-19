@@ -6,6 +6,7 @@ package library_test
 import (
 	"context"
 	"fmt"
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"math/rand/v2"
 	"sort"
 	"testing"
@@ -217,11 +218,11 @@ func (r *rWorld) lookup(t testing.TB, table string, names []string) []string {
 	return out
 }
 
-func (r *rWorld) access(user string) (library.Access, map[string]bool) {
+func (r *rWorld) access(user string) (access.Set, map[string]bool) {
 	if user == r.U2 {
-		return library.Access{UserID: user, AllLibraries: true}, map[string]bool{r.Libs[0].ID: true, r.Libs[1].ID: true, r.Libs[2].ID: true}
+		return librarytest.All(r.W.D, user), map[string]bool{r.Libs[0].ID: true, r.Libs[1].ID: true, r.Libs[2].ID: true}
 	}
-	return library.Access{UserID: user}, map[string]bool{r.Libs[0].ID: true, r.Libs[1].ID: true}
+	return librarytest.For(r.W.D, user), map[string]bool{r.Libs[0].ID: true, r.Libs[1].ID: true}
 }
 
 func (r *rWorld) leaves(c *rItem) []string {
@@ -377,7 +378,7 @@ func (r *rWorld) has(set map[string]bool, names, ids []string, id string) bool {
 
 // walk pages through f with the given page size and returns every id in order,
 // checking page shapes on the way.
-func walk(t testing.TB, r *rWorld, a library.Access, f library.ItemFilter, size int) []string {
+func walk(t testing.TB, r *rWorld, a access.Set, f library.ItemFilter, size int) []string {
 	t.Helper()
 	var out []string
 	cursor := ""

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -372,15 +373,15 @@ func (e *ttEnv) itemCount(libID string) int {
 	return e.num(`SELECT count(*) FROM items WHERE library_id=?`, libID)
 }
 
-func (e *ttEnv) user(name string) library.Access {
+func (e *ttEnv) user(name string) access.Set {
 	e.t.Helper()
 	id := "u-" + name
 	librarytest.CreateUser(e.t, e.d, id, name, true)
-	return library.Access{UserID: id, AllLibraries: true}
+	return librarytest.All(e.d, id)
 }
 
 // setWatched marks an item played+favourite with a resume position.
-func (e *ttEnv) setWatched(a library.Access, itemID string, pos int64) {
+func (e *ttEnv) setWatched(a access.Set, itemID string, pos int64) {
 	e.t.Helper()
 	ctx := context.Background()
 	if _, err := e.st.SetPlayed(ctx, a, itemID, true); err != nil {
@@ -395,7 +396,7 @@ func (e *ttEnv) setWatched(a library.Access, itemID string, pos int64) {
 }
 
 // wantWatched fails unless the item still carries what setWatched wrote.
-func (e *ttEnv) wantWatched(a library.Access, itemID string, pos int64, what string) {
+func (e *ttEnv) wantWatched(a access.Set, itemID string, pos int64, what string) {
 	e.t.Helper()
 	var played, fav, p int64
 	err := e.d.QueryRow(`SELECT played, favourite, position_ms FROM user_data WHERE user_id=? AND item_id=?`, a.UserID, itemID).Scan(&played, &fav, &p)

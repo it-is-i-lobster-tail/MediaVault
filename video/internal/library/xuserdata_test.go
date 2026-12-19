@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"testing"
 
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
@@ -41,8 +42,8 @@ func TestSetPlayedOnContainers(t *testing.T) {
 	d := w.D
 	librarytest.CreateUser(t, d, "u1", "u1", true)
 	librarytest.CreateUser(t, d, "u2", "u2", true)
-	u1 := library.Access{UserID: "u1", AllLibraries: true}
-	u2 := library.Access{UserID: "u2", AllLibraries: true}
+	u1 := librarytest.All(d, "u1")
+	u2 := librarytest.All(d, "u2")
 	// An extra with a file under the series is not a playable leaf of it.
 	var extra string
 	xMust(t, s.Write(ctx, func(wr *library.Writer) error {
@@ -196,8 +197,8 @@ func TestSetPlayedEmptyAndChannel(t *testing.T) {
 	ctx := context.Background()
 	d, s, _ := newStore(t)
 	librarytest.CreateUser(t, d, "u1", "u1", true)
-	u := library.Access{UserID: "u1", AllLibraries: true}
 	lib, _ := librarytest.CreateLibrary(ctx, s, "Tube", library.KindYouTube, []library.Folder{{Root: "t", Path: "."}})
+	u := librarytest.All(d, "u1")
 	var empty, ch string
 	var vids []string
 	xMust(t, s.Write(ctx, func(w *library.Writer) error {
@@ -236,7 +237,7 @@ func TestSetPlayedEmptyAndChannel(t *testing.T) {
 	if _, err := s.SetPlayed(ctx, u, "nope", true); err == nil {
 		t.Error("unknown item accepted")
 	}
-	if _, err := s.SetPlayed(ctx, library.Access{AllLibraries: true}, ch, true); err == nil {
+	if _, err := s.SetPlayed(ctx, access.System, ch, true); err == nil {
 		t.Error("empty user accepted")
 	}
 	// Deleting an item or user cascades user data.

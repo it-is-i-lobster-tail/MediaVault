@@ -1950,7 +1950,8 @@ type ItemSummary struct {
 	AddedAt int64 `json:"added_at"`
 
 	// Artwork Each kind is absent when the item has none.
-	Artwork ItemArtwork `json:"artwork"`
+	Artwork     ItemArtwork `json:"artwork"`
+	CanDownload bool        `json:"can_download"`
 
 	// ChildCount Playable items below a container; 0 on playable items.
 	ChildCount      int32      `json:"child_count"`

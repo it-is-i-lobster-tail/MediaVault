@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"math/rand/v2"
 	"strings"
 	"testing"
@@ -338,7 +339,7 @@ func TestListItemsTiesAndNulls(t *testing.T) {
 				cur := []string{}
 				cursor := ""
 				for {
-					pg, err := s.ListItems(ctx, library.SystemAccess, f, library.Page{Limit: sz, Cursor: cursor})
+					pg, err := s.ListItems(ctx, access.System, f, library.Page{Limit: sz, Cursor: cursor})
 					xMust(t, err)
 					cur = append(cur, xIDs(pg.Items)...)
 					for _, it := range pg.Items {
@@ -399,7 +400,7 @@ func TestListItemsTiesAndNulls(t *testing.T) {
 	}
 	// Where do NULLs go? Informational: record the placement per sort.
 	for _, sortName := range []string{library.SortByYear, library.SortByPremiered, library.SortByRating} {
-		pg, err := s.ListItems(ctx, library.SystemAccess, library.ItemFilter{Sort: sortName}, library.Page{Limit: 1})
+		pg, err := s.ListItems(ctx, access.System, library.ItemFilter{Sort: sortName}, library.Page{Limit: 1})
 		xMust(t, err)
 		has := pg.Items[0].Year != nil || pg.Items[0].Premiered != "" || pg.Items[0].CommunityRating != nil
 		t.Logf("sort=%s asc: first item has a value: %v (NULLs sort %s)", sortName, has, map[bool]string{true: "first", false: "last"}[!has])
@@ -421,11 +422,11 @@ func TestListItemsNullPlacementIsConsistentAcrossSorts(t *testing.T) {
 	}))
 	first := map[string]string{}
 	for _, sn := range []string{library.SortByYear, library.SortByPremiered, library.SortByRating} {
-		pg, err := s.ListItems(ctx, library.SystemAccess, library.ItemFilter{Sort: sn}, library.Page{})
+		pg, err := s.ListItems(ctx, access.System, library.ItemFilter{Sort: sn}, library.Page{})
 		xMust(t, err)
 		first[sn] = pg.Items[0].Title
 		// NULLs last descending too.
-		pg, err = s.ListItems(ctx, library.SystemAccess, library.ItemFilter{Sort: sn, Desc: true}, library.Page{})
+		pg, err = s.ListItems(ctx, access.System, library.ItemFilter{Sort: sn, Desc: true}, library.Page{})
 		xMust(t, err)
 		if pg.Items[0].Title != "a" {
 			t.Errorf("sort=%s desc: first item %s, want the one with a value", sn, pg.Items[0].Title)
@@ -449,7 +450,7 @@ func TestListItemsSortTitleIsNotDiacriticAware(t *testing.T) {
 		}
 		return nil
 	}))
-	pg, err := s.ListItems(ctx, library.SystemAccess, library.ItemFilter{}, library.Page{})
+	pg, err := s.ListItems(ctx, access.System, library.ItemFilter{}, library.Page{})
 	xMust(t, err)
 	var titles []string
 	for _, it := range pg.Items {
@@ -665,9 +666,9 @@ func TestInjectionStringsAreInert(t *testing.T) {
 		ok("SetPlayed", in, err)
 		_, err = r.Store.SetFavourite(ctx, a, in, true)
 		ok("SetFavourite", in, err)
-		_, err = r.Store.Home(ctx, library.Access{UserID: in})
+		_, err = r.Store.Home(ctx, access.Set{UserID: in})
 		ok("Home", in, err)
-		_, err = r.Store.ListItems(ctx, library.Access{UserID: in}, library.ItemFilter{}, library.Page{})
+		_, err = r.Store.ListItems(ctx, access.Set{UserID: in}, library.ItemFilter{}, library.Page{})
 		ok("ListItems user", in, err)
 		_, err = r.Store.ListScans(ctx, in, library.Page{Cursor: in})
 		ok("ListScans", in, err)

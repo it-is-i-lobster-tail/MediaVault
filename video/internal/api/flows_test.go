@@ -15,6 +15,8 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api/apigen"
+	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
+	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
 )
 
 // TestSignInFlow drives start -> fake issuer -> callback -> exchange ->
@@ -347,7 +349,7 @@ func TestAdminFlows(t *testing.T) {
 	}
 
 	// Grant bob the new library; he then sees it.
-	if r := e.do("PUT", "/api/v1/admin/users/"+bob.User.ID+"/libraries", tk, map[string]any{"all_libraries": false, "library_ids": []string{lib.ID}}); r.status != 200 {
+	if r := e.do("POST", "/core/v1/shares", tk, map[string]any{"resource": map[string]any{"kind": "library", "id": lib.ID}, "grantee": map[string]any{"kind": "user", "user_id": bob.User.ID}, "action": "view"}); r.status != 201 {
 		t.Fatalf("grant: %d %s", r.status, r.body)
 	}
 	var libs apigen.LibraryPage
@@ -411,5 +413,96 @@ func TestSignInAnswerSurvivesFailureAfterCommit(t *testing.T) {
 	}
 	if d := again.Device; d.ID != first.Device.ID || !d.Current || !d.SignedIn || d.SignInMethod == nil || *d.SignInMethod != coregen.SignInMethodOIDC {
 		t.Errorf("device %+v", d)
+	}
+}
+
+func TestSharedSeriesBrowse(t *testing.T) {
+	w := newShareWorld(t)
+	e := w.e
+	ctx := context.Background()
+	id := w.post(w.owner.AccessToken, "/core/v1/libraries", map[string]any{"name": "Shows", "kind": "shows"}, 201)["id"].(string)
+	var series, season, episode, other, art string
+	if err := e.f.Store.Write(ctx, func(wr *library.Writer) error {
+		var err error
+		add := func(kind, key, parent, sr string) string {
+			if err != nil {
+				return ""
+			}
+			var item string
+			item, _, err = wr.UpsertItem(ctx, library.ItemInput{LibraryID: id, Kind: kind, ScanKey: key, Title: key, ParentID: parent, SeriesID: sr})
+			return item
+		}
+		series = add("series", "Kestrel", "", "")
+		season = add("season", "First", series, series)
+		episode = add("episode", "Pilot", season, series)
+		other = add("movie", "Hidden", "", "")
+		if err != nil {
+			return err
+		}
+		art, err = wr.UpsertItemArtwork(ctx, series, "poster", library.ArtworkInput{Source: "local:poster.jpg", ETag: "abc", Width: 10, Height: 10})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(e.dataDir, "artwork", art[:2])
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, art+"-s.jpg"), []byte("jpeg"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	librarytest.CatchUpSearch(t, e.f.Store)
+	w.share(w.owner, "title", series, &w.vtitle.User.ID, "view", nil)
+	w.share(w.owner, "library", id, &w.vdl.User.ID, "download", nil)
+	for _, c := range []struct {
+		u     tokens
+		whole bool
+	}{{w.vtitle, false}, {w.vdl, true}} {
+		get := func(path string) result { return e.do("GET", "/api/v1/"+path, c.u.AccessToken, nil) }
+		var pg apigen.ItemPage
+		e.mustJSON(get("items?kind=movie&kind=series&kind=season&kind=episode&library_id="+id), 200, &pg)
+		seen := map[string]bool{}
+		for _, it := range pg.Items {
+			seen[it.ID] = true
+			if it.CanDownload != c.whole {
+				t.Error("summary permission")
+			}
+		}
+		for _, item := range []string{series, season, episode, other} {
+			want := item != other || c.whole
+			r := get("items/" + item)
+			if seen[item] != want {
+				t.Errorf("list visibility %v, want %v", seen[item], want)
+			}
+			if !want {
+				e.problem(r, 404, "not_found")
+				continue
+			}
+			var d apigen.ItemDetail
+			e.mustJSON(r, 200, &d)
+			if d.CanDownload == nil || *d.CanDownload != c.whole {
+				t.Error("detail permission")
+			}
+		}
+		if r := get("artwork/" + art + "/small"); r.status != 200 {
+			t.Errorf("artwork %d", r.status)
+		}
+		var libs apigen.LibraryPage
+		e.mustJSON(get("libraries"), 200, &libs)
+		if c.whole {
+			if len(libs.Items) != 1 || libs.Items[0].CanDownload == nil || !*libs.Items[0].CanDownload {
+				t.Error("library permission")
+			}
+		} else {
+			if len(libs.Items) != 0 {
+				t.Error("library exposed")
+			}
+			e.problem(get("libraries/"+id), 404, "not_found")
+			var hits apigen.SearchResults
+			e.mustJSON(get("search?q=Kestrel"), 200, &hits)
+			if len(hits.Items) != 0 {
+				t.Error("title share searchable")
+			}
+		}
 	}
 }

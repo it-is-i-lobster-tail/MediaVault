@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"slices"
 	"strconv"
 	"strings"
@@ -97,10 +98,9 @@ type ItemFilter struct {
 	allKinds     bool
 }
 
-// summarySelect is the column list of an ItemSummary. @uid and @all are the
-// caller's Access; pl is the count of played leaves below a container.
+// summarySelect is the column list of an ItemSummary. @uid selects user data; pl is the count of played leaves below a container.
 const summarySelect = `SELECT
-	i.id, i.library_id, i.kind, COALESCE(i.parent_id, '') AS parent_id, COALESCE(i.series_id, '') AS series_id,
+	i.id, i.library_id, COALESCE(i.title_id,'') AS title_id, i.kind, COALESCE(i.parent_id, '') AS parent_id, COALESCE(i.series_id, '') AS series_id,
 	COALESCE(sr.title, '') AS series_title, i.title, i.sort_title, COALESCE(i.original_title, '') AS original_title,
 	i.year, COALESCE(i.premiered, '') AS premiered, i.runtime_ms, COALESCE(i.official_rating, '') AS official_rating,
 	i.community_rating, i.season_number, i.index_number, i.index_number_end, COALESCE(i.extra_kind, '') AS extra_kind,
@@ -128,7 +128,7 @@ LEFT JOIN artwork ap ON ap.item_id = i.id AND ap.kind = 'poster'
 LEFT JOIN artwork ab ON ab.item_id = i.id AND ab.kind = 'backdrop'
 LEFT JOIN artwork at ON at.item_id = i.id AND at.kind = 'thumb'
 LEFT JOIN artwork al ON al.item_id = i.id AND al.kind = 'logo'
-WHERE (@all = 1 OR EXISTS (SELECT 1 FROM user_library_access a WHERE a.user_id = @uid AND a.library_id = i.library_id))`
+WHERE 1=1`
 
 // playedExpr is a summary's effective played flag, over the s.* aliases.
 // It is an integer (0 or 1), not a comparison, so that it compares with a
@@ -187,8 +187,16 @@ func (f ItemFilter) shape(sortName string, kinds []string) string {
 		f.Year, f.YearFrom, f.YearTo, f.Played, f.Favourite, f.seriesID, f.seasonNumber)
 }
 
-func accessArgs(a Access) []any {
-	return []any{sql.Named("uid", a.UserID), sql.Named("all", a.allInt())}
+func scopeArgs(a access.Set) (string, []any) {
+	args := []any{sql.Named("uid", a.UserID)}
+	if a.Unrestricted() {
+		return "", args
+	}
+	if lib, ok := a.View.Single(); ok {
+		return " AND i.library_id = @slib", append(args, sql.Named("slib", lib))
+	}
+	libs, titles := a.View.Args()
+	return ` AND (i.library_id IN (SELECT value FROM json_each(@libs)) OR i.title_id IN (SELECT value FROM json_each(@titles)))`, append(args, sql.Named("libs", libs), sql.Named("titles", titles))
 }
 
 // itemsQuery is a built item list statement.
@@ -202,7 +210,7 @@ type itemsQuery struct {
 
 // buildItemsQuery builds the item list statement for f and p from the fixed
 // fragments, every value bound.
-func buildItemsQuery(a Access, f ItemFilter, p Page) (itemsQuery, error) {
+func buildItemsQuery(a access.Set, f ItemFilter, p Page) (itemsQuery, error) {
 	sortName := f.Sort
 	if sortName == "" {
 		sortName = SortByTitle
@@ -212,10 +220,10 @@ func buildItemsQuery(a Access, f ItemFilter, p Page) (itemsQuery, error) {
 		return itemsQuery{}, invalid("unknown sort")
 	}
 	var inner, outer strings.Builder
-	args := accessArgs(a)
+	scope, args := scopeArgs(a)
 	inner.WriteString(summarySelect)
 	inner.WriteString(",\n\t" + key.expr(f.Desc) + " AS sk")
-	inner.WriteString(summaryFrom)
+	inner.WriteString(summaryFrom + scope)
 
 	kinds := f.Kinds
 	if len(kinds) == 0 && f.ParentID == "" && f.seriesID == "" && !f.allKinds {
@@ -297,7 +305,7 @@ func buildItemsQuery(a Access, f ItemFilter, p Page) (itemsQuery, error) {
 }
 
 // queryItems runs the item list query for f.
-func (s *Store) queryItems(ctx context.Context, a Access, f ItemFilter, p Page) (ItemsPage, error) {
+func (s *Store) queryItems(ctx context.Context, a access.Set, f ItemFilter, p Page) (ItemsPage, error) {
 	q, err := buildItemsQuery(a, f, p)
 	if err != nil {
 		return ItemsPage{}, err
@@ -317,7 +325,7 @@ func (s *Store) queryItems(ctx context.Context, a Access, f ItemFilter, p Page) 
 		if err := rows.Scan(append(r.dest(), &key)...); err != nil {
 			return ItemsPage{}, fmt.Errorf("library: scan item: %w", err)
 		}
-		it := r.finish()
+		it := r.finish(a)
 		if len(out.Items) == limit {
 			out.NextCursor = encodeCursor(itemCursor{Sort: sortName, Desc: f.Desc, Key: mustJSON(lastKey), ID: out.Items[limit-1].ID, Shape: q.shape})
 			break
@@ -391,7 +399,7 @@ type summaryRow struct {
 func (r *summaryRow) dest() []any {
 	it, b := &r.it, &r.b
 	d := []any{
-		&it.ID, &it.LibraryID, &it.Kind, &it.ParentID, &it.SeriesID,
+		&it.ID, &it.LibraryID, &it.TitleID, &it.Kind, &it.ParentID, &it.SeriesID,
 		&it.SeriesTitle, &it.Title, &it.SortTitle, &it.OriginalTitle,
 		&b.year, &it.Premiered, &b.runtime, &it.OfficialRating,
 		&b.rating, &b.season, &b.index, &b.indexEnd, &it.ExtraKind,
@@ -405,8 +413,9 @@ func (r *summaryRow) dest() []any {
 	return d
 }
 
-func (r *summaryRow) finish() ItemSummary {
+func (r *summaryRow) finish(a access.Set) ItemSummary {
 	it, b := r.it, &r.b
+	it.CanDownload = a.Can(access.Download, access.Ref{LibraryID: it.LibraryID, TitleID: it.TitleID})
 	it.Year = intPtr(b.year)
 	it.RuntimeMs = int64Ptr(b.runtime)
 	it.CommunityRating = floatPtr(b.rating)
@@ -427,13 +436,14 @@ func (r *summaryRow) finish() ItemSummary {
 
 // loadSummaries returns the visible items among ids, in the order of ids.
 // Invisible or unknown ids are dropped.
-func (s *Store) loadSummaries(ctx context.Context, a Access, ids []string) ([]ItemSummary, error) {
+func (s *Store) loadSummaries(ctx context.Context, a access.Set, ids []string) ([]ItemSummary, error) {
 	out := []ItemSummary{}
 	if len(ids) == 0 {
 		return out, nil
 	}
-	q := summarySelect + summaryFrom + fIDs
-	rows, err := s.db.QueryContext(ctx, q, append(accessArgs(a), sql.Named("ids", idsJSON(ids)))...)
+	scope, args := scopeArgs(a)
+	q := summarySelect + summaryFrom + scope + fIDs
+	rows, err := s.db.QueryContext(ctx, q, append(args, sql.Named("ids", idsJSON(ids)))...)
 	if err != nil {
 		return nil, fmt.Errorf("library: load items: %w", err)
 	}
@@ -444,7 +454,7 @@ func (s *Store) loadSummaries(ctx context.Context, a Access, ids []string) ([]It
 		if err := rows.Scan(r.dest()...); err != nil {
 			return nil, fmt.Errorf("library: scan item: %w", err)
 		}
-		it := r.finish()
+		it := r.finish(a)
 		byID[it.ID] = it
 	}
 	if err := rows.Err(); err != nil {
@@ -460,13 +470,14 @@ func (s *Store) loadSummaries(ctx context.Context, a Access, ids []string) ([]It
 }
 
 // loadSummary returns one visible item or ErrNotFound.
-func (s *Store) loadSummary(ctx context.Context, a Access, id string) (ItemSummary, error) {
-	items, err := s.loadSummaries(ctx, a, []string{id})
+func (s *Store) loadSummary(ctx context.Context, a access.Set, id string) (ItemSummary, error) {
+	var r summaryRow
+	err := s.db.QueryRowContext(ctx, summarySelect+summaryFrom+" AND i.id = @id", sql.Named("uid", a.UserID), sql.Named("id", id)).Scan(r.dest()...)
+	if err == sql.ErrNoRows || err == nil && !a.Can(access.View, access.Ref{LibraryID: r.it.LibraryID, TitleID: r.it.TitleID}) {
+		return ItemSummary{}, ErrNotFound
+	}
 	if err != nil {
 		return ItemSummary{}, err
 	}
-	if len(items) == 0 {
-		return ItemSummary{}, ErrNotFound
-	}
-	return items[0], nil
+	return r.finish(a), nil
 }

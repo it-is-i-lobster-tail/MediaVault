@@ -3,6 +3,7 @@ package watch
 import (
 	"context"
 	"fmt"
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"log/slog"
 	"os"
 	"runtime"
@@ -31,8 +32,8 @@ func newFakeLibs(libs ...library.Library) *fakeLibs {
 	return &fakeLibs{libs: libs, last: map[string]int64{}, baselined: make(chan string, 100)}
 }
 
-func (f *fakeLibs) ListLibraries(_ context.Context, a library.Access) ([]library.Library, error) {
-	if !a.AllLibraries {
+func (f *fakeLibs) ListLibraries(_ context.Context, a access.Set) ([]library.Library, error) {
+	if !a.Unrestricted() {
 		panic("the watcher must list every library")
 	}
 	f.mu.Lock()

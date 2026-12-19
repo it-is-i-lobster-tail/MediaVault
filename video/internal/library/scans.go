@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"slices"
@@ -294,7 +295,7 @@ func (s *Store) LastScanTimes(ctx context.Context) (map[string]int64, error) {
 // ScanLibrary is a library as the scan framework reads it, its storage
 // mode included; the framework refuses a mode it does not know.
 func (s *Store) ScanLibrary(ctx context.Context, id string) (scan.Library, error) {
-	l, err := s.GetLibrary(ctx, SystemAccess, id)
+	l, err := s.GetLibrary(ctx, access.System, id)
 	if err != nil {
 		return scan.Library{}, err
 	}

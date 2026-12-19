@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -135,7 +136,7 @@ func (w *world) libs() []*libW { return []*libW{w.A, w.B} }
 // Principal is a caller and what it should see.
 type principal struct {
 	Name string
-	Acc  library.Access
+	Acc  access.Set
 	Vis  []*libW
 	// PlayCount is the play_count the world gave this user's data ("" users
 	// and SystemAccess have none).
@@ -144,12 +145,12 @@ type principal struct {
 
 func (w *world) principals() []principal {
 	return []principal{
-		{"user with A only", library.Access{UserID: w.UA}, []*libW{w.A}, 1},
-		{"user with B only", library.Access{UserID: w.UB}, []*libW{w.B}, 2},
-		{"user with no grants", library.Access{UserID: w.UNone}, nil, 3},
-		{"user with all_libraries", library.Access{UserID: w.UAll, AllLibraries: true}, []*libW{w.A, w.B}, 4},
-		{"admin without grants", library.Access{UserID: w.UAdmin}, nil, 5},
-		{"SystemAccess", library.SystemAccess, []*libW{w.A, w.B}, 0},
+		{"user with A only", librarytest.For(w.D, w.UA), []*libW{w.A}, 1},
+		{"user with B only", librarytest.For(w.D, w.UB), []*libW{w.B}, 2},
+		{"user with no grants", access.Set{UserID: w.UNone}, nil, 3},
+		{"user with all_libraries", librarytest.All(w.D, w.UAll), []*libW{w.A, w.B}, 4},
+		{"admin without grants", access.Set{UserID: w.UAdmin}, nil, 5},
+		{"SystemAccess", access.System, []*libW{w.A, w.B}, 0},
 	}
 }
 

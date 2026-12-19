@@ -2840,8 +2840,10 @@ components:
     ItemSummary:
       type: object
       description: The item fields every list shows.
-      required: [id, library_id, kind, title, sort_title, child_count, added_at, artwork, user_data]
+      required: [can_download, id, library_id, kind, title, sort_title, child_count, added_at, artwork, user_data]
       properties:
+        can_download:
+          type: boolean
         id:
           type: string
           format: uuid

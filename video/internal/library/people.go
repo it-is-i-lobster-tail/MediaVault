@@ -3,6 +3,7 @@ package library
 import (
 	"context"
 	"fmt"
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"strings"
 
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarydb"
@@ -16,7 +17,7 @@ type personCursor struct {
 
 // ListPeople lists people credited on visible items (optionally in one
 // library), by name, optionally only those whose name contains q.
-func (s *Store) ListPeople(ctx context.Context, a Access, libraryID, q string, p Page) (PeoplePage, error) {
+func (s *Store) ListPeople(ctx context.Context, a access.Set, libraryID, q string, p Page) (PeoplePage, error) {
 	q = strings.TrimSpace(q)
 	shape := shapeHash("people", libraryID, q)
 	var c personCursor
@@ -33,7 +34,7 @@ func (s *Store) ListPeople(ctx context.Context, a Access, libraryID, q string, p
 	}
 	limit := p.limit()
 	rows, err := s.q.ListPeople(ctx, librarydb.ListPeopleParams{
-		LibraryID: libraryID, AllLibraries: a.allInt(), UserID: a.UserID,
+		LibraryID: libraryID, System: boolInt(a.Unrestricted()), Libs: idsJSON(a.View.Libraries), Titles: idsJSON(a.View.Titles),
 		Q: q, AfterID: c.ID, AfterSort: c.Sort, Lim: int64(limit + 1),
 	})
 	if err != nil {
@@ -56,7 +57,7 @@ func (s *Store) ListPeople(ctx context.Context, a Access, libraryID, q string, p
 
 // GetPerson returns a person credited on at least one visible item, or
 // ErrNotFound. Their items are listed with ListItems(ItemFilter{PersonID}).
-func (s *Store) GetPerson(ctx context.Context, a Access, id string) (Person, error) {
+func (s *Store) GetPerson(ctx context.Context, a access.Set, id string) (Person, error) {
 	people, err := s.loadPeople(ctx, a, "", []string{id})
 	if err != nil {
 		return Person{}, err
@@ -68,13 +69,13 @@ func (s *Store) GetPerson(ctx context.Context, a Access, id string) (Person, err
 }
 
 // loadPeople returns the visible people among ids, in the order of ids.
-func (s *Store) loadPeople(ctx context.Context, a Access, libraryID string, ids []string) ([]Person, error) {
+func (s *Store) loadPeople(ctx context.Context, a access.Set, libraryID string, ids []string) ([]Person, error) {
 	out := []Person{}
 	if len(ids) == 0 {
 		return out, nil
 	}
 	rows, err := s.q.ListPeopleByIDs(ctx, librarydb.ListPeopleByIDsParams{
-		Ids: idsJSON(ids), LibraryID: libraryID, AllLibraries: a.allInt(), UserID: a.UserID,
+		Ids: idsJSON(ids), LibraryID: libraryID, System: boolInt(a.Unrestricted()), Libs: idsJSON(a.View.Libraries), Titles: idsJSON(a.View.Titles),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("library: load people: %w", err)
@@ -94,8 +95,8 @@ func (s *Store) loadPeople(ctx context.Context, a Access, libraryID string, ids 
 
 // ListGenres lists genres carried by visible items (optionally in one
 // library) with their item counts, by name.
-func (s *Store) ListGenres(ctx context.Context, a Access, libraryID string) ([]NamedCount, error) {
-	rows, err := s.q.ListGenres(ctx, librarydb.ListGenresParams{LibraryID: libraryID, AllLibraries: a.allInt(), UserID: a.UserID})
+func (s *Store) ListGenres(ctx context.Context, a access.Set, libraryID string) ([]NamedCount, error) {
+	rows, err := s.q.ListGenres(ctx, librarydb.ListGenresParams{LibraryID: libraryID, System: boolInt(a.Unrestricted()), Libs: idsJSON(a.View.Libraries), Titles: idsJSON(a.View.Titles)})
 	if err != nil {
 		return nil, fmt.Errorf("library: list genres: %w", err)
 	}
@@ -108,8 +109,8 @@ func (s *Store) ListGenres(ctx context.Context, a Access, libraryID string) ([]N
 
 // ListStudios lists studios carried by visible items (optionally in one
 // library) with their item counts, by name.
-func (s *Store) ListStudios(ctx context.Context, a Access, libraryID string) ([]NamedCount, error) {
-	rows, err := s.q.ListStudios(ctx, librarydb.ListStudiosParams{LibraryID: libraryID, AllLibraries: a.allInt(), UserID: a.UserID})
+func (s *Store) ListStudios(ctx context.Context, a access.Set, libraryID string) ([]NamedCount, error) {
+	rows, err := s.q.ListStudios(ctx, librarydb.ListStudiosParams{LibraryID: libraryID, System: boolInt(a.Unrestricted()), Libs: idsJSON(a.View.Libraries), Titles: idsJSON(a.View.Titles)})
 	if err != nil {
 		return nil, fmt.Errorf("library: list studios: %w", err)
 	}

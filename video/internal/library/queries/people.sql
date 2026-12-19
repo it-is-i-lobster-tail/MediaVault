@@ -7,8 +7,9 @@ WHERE EXISTS (
         SELECT 1 FROM item_people ip JOIN items i ON i.id = ip.item_id
         WHERE ip.person_id = p.id
           AND (sqlc.arg(library_id) = '' OR i.library_id = sqlc.arg(library_id))
-          AND (CAST(sqlc.arg(all_libraries) AS INTEGER) = 1
-            OR EXISTS (SELECT 1 FROM user_library_access ua WHERE ua.user_id = sqlc.arg(user_id) AND ua.library_id = i.library_id)))
+          AND (CAST(sqlc.arg(system) AS INTEGER) = 1
+          OR i.library_id IN (SELECT value FROM json_each(sqlc.arg(libs)))
+          OR i.title_id IN (SELECT value FROM json_each(sqlc.arg(titles)))))
   AND (sqlc.arg(q) = '' OR instr(lower(p.name), lower(sqlc.arg(q))) > 0)
   AND (sqlc.arg(after_id) = '' OR p.sort_name > sqlc.arg(after_sort) OR (p.sort_name = sqlc.arg(after_sort) AND p.id > sqlc.arg(after_id)))
 ORDER BY p.sort_name, p.id
@@ -24,8 +25,9 @@ WHERE p.id IN (SELECT value FROM json_each(sqlc.arg(ids)))
         SELECT 1 FROM item_people ip JOIN items i ON i.id = ip.item_id
         WHERE ip.person_id = p.id
           AND (sqlc.arg(library_id) = '' OR i.library_id = sqlc.arg(library_id))
-          AND (CAST(sqlc.arg(all_libraries) AS INTEGER) = 1
-            OR EXISTS (SELECT 1 FROM user_library_access ua WHERE ua.user_id = sqlc.arg(user_id) AND ua.library_id = i.library_id)));
+          AND (CAST(sqlc.arg(system) AS INTEGER) = 1
+          OR i.library_id IN (SELECT value FROM json_each(sqlc.arg(libs)))
+          OR i.title_id IN (SELECT value FROM json_each(sqlc.arg(titles)))));
 
 -- name: ListGenres :many
 SELECT g.id, g.name, COUNT(DISTINCT i.id) AS n
@@ -33,8 +35,9 @@ FROM genres g
 JOIN item_genres ig ON ig.genre_id = g.id
 JOIN items i ON i.id = ig.item_id
 WHERE (sqlc.arg(library_id) = '' OR i.library_id = sqlc.arg(library_id))
-  AND (CAST(sqlc.arg(all_libraries) AS INTEGER) = 1
-    OR EXISTS (SELECT 1 FROM user_library_access ua WHERE ua.user_id = sqlc.arg(user_id) AND ua.library_id = i.library_id))
+  AND (CAST(sqlc.arg(system) AS INTEGER) = 1
+          OR i.library_id IN (SELECT value FROM json_each(sqlc.arg(libs)))
+          OR i.title_id IN (SELECT value FROM json_each(sqlc.arg(titles))))
 GROUP BY g.id, g.name
 ORDER BY g.name_key, g.id;
 
@@ -44,7 +47,8 @@ FROM studios st
 JOIN item_studios ist ON ist.studio_id = st.id
 JOIN items i ON i.id = ist.item_id
 WHERE (sqlc.arg(library_id) = '' OR i.library_id = sqlc.arg(library_id))
-  AND (CAST(sqlc.arg(all_libraries) AS INTEGER) = 1
-    OR EXISTS (SELECT 1 FROM user_library_access ua WHERE ua.user_id = sqlc.arg(user_id) AND ua.library_id = i.library_id))
+  AND (CAST(sqlc.arg(system) AS INTEGER) = 1
+          OR i.library_id IN (SELECT value FROM json_each(sqlc.arg(libs)))
+          OR i.title_id IN (SELECT value FROM json_each(sqlc.arg(titles))))
 GROUP BY st.id, st.name
 ORDER BY st.name_key, st.id;

@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"math/rand/v2"
 	"os"
 	"regexp"
@@ -21,8 +22,8 @@ import (
 
 // planSQL builds the statement ListItems runs for f (the real builder, so
 // the plans and timings are those of the production query).
-func planSQL(f ItemFilter, p Page, withCursor bool) (string, []any) {
-	a := Access{UserID: "u1"}
+func planSQL(lib string, f ItemFilter, p Page, withCursor bool) (string, []any) {
+	a := access.Set{UserID: "u1", View: access.Scope{Libraries: []string{lib}}}
 	q, err := buildItemsQuery(a, f, p)
 	if err != nil {
 		panic(err)
@@ -97,7 +98,7 @@ func TestReportQueryPlans(t *testing.T) {
 	for _, id := range []string{"u1", "u2"} {
 		must(tx.Exec(`INSERT INTO users (id, display_name, created_at, updated_at) VALUES (?, ?, 0, 0)`, id, id))
 	}
-	must(tx.Exec(`INSERT INTO user_library_access VALUES ('u1', ?)`, libA))
+
 	for g := 0; g < 20; g++ {
 		must(tx.Exec(`INSERT INTO genres (id, name, name_key) VALUES (?, ?, ?)`, fmt.Sprint("g", g), fmt.Sprint("genre", g), fmt.Sprint("genre", g)))
 	}
@@ -152,7 +153,7 @@ func TestReportQueryPlans(t *testing.T) {
 	}
 	var shapes []shape
 	add := func(name string, f ItemFilter, p Page, cursor bool) {
-		q, args := planSQL(f, p, cursor)
+		q, args := planSQL(libA, f, p, cursor)
 		shapes = append(shapes, shape{name, q, args})
 	}
 	yes := true
@@ -171,12 +172,12 @@ func TestReportQueryPlans(t *testing.T) {
 	add("children of a season (episodes)", ItemFilter{ParentID: firstSeason, Sort: sortByIndex}, Page{}, false)
 	add("children of a series", ItemFilter{ParentID: firstSeries, Sort: sortByIndex}, Page{}, false)
 	for _, name := range []string{"ContinueWatchingIDs", "FavouriteIDs", "NextUpIDs"} {
-		shapes = append(shapes, shape{"home: " + name, namedQuery(t, "userdata.sql", name), []any{sqlNamed("user_id", "u1"), sqlNamed("all_libraries", 0), sqlNamed("lim", 20)}})
+		shapes = append(shapes, shape{"home: " + name, namedQuery(t, "userdata.sql", name), []any{sqlNamed("user_id", "u1"), sqlNamed("system", 0), sqlNamed("libs", idsJSON([]string{libA})), sqlNamed("titles", "[]"), sqlNamed("lim", 20)}})
 	}
 	shapes = append(shapes,
 		shape{"home: LatestIDs", namedQuery(t, "userdata.sql", "LatestIDs"), []any{sqlNamed("library_id", libA), sqlNamed("lim", 16)}},
-		shape{"genres list", namedQuery(t, "people.sql", "ListGenres"), []any{sqlNamed("library_id", ""), sqlNamed("all_libraries", 0), sqlNamed("user_id", "u1")}},
-		shape{"people list", namedQuery(t, "people.sql", "ListPeople"), []any{sqlNamed("library_id", ""), sqlNamed("all_libraries", 0), sqlNamed("user_id", "u1"), sqlNamed("q", ""), sqlNamed("after_id", ""), sqlNamed("after_sort", ""), sqlNamed("lim", 51)}},
+		shape{"genres list", namedQuery(t, "people.sql", "ListGenres"), []any{sqlNamed("library_id", ""), sqlNamed("system", 0), sqlNamed("libs", idsJSON([]string{libA})), sqlNamed("titles", "[]")}},
+		shape{"people list", namedQuery(t, "people.sql", "ListPeople"), []any{sqlNamed("library_id", ""), sqlNamed("system", 0), sqlNamed("libs", idsJSON([]string{libA})), sqlNamed("titles", "[]"), sqlNamed("q", ""), sqlNamed("after_id", ""), sqlNamed("after_sort", ""), sqlNamed("lim", 51)}},
 		shape{"episode neighbours", namedQuery(t, "items.sql", "GetEpisodeNeighbours"), []any{sqlNamed("series_id", firstSeries), sqlNamed("id", "i0000003")}},
 	)
 	for _, sh := range shapes {

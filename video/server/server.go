@@ -156,7 +156,8 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, ed
 	if err != nil {
 		return nil, err
 	}
-	pb, err := playback.New(playback.Deps{
+	acc := access.New(d, noLibraryKeys{}, nil)
+	pb, err := playback.New(playback.Deps{Access: acc,
 		DB: d, Library: store, Worker: wc, Signer: signer, Roots: cfg.RootMap(), DataDir: cfg.DataDir, Logger: log,
 		Downloads: playback.DownloadSettings{
 			Enabled: cfg.Downloads.Enabled, Levels: cfg.Downloads.Levels, LossyHDR: cfg.Downloads.LossyHDR,
@@ -175,7 +176,7 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, ed
 	}
 
 	srv, err := api.New(api.Deps{
-		Auth: authSvc, Access: access.New(d, noLibraryKeys{}, nil), Library: store, Scans: scans, Worker: wc, Playback: pb, Events: hub,
+		Auth: authSvc, Access: acc, Library: store, Scans: scans, Worker: wc, Playback: pb, Events: hub,
 		Roots: cfg.Roots, DataDir: cfg.DataDir, ServerName: cfg.ServerName, Version: version,
 		OIDCEnabled: cfg.OIDC.Issuer != "", TrustedProxies: cfg.TrustedProxies,
 		AppleAppIDs: cfg.SignIn.AppleAppIDs, Services: services,

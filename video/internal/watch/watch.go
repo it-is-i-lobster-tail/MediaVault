@@ -33,6 +33,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"log/slog"
 	"slices"
 	"strings"
@@ -57,7 +58,7 @@ type Scanner interface {
 // Libraries is the part of the library store the watcher reads;
 // *library.Store implements it.
 type Libraries interface {
-	ListLibraries(ctx context.Context, a library.Access) ([]library.Library, error)
+	ListLibraries(ctx context.Context, a access.Set) ([]library.Library, error)
 	LastScanTimes(ctx context.Context) (map[string]int64, error)
 	OnLibrariesChanged(fn func())
 }
@@ -387,7 +388,7 @@ func (s *Service) manage(ctx context.Context) {
 	t := time.NewTicker(s.o.Reconcile)
 	defer t.Stop()
 	for {
-		libs, err := s.d.Libraries.ListLibraries(ctx, library.SystemAccess)
+		libs, err := s.d.Libraries.ListLibraries(ctx, access.System)
 		if err != nil {
 			if ctx.Err() != nil {
 				return

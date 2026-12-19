@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"io"
 	"net/http"
@@ -225,7 +226,7 @@ func TestXJobNotFoundRecreatesOnceThenGivesUp(t *testing.T) {
 	ctx := context.Background()
 	fx := newFixture(t)
 	lw := &loopWorker{Worker: fx.w}
-	svc, err := New(Deps{DB: fx.f.DB, Library: fx.f.Store, Worker: lw, Signer: fx.svc.signer,
+	svc, err := New(Deps{Access: fx.f.Access, DB: fx.f.DB, Library: fx.f.Store, Worker: lw, Signer: fx.svc.signer,
 		Roots: map[string]string{"films": fx.films, "tv": fx.tv}, DataDir: fx.dataDir, Now: fx.clock.Now})
 	if err != nil {
 		t.Fatal(err)
@@ -578,6 +579,9 @@ func TestXAccessLostMidSession(t *testing.T) {
 	fx := newFixture(t)
 	v := fx.create(fx.alice, CreateRequest{})
 	psid, tok := tokenOf(t, v.URL)
+	if err := fx.f.Access.Revoke(ctx, access.Actor{UserID: fx.f.AdminID}, fx.f.FilmsShare.ID); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := fx.f.DB.Exec(`DELETE FROM user_library_access WHERE user_id = ?`, fx.f.AliceID); err != nil {
 		t.Fatal(err)
 	}
@@ -857,7 +861,7 @@ func TestXSubtitleExternalEscapes(t *testing.T) {
 
 func libraryLocation(t *testing.T, fx *fixture) library.FileLocation {
 	t.Helper()
-	loc, err := fx.f.Store.GetMediaFile(context.Background(), library.SystemAccess, fx.directID)
+	loc, err := fx.f.Store.GetMediaFile(context.Background(), access.System, fx.directID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -888,7 +892,7 @@ func TestXNoJobAfterTheSessionEnded(t *testing.T) {
 	ctx := context.Background()
 	fx := newFixture(t)
 	gw := &gateWorker{Worker: fx.w, entered: make(chan struct{}), release: make(chan struct{})}
-	svc, err := New(Deps{DB: fx.f.DB, Library: fx.f.Store, Worker: gw, Signer: fx.svc.signer,
+	svc, err := New(Deps{Access: fx.f.Access, DB: fx.f.DB, Library: fx.f.Store, Worker: gw, Signer: fx.svc.signer,
 		Roots: map[string]string{"films": fx.films, "tv": fx.tv}, DataDir: fx.dataDir, Now: fx.clock.Now})
 	if err != nil {
 		t.Fatal(err)

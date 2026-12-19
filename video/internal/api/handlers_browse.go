@@ -21,7 +21,11 @@ func (s *Server) GetHome(ctx context.Context, _ apigen.GetHomeRequestObject) (ap
 	if err != nil {
 		return nil, err
 	}
-	h, err := s.d.Library.Home(ctx, access(p))
+	set, err := s.d.Access.For(ctx, p.UserID, p.AccessRevision)
+	if err != nil {
+		return nil, err
+	}
+	h, err := s.d.Library.Home(ctx, set)
 	if err != nil {
 		return nil, err
 	}
@@ -38,7 +42,11 @@ func (s *Server) ListLibraries(ctx context.Context, req apigen.ListLibrariesRequ
 	if err != nil {
 		return nil, err
 	}
-	libs, err := s.d.Library.ListLibraries(ctx, access(p))
+	set, err := s.d.Access.For(ctx, p.UserID, p.AccessRevision)
+	if err != nil {
+		return nil, err
+	}
+	libs, err := s.d.Library.ListLibraries(ctx, set)
 	if err != nil {
 		return nil, err
 	}
@@ -59,7 +67,11 @@ func (s *Server) GetLibrary(ctx context.Context, req apigen.GetLibraryRequestObj
 	if err != nil {
 		return nil, err
 	}
-	l, err := s.d.Library.GetLibrary(ctx, access(p), req.LibraryID)
+	set, err := s.d.Access.For(ctx, p.UserID, p.AccessRevision)
+	if err != nil {
+		return nil, err
+	}
+	l, err := s.d.Library.GetLibrary(ctx, set, req.LibraryID)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +137,11 @@ func (s *Server) ListItems(ctx context.Context, req apigen.ListItemsRequestObjec
 	if err != nil {
 		return nil, err
 	}
-	res, err := s.d.Library.ListItems(ctx, access(p), f, pg)
+	set, err := s.d.Access.For(ctx, p.UserID, p.AccessRevision)
+	if err != nil {
+		return nil, err
+	}
+	res, err := s.d.Library.ListItems(ctx, set, f, pg)
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +154,11 @@ func (s *Server) GetItem(ctx context.Context, req apigen.GetItemRequestObject) (
 	if err != nil {
 		return nil, err
 	}
-	d, err := s.d.Library.GetItem(ctx, access(p), req.ItemID)
+	set, err := s.d.Access.For(ctx, p.UserID, p.AccessRevision)
+	if err != nil {
+		return nil, err
+	}
+	d, err := s.d.Library.GetItem(ctx, set, req.ItemID)
 	if err != nil {
 		return nil, err
 	}
@@ -155,7 +175,11 @@ func (s *Server) ListItemChildren(ctx context.Context, req apigen.ListItemChildr
 	if err != nil {
 		return nil, err
 	}
-	res, err := s.d.Library.ListChildren(ctx, access(p), req.ItemID, pg)
+	set, err := s.d.Access.For(ctx, p.UserID, p.AccessRevision)
+	if err != nil {
+		return nil, err
+	}
+	res, err := s.d.Library.ListChildren(ctx, set, req.ItemID, pg)
 	if err != nil {
 		return nil, err
 	}
@@ -172,7 +196,11 @@ func (s *Server) ListSeriesEpisodes(ctx context.Context, req apigen.ListSeriesEp
 	if err != nil {
 		return nil, err
 	}
-	res, err := s.d.Library.ListEpisodes(ctx, access(p), req.ItemID, optInt(req.Params.SeasonNumber), pg)
+	set, err := s.d.Access.For(ctx, p.UserID, p.AccessRevision)
+	if err != nil {
+		return nil, err
+	}
+	res, err := s.d.Library.ListEpisodes(ctx, set, req.ItemID, optInt(req.Params.SeasonNumber), pg)
 	if err != nil {
 		return nil, err
 	}
@@ -194,7 +222,11 @@ func (s *Server) setPlayed(ctx context.Context, id string, played bool, body *ap
 	if at != nil && *at < 0 {
 		return apigen.UserData{}, badRequest("at must not be negative")
 	}
-	ud, changed, err := s.d.Library.SetPlayedAt(ctx, access(p), id, played, at)
+	set, err := s.d.Access.For(ctx, p.UserID, p.AccessRevision)
+	if err != nil {
+		return apigen.UserData{}, err
+	}
+	ud, changed, err := s.d.Library.SetPlayedAt(ctx, set, id, played, at)
 	if err != nil {
 		return apigen.UserData{}, err
 	}
@@ -209,7 +241,11 @@ func (s *Server) setFavourite(ctx context.Context, id string, fav bool) (apigen.
 	if err != nil {
 		return apigen.UserData{}, err
 	}
-	ud, err := s.d.Library.SetFavourite(ctx, access(p), id, fav)
+	set, err := s.d.Access.For(ctx, p.UserID, p.AccessRevision)
+	if err != nil {
+		return apigen.UserData{}, err
+	}
+	ud, err := s.d.Library.SetFavourite(ctx, set, id, fav)
 	if err != nil {
 		return apigen.UserData{}, err
 	}
@@ -267,7 +303,11 @@ func (s *Server) ListPeople(ctx context.Context, req apigen.ListPeopleRequestObj
 	if len(q) > 200 {
 		return nil, badRequest("q is longer than 200 bytes")
 	}
-	res, err := s.d.Library.ListPeople(ctx, access(p), deref(req.Params.LibraryID), q, pg)
+	set, err := s.d.Access.For(ctx, p.UserID, p.AccessRevision)
+	if err != nil {
+		return nil, err
+	}
+	res, err := s.d.Library.ListPeople(ctx, set, deref(req.Params.LibraryID), q, pg)
 	if err != nil {
 		return nil, err
 	}
@@ -280,7 +320,11 @@ func (s *Server) GetPerson(ctx context.Context, req apigen.GetPersonRequestObjec
 	if err != nil {
 		return nil, err
 	}
-	per, err := s.d.Library.GetPerson(ctx, access(p), req.PersonID)
+	set, err := s.d.Access.For(ctx, p.UserID, p.AccessRevision)
+	if err != nil {
+		return nil, err
+	}
+	per, err := s.d.Library.GetPerson(ctx, set, req.PersonID)
 	if err != nil {
 		return nil, err
 	}
@@ -297,7 +341,11 @@ func (s *Server) ListGenres(ctx context.Context, req apigen.ListGenresRequestObj
 	if err != nil {
 		return nil, err
 	}
-	all, err := s.d.Library.ListGenres(ctx, access(p), deref(req.Params.LibraryID))
+	set, err := s.d.Access.For(ctx, p.UserID, p.AccessRevision)
+	if err != nil {
+		return nil, err
+	}
+	all, err := s.d.Library.ListGenres(ctx, set, deref(req.Params.LibraryID))
 	if err != nil {
 		return nil, err
 	}
@@ -322,7 +370,11 @@ func (s *Server) ListStudios(ctx context.Context, req apigen.ListStudiosRequestO
 	if err != nil {
 		return nil, err
 	}
-	all, err := s.d.Library.ListStudios(ctx, access(p), deref(req.Params.LibraryID))
+	set, err := s.d.Access.For(ctx, p.UserID, p.AccessRevision)
+	if err != nil {
+		return nil, err
+	}
+	all, err := s.d.Library.ListStudios(ctx, set, deref(req.Params.LibraryID))
 	if err != nil {
 		return nil, err
 	}
@@ -354,7 +406,11 @@ func (s *Server) Search(ctx context.Context, req apigen.SearchRequestObject) (ap
 		}
 		limit = int(*req.Params.Limit)
 	}
-	res, err := s.d.Library.Search(ctx, access(p), q, deref(req.Params.LibraryID), limit)
+	set, err := s.d.Access.For(ctx, p.UserID, p.AccessRevision)
+	if err != nil {
+		return nil, err
+	}
+	res, err := s.d.Library.Search(ctx, set, q, deref(req.Params.LibraryID), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -375,7 +431,11 @@ func (s *Server) GetArtwork(ctx context.Context, req apigen.GetArtworkRequestObj
 	if !ok {
 		return nil, errNotFound
 	}
-	art, err := s.d.Library.GetArtwork(ctx, access(p), req.ArtworkID)
+	set, err := s.d.Access.For(ctx, p.UserID, p.AccessRevision)
+	if err != nil {
+		return nil, err
+	}
+	art, err := s.d.Library.GetArtwork(ctx, set, req.ArtworkID)
 	if err != nil {
 		return nil, err
 	}

@@ -646,7 +646,11 @@ func workerErr(err error) error {
 // location finds the session's media file (access was checked when the
 // session was resolved).
 func (s *Service) location(ctx context.Context, sess Session) (library.FileLocation, error) {
-	loc, err := s.lib.GetMediaFile(ctx, library.SystemAccess, sess.MediaFileID)
+	a, err := s.access.For(ctx, sess.UserID, 0)
+	if err != nil {
+		return library.FileLocation{}, err
+	}
+	loc, err := s.lib.GetMediaFile(ctx, a, sess.MediaFileID)
 	if err != nil {
 		return library.FileLocation{}, libErr(err)
 	}
@@ -1030,7 +1034,12 @@ func (s *Service) SubtitleVTT(ctx context.Context, sess Session, key string) ([]
 		return b, nil
 	}
 
-	sl, err := s.lib.GetSubtitle(ctx, library.SystemAccess, sp.SubtitleID)
+	a, err := s.access.For(ctx, sess.UserID, 0)
+	if err != nil {
+		return nil, err
+	}
+
+	sl, err := s.lib.GetSubtitle(ctx, a, sp.SubtitleID)
 	if err != nil {
 		return nil, libErr(err)
 	}

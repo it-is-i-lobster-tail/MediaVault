@@ -64,7 +64,7 @@ func xSetup(t *testing.T) *xSigned {
 	e := newEnv(t, envOpts{limits: noLimits()})
 	e.makePlayable()
 	bob, alice, admin := e.personas()
-	if err := e.auth.SetLibraryAccess(context.Background(), admin.User.ID, true, nil); err != nil {
+	if err := e.setLibraries(context.Background(), admin.User.ID, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	return &xSigned{e: e, alice: alice, adminTok: admin, bob: bob}
@@ -181,7 +181,7 @@ func TestXSignedNoOracle(t *testing.T) {
 		}},
 		{"library access revoked", func(t *testing.T) string {
 			ps := fresh(t, s.alice)
-			if err := e.auth.SetLibraryAccess(context.Background(), s.alice.User.ID, false, nil); err != nil {
+			if err := e.setLibraries(context.Background(), s.alice.User.ID, false, nil); err != nil {
 				t.Fatal(err)
 			}
 			return ps.URL

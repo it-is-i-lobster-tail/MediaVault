@@ -41,6 +41,3 @@ SELECT id, kind FROM items WHERE library_id = ? ORDER BY id;
 
 -- name: OrphanPersonIDs :many
 SELECT id FROM people WHERE NOT EXISTS (SELECT 1 FROM item_people ip WHERE ip.person_id = people.id) ORDER BY id;
-
--- name: UserLibraryIDs :many
-SELECT library_id FROM user_library_access WHERE user_id = ? ORDER BY library_id;

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -55,7 +56,7 @@ func checkSearchIndex(t testing.TB, d *sql.DB) {
 	}
 	rows.Close()
 	for _, it := range items {
-		res, err := s.Search(context.Background(), library.SystemAccess, it.title, "", 50)
+		res, err := s.Search(context.Background(), access.System, it.title, "", 50)
 		if err != nil {
 			t.Fatalf("Search(%q): %v", it.title, err)
 		}
@@ -65,7 +66,7 @@ func checkSearchIndex(t testing.TB, d *sql.DB) {
 	}
 }
 
-func search(t testing.TB, s *library.Store, a library.Access, q string) library.SearchResult {
+func search(t testing.TB, s *library.Store, a access.Set, q string) library.SearchResult {
 	t.Helper()
 	librarytest.CatchUpSearch(t, s)
 	res, err := s.Search(context.Background(), a, q, "", 50)
@@ -106,7 +107,7 @@ func addMovie(t testing.TB, w *world, lib library.Library, key, title, overview 
 func TestSearchTextBehaviour(t *testing.T) {
 	w, lib := searchLib(t)
 	s := w.S
-	sys := library.SystemAccess
+	sys := access.System
 	matrix := addMovie(t, w, lib, "matrix", "The Matrix", "A hacker.", "Keanu Reeves")
 	amelie := addMovie(t, w, lib, "amelie", "Amélie", "")
 	both := addMovie(t, w, lib, "two", "Blue Red Movie", "")
@@ -167,13 +168,13 @@ func TestSearchDecomposedDiacritics(t *testing.T) {
 	w, lib := searchLib(t)
 	addMovie(t, w, lib, "a", "Amélie", "")
 	for _, q := range []string{"Amélie", "amé", "AMÉLIE"} {
-		if len(search(t, w.S, library.SystemAccess, q).Items) == 0 {
+		if len(search(t, w.S, access.System, q).Items) == 0 {
 			t.Errorf("a decomposed query (e + U+0301) finds nothing: %q", q)
 		}
 	}
 	// And the other way: an NFD title is found by the plain query.
 	addMovie(t, w, lib, "b", "Café Society", "")
-	if len(search(t, w.S, library.SystemAccess, "cafe").Items) == 0 {
+	if len(search(t, w.S, access.System, "cafe").Items) == 0 {
 		t.Errorf("NFD title not found by plain query")
 	}
 }
@@ -194,7 +195,7 @@ func TestSearchCJKAndTokenizerLimits(t *testing.T) {
 		{"naruto", mixed, true}, {"ナルト", mixed, true}, {"疾風", mixed, true}, {"風伝", mixed, false},
 	} {
 		found := false
-		for _, it := range search(t, s, library.SystemAccess, c.q).Items {
+		for _, it := range search(t, s, access.System, c.q).Items {
 			found = found || it.ID == c.want
 		}
 		if found != c.expected {
@@ -212,7 +213,7 @@ func TestSearchOperatorsAreInert(t *testing.T) {
 	foobar := addMovie(t, w, lib, "foobar", "foo bar", "")
 	_ = bar
 	andy := addMovie(t, w, lib, "andy", "Android", "")
-	sys := library.SystemAccess
+	sys := access.System
 	empty := func(q string) {
 		t.Helper()
 		if r := search(t, s, sys, q); len(r.Items) != 0 {
@@ -284,7 +285,7 @@ func TestSearchOperatorsAreInert(t *testing.T) {
 func TestSearchPeopleOnlyViaVisibleCredits(t *testing.T) {
 	ctx := context.Background()
 	w := newWorld(t)
-	a := library.Access{UserID: w.UA}
+	a := librarytest.For(w.D, w.UA)
 	// Person credited in both: visible, and listed only with visible credits.
 	res := search(t, w.S, a, "shared sam")
 	if len(res.People) != 1 || res.People[0].ID != w.Shared.Person {
@@ -307,7 +308,7 @@ func TestSearchPeopleOnlyViaVisibleCredits(t *testing.T) {
 	if res := search(t, w.S, a, "shared sam"); len(res.People) != 0 || len(res.Items) != 0 {
 		t.Errorf("person still found after credits removed: %s", xDump(res))
 	}
-	if res := search(t, w.S, library.Access{UserID: w.UB}, "shared sam"); len(res.People) != 1 || len(res.Items) != 3 {
+	if res := search(t, w.S, librarytest.For(w.D, w.UB), "shared sam"); len(res.People) != 1 || len(res.Items) != 3 {
 		t.Errorf("B lost the shared person: %d people %d items", len(res.People), len(res.Items))
 	}
 	if _, err := w.S.GetPerson(ctx, a, w.Shared.Person); err == nil {
@@ -331,7 +332,7 @@ func TestSearchHiddenPeopleDoNotStarveVisibleOnes(t *testing.T) {
 	addMovie(t, w, hidden, "m", "Hidden Movie", "", names...)
 	visItem := addMovie(t, w, vis, "m", "Visible Movie", "", "Zed Visible")
 	librarytest.CatchUpSearch(t, s)
-	res, err := s.Search(ctx, library.Access{UserID: "u"}, "zed", "", 2)
+	res, err := s.Search(ctx, librarytest.For(d, "u"), "zed", "", 2)
 	xMust(t, err)
 	for _, p := range res.People {
 		if strings.Contains(p.Name, "Hidden") {
@@ -347,7 +348,7 @@ func TestSearchIndexStaysInStep(t *testing.T) {
 	ctx := context.Background()
 	w, lib := searchLib(t)
 	s := w.S
-	sys := library.SystemAccess
+	sys := access.System
 	m := addMovie(t, w, lib, "m", "First Title", "first overview", "Alice Actor", "Bob Actor")
 	checkSearchIndex(t, w.D)
 	// Update title and overview: old words gone, new ones found, one row.
@@ -468,7 +469,7 @@ func TestSearchIndexAfterUpdateLibraryRemovesFolder(t *testing.T) {
 	if out.Name != "L2" || len(out.Folders) != 1 || out.ItemCounts["movie"] != 1 || len(art) != 1 {
 		t.Errorf("update = %+v art=%v", out, art)
 	}
-	if res := search(t, s, library.SystemAccess, "movie"); len(res.Items) != 1 || res.Items[0].Title != "Movie0" {
+	if res := search(t, s, access.System, "movie"); len(res.Items) != 1 || res.Items[0].Title != "Movie0" {
 		t.Errorf("search not in step after folder removal")
 	}
 	checkSearchIndex(t, d)

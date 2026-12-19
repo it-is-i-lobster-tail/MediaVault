@@ -80,13 +80,14 @@ func TestWatchWiring(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pb, err := playback.New(playback.Deps{DB: d, Library: store, Worker: wc, Signer: signer, Roots: cfg.RootMap(), DataDir: cfg.DataDir, Logger: log})
+	acc := access.New(d, noLibraryKeys{}, nil)
+	pb, err := playback.New(playback.Deps{Access: acc, DB: d, Library: store, Worker: wc, Signer: signer, Roots: cfg.RootMap(), DataDir: cfg.DataDir, Logger: log})
 	if err != nil {
 		t.Fatal(err)
 	}
 	hub := events.New(events.Options{})
 	if _, err := api.New(api.Deps{
-		Auth: authSvc, Access: access.New(d, noLibraryKeys{}, nil), Library: store, Scans: scans, Worker: wc, Playback: pb, Events: hub,
+		Auth: authSvc, Access: acc, Library: store, Scans: scans, Worker: wc, Playback: pb, Events: hub,
 		Roots: cfg.Roots, DataDir: cfg.DataDir, ServerName: "t", Version: "t", Logger: log,
 		Services: []coregen.ServiceName{coregen.ServiceNameVideo},
 	}); err != nil {

@@ -82,7 +82,7 @@ func toDevice(d auth.Device, currentDeviceID string) apigen.Device {
 }
 
 func toLibrary(l library.Library) apigen.Library {
-	return apigen.Library{ID: l.ID, Name: l.Name, Kind: apigen.LibraryKind(l.Kind), CreatedAt: l.CreatedAt, UpdatedAt: l.UpdatedAt}
+	return apigen.Library{CanDownload: &l.CanDownload, ID: l.ID, Name: l.Name, Kind: apigen.LibraryKind(l.Kind), CreatedAt: l.CreatedAt, UpdatedAt: l.UpdatedAt}
 }
 
 func toAdminLibrary(l library.Library) apigen.AdminLibrary {
@@ -131,7 +131,7 @@ func isContainer(kind string) bool {
 }
 
 func toSummary(it library.ItemSummary) apigen.ItemSummary {
-	out := apigen.ItemSummary{
+	out := apigen.ItemSummary{CanDownload: it.CanDownload,
 		ID: it.ID, LibraryID: it.LibraryID, Kind: apigen.ItemKind(it.Kind), Title: it.Title, SortTitle: it.SortTitle,
 		Year: optI32(it.Year), Premiered: optStr(it.Premiered), RuntimeMs: it.RuntimeMs,
 		OfficialRating: optStr(it.OfficialRating), CommunityRating: it.CommunityRating,
@@ -173,7 +173,7 @@ func toNamedRefs(in []library.NamedRef) []apigen.NamedRef {
 
 func toDetail(d library.ItemDetail) apigen.ItemDetail {
 	s := toSummary(d.ItemSummary)
-	out := apigen.ItemDetail{
+	out := apigen.ItemDetail{CanDownload: &s.CanDownload,
 		ID: s.ID, LibraryID: s.LibraryID, Kind: s.Kind, Title: s.Title, SortTitle: s.SortTitle, Year: s.Year,
 		Premiered: s.Premiered, RuntimeMs: s.RuntimeMs, OfficialRating: s.OfficialRating,
 		CommunityRating: s.CommunityRating, ParentID: s.ParentID, SeriesID: s.SeriesID, SeriesTitle: s.SeriesTitle,

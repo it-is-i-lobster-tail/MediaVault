@@ -17,15 +17,17 @@ JOIN item_genres ig ON ig.genre_id = g.id
 JOIN items i ON i.id = ig.item_id
 WHERE (?1 = '' OR i.library_id = ?1)
   AND (CAST(?2 AS INTEGER) = 1
-    OR EXISTS (SELECT 1 FROM user_library_access ua WHERE ua.user_id = ?3 AND ua.library_id = i.library_id))
+          OR i.library_id IN (SELECT value FROM json_each(?3))
+          OR i.title_id IN (SELECT value FROM json_each(?4)))
 GROUP BY g.id, g.name
 ORDER BY g.name_key, g.id
 `
 
 type ListGenresParams struct {
-	LibraryID    interface{}
-	AllLibraries int64
-	UserID       string
+	LibraryID interface{}
+	System    int64
+	Libs      interface{}
+	Titles    interface{}
 }
 
 type ListGenresRow struct {
@@ -35,7 +37,12 @@ type ListGenresRow struct {
 }
 
 func (q *Queries) ListGenres(ctx context.Context, arg ListGenresParams) ([]ListGenresRow, error) {
-	rows, err := q.db.QueryContext(ctx, listGenres, arg.LibraryID, arg.AllLibraries, arg.UserID)
+	rows, err := q.db.QueryContext(ctx, listGenres,
+		arg.LibraryID,
+		arg.System,
+		arg.Libs,
+		arg.Titles,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -67,21 +74,23 @@ WHERE EXISTS (
         WHERE ip.person_id = p.id
           AND (?1 = '' OR i.library_id = ?1)
           AND (CAST(?2 AS INTEGER) = 1
-            OR EXISTS (SELECT 1 FROM user_library_access ua WHERE ua.user_id = ?3 AND ua.library_id = i.library_id)))
-  AND (?4 = '' OR instr(lower(p.name), lower(?4)) > 0)
-  AND (?5 = '' OR p.sort_name > ?6 OR (p.sort_name = ?6 AND p.id > ?5))
+          OR i.library_id IN (SELECT value FROM json_each(?3))
+          OR i.title_id IN (SELECT value FROM json_each(?4))))
+  AND (?5 = '' OR instr(lower(p.name), lower(?5)) > 0)
+  AND (?6 = '' OR p.sort_name > ?7 OR (p.sort_name = ?7 AND p.id > ?6))
 ORDER BY p.sort_name, p.id
-LIMIT ?7
+LIMIT ?8
 `
 
 type ListPeopleParams struct {
-	LibraryID    interface{}
-	AllLibraries int64
-	UserID       string
-	Q            interface{}
-	AfterID      interface{}
-	AfterSort    string
-	Lim          int64
+	LibraryID interface{}
+	System    int64
+	Libs      interface{}
+	Titles    interface{}
+	Q         interface{}
+	AfterID   interface{}
+	AfterSort string
+	Lim       int64
 }
 
 type ListPeopleRow struct {
@@ -97,8 +106,9 @@ type ListPeopleRow struct {
 func (q *Queries) ListPeople(ctx context.Context, arg ListPeopleParams) ([]ListPeopleRow, error) {
 	rows, err := q.db.QueryContext(ctx, listPeople,
 		arg.LibraryID,
-		arg.AllLibraries,
-		arg.UserID,
+		arg.System,
+		arg.Libs,
+		arg.Titles,
 		arg.Q,
 		arg.AfterID,
 		arg.AfterSort,
@@ -144,14 +154,16 @@ WHERE p.id IN (SELECT value FROM json_each(?1))
         WHERE ip.person_id = p.id
           AND (?2 = '' OR i.library_id = ?2)
           AND (CAST(?3 AS INTEGER) = 1
-            OR EXISTS (SELECT 1 FROM user_library_access ua WHERE ua.user_id = ?4 AND ua.library_id = i.library_id)))
+          OR i.library_id IN (SELECT value FROM json_each(?4))
+          OR i.title_id IN (SELECT value FROM json_each(?5))))
 `
 
 type ListPeopleByIDsParams struct {
-	Ids          interface{}
-	LibraryID    interface{}
-	AllLibraries int64
-	UserID       string
+	Ids       interface{}
+	LibraryID interface{}
+	System    int64
+	Libs      interface{}
+	Titles    interface{}
 }
 
 type ListPeopleByIDsRow struct {
@@ -168,8 +180,9 @@ func (q *Queries) ListPeopleByIDs(ctx context.Context, arg ListPeopleByIDsParams
 	rows, err := q.db.QueryContext(ctx, listPeopleByIDs,
 		arg.Ids,
 		arg.LibraryID,
-		arg.AllLibraries,
-		arg.UserID,
+		arg.System,
+		arg.Libs,
+		arg.Titles,
 	)
 	if err != nil {
 		return nil, err
@@ -207,15 +220,17 @@ JOIN item_studios ist ON ist.studio_id = st.id
 JOIN items i ON i.id = ist.item_id
 WHERE (?1 = '' OR i.library_id = ?1)
   AND (CAST(?2 AS INTEGER) = 1
-    OR EXISTS (SELECT 1 FROM user_library_access ua WHERE ua.user_id = ?3 AND ua.library_id = i.library_id))
+          OR i.library_id IN (SELECT value FROM json_each(?3))
+          OR i.title_id IN (SELECT value FROM json_each(?4)))
 GROUP BY st.id, st.name
 ORDER BY st.name_key, st.id
 `
 
 type ListStudiosParams struct {
-	LibraryID    interface{}
-	AllLibraries int64
-	UserID       string
+	LibraryID interface{}
+	System    int64
+	Libs      interface{}
+	Titles    interface{}
 }
 
 type ListStudiosRow struct {
@@ -225,7 +240,12 @@ type ListStudiosRow struct {
 }
 
 func (q *Queries) ListStudios(ctx context.Context, arg ListStudiosParams) ([]ListStudiosRow, error) {
-	rows, err := q.db.QueryContext(ctx, listStudios, arg.LibraryID, arg.AllLibraries, arg.UserID)
+	rows, err := q.db.QueryContext(ctx, listStudios,
+		arg.LibraryID,
+		arg.System,
+		arg.Libs,
+		arg.Titles,
+	)
 	if err != nil {
 		return nil, err
 	}

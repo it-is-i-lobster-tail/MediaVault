@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"math"
 	"slices"
 	"time"
@@ -221,7 +222,10 @@ type downloadSource struct {
 }
 
 func (s *Service) downloadSource(ctx context.Context, p auth.Principal, itemID, mediaFileID string) (downloadSource, error) {
-	a := access(p)
+	a, err := s.access.For(ctx, p.UserID, p.AccessRevision)
+	if err != nil {
+		return downloadSource{}, err
+	}
 	item, err := s.lib.GetItem(ctx, a, itemID)
 	if err != nil {
 		return downloadSource{}, libErr(err)
@@ -918,7 +922,7 @@ func (s *Service) checkDownloadFiles(ctx context.Context) (int, error) {
 	s.dlSweepMu.Unlock()
 	n := 0
 	for _, r := range rows {
-		loc, err := s.lib.GetMediaFile(ctx, library.SystemAccess, r.MediaFileID)
+		loc, err := s.lib.GetMediaFile(ctx, access.System, r.MediaFileID)
 		if err != nil {
 			continue // a removed file is revoked by the queries above
 		}
@@ -1005,7 +1009,7 @@ func (s *Service) prepare(ctx context.Context, id string) error {
 	if err := json.Unmarshal([]byte(row.Capabilities), &caps); err != nil {
 		return fmt.Errorf("download %s: stored capabilities: %w", id, err)
 	}
-	loc, err := s.grantFile(ctx, row.MediaFileID)
+	loc, err := s.grantFile(ctx, row.UserID, row.MediaFileID)
 	switch {
 	case errors.Is(err, ErrNotFound):
 		return s.revokeDownload(ctx, id, RevokedFileRemoved)
@@ -1209,7 +1213,7 @@ func (s *Service) checkDownload(ctx context.Context, id string, revoke bool) (pl
 		reason = RevokedAccessRemoved
 	}
 	if reason == "" && revoke {
-		loc, err := s.grantFile(ctx, row.MediaFileID)
+		loc, err := s.grantFile(ctx, row.UserID, row.MediaFileID)
 		if err != nil {
 			return row, err
 		}
@@ -1237,8 +1241,12 @@ func (s *Service) checkDownload(ctx context.Context, id string, revoke bool) (pl
 // grantFile finds a live grant's media file. A file a scan marked missing
 // (the library hides it, but has not removed it) is ErrMediaUnavailable:
 // it may come back, and only its removal revokes the grant.
-func (s *Service) grantFile(ctx context.Context, mediaFileID string) (library.FileLocation, error) {
-	loc, err := s.lib.GetMediaFile(ctx, library.SystemAccess, mediaFileID)
+func (s *Service) grantFile(ctx context.Context, userID, mediaFileID string) (library.FileLocation, error) {
+	a, err := s.access.For(ctx, userID, 0)
+	if err != nil {
+		return library.FileLocation{}, err
+	}
+	loc, err := s.lib.GetMediaFile(ctx, a, mediaFileID)
 	if err == nil {
 		return loc, nil
 	}
@@ -1257,7 +1265,7 @@ func (s *Service) grantFile(ctx context.Context, mediaFileID string) (library.Fi
 	// again between the two reads. Only a file still not visible has been
 	// removed; a grant answered 404 for a file that came back would make
 	// the downloader give up.
-	if loc, err = s.lib.GetMediaFile(ctx, library.SystemAccess, mediaFileID); err == nil {
+	if loc, err = s.lib.GetMediaFile(ctx, a, mediaFileID); err == nil {
 		return loc, nil
 	}
 	return loc, fmt.Errorf("%w: %w", ErrNotFound, err)

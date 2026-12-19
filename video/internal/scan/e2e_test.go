@@ -166,7 +166,7 @@ func TestEndToEndFixtureLibrary(t *testing.T) {
 	t.Run("renames keep items and user data", func(t *testing.T) {
 		e.t = t
 		userID := e.user()
-		acc := library.Access{UserID: userID, AllLibraries: true}
+		acc := librarytest.All(e.db, userID)
 		series := e.itemByFile("shows", "shows/Test Show/Season 01/Test Show - S01E01 - Pilot.mkv", true)
 		episode := e.itemByFile("shows", "shows/Test Show/Season 01/Test Show - S01E01 - Pilot.mkv", false)
 		matrix := e.itemByFile("movies", "movies/The.Matrix.1999.1080p.BluRay.x264-GROUP.mkv", false)

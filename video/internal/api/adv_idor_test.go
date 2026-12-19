@@ -34,11 +34,11 @@ func TestIDORSweep(t *testing.T) {
 	ctx := context.Background()
 	bob, alice, admin := e.personas()
 	carol := e.signIn("sub-carol", "Carol", "carol-dev")
-	if err := e.auth.SetLibraryAccess(ctx, carol.User.ID, false, []string{e.f.Tube.ID}); err != nil {
+	if err := e.setLibraries(ctx, carol.User.ID, false, []string{e.f.Tube.ID}); err != nil {
 		t.Fatal(err)
 	}
 	owner := e.signIn("sub-owner", "Owner", "")
-	if err := e.auth.SetLibraryAccess(ctx, owner.User.ID, true, nil); err != nil {
+	if err := e.setLibraries(ctx, owner.User.ID, true, nil); err != nil {
 		t.Fatal(err)
 	}
 

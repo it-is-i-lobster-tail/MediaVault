@@ -320,7 +320,7 @@ func (q *Queries) GetItemArtworkByKind(ctx context.Context, arg GetItemArtworkBy
 }
 
 const getItemByScanKey = `-- name: GetItemByScanKey :one
-SELECT id, parent_id, series_id, title, sort_title, original_title, overview, tagline, year, premiered, ended,
+SELECT id, title_id, parent_id, series_id, title, sort_title, original_title, overview, tagline, year, premiered, ended,
        official_rating, community_rating, season_number, index_number, index_number_end, extra_kind, external_ids
 FROM items WHERE library_id = ? AND kind = ? AND scan_key = ?
 `
@@ -333,6 +333,7 @@ type GetItemByScanKeyParams struct {
 
 type GetItemByScanKeyRow struct {
 	ID              string
+	TitleID         sql.NullString
 	ParentID        sql.NullString
 	SeriesID        sql.NullString
 	Title           string
@@ -357,6 +358,7 @@ func (q *Queries) GetItemByScanKey(ctx context.Context, arg GetItemByScanKeyPara
 	var i GetItemByScanKeyRow
 	err := row.Scan(
 		&i.ID,
+		&i.TitleID,
 		&i.ParentID,
 		&i.SeriesID,
 		&i.Title,
@@ -379,18 +381,19 @@ func (q *Queries) GetItemByScanKey(ctx context.Context, arg GetItemByScanKeyPara
 }
 
 const getItemLibraryKind = `-- name: GetItemLibraryKind :one
-SELECT library_id, kind FROM items WHERE id = ?
+SELECT library_id, kind, title_id FROM items WHERE id = ?
 `
 
 type GetItemLibraryKindRow struct {
 	LibraryID string
 	Kind      string
+	TitleID   sql.NullString
 }
 
 func (q *Queries) GetItemLibraryKind(ctx context.Context, id string) (GetItemLibraryKindRow, error) {
 	row := q.db.QueryRowContext(ctx, getItemLibraryKind, id)
 	var i GetItemLibraryKindRow
-	err := row.Scan(&i.LibraryID, &i.Kind)
+	err := row.Scan(&i.LibraryID, &i.Kind, &i.TitleID)
 	return i, err
 }
 
@@ -456,6 +459,17 @@ func (q *Queries) GetPersonArtwork(ctx context.Context, personID sql.NullString)
 	return i, err
 }
 
+const getTitleLibrary = `-- name: GetTitleLibrary :one
+SELECT library_id FROM items WHERE id = ? AND kind IN ('movie', 'series', 'channel')
+`
+
+func (q *Queries) GetTitleLibrary(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRowContext(ctx, getTitleLibrary, id)
+	var library_id string
+	err := row.Scan(&library_id)
+	return library_id, err
+}
+
 const insertGenre = `-- name: InsertGenre :exec
 INSERT INTO genres (id, name, name_key) VALUES (?, ?, ?)
 `
@@ -472,20 +486,21 @@ func (q *Queries) InsertGenre(ctx context.Context, arg InsertGenreParams) error 
 }
 
 const insertItem = `-- name: InsertItem :exec
-INSERT INTO items (id, library_id, kind, parent_id, series_id, scan_key, title, sort_title, original_title,
+INSERT INTO items (id, library_id, kind, title_id, parent_id, series_id, scan_key, title, sort_title, original_title,
     overview, tagline, year, premiered, ended, official_rating, community_rating, season_number,
     index_number, index_number_end, extra_kind, external_ids, added_at, updated_at)
-VALUES (?1, ?2, ?3, ?4, ?5,
-    ?6, ?7, ?8, ?9, ?10,
-    ?11, ?12, ?13, ?14, ?15,
-    ?16, ?17, ?18, ?19,
-    ?20, ?21, ?22, ?22)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6,
+    ?7, ?8, ?9, ?10, ?11,
+    ?12, ?13, ?14, ?15, ?16,
+    ?17, ?18, ?19, ?20,
+    ?21, ?22, ?23, ?23)
 `
 
 type InsertItemParams struct {
 	ID              string
 	LibraryID       string
 	Kind            string
+	TitleID         sql.NullString
 	ParentID        sql.NullString
 	SeriesID        sql.NullString
 	ScanKey         string
@@ -512,6 +527,7 @@ func (q *Queries) InsertItem(ctx context.Context, arg InsertItemParams) error {
 		arg.ID,
 		arg.LibraryID,
 		arg.Kind,
+		arg.TitleID,
 		arg.ParentID,
 		arg.SeriesID,
 		arg.ScanKey,
@@ -1095,6 +1111,42 @@ func (q *Queries) MarkFilesMissing(ctx context.Context, arg MarkFilesMissingPara
 	return result.RowsAffected()
 }
 
+const moveChildren = `-- name: MoveChildren :many
+UPDATE items SET title_id = ?1,
+    series_id = CASE WHEN series_id IS NOT NULL THEN ?2 ELSE NULL END
+WHERE parent_id = ?3
+RETURNING id
+`
+
+type MoveChildrenParams struct {
+	TitleID  sql.NullString
+	SeriesID sql.NullString
+	ParentID sql.NullString
+}
+
+func (q *Queries) MoveChildren(ctx context.Context, arg MoveChildrenParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, moveChildren, arg.TitleID, arg.SeriesID, arg.ParentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const moveMediaFile = `-- name: MoveMediaFile :execrows
 UPDATE media_files SET folder_id = ?1, rel_path = ?2, missing_since = NULL
 WHERE id = ?3
@@ -1308,17 +1360,18 @@ func (q *Queries) SetProbeResult(ctx context.Context, arg SetProbeResultParams) 
 }
 
 const updateItem = `-- name: UpdateItem :exec
-UPDATE items SET parent_id = ?1, series_id = ?2, title = ?3,
-    sort_title = ?4, original_title = ?5, overview = ?6,
-    tagline = ?7, year = ?8, premiered = ?9, ended = ?10,
-    official_rating = ?11, community_rating = ?12,
-    season_number = ?13, index_number = ?14,
-    index_number_end = ?15, extra_kind = ?16,
-    external_ids = ?17, updated_at = ?18
-WHERE id = ?19
+UPDATE items SET title_id = ?1, parent_id = ?2, series_id = ?3, title = ?4,
+    sort_title = ?5, original_title = ?6, overview = ?7,
+    tagline = ?8, year = ?9, premiered = ?10, ended = ?11,
+    official_rating = ?12, community_rating = ?13,
+    season_number = ?14, index_number = ?15,
+    index_number_end = ?16, extra_kind = ?17,
+    external_ids = ?18, updated_at = ?19
+WHERE id = ?20
 `
 
 type UpdateItemParams struct {
+	TitleID         sql.NullString
 	ParentID        sql.NullString
 	SeriesID        sql.NullString
 	Title           string
@@ -1342,6 +1395,7 @@ type UpdateItemParams struct {
 
 func (q *Queries) UpdateItem(ctx context.Context, arg UpdateItemParams) error {
 	_, err := q.db.ExecContext(ctx, updateItem,
+		arg.TitleID,
 		arg.ParentID,
 		arg.SeriesID,
 		arg.Title,

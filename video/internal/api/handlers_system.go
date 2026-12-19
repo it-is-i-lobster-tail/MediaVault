@@ -10,7 +10,6 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api/apigen"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 )
 
 // principal returns the caller the gate authenticated. Its absence on a
@@ -21,9 +20,6 @@ func principal(ctx context.Context) (auth.Principal, error) {
 
 // access is the browse rule for a caller: admins browse under the same
 // rule as everyone else.
-func access(p auth.Principal) library.Access {
-	return library.Access{UserID: p.UserID, AllLibraries: p.AllLibraries}
-}
 
 // GetHealth is the liveness probe.
 func (s *Server) GetHealth(context.Context, apigen.GetHealthRequestObject) (apigen.GetHealthResponseObject, error) {

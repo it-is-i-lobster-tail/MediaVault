@@ -128,12 +128,12 @@ func TestSpecConformance(t *testing.T) {
 	firstTok, _, _ := login("sub-first", "First", "dev-first")
 	step("claimSetup", "POST", "/core/v1/setup/claim", firstTok, map[string]any{"code": code}, 200)
 	adminTok := firstTok
-	if err := e.auth.SetLibraryAccess(ctx, mustUserID(t, e, adminTok), true, nil); err != nil {
+	if err := e.setLibraries(ctx, mustUserID(t, e, adminTok), true, nil); err != nil {
 		t.Fatal(err)
 	}
 	_, aliceRefresh, aliceUser := login("sub-alice", "Alice", "dev-a1")
 	aliceID := aliceUser["id"].(string)
-	if err := e.auth.SetLibraryAccess(ctx, aliceID, false, []string{e.f.Films.ID, e.f.TV.ID}); err != nil {
+	if err := e.setLibraries(ctx, aliceID, false, []string{e.f.Films.ID, e.f.TV.ID}); err != nil {
 		t.Fatal(err)
 	}
 	r := step("refreshTokens", "POST", "/core/v1/auth/refresh", "", map[string]any{"refresh_token": aliceRefresh}, 200)

@@ -336,7 +336,7 @@ var seriesKinds = []string{ItemSeason, ItemEpisode, ItemExtra}
 // checkRefs validates ParentID and SeriesID: they must be items of the same
 // library and of a kind that fits (ErrNotFound for an unknown item,
 // ErrInvalid otherwise).
-func (w *Writer) checkRefs(ctx context.Context, in ItemInput) error {
+func (w *Writer) checkRefs(ctx context.Context, in ItemInput, title *sql.NullString) error {
 	ref := func(id, what string) (librarydb.GetItemLibraryKindRow, error) {
 		r, err := w.q.GetItemLibraryKind(ctx, id)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -355,6 +355,7 @@ func (w *Writer) checkRefs(ctx context.Context, in ItemInput) error {
 		if err != nil {
 			return err
 		}
+		*title = p.TitleID
 		if !slices.Contains(parentKinds[in.Kind], p.Kind) {
 			return invalid(fmt.Sprintf("a %s cannot have a %s as its parent", in.Kind, p.Kind))
 		}
@@ -366,6 +367,9 @@ func (w *Writer) checkRefs(ctx context.Context, in ItemInput) error {
 		sr, err := ref(in.SeriesID, "series")
 		if err != nil {
 			return err
+		}
+		if in.Kind != ItemExtra {
+			*title = nullStr(in.SeriesID)
 		}
 		if sr.Kind != ItemSeries {
 			return invalid("series_id must name a series")
@@ -386,7 +390,8 @@ func (w *Writer) UpsertItem(ctx context.Context, in ItemInput) (id string, creat
 	if in.LibraryID == "" || in.ScanKey == "" || strings.TrimSpace(in.Title) == "" {
 		return "", false, invalid("item needs a library, scan key and title")
 	}
-	if err := w.checkRefs(ctx, in); err != nil {
+	var title sql.NullString
+	if err := w.checkRefs(ctx, in, &title); err != nil {
 		return "", false, err
 	}
 	sortTitle := foldKey(in.SortTitle)
@@ -412,12 +417,20 @@ func (w *Writer) UpsertItem(ctx context.Context, in ItemInput) (id string, creat
 		ExtraKind: nullStr(in.ExtraKind), ExternalIds: string(extJSON), UpdatedAt: now,
 	}
 	cur, err := w.q.GetItemByScanKey(ctx, librarydb.GetItemByScanKeyParams{LibraryID: in.LibraryID, Kind: in.Kind, ScanKey: in.ScanKey})
+	id = cur.ID
+	if errors.Is(err, sql.ErrNoRows) {
+		id = db.NewID()
+	}
+	if in.Kind == ItemMovie || in.Kind == ItemSeries || in.Kind == ItemChannel {
+		title = nullStr(id)
+	}
+	want.TitleID = title
 	reindex := true
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		id, created = db.NewID(), true
+		created = true
 		err = w.q.InsertItem(ctx, librarydb.InsertItemParams{
-			ID: id, LibraryID: in.LibraryID, Kind: in.Kind, ParentID: want.ParentID, SeriesID: want.SeriesID,
+			TitleID: title, ID: id, LibraryID: in.LibraryID, Kind: in.Kind, ParentID: want.ParentID, SeriesID: want.SeriesID,
 			ScanKey: in.ScanKey, Title: want.Title, SortTitle: want.SortTitle, OriginalTitle: want.OriginalTitle,
 			Overview: want.Overview, Tagline: want.Tagline, Year: want.Year,
 			Premiered: want.Premiered, Ended: want.Ended, OfficialRating: want.OfficialRating,
@@ -433,6 +446,17 @@ func (w *Writer) UpsertItem(ctx context.Context, in ItemInput) (id string, creat
 		reindex = cur.Title != want.Title || cur.OriginalTitle != want.OriginalTitle || cur.Overview != want.Overview
 		want.ID = id
 		err = w.q.UpdateItem(ctx, want)
+		// A partial scan may never visit existing children of a moved season.
+		if err == nil && cur.TitleID != title {
+			pending := []string{id}
+			for len(pending) > 0 {
+				children, e := w.q.MoveChildren(ctx, librarydb.MoveChildrenParams{ParentID: nullStr(pending[0]), TitleID: title, SeriesID: title})
+				if e != nil {
+					return "", false, e
+				}
+				pending = append(pending[1:], children...)
+			}
+		}
 	}
 	if err != nil {
 		return "", false, dbErr(fmt.Sprintf("upsert item %q", in.ScanKey), err)
@@ -448,7 +472,7 @@ func (w *Writer) UpsertItem(ctx context.Context, in ItemInput) (id string, creat
 
 // sameItem reports whether the stored row already holds every field of want.
 func sameItem(cur librarydb.GetItemByScanKeyRow, want librarydb.UpdateItemParams) bool {
-	return cur.ParentID == want.ParentID && cur.SeriesID == want.SeriesID && cur.Title == want.Title &&
+	return cur.TitleID == want.TitleID && cur.ParentID == want.ParentID && cur.SeriesID == want.SeriesID && cur.Title == want.Title &&
 		cur.SortTitle == want.SortTitle && cur.OriginalTitle == want.OriginalTitle && cur.Overview == want.Overview &&
 		cur.Tagline == want.Tagline && cur.Year == want.Year && cur.Premiered == want.Premiered &&
 		cur.Ended == want.Ended && cur.OfficialRating == want.OfficialRating &&

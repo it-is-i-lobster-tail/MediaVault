@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"path"
 	"strings"
 
@@ -14,14 +15,22 @@ import (
 
 // ListLibraries returns the libraries visible to a, by name (then id:
 // names are unique only per owner), with folders and item counts.
-func (s *Store) ListLibraries(ctx context.Context, a Access) ([]Library, error) {
-	rows, err := s.q.ListVisibleLibraries(ctx, librarydb.ListVisibleLibrariesParams{AllLibraries: a.allInt(), UserID: a.UserID})
+func (s *Store) ListLibraries(ctx context.Context, a access.Set) ([]Library, error) {
+	return s.listLibraries(ctx, a, a.Unrestricted())
+}
+
+// AdminLibraries returns metadata for the operator console.
+func (s *Store) AdminLibraries(ctx context.Context) ([]Library, error) {
+	return s.listLibraries(ctx, access.Set{}, true)
+}
+func (s *Store) listLibraries(ctx context.Context, a access.Set, all bool) ([]Library, error) {
+	rows, err := s.q.ListVisibleLibraries(ctx, librarydb.ListVisibleLibrariesParams{System: boolInt(all), Libs: idsJSON(a.View.Libraries)})
 	if err != nil {
 		return nil, fmt.Errorf("library: list libraries: %w", err)
 	}
 	libs := make([]Library, len(rows))
 	for i, r := range rows {
-		libs[i] = Library{ID: r.ID, Name: r.Name, Kind: r.Kind, OwnerID: r.OwnerID, OwnerName: r.OwnerName, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
+		libs[i] = Library{CanDownload: a.Can(access.Download, access.Ref{LibraryID: r.ID}), ID: r.ID, Name: r.Name, Kind: r.Kind, OwnerID: r.OwnerID, OwnerName: r.OwnerName, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
 	}
 	if err := s.fillLibraries(ctx, libs); err != nil {
 		return nil, err
@@ -30,8 +39,18 @@ func (s *Store) ListLibraries(ctx context.Context, a Access) ([]Library, error) 
 }
 
 // GetLibrary returns one visible library or ErrNotFound.
-func (s *Store) GetLibrary(ctx context.Context, a Access, id string) (Library, error) {
-	r, err := s.q.GetVisibleLibrary(ctx, librarydb.GetVisibleLibraryParams{ID: id, AllLibraries: a.allInt(), UserID: a.UserID})
+func (s *Store) GetLibrary(ctx context.Context, a access.Set, id string) (Library, error) {
+	if !a.Can(access.View, access.Ref{LibraryID: id}) {
+		return Library{}, ErrNotFound
+	}
+	l, err := s.AdminLibrary(ctx, id)
+	l.CanDownload = a.Can(access.Download, access.Ref{LibraryID: id})
+	return l, err
+}
+
+// AdminLibrary returns metadata for the operator console.
+func (s *Store) AdminLibrary(ctx context.Context, id string) (Library, error) {
+	r, err := s.q.GetVisibleLibrary(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Library{}, ErrNotFound
 	}

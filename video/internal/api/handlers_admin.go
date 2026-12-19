@@ -244,7 +244,7 @@ func (s *Server) AdminListLibraries(ctx context.Context, req apigen.AdminListLib
 	if err != nil {
 		return nil, err
 	}
-	libs, err := s.d.Library.ListLibraries(ctx, library.SystemAccess)
+	libs, err := s.d.Library.AdminLibraries(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -352,7 +352,7 @@ func (s *Server) AdminCreateLibrary(ctx context.Context, req apigen.AdminCreateL
 	if err != nil {
 		return nil, fromAccess(err)
 	}
-	lib, err := s.d.Library.GetLibrary(ctx, library.SystemAccess, l.ID)
+	lib, err := s.d.Library.AdminLibrary(ctx, l.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -361,7 +361,7 @@ func (s *Server) AdminCreateLibrary(ctx context.Context, req apigen.AdminCreateL
 
 // AdminGetLibrary returns one library with its folders.
 func (s *Server) AdminGetLibrary(ctx context.Context, req apigen.AdminGetLibraryRequestObject) (apigen.AdminGetLibraryResponseObject, error) {
-	l, err := s.d.Library.GetLibrary(ctx, library.SystemAccess, req.LibraryID)
+	l, err := s.d.Library.AdminLibrary(ctx, req.LibraryID)
 	if err != nil {
 		return nil, err
 	}
@@ -399,7 +399,7 @@ func (s *Server) AdminUpdateLibrary(ctx context.Context, req apigen.AdminUpdateL
 	if _, err := s.d.Access.UpdateLibrary(ctx, actorOf(p), req.LibraryID, patch); err != nil {
 		return nil, fromAccess(err)
 	}
-	l, err := s.d.Library.GetLibrary(ctx, library.SystemAccess, req.LibraryID)
+	l, err := s.d.Library.AdminLibrary(ctx, req.LibraryID)
 	if err != nil {
 		return nil, err
 	}

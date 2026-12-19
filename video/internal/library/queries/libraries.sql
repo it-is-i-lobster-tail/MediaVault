@@ -1,16 +1,13 @@
 -- name: ListVisibleLibraries :many
 SELECT l.id, l.name, l.kind, l.created_at, l.updated_at, l.owner_id, u.display_name AS owner_name
 FROM libraries l JOIN users u ON u.id = l.owner_id
-WHERE (CAST(sqlc.arg(all_libraries) AS INTEGER) = 1
-    OR EXISTS (SELECT 1 FROM user_library_access a WHERE a.user_id = sqlc.arg(user_id) AND a.library_id = l.id))
+WHERE (CAST(sqlc.arg(system) AS INTEGER) = 1 OR l.id IN (SELECT value FROM json_each(sqlc.arg(libs))))
 ORDER BY l.name, l.id;
 
 -- name: GetVisibleLibrary :one
 SELECT l.id, l.name, l.kind, l.created_at, l.updated_at, l.owner_id, u.display_name AS owner_name
 FROM libraries l JOIN users u ON u.id = l.owner_id
-WHERE l.id = sqlc.arg(id)
-  AND (CAST(sqlc.arg(all_libraries) AS INTEGER) = 1
-    OR EXISTS (SELECT 1 FROM user_library_access a WHERE a.user_id = sqlc.arg(user_id) AND a.library_id = l.id));
+WHERE l.id = sqlc.arg(id);
 
 -- name: GetLibraryByID :one
 SELECT id, name, kind, created_at, updated_at FROM libraries WHERE id = ?;

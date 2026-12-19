@@ -334,7 +334,7 @@ func TestSignedRoutesUniform404(t *testing.T) {
 	e := newEnv(t, envOpts{limits: noLimits()})
 	e.makePlayable()
 	bob, alice, admin := e.personas()
-	if err := e.auth.SetLibraryAccess(context.Background(), admin.User.ID, true, nil); err != nil {
+	if err := e.setLibraries(context.Background(), admin.User.ID, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	ps := e.startPlay(alice.AccessToken, map[string]any{})

@@ -3,6 +3,7 @@ package library
 import (
 	"context"
 	"database/sql"
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"log/slog"
 	"testing"
 
@@ -41,15 +42,6 @@ func TestSearchScopesAreTheFirstLine(t *testing.T) {
 		return Library{ID: l.ID, Name: l.Name}
 	}
 	seen, hidden := create("Seen", "a"), create("Hidden", "b")
-	if err := db.Tx(ctx, d, func(tx *sql.Tx) error {
-		if _, err := tx.Exec(`INSERT INTO users (id, display_name, all_libraries, created_at, updated_at) VALUES ('u', 'u', 0, 0, 0)`); err != nil {
-			return err
-		}
-		_, err := tx.Exec(`INSERT INTO user_library_access (user_id, library_id) VALUES ('u', ?)`, seen.ID)
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
 	if err := s.Write(ctx, func(w *Writer) error {
 		for _, lib := range []Library{seen, hidden} {
 			id, _, err := w.UpsertItem(ctx, ItemInput{LibraryID: lib.ID, Kind: ItemMovie, ScanKey: "k", Title: "Kestrel " + lib.Name})
@@ -69,21 +61,18 @@ func TestSearchScopesAreTheFirstLine(t *testing.T) {
 	}
 	for _, c := range []struct {
 		name string
-		a    Access
+		a    access.Set
 		lib  string
 		want []string // scopes of the item hits
 	}{
-		{"user", Access{UserID: "u"}, "", []string{seen.ID}},
-		{"user, filtered to the hidden library", Access{UserID: "u"}, hidden.ID, nil},
-		{"user, filtered to their library", Access{UserID: "u"}, seen.ID, []string{seen.ID}},
-		{"no grants", Access{UserID: "nobody"}, "", nil},
-		{"all libraries", Access{AllLibraries: true}, "", []string{hidden.ID, seen.ID}},
-		{"all libraries, filtered", Access{AllLibraries: true}, hidden.ID, []string{hidden.ID}},
+		{"user", access.Set{UserID: "u", View: access.Scope{Libraries: []string{seen.ID}}}, "", []string{seen.ID}},
+		{"user, filtered to the hidden library", access.Set{UserID: "u", View: access.Scope{Libraries: []string{seen.ID}}}, hidden.ID, nil},
+		{"user, filtered to their library", access.Set{UserID: "u", View: access.Scope{Libraries: []string{seen.ID}}}, seen.ID, []string{seen.ID}},
+		{"no grants", access.Set{UserID: "nobody"}, "", nil},
+		{"all libraries", access.System, "", []string{hidden.ID, seen.ID}},
+		{"all libraries, filtered", access.System, hidden.ID, []string{hidden.ID}},
 	} {
-		sc, err := s.searchScopes(ctx, c.a, c.lib)
-		if err != nil {
-			t.Fatal(err)
-		}
+		sc := searchScopes(c.a, c.lib)
 		hits := x.ix.Search(search.Query{Text: "kestrel", Kinds: searchableKinds, Scopes: sc})
 		got := map[string]bool{}
 		for _, h := range hits {

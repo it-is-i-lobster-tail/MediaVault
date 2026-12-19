@@ -6,12 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarydb"
 )
 
 // ListItems lists visible items matching f, one page at a time.
-func (s *Store) ListItems(ctx context.Context, a Access, f ItemFilter, p Page) (ItemsPage, error) {
+func (s *Store) ListItems(ctx context.Context, a access.Set, f ItemFilter, p Page) (ItemsPage, error) {
 	if f.Sort == sortByIndex {
 		return ItemsPage{}, invalid("unknown sort")
 	}
@@ -27,7 +28,7 @@ func (s *Store) ListItems(ctx context.Context, a Access, f ItemFilter, p Page) (
 // ListChildren lists the direct children of a visible item in their natural
 // order: seasons and episodes by number, a channel's videos newest first,
 // anything else by title.
-func (s *Store) ListChildren(ctx context.Context, a Access, parentID string, p Page) (ItemsPage, error) {
+func (s *Store) ListChildren(ctx context.Context, a access.Set, parentID string, p Page) (ItemsPage, error) {
 	parent, err := s.loadSummary(ctx, a, parentID)
 	if err != nil {
 		return ItemsPage{}, err
@@ -44,7 +45,7 @@ func (s *Store) ListChildren(ctx context.Context, a Access, parentID string, p P
 
 // ListEpisodes lists a visible series' episodes in order, optionally only
 // those of one season.
-func (s *Store) ListEpisodes(ctx context.Context, a Access, seriesID string, seasonNumber *int, p Page) (ItemsPage, error) {
+func (s *Store) ListEpisodes(ctx context.Context, a access.Set, seriesID string, seasonNumber *int, p Page) (ItemsPage, error) {
 	series, err := s.loadSummary(ctx, a, seriesID)
 	if err != nil {
 		return ItemsPage{}, err
@@ -57,7 +58,7 @@ func (s *Store) ListEpisodes(ctx context.Context, a Access, seriesID string, sea
 }
 
 // GetItem returns the detail of a visible item or ErrNotFound.
-func (s *Store) GetItem(ctx context.Context, a Access, id string) (ItemDetail, error) {
+func (s *Store) GetItem(ctx context.Context, a access.Set, id string) (ItemDetail, error) {
 	sum, err := s.loadSummary(ctx, a, id)
 	if err != nil {
 		return ItemDetail{}, err
@@ -190,13 +191,16 @@ func photoRef(id, etag sql.NullString, w, h sql.NullInt64) *ArtworkRef {
 
 // GetMediaFile locates a present media file in a visible library, for
 // direct play.
-func (s *Store) GetMediaFile(ctx context.Context, a Access, id string) (FileLocation, error) {
-	r, err := s.q.GetMediaFileLocation(ctx, librarydb.GetMediaFileLocationParams{ID: id, AllLibraries: a.allInt(), UserID: a.UserID})
+func (s *Store) GetMediaFile(ctx context.Context, a access.Set, id string) (FileLocation, error) {
+	r, err := s.q.GetMediaFileLocation(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return FileLocation{}, ErrNotFound
 	}
 	if err != nil {
 		return FileLocation{}, fmt.Errorf("library: get media file: %w", err)
+	}
+	if !a.Can(access.View, access.Ref{LibraryID: r.LibraryID, TitleID: r.TitleID}) {
+		return FileLocation{}, ErrNotFound
 	}
 	return FileLocation{
 		ID: r.ID, LibraryID: r.LibraryID, ItemID: r.ItemID, Root: r.Root, FolderPath: r.Path,
@@ -205,13 +209,16 @@ func (s *Store) GetMediaFile(ctx context.Context, a Access, id string) (FileLoca
 }
 
 // GetSubtitle locates an external subtitle file in a visible library.
-func (s *Store) GetSubtitle(ctx context.Context, a Access, id string) (FileLocation, error) {
-	r, err := s.q.GetSubtitleLocation(ctx, librarydb.GetSubtitleLocationParams{ID: id, AllLibraries: a.allInt(), UserID: a.UserID})
+func (s *Store) GetSubtitle(ctx context.Context, a access.Set, id string) (FileLocation, error) {
+	r, err := s.q.GetSubtitleLocation(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return FileLocation{}, ErrNotFound
 	}
 	if err != nil {
 		return FileLocation{}, fmt.Errorf("library: get subtitle: %w", err)
+	}
+	if !a.Can(access.View, access.Ref{LibraryID: r.LibraryID, TitleID: r.TitleID}) {
+		return FileLocation{}, ErrNotFound
 	}
 	return FileLocation{
 		ID: r.ID, LibraryID: r.LibraryID, ItemID: r.ItemID, Root: r.Root, FolderPath: r.Path,
@@ -220,17 +227,29 @@ func (s *Store) GetSubtitle(ctx context.Context, a Access, id string) (FileLocat
 }
 
 // GetArtwork returns an artwork row the caller may see: an item's if the
-// item's library is visible, a person's photo for any signed-in caller.
-func (s *Store) GetArtwork(ctx context.Context, a Access, id string) (Artwork, error) {
-	if a.UserID == "" && !a.AllLibraries {
+// item is visible, a person's photo for callers who see a credit.
+func (s *Store) GetArtwork(ctx context.Context, a access.Set, id string) (Artwork, error) {
+	if a.UserID == "" && !a.Unrestricted() {
 		return Artwork{}, ErrNotFound
 	}
-	r, err := s.q.GetArtwork(ctx, librarydb.GetArtworkParams{ID: id, AllLibraries: a.allInt(), UserID: a.UserID})
+	r, err := s.q.GetArtwork(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Artwork{}, ErrNotFound
 	}
 	if err != nil {
 		return Artwork{}, fmt.Errorf("library: get artwork: %w", err)
 	}
-	return artworkFromRow(librarydb.Artwork(r)), nil
+	if r.PersonID.Valid && !a.Unrestricted() {
+		if _, err := s.GetPerson(ctx, a, r.PersonID.String); err != nil {
+			return Artwork{}, err
+		}
+	} else if !a.Can(access.View, access.Ref{LibraryID: r.LibraryID, TitleID: r.TitleID}) {
+		return Artwork{}, ErrNotFound
+	}
+	return artworkFromRow(librarydb.Artwork{ID: r.ID, ItemID: r.ItemID, PersonID: r.PersonID, Kind: r.Kind, Source: r.Source, Etag: r.Etag, Width: r.Width, Height: r.Height, UpdatedAt: r.UpdatedAt}), nil
+}
+
+// TitleLibrary resolves only shareable video titles.
+func (s *Store) TitleLibrary(ctx context.Context, id string) (string, error) {
+	return s.q.GetTitleLibrary(ctx, id)
 }

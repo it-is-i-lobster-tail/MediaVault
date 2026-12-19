@@ -808,7 +808,7 @@ func TestKeyframeCache(t *testing.T) {
 		t.Fatalf("keyframes fetched %d times, want 1", n)
 	}
 	// A fresh service (a restart) reads the stored index.
-	fresh, err := New(Deps{DB: fx.f.DB, Library: fx.f.Store, Worker: fx.w, Signer: fx.svc.signer,
+	fresh, err := New(Deps{Access: fx.f.Access, DB: fx.f.DB, Library: fx.f.Store, Worker: fx.w, Signer: fx.svc.signer,
 		Roots: map[string]string{"films": fx.films}, DataDir: fx.dataDir, Now: fx.clock.Now})
 	if err != nil {
 		t.Fatal(err)
@@ -840,7 +840,7 @@ func TestKeyframeCache(t *testing.T) {
 	if _, err := fx.f.DB.Exec(`UPDATE media_keyframes SET times = X'FFFFFFFFFFFFFFFFFFFF'`); err != nil {
 		t.Fatal(err)
 	}
-	fresh2, _ := New(Deps{DB: fx.f.DB, Library: fx.f.Store, Worker: fx.w, Signer: fx.svc.signer,
+	fresh2, _ := New(Deps{Access: fx.f.Access, DB: fx.f.DB, Library: fx.f.Store, Worker: fx.w, Signer: fx.svc.signer,
 		Roots: map[string]string{"films": fx.films}, DataDir: fx.dataDir, Now: fx.clock.Now})
 	if _, err := fresh2.Create(ctx, fx.admin, CreateRequest{ItemID: fx.f.MatrixID, MediaFileID: fx.hlsFileID, Capabilities: appleTVCaps()}); err != nil {
 		t.Fatal(err)

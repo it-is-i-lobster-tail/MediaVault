@@ -153,15 +153,7 @@ const getVisibleLibrary = `-- name: GetVisibleLibrary :one
 SELECT l.id, l.name, l.kind, l.created_at, l.updated_at, l.owner_id, u.display_name AS owner_name
 FROM libraries l JOIN users u ON u.id = l.owner_id
 WHERE l.id = ?1
-  AND (CAST(?2 AS INTEGER) = 1
-    OR EXISTS (SELECT 1 FROM user_library_access a WHERE a.user_id = ?3 AND a.library_id = l.id))
 `
-
-type GetVisibleLibraryParams struct {
-	ID           string
-	AllLibraries int64
-	UserID       string
-}
 
 type GetVisibleLibraryRow struct {
 	ID        string
@@ -173,8 +165,8 @@ type GetVisibleLibraryRow struct {
 	OwnerName string
 }
 
-func (q *Queries) GetVisibleLibrary(ctx context.Context, arg GetVisibleLibraryParams) (GetVisibleLibraryRow, error) {
-	row := q.db.QueryRowContext(ctx, getVisibleLibrary, arg.ID, arg.AllLibraries, arg.UserID)
+func (q *Queries) GetVisibleLibrary(ctx context.Context, id string) (GetVisibleLibraryRow, error) {
+	row := q.db.QueryRowContext(ctx, getVisibleLibrary, id)
 	var i GetVisibleLibraryRow
 	err := row.Scan(
 		&i.ID,
@@ -337,14 +329,13 @@ func (q *Queries) ListOtherFolders(ctx context.Context, libraryID string) ([]Lib
 const listVisibleLibraries = `-- name: ListVisibleLibraries :many
 SELECT l.id, l.name, l.kind, l.created_at, l.updated_at, l.owner_id, u.display_name AS owner_name
 FROM libraries l JOIN users u ON u.id = l.owner_id
-WHERE (CAST(?1 AS INTEGER) = 1
-    OR EXISTS (SELECT 1 FROM user_library_access a WHERE a.user_id = ?2 AND a.library_id = l.id))
+WHERE (CAST(?1 AS INTEGER) = 1 OR l.id IN (SELECT value FROM json_each(?2)))
 ORDER BY l.name, l.id
 `
 
 type ListVisibleLibrariesParams struct {
-	AllLibraries int64
-	UserID       string
+	System int64
+	Libs   interface{}
 }
 
 type ListVisibleLibrariesRow struct {
@@ -358,7 +349,7 @@ type ListVisibleLibrariesRow struct {
 }
 
 func (q *Queries) ListVisibleLibraries(ctx context.Context, arg ListVisibleLibrariesParams) ([]ListVisibleLibrariesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listVisibleLibraries, arg.AllLibraries, arg.UserID)
+	rows, err := q.db.QueryContext(ctx, listVisibleLibraries, arg.System, arg.Libs)
 	if err != nil {
 		return nil, err
 	}

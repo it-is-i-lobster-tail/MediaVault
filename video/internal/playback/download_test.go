@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"io"
 	"os"
 	"path/filepath"
@@ -194,7 +195,7 @@ func TestDownloadStablePlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	loc, err := dx.f.Store.GetMediaFile(ctx, library.SystemAccess, dx.hlsFileID)
+	loc, err := dx.f.Store.GetMediaFile(ctx, access.System, dx.hlsFileID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +207,7 @@ func TestDownloadStablePlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	signer, _ := NewSigner(testKey)
-	again, err := New(Deps{DB: dx.f.DB, Library: dx.f.Store, Worker: dx.w, Signer: signer, Roots: map[string]string{"films": dx.films},
+	again, err := New(Deps{Access: dx.f.Access, DB: dx.f.DB, Library: dx.f.Store, Worker: dx.w, Signer: signer, Roots: map[string]string{"films": dx.films},
 		DataDir: dx.dataDir, Now: dx.clock.Now, Downloads: DownloadSettings{Enabled: true, Levels: DownloadLevels}})
 	if err != nil {
 		t.Fatal(err)
@@ -556,7 +557,7 @@ func TestDownloadRevocations(t *testing.T) {
 		dx := newDLFixture(t, nil)
 		d := dx.createDL(dx.alice, DownloadRequest{})
 		signer, _ := NewSigner(testKey)
-		off, err := New(Deps{DB: dx.f.DB, Library: dx.f.Store, Worker: dx.w, Signer: signer, Roots: map[string]string{"films": dx.films}, Now: dx.clock.Now})
+		off, err := New(Deps{Access: dx.f.Access, DB: dx.f.DB, Library: dx.f.Store, Worker: dx.w, Signer: signer, Roots: map[string]string{"films": dx.films}, Now: dx.clock.Now})
 		if err != nil {
 			t.Fatal(err)
 		}

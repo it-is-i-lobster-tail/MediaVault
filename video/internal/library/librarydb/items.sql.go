@@ -11,29 +11,28 @@ import (
 )
 
 const getArtwork = `-- name: GetArtwork :one
-SELECT a.id, a.item_id, a.person_id, a.kind, a.source, a.etag, a.width, a.height, a.updated_at
-FROM artwork a
+SELECT a.id, a.item_id, a.person_id, a.kind, a.source, a.etag, a.width, a.height, a.updated_at, COALESCE(i.library_id, '') AS library_id, COALESCE(i.title_id, '') AS title_id
+FROM artwork a LEFT JOIN items i ON i.id = a.item_id
 WHERE a.id = ?1
-  AND (CAST(?2 AS INTEGER) = 1
-    OR EXISTS (SELECT 1 FROM items i JOIN user_library_access ua ON ua.library_id = i.library_id
-               WHERE i.id = a.item_id AND ua.user_id = ?3)
-    OR EXISTS (SELECT 1 FROM item_people ip
-               JOIN items i ON i.id = ip.item_id
-               JOIN user_library_access ua ON ua.library_id = i.library_id
-               WHERE ip.person_id = a.person_id AND ua.user_id = ?3))
 `
 
-type GetArtworkParams struct {
-	ID           string
-	AllLibraries int64
-	UserID       string
+type GetArtworkRow struct {
+	ID        string
+	ItemID    sql.NullString
+	PersonID  sql.NullString
+	Kind      string
+	Source    string
+	Etag      string
+	Width     int64
+	Height    int64
+	UpdatedAt int64
+	LibraryID string
+	TitleID   string
 }
 
-// An item's artwork is visible with its library; a person's photo only when
-// the person is credited on at least one item in a visible library.
-func (q *Queries) GetArtwork(ctx context.Context, arg GetArtworkParams) (Artwork, error) {
-	row := q.db.QueryRowContext(ctx, getArtwork, arg.ID, arg.AllLibraries, arg.UserID)
-	var i Artwork
+func (q *Queries) GetArtwork(ctx context.Context, id string) (GetArtworkRow, error) {
+	row := q.db.QueryRowContext(ctx, getArtwork, id)
+	var i GetArtworkRow
 	err := row.Scan(
 		&i.ID,
 		&i.ItemID,
@@ -44,6 +43,8 @@ func (q *Queries) GetArtwork(ctx context.Context, arg GetArtworkParams) (Artwork
 		&i.Width,
 		&i.Height,
 		&i.UpdatedAt,
+		&i.LibraryID,
+		&i.TitleID,
 	)
 	return i, err
 }
@@ -134,23 +135,17 @@ func (q *Queries) GetItemRefs(ctx context.Context, id string) (GetItemRefsRow, e
 }
 
 const getMediaFileLocation = `-- name: GetMediaFileLocation :one
-SELECT m.id, m.library_id, COALESCE(m.item_id, '') AS item_id, f.root, f.path, m.rel_path, m.size, m.mtime,
+SELECT m.id, m.library_id, COALESCE(i.title_id, '') AS title_id, COALESCE(m.item_id, '') AS item_id, f.root, f.path, m.rel_path, m.size, m.mtime,
        COALESCE(m.container, '') AS container
 FROM media_files m JOIN library_folders f ON f.id = m.folder_id
+LEFT JOIN items i ON i.id = m.item_id
 WHERE m.id = ?1 AND m.missing_since IS NULL
-  AND (CAST(?2 AS INTEGER) = 1
-    OR EXISTS (SELECT 1 FROM user_library_access a WHERE a.user_id = ?3 AND a.library_id = m.library_id))
 `
-
-type GetMediaFileLocationParams struct {
-	ID           string
-	AllLibraries int64
-	UserID       string
-}
 
 type GetMediaFileLocationRow struct {
 	ID        string
 	LibraryID string
+	TitleID   string
 	ItemID    string
 	Root      string
 	Path      string
@@ -160,12 +155,13 @@ type GetMediaFileLocationRow struct {
 	Container string
 }
 
-func (q *Queries) GetMediaFileLocation(ctx context.Context, arg GetMediaFileLocationParams) (GetMediaFileLocationRow, error) {
-	row := q.db.QueryRowContext(ctx, getMediaFileLocation, arg.ID, arg.AllLibraries, arg.UserID)
+func (q *Queries) GetMediaFileLocation(ctx context.Context, id string) (GetMediaFileLocationRow, error) {
+	row := q.db.QueryRowContext(ctx, getMediaFileLocation, id)
 	var i GetMediaFileLocationRow
 	err := row.Scan(
 		&i.ID,
 		&i.LibraryID,
+		&i.TitleID,
 		&i.ItemID,
 		&i.Root,
 		&i.Path,
@@ -178,24 +174,18 @@ func (q *Queries) GetMediaFileLocation(ctx context.Context, arg GetMediaFileLoca
 }
 
 const getSubtitleLocation = `-- name: GetSubtitleLocation :one
-SELECT s.id, m.library_id, COALESCE(m.item_id, '') AS item_id, f.root, f.path, s.rel_path, s.format
+SELECT s.id, m.library_id, COALESCE(i.title_id, '') AS title_id, COALESCE(m.item_id, '') AS item_id, f.root, f.path, s.rel_path, s.format
 FROM subtitles s
 JOIN media_files m ON m.id = s.media_file_id
 JOIN library_folders f ON f.id = m.folder_id
+LEFT JOIN items i ON i.id = m.item_id
 WHERE s.id = ?1
-  AND (CAST(?2 AS INTEGER) = 1
-    OR EXISTS (SELECT 1 FROM user_library_access a WHERE a.user_id = ?3 AND a.library_id = m.library_id))
 `
-
-type GetSubtitleLocationParams struct {
-	ID           string
-	AllLibraries int64
-	UserID       string
-}
 
 type GetSubtitleLocationRow struct {
 	ID        string
 	LibraryID string
+	TitleID   string
 	ItemID    string
 	Root      string
 	Path      string
@@ -203,12 +193,13 @@ type GetSubtitleLocationRow struct {
 	Format    string
 }
 
-func (q *Queries) GetSubtitleLocation(ctx context.Context, arg GetSubtitleLocationParams) (GetSubtitleLocationRow, error) {
-	row := q.db.QueryRowContext(ctx, getSubtitleLocation, arg.ID, arg.AllLibraries, arg.UserID)
+func (q *Queries) GetSubtitleLocation(ctx context.Context, id string) (GetSubtitleLocationRow, error) {
+	row := q.db.QueryRowContext(ctx, getSubtitleLocation, id)
 	var i GetSubtitleLocationRow
 	err := row.Scan(
 		&i.ID,
 		&i.LibraryID,
+		&i.TitleID,
 		&i.ItemID,
 		&i.Root,
 		&i.Path,

@@ -61,7 +61,7 @@ func TestX2ListAccessMatrixAndPaging(t *testing.T) {
 	e := newEnv(t, envOpts{limits: noLimits()})
 	e.makePlayable()
 	bob, alice, admin := e.personas()
-	if err := e.auth.SetLibraryAccess(context.Background(), admin.User.ID, true, nil); err != nil {
+	if err := e.setLibraries(context.Background(), admin.User.ID, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	if r := e.do("GET", "/api/v1/playback/sessions", "", nil); r.status != 401 {
@@ -179,7 +179,7 @@ func TestX2ListAccessMatrixAndPaging(t *testing.T) {
 	if len(pg.Items) != 2 {
 		t.Fatalf("after one stop, alice lists %d sessions, want 2", len(pg.Items))
 	}
-	if err := e.auth.SetLibraryAccess(context.Background(), alice.User.ID, false, nil); err != nil {
+	if err := e.setLibraries(context.Background(), alice.User.ID, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	r, pg := x2List(e, alice.AccessToken, "")
@@ -209,7 +209,7 @@ func TestX2EndedBodiesIndistinguishable(t *testing.T) {
 	e := newEnv(t, envOpts{limits: noLimits()})
 	e.makePlayable()
 	_, alice, admin := e.personas()
-	if err := e.auth.SetLibraryAccess(context.Background(), admin.User.ID, true, nil); err != nil {
+	if err := e.setLibraries(context.Background(), admin.User.ID, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	ended := e.startPlay(alice.AccessToken, map[string]any{})
