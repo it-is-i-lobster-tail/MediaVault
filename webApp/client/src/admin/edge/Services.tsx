@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { type Core } from '../../api/client';
 import { ErrorNote, Loading, Table } from '../../components/ui';
 import { useAction, type Load } from '../../hooks';
-import { problemsOf, putPolicy, SERVICES, type Policy, type Problems, type Svc } from './policy';
+import { edgeSearchAllowed, normaliseDraft, problemsOf, putPolicy, SERVICES, type Policy, type Problems, type Svc } from './policy';
 
 /**
  * Both kinds of unit are taken at their word: GB and TB are decimal
@@ -68,7 +68,7 @@ function toForm(p: Policy): Form {
     hot: s?.hot_max_bytes ? showBytes(s.hot_max_bytes) : '',
   });
   return {
-    rows: Object.fromEntries(SERVICES.map((sv) => [sv, row(p.services[sv])])) as Record<Svc, Row>,
+    rows: Object.fromEntries(SERVICES.map((sv) => [sv, normaliseDraft(row(p.services[sv]))])) as Record<Svc, Row>,
     web: p.services.web?.mode ?? 'off',
     hot: showBytes(p.hot.max_bytes),
     cold: showBytes(p.cold.max_bytes),
@@ -169,11 +169,13 @@ function Problem({ id, list }: { id: string; list?: string[] }) {
   );
 }
 
-function Choice<T extends string>({ label, value, options, onChange, id, problems }: { label: string; value: T; options: readonly T[]; onChange: (v: T) => void; id: string; problems?: string[] }) {
+/** `note` names an element that says why a choice is not offered. */
+function Choice<T extends string>({ label, value, options, onChange, id, problems, note }: { label: string; value: T; options: readonly T[]; onChange: (v: T) => void; id: string; problems?: string[]; note?: string }) {
   const bad = !!problems?.length;
+  const describedBy = [bad ? id : undefined, note].filter(Boolean).join(' ') || undefined;
   return (
     <>
-      <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value as T)} aria-invalid={bad || undefined} aria-describedby={bad ? id : undefined}>
+      <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value as T)} aria-invalid={bad || undefined} aria-describedby={describedBy}>
         {options.map((o) => (
           <option key={o} value={o}>
             {o}
@@ -205,6 +207,8 @@ export function Services({ edgeId, policy: load, onSaved }: { edgeId: string; po
   const [saved, setSaved] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [seen, setSeen] = useState<Policy>();
+  // Services whose search is at the core because a mode edit moved it there; said in the form until saved, in the row's mode as it stands.
+  const [moved, setMoved] = useState<Partial<Record<Svc, true>>>({});
   // A newer policy from elsewhere (a purge) replaces an unedited form; edits stay, and a save then meets the 412 path.
   if (load.data && load.data !== seen) {
     setSeen(load.data);
@@ -228,6 +232,7 @@ export function Services({ edgeId, policy: load, onSaved }: { edgeId: string; po
       setConflict(undefined);
       setProblems({});
       setDirty(false);
+      setMoved({});
       setSaved(true);
       onSaved();
     } catch (e) {
@@ -243,11 +248,24 @@ export function Services({ edgeId, policy: load, onSaved }: { edgeId: string; po
     setDirty(true);
     setSaved(false);
   };
-  const editRow = (sv: Svc, next: Partial<Row>) => edit({ rows: { ...form.rows, [sv]: { ...form.rows[sv], ...next } } });
+  const editRow = (sv: Svc, next: Partial<Row>) => {
+    const want = { ...form.rows[sv], ...next };
+    const r = normaliseDraft(want);
+    // Back in serve, or a search the admin chose, is no longer the move's doing.
+    if (r !== want) setMoved({ ...moved, [sv]: true });
+    else if (moved[sv] && (next.search !== undefined || edgeSearchAllowed(r.mode))) {
+      const rest = { ...moved };
+      delete rest[sv];
+      setMoved(rest);
+    }
+    edit({ rows: { ...form.rows, [sv]: r } });
+  };
   const at = (field: string) => problems[field];
   const id = (field: string) => fieldId(edgeId, field);
+  const searchNote = id('search-rule');
   const cell = (show: boolean, control: () => ReactNode) => <td>{show ? control() : <span className="muted">—</span>}</td>;
   const shown = shownFields(form);
+  const movedNow = SERVICES.filter((sv) => moved[sv] && form.rows[sv].search === 'core' && !edgeSearchAllowed(form.rows[sv].mode));
   const other = Object.entries(problems).filter(([f]) => !shown.has(f));
 
   const submit = () => {
@@ -267,7 +285,7 @@ export function Services({ edgeId, policy: load, onSaved }: { edgeId: string; po
     >
       <h3>Services</h3>
       <p className="muted small">
-        Revision {base.revision}. Off: refused through the edge. Pass: through to this server. Serve: the edge serves the objects. Search &ldquo;edge&rdquo; keeps an index on the edge.
+        Revision {base.revision}. Off: refused through the edge. Pass: through to this server. Serve: the edge serves the objects. <span id={searchNote}>Search &ldquo;edge&rdquo; keeps an index on the edge, so only serve offers it: pass and off keep nothing of a service there.</span>
       </p>
       <Table caption="Services through the edge" head={['Service', 'Mode', 'On miss', 'Search', 'Index', 'Upload', 'Artwork', 'Hot limit']}>
         {SERVICES.map((sv) => {
@@ -285,7 +303,15 @@ export function Services({ edgeId, policy: load, onSaved }: { edgeId: string; po
                 <Choice label={`${sv} on miss`} value={r.on_miss} options={['fetch', 'deny'] as const} onChange={(on_miss) => editRow(sv, { on_miss })} id={id(`${f}.on_miss`)} problems={at(`${f}.on_miss`)} />
               ))}
               {cell(on, () => (
-                <Choice label={`${sv} search`} value={r.search} options={['edge', 'core', 'off'] as const} onChange={(search) => editRow(sv, { search })} id={id(`${f}.search`)} problems={at(`${f}.search`)} />
+                <Choice
+                  label={`${sv} search`}
+                  value={r.search}
+                  options={edgeSearchAllowed(r.mode) ? (['edge', 'core', 'off'] as const) : (['core', 'off'] as const)}
+                  onChange={(search) => editRow(sv, { search })}
+                  id={id(`${f}.search`)}
+                  problems={at(`${f}.search`)}
+                  note={edgeSearchAllowed(r.mode) ? undefined : searchNote}
+                />
               ))}
               {cell(on && r.search === 'edge', () => (
                 <Choice label={`${sv} index scope`} value={r.index} options={['all', 'placed'] as const} onChange={(index) => editRow(sv, { index })} id={id(`${f}.index`)} problems={at(`${f}.index`)} />
@@ -312,6 +338,17 @@ export function Services({ edgeId, policy: load, onSaved }: { edgeId: string; po
           </td>
         </tr>
       </Table>
+      <div role="status">
+        {movedNow.length > 0 && (
+          <ul className="notice notice-warn">
+            {movedNow.map((sv) => (
+              <li key={sv}>
+                Search for {sv} moves to core: {form.rows[sv].mode} mode keeps nothing on the edge.
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
       <p className="hint">Sizes: {BYTES_HINT} An empty service hot limit leaves only the edge-wide one.</p>
       <div className="form-row">
         <div className="field">

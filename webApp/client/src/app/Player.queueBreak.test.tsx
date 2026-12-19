@@ -139,6 +139,8 @@ describe('position write queue under stress', () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+    // Unmount first: a failed console check must not leave this tree mounted for the next test.
+    cleanup();
     // Nothing is logged, so no position or id reaches the console.
     for (const sp of spies) expect(sp).not.toHaveBeenCalled();
     spies.forEach((sp) => sp.mockRestore());
@@ -718,6 +720,7 @@ describe('episode position writes after a lost answer', () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+    cleanup();
     for (const sp of spies) expect(sp).not.toHaveBeenCalled();
     spies.forEach((sp) => sp.mockRestore());
   });
