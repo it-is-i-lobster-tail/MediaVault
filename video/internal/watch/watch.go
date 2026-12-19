@@ -549,7 +549,7 @@ func (s *Service) watchLib(ctx context.Context, lib library.Library) {
 	// the start-up spread. A library never scanned waits for an admin's
 	// first scan or its schedule.
 	if last, err := s.d.Libraries.LastScanTimes(ctx); err == nil {
-		if ms, ok := last[lib.ID]; ok && snap.newest > ms {
+		if ms, ok := last[lib.ID]; ok && changedSinceScan(snap.newest, ms) {
 			delay := startupDelay(lib.ID, s.o.Quiet)
 			log.Info("watch: library changed since its last scan", "scan_after", delay+s.o.Quiet)
 			s.changedAt(lib.ID, s.clock.Now().Add(delay))
@@ -589,6 +589,19 @@ func (s *Service) watchLib(ctx context.Context, lib library.Library) {
 		}
 		snap = next
 	}
+}
+
+// mtimeSlack is how far before a scan's start a file time still counts as
+// after it. The kernel stamps file times from a coarse clock that can lag
+// the clock the scan's start was read from by a few milliseconds, so a
+// change made just after a scan started can be dated at or before it; one
+// extra scan is the cost of counting it, and every scan brake still holds.
+const mtimeSlack int64 = 10 // ms
+
+// changedSinceScan reports whether a listing's newest time (ms) may be a
+// change the scan that started at scanStart (ms) did not see.
+func changedSinceScan(newest, scanStart int64) bool {
+	return newest > scanStart-mtimeSlack
 }
 
 // testBaselined, set by tests only, is called with a library's id once

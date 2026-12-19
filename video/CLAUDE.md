@@ -483,8 +483,9 @@ libraries build their watches at once. A change marks the library dirty;
 after `MEDIAVAULT_VIDEO_WATCH_QUIET` without one, or max(10 x quiet, 5 min) after
 the first change not covered, one scan starts; changes during it start
 another; refused because another scan runs, it retries after the quiet
-period; building a watch counts an mtime newer than the last scan as a
-change, dated at a stable per-library offset within min(10 x quiet, 5 min)
+period; building a watch counts an mtime newer than 10 ms before the last
+scan's start as a change (coarse file times can lag the clock that start
+was read from; a false one costs one scan), dated at a stable per-library offset within min(10 x quiet, 5 min)
 so a restart does not start every changed library's scan at once.
 `MEDIAVAULT_VIDEO_SCAN_INTERVAL` (24h, 0 off) gives each library a stable slot in
 the period, skipped when a done, queued or running scan (read from `scans`)
