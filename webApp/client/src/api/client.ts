@@ -126,11 +126,20 @@ function refresh(reason: RefreshReason): Promise<Refreshed> {
 export async function refreshSession(reason: RefreshReason = 'expired'): Promise<Refreshed> {
   const r = await refresh(reason);
   if (r === 'refused' && state.status === 'signed-in') setSession({ status: 'signed-out', user: undefined, reason: 'expired' });
+  if (r === 'ok') refreshedListeners.forEach((fn) => fn());
   return r;
 }
 
-/** Waits before retrying a refresh that could not be answered. */
-const retryWaits = [5_000, 15_000, 60_000];
+const refreshedListeners = new Set<() => void>();
+
+/** Calls fn after each refresh that worked: what failed for want of one can go again. */
+export function onRefreshed(fn: () => void): () => void {
+  refreshedListeners.add(fn);
+  return () => refreshedListeners.delete(fn);
+}
+
+/** Waits before retrying a refresh, or a write, that could not be answered. */
+export const retryWaits = [5_000, 15_000, 60_000];
 
 /** How long before the access token expires a playing element refreshes it. */
 const refreshAhead = 60_000;
