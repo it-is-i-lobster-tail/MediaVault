@@ -178,6 +178,20 @@ describe('the Edge page', () => {
     });
   }
 
+  it('shows the cache panel for an active edge that has reported, and not for a pending one', async () => {
+    mockApi();
+    const { unmount } = open();
+    expect(await screen.findByRole('heading', { name: 'Cache' })).toBeTruthy();
+    expect(await screen.findByRole('meter', { name: 'hot use, all services' })).toBeTruthy();
+    unmount();
+    const pending = { ...fx.edge, state: 'pending' as const, enrolled_at: null, last_seen_at: null, applied_revision: null, status: undefined };
+    mockApi({ 'GET /core/v1/admin/edges': { body: { items: [pending], next_cursor: null } }, 'GET /core/v1/admin/edges/:edge_id': { body: pending } });
+    open();
+    expect(await screen.findByText('pending')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Cache' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Purge hot cache' })).toBeNull();
+  });
+
   it('uses the new id the edge gets with a new enrolment code', async () => {
     const renewed = { ...fx.edge, id: '77777777-7777-4777-8777-777777777777', state: 'pending' as const };
     let list: Core['Edge'][] = [fx.edge];

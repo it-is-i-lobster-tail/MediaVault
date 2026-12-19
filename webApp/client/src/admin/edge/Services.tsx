@@ -1,11 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { ApiError, core, unwrap, type Core } from '../../api/client';
 import { ErrorNote, Loading, Table } from '../../components/ui';
-import { useAction, useLoad } from '../../hooks';
-
-type Policy = Core['EdgePolicy'];
-type Svc = Core['EdgeService'];
-const SERVICES: Svc[] = ['video', 'music', 'audiobooks', 'podcasts'];
+import { useAction, type Load } from '../../hooks';
+import { SERVICES, type Policy, type Svc } from './policy';
 
 /**
  * Both kinds of unit are taken at their word: GB and TB are decimal
@@ -188,8 +185,7 @@ function Size({ label, value, onChange, id, problems, placeholder }: { label: st
 }
 
 /** The services table and the edge-wide limits of one edge's policy. */
-export function Services({ edgeId, onSaved }: { edgeId: string; onSaved: () => void }) {
-  const load = useLoad(async () => unwrap(await core.GET('/admin/edges/{edge_id}/policy', { params: { path: { edge_id: edgeId } } })), [edgeId]);
+export function Services({ edgeId, policy: load, onSaved }: { edgeId: string; policy: Load<Policy>; onSaved: () => void }) {
   // The document edits apply to. A conflict replaces it with the fresh one and keeps the form.
   const [base, setBase] = useState<Policy>();
   const [form, setForm] = useState<Form>();

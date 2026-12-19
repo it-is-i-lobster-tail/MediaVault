@@ -6,6 +6,11 @@ import { configureSession, type Core } from '../../api/client';
 import * as fx from '../../test/fixtures';
 import { mockApi, signedIn } from '../../test/mockApi';
 import { parseBytes, Services, showBytes } from './Services';
+import { usePolicy } from './policy';
+
+function Shown({ onSaved }: { onSaved: () => void }) {
+  return <Services edgeId={fx.edge.id} policy={usePolicy(fx.edge.id)} onSaved={onSaved} />;
+}
 
 type Policy = Core['EdgePolicy'];
 type Sp = Core['EdgeServicePolicy'];
@@ -102,7 +107,7 @@ describe('policy documents the form can produce', () => {
         const loaded: Policy = { ...fx.edgePolicy, hot: { max_bytes: 5 * GIB }, services: { [sv]: sv === 'podcasts' ? { ...combo, upload: undefined } : combo, web: { mode: 'off' } } };
         if (sv === 'podcasts') delete loaded.services.podcasts!.upload;
         const m = mockApi({ ...stores, ...load(loaded) });
-        const { unmount } = render(<Services edgeId={fx.edge.id} onSaved={() => {}} />);
+        const { unmount } = render(<Shown onSaved={() => {}} />);
         await userEvent.click(await saveButton());
         await waitFor(() => expect(put(m)).toHaveLength(1));
         const p = sentAt(m);
@@ -123,7 +128,7 @@ describe('policy documents the form can produce', () => {
 
   it('every control change a user can make still yields a policy the server accepts', async () => {
     const m = mockApi(stores);
-    render(<Services edgeId={fx.edge.id} onSaved={() => {}} />);
+    render(<Shown onSaved={() => {}} />);
     await saveButton();
     // Walk the video row through every mode, search and index choice, and music through serve, then save once.
     for (const mode of ['serve', 'pass', 'off', 'serve']) await userEvent.selectOptions(screen.getByLabelText('video mode'), mode);
@@ -143,7 +148,7 @@ describe('policy documents the form can produce', () => {
   it('copes with a policy whose services are missing or unknown: absent ones go back as off, unknown ones are not sent', async () => {
     const loaded = { ...fx.edgePolicy, services: { radio: { mode: 'serve' }, video: { mode: 'pass' } } } as unknown as Policy;
     const m = mockApi({ ...stores, ...load(loaded) });
-    render(<Services edgeId={fx.edge.id} onSaved={() => {}} />);
+    render(<Shown onSaved={() => {}} />);
     await userEvent.click(await saveButton());
     await waitFor(() => expect(put(m)).toHaveLength(1));
     const p = sentAt(m);
@@ -154,7 +159,7 @@ describe('policy documents the form can produce', () => {
 
     const empty = { ...fx.edgePolicy, services: {} } as Policy;
     const m2 = mockApi({ ...stores, ...load(empty) });
-    render(<Services edgeId={fx.edge.id} onSaved={() => {}} />);
+    render(<Shown onSaved={() => {}} />);
     const buttons = await screen.findAllByRole('button', { name: 'Save services' });
     await userEvent.click(buttons[buttons.length - 1]!);
     await waitFor(() => expect(put(m2)).toHaveLength(1));
@@ -190,7 +195,7 @@ describe('byte sizes', () => {
   it('keeps the form from sending a bad or empty limit, and names the field', async () => {
     for (const [label, text] of [['Hot cache limit', ''], ['Cold store limit', '-1 GB'], ['Hot cache limit', '9223372036854775808'], ['video hot limit', '1.5 PB']] as const) {
       const m = mockApi(stores);
-      const { unmount } = render(<Services edgeId={fx.edge.id} onSaved={() => {}} />);
+      const { unmount } = render(<Shown onSaved={() => {}} />);
       await saveButton();
       await userEvent.clear(screen.getByLabelText(label));
       if (text) await userEvent.type(screen.getByLabelText(label), text);
@@ -204,7 +209,7 @@ describe('byte sizes', () => {
 
   it('treats an empty service hot limit as none (member left out) and a decimal one as bytes', async () => {
     const m = mockApi(stores);
-    render(<Services edgeId={fx.edge.id} onSaved={() => {}} />);
+    render(<Shown onSaved={() => {}} />);
     await saveButton();
     await userEvent.clear(screen.getByLabelText('video hot limit'));
     await userEvent.click(await saveButton());
@@ -224,7 +229,7 @@ describe('saving', () => {
       [`GET ${route}`]: () => ({ body: current }),
       [`PUT ${route}`]: (c) => (c.headers.get('If-Match') !== `"${current.revision}"` ? { status: 412, body: { code: 'revision_mismatch', status: 412 } } : { body: { ...(c.body as Policy), revision: current.revision + 1 } }),
     });
-    render(<Services edgeId={fx.edge.id} onSaved={() => {}} />);
+    render(<Shown onSaved={() => {}} />);
     await saveButton();
     await userEvent.selectOptions(screen.getByLabelText('audiobooks mode'), 'pass');
     current = { ...fx.edgePolicy, revision: 7, purge_seq: 4 };
@@ -260,7 +265,7 @@ describe('saving', () => {
       }
       return inner(input as Request, init);
     }) as typeof fetch;
-    render(<Services edgeId={fx.edge.id} onSaved={() => {}} />);
+    render(<Shown onSaved={() => {}} />);
     const button = await saveButton();
     await userEvent.click(button);
     await waitFor(() => expect((screen.getByRole('button', { name: 'Saving…' }) as HTMLButtonElement).disabled).toBe(true));
@@ -283,7 +288,7 @@ describe('saving', () => {
         return { body: { ...fx.edgePolicy, revision: 5 } };
       },
     });
-    render(<Services edgeId={fx.edge.id} onSaved={() => {}} />);
+    render(<Shown onSaved={() => {}} />);
     for (let i = 0; i < 3; i++) await userEvent.click(await saveButton());
     await screen.findByText('Saved as revision 5.');
     for (const s of spies) expect(s).not.toHaveBeenCalled();
@@ -299,7 +304,7 @@ describe('accessibility', () => {
         return n === 1 ? { status: 412, body: { code: 'revision_mismatch', status: 412 } } : { status: 400, body: { code: 'invalid_request', status: 400, detail: 'services.video.hot_max_bytes: must not exceed hot.max_bytes\nhot.max_bytes: must not be negative\nplacements[0].tier: must be cold or hot' } };
       },
     });
-    render(<Services edgeId={fx.edge.id} onSaved={() => {}} />);
+    render(<Shown onSaved={() => {}} />);
     await userEvent.click(await saveButton());
     await screen.findByText(/changed since you loaded it/);
     await userEvent.click(await saveButton());

@@ -5,13 +5,18 @@ import { configureSession, type Core } from '../../api/client';
 import * as fx from '../../test/fixtures';
 import { mockApi, signedIn } from '../../test/mockApi';
 import { parseBytes, Services, showBytes } from './Services';
+import { usePolicy } from './policy';
+
+function Shown({ onSaved }: { onSaved: () => void }) {
+  return <Services edgeId={fx.edge.id} policy={usePolicy(fx.edge.id)} onSaved={onSaved} />;
+}
 
 const route = `/core/v1/admin/edges/${fx.edge.id}/policy`;
 const put = (m: ReturnType<typeof mockApi>) => m.find('PUT', route);
 const sent = (m: ReturnType<typeof mockApi>, i = 0) => put(m)[i]!.body as Core['EdgePolicy'];
 
 function show(onSaved = () => {}) {
-  render(<Services edgeId={fx.edge.id} onSaved={onSaved} />);
+  render(<Shown onSaved={onSaved} />);
   return screen.findByRole('button', { name: 'Save services' });
 }
 

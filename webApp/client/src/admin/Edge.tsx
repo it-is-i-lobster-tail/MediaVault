@@ -3,6 +3,8 @@ import { core, unwrap, type Core } from '../api/client';
 import { Badge, Confirm, CopyButton, ErrorNote, Field, LoadMore, Loading, Page, Section } from '../components/ui';
 import { count, dateTimeMs, relative, relativeMs } from '../format';
 import { useAction, useLoad, useNow, usePaged } from '../hooks';
+import { Cache } from './edge/Cache';
+import { usePolicy } from './edge/policy';
 import { Services } from './edge/Services';
 
 type EdgeRow = Core['Edge'];
@@ -120,6 +122,11 @@ function EdgeCard({ row, onCode, onGone }: { row: EdgeRow; onCode: (c: Code) => 
   // The list may leave out the last report; the edge itself carries it.
   const one = useLoad(async () => unwrap(await core.GET('/admin/edges/{edge_id}', { params: { path: { edge_id: row.id } } })), [row.id]);
   const e = one.data ?? row;
+  const policy = usePolicy(row.id);
+  const changed = () => {
+    one.reload();
+    policy.reload();
+  };
   const nowMs = useNow(30000) * 1000;
   const [asking, setAsking] = useState<'code' | 'delete'>();
   const newCode = useAction(async () => {
@@ -163,7 +170,8 @@ function EdgeCard({ row, onCode, onGone }: { row: EdgeRow; onCode: (c: Code) => 
         <dd>{indexes.length === 0 ? 'no report yet' : indexes.map((i) => `${i.index}: ${i.lag === 0 ? 'up to date' : `${count(i.lag)} behind`}`).join('; ')}</dd>
       </dl>
       {e.state !== 'revoked' && <Details key={`${e.name}|${e.object_url}`} e={e} onChange={one.reload} />}
-      {e.state !== 'revoked' && <Services edgeId={e.id} onSaved={one.reload} />}
+      {e.state !== 'revoked' && <Services edgeId={e.id} policy={policy} onSaved={changed} />}
+      {e.state === 'active' && e.status && <Cache edge={e} policy={policy.data} onRefresh={one.reload} />}
       <ErrorNote error={newCode.error ?? del.error} />
       <div className="row">
         <button type="button" className="secondary" onClick={() => setAsking('code')}>
