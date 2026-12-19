@@ -3,6 +3,8 @@ import { chmodSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSy
 import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
 import { ADMIN_EMAIL } from './lib';
+import { startMedia, stockLibraries } from './media';
+import { database } from './postgres';
 
 const repo = resolve(__dirname, '../..');
 const client = join(repo, 'webApp/client');
@@ -87,6 +89,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     // <dir>/codes/<address>.
     execFileSync('go', ['build', '-o', join(bin, 'passkey-tools'), './video/deploy/test/passkey'], { cwd: repo, stdio: 'inherit', env });
     execFileSync('npm', ['run', 'build'], { cwd: client, stdio: 'inherit', env });
+    const mediaEnv = await startMedia(repo, dir, bin, env, start, until, await freePort());
 
     const mail = join(dir, 'mail');
     const relayAlive = start('relay', join(bin, 'passkey-tools'), ['mail', '-dir', mail], env);
@@ -114,6 +117,8 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
       MEDIAVAULT_SMTP_CA_FILE: join(mail, 'smtp-ca.pem'),
       MEDIAVAULT_VIDEO_WATCH: 'off',
       MEDIAVAULT_VIDEO_SCAN_INTERVAL: '0',
+      ...mediaEnv,
+      ...database(dir),
     };
     execFileSync(join(bin, 'mediavault'), ['keys', 'init', '--out', keyFile], { env: serverEnv, stdio: ['ignore', 'ignore', 'inherit'] });
     chmodSync(keyFile, 0o400);
@@ -130,6 +135,8 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
       },
       serverAlive,
     );
+
+    await stockLibraries(base, mail, until);
 
     process.env.MV_E2E_BASE_URL = base;
     process.env.MV_E2E_MAIL_DIR = mail;
