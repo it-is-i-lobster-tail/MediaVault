@@ -147,6 +147,10 @@ type Server struct {
 	// Downloads configures download grants (MEDIAVAULT_VIDEO_DOWNLOADS*).
 	Downloads Downloads
 
+	// Store is the object store (MEDIAVAULT_STORE, MEDIAVAULT_STORE_DIR,
+	// MEDIAVAULT_S3_*); serve requires it.
+	Store Store
+
 	// ArtworkWarm configures the artwork warm-up after start-up
 	// (MEDIAVAULT_VIDEO_ARTWORK_WARM_BYTES).
 	ArtworkWarm ArtworkWarm
@@ -322,6 +326,7 @@ func LoadServer(getenv func(string) string) (Server, error) {
 	c.Watch = loadWatch(get, add)
 	c.Database = loadDatabase(get, getenv, add)
 	c.Downloads = loadDownloads(get, add)
+	c.Store = loadStore(get, getenv, c.DataDir, add)
 
 	c.ArtworkWarm.Bytes = warmcache.DefaultBudget
 	if v := get("MEDIAVAULT_VIDEO_ARTWORK_WARM_BYTES"); v != "" {
@@ -362,6 +367,7 @@ func (c Server) LogValue() slog.Value {
 		slog.Any("watch", c.Watch),
 		slog.Any("database", c.Database),
 		slog.Any("downloads", c.Downloads),
+		slog.Any("store", c.Store),
 		slog.Int64("artwork_warm_bytes", c.ArtworkWarm.Bytes),
 	)
 }

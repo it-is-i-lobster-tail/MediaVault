@@ -52,10 +52,11 @@ type Reader struct {
 
 // Open opens the blob's plaintext for reading. ctx governs the store
 // reads for the reader's whole life. The length and the DEK come from the
-// catalog; the object's key block is never read. A missing row is
-// ErrNotFound, a staging blob ErrState, a damaged one ErrDamaged (with no
-// store read), and an object whose size or header is wrong is marked
-// damaged and is ErrDamaged. Close must be called.
+// catalog; the object's key block is never read. A missing row, or a
+// blob of a deleted library, is ErrNotFound, a staging blob ErrState, a
+// damaged one ErrDamaged (with no store read), and an object whose size
+// or header is wrong is marked damaged and is ErrDamaged. Close must be
+// called.
 func (s *Service) Open(ctx context.Context, id string) (*Reader, error) {
 	b, err := s.readable(ctx, id)
 	if err != nil {
@@ -104,7 +105,9 @@ func (s *Service) OpenCipher(ctx context.Context, id string, off, n int64) (io.R
 }
 
 // readable is the row of a blob that may be read: committed or retired,
-// and not damaged.
+// not damaged, of a library that still exists. A deleted library's blobs
+// wait for the sweep as retired rows, and the key cache may still hold
+// its KEK, so the library row is what refuses them.
 func (s *Service) readable(ctx context.Context, id string) (Blob, error) {
 	b, err := s.Get(ctx, id)
 	if err != nil {
@@ -115,6 +118,13 @@ func (s *Service) readable(ctx context.Context, id string) (Blob, error) {
 	}
 	if b.State == Staging {
 		return Blob{}, ErrState
+	}
+	n, err := s.q.LibraryExists(ctx, b.LibraryID)
+	if err != nil {
+		return Blob{}, fmt.Errorf("blobs: read library: %w", err)
+	}
+	if n == 0 {
+		return Blob{}, ErrNotFound
 	}
 	return b, nil
 }

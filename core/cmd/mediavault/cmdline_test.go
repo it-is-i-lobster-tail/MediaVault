@@ -82,8 +82,9 @@ func TestServeRefusesNewerSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, stderr, code := runMain(map[string]string{
-		"MEDIAVAULT_DATA_DIR":   data,
-		"MEDIAVAULT_KEY_FILE":   testKeyFile(t),
+		"MEDIAVAULT_DATA_DIR": data,
+		"MEDIAVAULT_KEY_FILE": testKeyFile(t),
+		"MEDIAVAULT_STORE":    "fs", "MEDIAVAULT_STORE_DIR": t.TempDir(),
 		"MEDIAVAULT_LISTEN":     "127.0.0.1:0",
 		"MEDIAVAULT_LOG_FORMAT": "text",
 	}, "serve")
@@ -112,8 +113,9 @@ func TestServeRefusesNewerSchema(t *testing.T) {
 // naming its variable, and the exit code is 2; serve takes no arguments.
 func TestServeConfigErrors(t *testing.T) {
 	_, stderr, code := runMain(map[string]string{
-		"MEDIAVAULT_DATA_DIR":  t.TempDir(),
-		"MEDIAVAULT_KEY_FILE":  testKeyFile(t),
+		"MEDIAVAULT_DATA_DIR": t.TempDir(),
+		"MEDIAVAULT_KEY_FILE": testKeyFile(t),
+		"MEDIAVAULT_STORE":    "fs", "MEDIAVAULT_STORE_DIR": t.TempDir(),
 		"MEDIAVAULT_MEDIA_URL": "ftp://worker",
 		"MEDIAVAULT_LOG_LEVEL": "loud",
 	}, "serve")
@@ -148,6 +150,7 @@ func TestServeLogSettings(t *testing.T) {
 		asServer + "=1",
 		"MEDIAVAULT_DATA_DIR=" + t.TempDir(),
 		"MEDIAVAULT_KEY_FILE=" + testKeyFile(t),
+		"MEDIAVAULT_STORE=fs", "MEDIAVAULT_STORE_DIR=" + t.TempDir(),
 		"MEDIAVAULT_MEDIA_ROOTS=films=" + t.TempDir(),
 		"MEDIAVAULT_MEDIA_URL=http://127.0.0.1:1",
 		"MEDIAVAULT_LISTEN=" + addr,

@@ -35,7 +35,8 @@ func newKeyEnv(t *testing.T) keyEnv {
 			t.Fatal(err)
 		}
 	}
-	e.env = map[string]string{"MEDIAVAULT_DATA_DIR": e.data, "MEDIAVAULT_MEDIA_ROOTS": "m=" + e.media}
+	e.env = map[string]string{"MEDIAVAULT_DATA_DIR": e.data, "MEDIAVAULT_MEDIA_ROOTS": "m=" + e.media,
+		"MEDIAVAULT_STORE": "fs", "MEDIAVAULT_STORE_DIR": filepath.Join(base, "store")}
 	return e
 }
 

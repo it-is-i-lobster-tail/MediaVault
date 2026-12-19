@@ -15,9 +15,13 @@ import (
 // LayoutDirs are the directories the video server is configured with and
 // the storage tier each belongs on (core/docs/storage-layout.md). The
 // data directory holds the SQLite database, the keys, artwork and the
-// subtitle cache, all fast-tier.
+// subtitle cache, all fast-tier; an fs object store holds the encrypted
+// objects, read in long runs, cold-tier.
 func LayoutDirs(cfg Config) []storagelayout.Dir {
 	dirs := []storagelayout.Dir{{Setting: "MEDIAVAULT_DATA_DIR", Path: cfg.DataDir, Tier: storagelayout.Fast}}
+	if cfg.Store.Kind == config.StoreFS {
+		dirs = append(dirs, storagelayout.Dir{Setting: "MEDIAVAULT_STORE_DIR", Path: cfg.Store.Dir, Tier: storagelayout.Cold})
+	}
 	for _, r := range cfg.Roots {
 		dirs = append(dirs, storagelayout.Dir{Setting: "MEDIAVAULT_MEDIA_ROOTS " + r.Name, Path: r.Path, Tier: storagelayout.Cold, Media: true})
 	}

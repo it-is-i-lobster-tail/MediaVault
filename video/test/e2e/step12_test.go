@@ -520,6 +520,8 @@ func stepEmailOnly(t *testing.T, st *stack) {
 	env := append(baseEnv(dir),
 		"MEDIAVAULT_DATA_DIR="+filepath.Join(dir, "data"),
 		"MEDIAVAULT_KEY_FILE="+st.keyFile,
+		"MEDIAVAULT_STORE=fs",
+		"MEDIAVAULT_STORE_DIR="+filepath.Join(dir, "store"),
 		fmt.Sprintf("MEDIAVAULT_LISTEN=127.0.0.1:%d", port),
 		"MEDIAVAULT_MEDIA_ROOTS=fx="+fxDir,
 		fmt.Sprintf("MEDIAVAULT_MEDIA_URL=http://127.0.0.1:%d", st.workerPort),

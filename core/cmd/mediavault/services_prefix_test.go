@@ -30,8 +30,9 @@ var prefixProbes = map[string][]string{
 func startServerFor(t *testing.T, audio *bool, podcasts, web bool) string {
 	t.Helper()
 	env := map[string]string{
-		"MEDIAVAULT_DATA_DIR":    t.TempDir(),
-		"MEDIAVAULT_KEY_FILE":    testKeyFile(t),
+		"MEDIAVAULT_DATA_DIR": t.TempDir(),
+		"MEDIAVAULT_KEY_FILE": testKeyFile(t),
+		"MEDIAVAULT_STORE":    "fs", "MEDIAVAULT_STORE_DIR": t.TempDir(),
 		"MEDIAVAULT_MEDIA_ROOTS": "films=" + t.TempDir(),
 		"MEDIAVAULT_MEDIA_URL":   "http://127.0.0.1:1",
 		"MEDIAVAULT_VIDEO_WATCH": "off",

@@ -8,7 +8,6 @@ package objectstore
 import (
 	"bytes"
 	"context"
-	"crypto/md5"
 	"crypto/sha256"
 	"crypto/sha512"
 	"crypto/subtle"
@@ -159,6 +158,9 @@ type Error struct {
 	// missing marks an answer that says the key or upload does not exist
 	// (see readError); only such an Error matches ErrNotFound.
 	missing bool
+	// date is the answer's Date header, zero when absent: the store's
+	// clock, for telling an operator how far theirs is off.
+	date time.Time
 }
 
 const (
@@ -223,8 +225,11 @@ func Retryable(err error) bool {
 
 var bucketRE = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
 
+// ValidBucket reports whether name is a bucket name the client accepts.
+func ValidBucket(name string) bool { return bucketRE.MatchString(name) }
+
 func checkBucket(bucket string) error {
-	if !bucketRE.MatchString(bucket) {
+	if !ValidBucket(bucket) {
 		return fmt.Errorf("objectstore: bad bucket name %q", bucket)
 	}
 	return nil
@@ -486,6 +491,9 @@ func (b *downloadBody) Close() error {
 // answers: whether the answer means a missing key depends on the call.
 func (c *Client) readError(resp *http.Response, r request) error {
 	e := &Error{Status: resp.StatusCode, Code: http.StatusText(resp.StatusCode)}
+	if d, err := http.ParseTime(resp.Header.Get("Date")); err == nil {
+		e.date = d
+	}
 	var x struct {
 		Code      string
 		Message   string
@@ -969,7 +977,7 @@ func (c *Client) createMultipart(ctx context.Context, bucket, key string, checks
 	}
 	var id string
 	// A retried create may leave an unused upload behind; the stale
-	// upload sweep and the bucket's lifecycle rule remove it.
+	// upload sweep at start-up removes it.
 	err := c.send(ctx, request{method: http.MethodPost, bucket: bucket, key: key, query: url.Values{"uploads": {""}}, header: h}, func(resp *http.Response) error {
 		var x struct{ UploadId string }
 		if err := c.decodeXML(resp, &x); err != nil {
@@ -1228,23 +1236,6 @@ func (c *Client) ListObjects(ctx context.Context, bucket, prefix, startAfter str
 		return nil, false, errors.New("objectstore: the store's listing page is malformed")
 	}
 	return x.Contents, x.IsTruncated, nil
-}
-
-// SetAbortIncompleteUploads sets the bucket's one lifecycle rule: drop
-// multipart uploads not completed within days. It replaces any other
-// lifecycle configuration on the bucket.
-func (c *Client) SetAbortIncompleteUploads(ctx context.Context, bucket string, days int) error {
-	if checkBucket(bucket) != nil || days < 1 {
-		return errors.New("objectstore: bucket and a positive number of days are required")
-	}
-	b := []byte(`<LifecycleConfiguration><Rule><ID>abort-incomplete-uploads</ID><Status>Enabled</Status><Filter><Prefix></Prefix></Filter>` +
-		`<AbortIncompleteMultipartUpload><DaysAfterInitiation>` + strconv.Itoa(days) +
-		`</DaysAfterInitiation></AbortIncompleteMultipartUpload></Rule></LifecycleConfiguration>`)
-	// S3 insists on a body checksum for this call; MD5 is the one every
-	// store accepts. It guards against corruption, not an attacker.
-	sum := md5.Sum(b)
-	h := http.Header{"Content-Type": {"application/xml"}, "Content-Md5": {base64.StdEncoding.EncodeToString(sum[:])}}
-	return c.send(ctx, request{method: http.MethodPut, bucket: bucket, query: url.Values{"lifecycle": {""}}, header: h, body: b}, nil)
 }
 
 // retryPolicy retries a call that failed with a Retryable error, waiting

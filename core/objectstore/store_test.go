@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // testStore is the contract every Store adapter passes. big is a size
@@ -279,7 +280,14 @@ func testStore(t *testing.T, s Store, big int) {
 				if len(es) > limit {
 					t.Fatalf("List returned %d entries over limit %d", len(es), limit)
 				}
-				out = append(out, es...)
+				for _, e := range es {
+					// The blob sweep ages strays by it; the rest compares as is.
+					if e.Modified.IsZero() {
+						t.Fatalf("List gave %q no time", e.Key)
+					}
+					e.Modified = time.Time{}
+					out = append(out, e)
+				}
 				if next == "" {
 					return out
 				}
