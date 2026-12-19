@@ -63,7 +63,7 @@ type hotEntry struct {
 
 // NewHot opens the hot cache in dir. ceiling is the local limit
 // (MEDIAVAULT_EDGE_HOT_MAX_BYTES), which caps the policy's; purgeSeq is
-// the last purge counter the edge applied, so a policy with a higher one
+// the last purge counter the edge applied, so a policy with another one
 // purges. The blobs found are ordered by mtime.
 //
 // A directory holding anything the cache did not write is refused, and
@@ -256,7 +256,9 @@ func (h *Hot) SetPolicy(ctx context.Context, p edge.Policy) error {
 		}
 	}
 	var errs []error
-	if p.PurgeSeq > h.purgeSeq {
+	// Any change of the counter purges, a lower one too: an admin's PUT
+	// may set it back, and that must never silence a later purge.
+	if p.PurgeSeq != h.purgeSeq {
 		// A purge that did not finish stays due: the same policy
 		// applied again purges again.
 		if err := h.purge(ctx); err != nil {

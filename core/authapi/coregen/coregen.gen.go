@@ -602,7 +602,9 @@ type EdgePolicy struct {
 	Hot        EdgeTierLimit   `json:"hot"`
 	Placements []EdgePlacement `json:"placements"`
 
-	// PurgeSeq An admin's purge raises it; the edge then drops every hot object no hot placement pins.
+	// PurgeSeq An admin's purge raises it. Whenever it differs from the last
+	// one the edge applied (lower too, since a PUT may set it back),
+	// the edge drops every hot object no hot placement pins.
 	PurgeSeq int64 `json:"purge_seq"`
 
 	// Revision Goes up by one on every change.

@@ -1644,7 +1644,9 @@ export interface components {
             placements: components["schemas"]["EdgePlacement"][];
             /**
              * Format: int64
-             * @description An admin's purge raises it; the edge then drops every hot object no hot placement pins.
+             * @description An admin's purge raises it. Whenever it differs from the last
+             *     one the edge applied (lower too, since a PUT may set it back),
+             *     the edge drops every hot object no hot placement pins.
              */
             purge_seq: number;
         };

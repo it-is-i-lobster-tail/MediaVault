@@ -170,3 +170,43 @@ func TestErrorCodesAreTheSpecs(t *testing.T) {
 		}
 	}
 }
+
+// TestLoweredPurgeCounterNeverSilencesAPurge: an admin's PUT may set
+// purge_seq back; the purge after it reaches the same value an earlier
+// purge had, and still empties the hot tier.
+func TestLoweredPurgeCounterNeverSilencesAPurge(t *testing.T) {
+	core := newTestCore(t, tls.X25519MLKEM768)
+	d := newEdgeDirs(t, core.code(t))
+	n := mustStart(t, d.environ(core), &logBuffer{})
+	ctx := context.Background()
+	p := edge.Default()
+	p.Services.Video = &edge.ServicePolicy{Mode: edge.ModeServe}
+	p.Hot.MaxBytes = 1 << 20
+	core.put(t, n.st.edgeID, p) // revision 1
+	run(t, n.syncPolicy)
+	purge := func() {
+		t.Helper()
+		if _, err := core.svc.PurgeEdge(ctx, coregen.PurgeEdgeRequestObject{EdgeID: n.st.edgeID}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	purge() // revision 2, purge_seq 1
+	waitFor(t, 5*time.Second, "the first purge", func() bool { return n.appliedRev() == 2 })
+	core.put(t, n.st.edgeID, p) // revision 3, purge_seq back to 0
+	waitFor(t, 5*time.Second, "the lowered counter", func() bool { return n.appliedRev() == 3 })
+
+	id := "cd345678-0000-4000-8000-000000000002"
+	blob := []byte("ciphertext held after the counter went back")
+	sum := sha512.Sum384(blob)
+	if err := n.tiers.hot.Fill(ctx, edge.Video, id, bytes.NewReader(blob), int64(len(blob)), sum[:]); err != nil {
+		t.Fatal(err)
+	}
+	purge() // revision 4, purge_seq 1 again
+	waitFor(t, 5*time.Second, "the second purge", func() bool { return n.appliedRev() == 4 })
+	if n.tiers.hot.Bytes()[edge.Video] != 0 {
+		t.Fatal("the purge after a lowered counter left the hot tier holding its blob")
+	}
+	if _, err := os.Stat(filepath.Join(d.base, "hot", "video", id[:2], id)); !os.IsNotExist(err) {
+		t.Fatalf("the blob is still on disk: %v", err)
+	}
+}
