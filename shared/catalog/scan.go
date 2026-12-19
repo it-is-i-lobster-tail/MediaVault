@@ -34,6 +34,7 @@ const (
 var discFolder = regexp.MustCompile(`(?i)^(disc|disk|cd)[ _.-]*0*([1-9][0-9]{0,3})$`)
 
 type ScanOptions struct {
+	Marker    string
 	LibraryID string
 	Root      string
 	Exchange  string
@@ -371,7 +372,7 @@ func Scan(ctx context.Context, opt ScanOptions) (Manifest, error) {
 		return m, errors.New("library root unavailable")
 	}
 	defer root.Close()
-	if err = CheckSentinel(root, opt.LibraryID); err != nil {
+	if err = CheckSentinel(root, opt.Marker); err != nil {
 		return m, errors.New("library sentinel unavailable or invalid")
 	}
 	exchange, err := os.OpenRoot(opt.Exchange)
@@ -536,7 +537,7 @@ func Scan(ctx context.Context, opt ScanOptions) (Manifest, error) {
 	if err != nil {
 		return m, errors.New("library walk incomplete; previous generation not replaced")
 	}
-	if err = CheckSentinel(root, opt.LibraryID); err != nil {
+	if err = CheckSentinel(root, opt.Marker); err != nil {
 		return m, errors.New("library sentinel changed; previous generation not replaced")
 	}
 	keys := make([]string, 0, len(groups))

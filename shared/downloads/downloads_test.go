@@ -226,7 +226,7 @@ func TestDedupeHoldsAndCancellation(t *testing.T) {
 	f.fake.Started = make(chan string, 8)
 	f.fake.Gate = make(chan struct{})
 	ctx := context.Background()
-	p := audiocore.Principal{AccountID: "listener"}
+	p := audiocoretest.Principal(f.t, f.app, "listener")
 	ensure := func(track string) (string, func()) {
 		ref := audiocore.MediaRef{Kind: audiocore.KindAudiobook, ID: track}
 		m, e := f.app.ResolveMedia(ctx, p, ref)
@@ -632,7 +632,7 @@ func TestDownloadAuthorization(t *testing.T) {
 	v := created(t, f.mustStatus(f.as("POST", "/v1/me/downloads", bookItem(book, "original"), nil), 201))
 	file := "/v1/me/downloads/" + v.ID + "/files/" + v.Files[0].FileID
 	other, _ := f.x.Enroll(t, f.h, "other", "other")
-	f.mustStatus(f.op("PUT", "/v1/admin/accounts/other/grants", `{"libraries":["demo"]}`, nil), 200)
+	f.x.Share(t, "other", "demo", "tunes")
 	sibling, _ := f.x.Enroll(t, f.h, "sibling", "listener") // same account, other device
 	for _, path := range []string{"/v1/me/downloads/" + v.ID, file} {
 		f.problem(f.req(other, "GET", path, "", nil), 404, "not_found")
@@ -648,13 +648,13 @@ func TestDownloadAuthorization(t *testing.T) {
 	f.problem(f.req(stranger, "POST", "/v1/me/downloads", bookItem(book, "original"), nil), 404, "not_found")
 	// A removed grant makes the download stale (delete local copies); the
 	// file is no longer served even after the grant returns.
-	f.mustStatus(f.op("PUT", "/v1/admin/accounts/listener/grants", `{"libraries":[]}`, nil), 200)
+	f.x.Share(t, "listener")
 	got := f.dl(v.ID)
 	if got.State != "stale" || str(got.Files[0].FailureCode) != "access_revoked" {
 		t.Fatalf("after grant removal %+v", got)
 	}
 	f.problem(f.as("GET", file, "", nil), 409, "media_revision_changed")
-	f.mustStatus(f.op("PUT", "/v1/admin/accounts/listener/grants", `{"libraries":["demo"]}`, nil), 200)
+	f.x.Share(t, "listener", "demo", "tunes")
 	f.problem(f.as("GET", file, "", nil), 409, "media_revision_changed")
 	// Requesting again makes a fresh download.
 	again := created(t, f.mustStatus(f.as("POST", "/v1/me/downloads", bookItem(book, "original"), nil), 201))
@@ -850,7 +850,7 @@ func TestDurableJobAdmissionAndPromotion(t *testing.T) {
 	ctx := context.Background()
 	submit := func(i int, prio audiotranscode.Priority) (string, error) {
 		ref := audiocore.MediaRef{Kind: audiocore.KindAudiobook, ID: tracks[i]}
-		media, err := f.app.ResolveMedia(ctx, audiocore.Principal{AccountID: "listener"}, ref)
+		media, err := f.app.ResolveMedia(ctx, audiocoretest.Principal(f.t, f.app, "listener"), ref)
 		if err != nil {
 			t.Fatal(err)
 		}

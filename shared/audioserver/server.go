@@ -83,8 +83,10 @@ func (a *App) Run(ctx context.Context) {
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
 	for {
-		for lib, root := range a.C.Libraries {
-			if root == "" {
+		a.RefreshInventory(ctx)
+		a.SweepAccess(ctx)
+		for lib, folder := range a.Folders() {
+			if folder.Root == "" {
 				continue
 			}
 			if ctx.Err() != nil {

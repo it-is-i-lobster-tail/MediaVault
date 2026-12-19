@@ -49,23 +49,20 @@ func newSpoken(t *testing.T) *spoken {
 	s.publish(1, map[string][]string{"Saga": {"Saga/01.mp3", "Saga/02.mp3"}, "Short": {"Short/01.mp3"}})
 	s.a, _ = x.Enroll(t, s.h, "alice", "alice")
 	s.b, _ = x.Enroll(t, s.h, "bob", "bob")
+	s.grant("admin", "demo")
 	s.grant("alice", "demo")
 	s.grant("bob", "demo")
 	return s
 }
 
 func (s *spoken) grant(account string, libs ...string) {
-	s.t.Helper()
-	b, _ := json.Marshal(map[string][]string{"libraries": append([]string{}, libs...)})
-	if w := s.x.Req(s.h, "PUT", "/v1/admin/accounts/"+account+"/grants", string(b), nil); w.Code != 200 {
-		s.t.Fatalf("grant %s: %d %s", account, w.Code, w.Body)
-	}
+	s.x.Share(s.t, account, libs...)
 }
 
 // publish writes the files and a manifest of books -> track paths, then imports it.
 func (s *spoken) publish(gen int64, books map[string][]string) catalog.Manifest {
 	s.t.Helper()
-	root := s.x.Config.Libraries["demo"]
+	root := s.x.Config.MediaRoots["demo"]
 	m := catalog.Manifest{Version: 1, LibraryID: "demo", Generation: gen, Complete: true, Errors: []catalog.FileError{}}
 	for title, paths := range books {
 		b := catalog.Book{Title: title, Author: "Author " + title}
@@ -249,6 +246,7 @@ func TestSyncBooksAndAccountState(t *testing.T) {
 		}
 	}
 	s.do(s.a, "GET", "/v1/books/"+saga, "", nil, 404)
+	s.grant("admin", "demo")
 	s.grant("alice", "demo")
 	back, cur5 := s.sync(s.a, cur4, "", 1)
 	st = state(back)
@@ -275,7 +273,7 @@ func TestSyncBooksAndAccountState(t *testing.T) {
 func (s *spoken) manifestWithout(m catalog.Manifest, title string) catalog.Manifest {
 	books := map[string][]string{"Saga": {"Saga/01.mp3", "Saga/02.mp3"}, "Short": {"Short/01.mp3"}}
 	delete(books, title)
-	root := s.x.Config.Libraries["demo"]
+	root := s.x.Config.MediaRoots["demo"]
 	out := catalog.Manifest{Version: 1, LibraryID: "demo", Generation: m.Generation, Complete: true, Errors: []catalog.FileError{}}
 	for t, paths := range books {
 		b := catalog.Book{Title: t, Author: "Author " + t}
@@ -399,7 +397,7 @@ func TestBookArtwork(t *testing.T) {
 	}
 	s := newSpoken(t)
 	s.x.App.C.FFmpeg = ffmpeg
-	root := s.x.Config.Libraries["demo"]
+	root := s.x.Config.MediaRoots["demo"]
 	cover := filepath.Join(root, "Saga", "cover.png")
 	if out, e := exec.Command(ffmpeg, "-v", "error", "-nostdin", "-y", "-f", "lavfi", "-i", "color=c=green:s=80x60:d=1", "-frames:v", "1", cover).CombinedOutput(); e != nil {
 		t.Fatalf("%v %s", e, out)

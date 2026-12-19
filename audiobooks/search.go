@@ -130,7 +130,7 @@ func (m *Module) loadSearchDocs(ctx context.Context, tx *sql.Tx, keys []feed.Key
 // grantedLibraries lists the libraries p may read, or only lib among them
 // when lib is not empty.
 func (m *Module) grantedLibraries(ctx context.Context, p audiocore.Principal, lib string) ([]string, error) {
-	return queryIDs(ctx, m.app.Read(), `SELECT library_id FROM grants WHERE account_id=? AND (?='' OR library_id=?) ORDER BY library_id`, p.AccountID, lib, lib)
+	return p.SearchLibraries(lib), nil
 }
 
 // searchReady is ErrSearchPreparing until the index's first build has

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -177,31 +178,9 @@ func (a *App) offModules(ctx context.Context) []string {
 	return out
 }
 
-// LibraryMedia lists the media kinds a library serves: one per root kind (a
-// library can mix roots) plus podcasts when a podcast source targets it.
-func (a *App) LibraryMedia(lib string) []string {
-	media := a.C.RootKinds(lib)
-	if a.C.Podcasts != nil {
-		for _, s := range a.C.Podcasts.Sources {
-			if s.Library == lib {
-				media = append(media, KindPodcast)
-				break
-			}
-		}
-	}
-	if media == nil {
-		media = []string{}
-	}
-	return media
-}
-
-// visibleMedia is LibraryMedia without the kinds the request of ctx may
-// not see. ok is false for a library that has kinds and none of them
-// visible: the request is answered as if it were not granted.
-func (a *App) visibleMedia(ctx context.Context, lib string) (media []string, ok bool) {
-	all := a.LibraryMedia(lib)
-	media = slices.DeleteFunc(slices.Clone(all), func(k string) bool { return !kindOn(ctx, k) })
-	return media, len(media) > 0 || len(all) == 0
+func (a *App) visibleMedia(ctx context.Context, lib string) ([]string, bool) {
+	f, ok := a.Folders()[lib]
+	return []string{f.Kind}, ok && kindOn(ctx, f.Kind)
 }
 
 // VisibleLibraries is libs without the libraries the request of ctx may
@@ -209,7 +188,7 @@ func (a *App) visibleMedia(ctx context.Context, lib string) (media []string, ok 
 // these grants, so a sync cursor names no library of a service that is
 // off; directly it is libs.
 func (a *App) VisibleLibraries(ctx context.Context, libs []string) []string {
-	return slices.DeleteFunc(slices.Clone(libs), func(lib string) bool {
+	return slices.DeleteFunc(append([]string{}, libs...), func(lib string) bool {
 		_, ok := a.visibleMedia(ctx, lib)
 		return !ok
 	})
@@ -242,12 +221,9 @@ func (a *App) sync(w http.ResponseWriter, r *http.Request, p Principal) error {
 		}
 		cur = got
 	}
-	granted, e := a.grantsOf(ctx, p.AccountID)
-	if e != nil {
-		return e
-	}
-	granted = a.VisibleLibraries(ctx, granted)
+	granted := a.VisibleLibraries(ctx, p.Scope.View.Libraries)
 	changes := []any{}
+	var seen []Change
 	want := func(k string) bool { return kinds == nil || kinds[k] }
 	for _, lib := range cur.Grants {
 		if !slices.Contains(granted, lib) && want("library") {
@@ -287,8 +263,17 @@ func (a *App) sync(w http.ResponseWriter, r *http.Request, p Principal) error {
 			}
 			v := map[string]any{"op": "upsert", "kind": c.Kind, "id": c.ID}
 			if c.Removed {
+				var one int
+				err := a.db.QueryRowContext(ctx, "SELECT 1 FROM audio_sync_seen WHERE account_id=? AND kind=? AND item_id=? LIMIT 1", p.AccountID, c.Kind, c.ID).Scan(&one)
+				if errors.Is(err, sql.ErrNoRows) {
+					continue
+				}
+				if err != nil {
+					return err
+				}
 				v["op"] = "delete"
 			} else if c.Item != nil {
+				seen = append(seen, c)
 				member := c.Member
 				if member == "" {
 					member = "item"
@@ -304,7 +289,23 @@ func (a *App) sync(w http.ResponseWriter, r *http.Request, p Principal) error {
 	snapshot := cur.Snapshot
 	cur.Snapshot = more && snapshot
 	b, _ := json.Marshal(cur)
-	JSON(w, 200, map[string]any{"changes": changes, "next_cursor": a.sealSyncCursor(p.AccountID, b), "has_more": more, "full_snapshot": snapshot})
+	next := a.sealSyncCursor(p.AccountID, b)
+	if len(next) > 2048 {
+		return ErrCursorExpired
+	}
+	if len(seen) > 0 {
+		if err := a.Write(ctx, func(tx *sql.Tx) error {
+			for _, c := range seen {
+				if _, e := tx.ExecContext(ctx, "INSERT INTO audio_sync_seen(account_id,scope,kind,item_id) VALUES(?,?,?,?) ON CONFLICT DO NOTHING", p.AccountID, c.Scope, c.Kind, c.ID); e != nil {
+					return e
+				}
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
+	JSON(w, 200, map[string]any{"changes": changes, "next_cursor": next, "has_more": more, "full_snapshot": snapshot})
 	return nil
 }
 
@@ -348,23 +349,6 @@ func (a *App) openSyncCursor(account, raw string) ([]byte, bool) {
 func syncAccount(account string) string {
 	h := sha256.Sum256([]byte("mediavault-audio-sync-cursor\x00" + account))
 	return hex.EncodeToString(h[:8])
-}
-
-func (a *App) grantsOf(ctx context.Context, account string) ([]string, error) {
-	rows, e := a.db.QueryContext(ctx, "SELECT library_id FROM grants WHERE account_id=? ORDER BY library_id", account)
-	if e != nil {
-		return nil, e
-	}
-	defer rows.Close()
-	out := []string{}
-	for rows.Next() {
-		var l string
-		if e = rows.Scan(&l); e != nil {
-			return nil, e
-		}
-		out = append(out, l)
-	}
-	return out, rows.Err()
 }
 
 // ArtworkSizes are the longest-edge pixel sizes stored for every artwork

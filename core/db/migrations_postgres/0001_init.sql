@@ -238,6 +238,7 @@ CREATE TABLE library_folders (
     library_id TEXT COLLATE "C" NOT NULL REFERENCES libraries(id) ON DELETE CASCADE DEFERRABLE,
     root       TEXT COLLATE "C" NOT NULL,
     path       TEXT COLLATE "C" NOT NULL,
+    marker     TEXT NOT NULL DEFAULT '',
     UNIQUE (root, path)
 );
 CREATE INDEX library_folders_library ON library_folders(library_id);
@@ -632,28 +633,26 @@ AS $$ SELECT lower(s COLLATE pg_c_utf8) $$;
 
 -- Shared by music, audiobooks and podcasts: libraries (named in the
 -- configuration), grants, manifest scans, the audit log, idempotency keys.
-CREATE TABLE audio_libraries(id TEXT COLLATE "C" PRIMARY KEY);
-CREATE TABLE grants(account_id TEXT COLLATE "C" REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,library_id TEXT COLLATE "C" REFERENCES audio_libraries(id) DEFERRABLE,PRIMARY KEY(account_id,library_id));
-CREATE TABLE audio_scans(library_id TEXT COLLATE "C" PRIMARY KEY REFERENCES audio_libraries(id) DEFERRABLE,generation BIGINT NOT NULL,digest TEXT COLLATE "C" NOT NULL,accepted_ns BIGINT NOT NULL,files BIGINT NOT NULL,errors BIGINT NOT NULL, media_kind TEXT COLLATE "C" NOT NULL DEFAULT 'audiobook' CHECK(media_kind IN ('audiobook','music')));
+CREATE TABLE audio_scans(library_id TEXT COLLATE "C" PRIMARY KEY REFERENCES libraries(id) ON DELETE CASCADE DEFERRABLE,generation BIGINT NOT NULL,digest TEXT COLLATE "C" NOT NULL,accepted_ns BIGINT NOT NULL,files BIGINT NOT NULL,errors BIGINT NOT NULL, media_kind TEXT COLLATE "C" NOT NULL DEFAULT 'audiobook' CHECK(media_kind IN ('audiobook','music')));
 CREATE TABLE audit(id TEXT COLLATE "C" PRIMARY KEY,actor TEXT COLLATE "C" NOT NULL,operation TEXT COLLATE "C" NOT NULL,target TEXT COLLATE "C" NOT NULL,created BIGINT NOT NULL);
-CREATE TABLE removal_approvals(library_id TEXT COLLATE "C" PRIMARY KEY REFERENCES audio_libraries(id) DEFERRABLE,digest TEXT COLLATE "C" NOT NULL);
+CREATE TABLE removal_approvals(library_id TEXT COLLATE "C" PRIMARY KEY REFERENCES libraries(id) ON DELETE CASCADE DEFERRABLE,digest TEXT COLLATE "C" NOT NULL);
 CREATE TABLE idempotency(account_id TEXT COLLATE "C" NOT NULL REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,key TEXT COLLATE "C" NOT NULL,fingerprint TEXT COLLATE "C" NOT NULL,status BIGINT NOT NULL,etag TEXT COLLATE "C" NOT NULL,location TEXT COLLATE "C" NOT NULL,content_type TEXT COLLATE "C" NOT NULL,body BYTEA NOT NULL,created_ns BIGINT NOT NULL,modules TEXT COLLATE "C" NOT NULL DEFAULT '',PRIMARY KEY(account_id,key));
 CREATE INDEX idempotency_by_age ON idempotency(created_ns);
 CREATE INDEX audit_by_time ON audit(created DESC, id DESC);
 CREATE TABLE creation_keys(account_id TEXT COLLATE "C" NOT NULL REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,key TEXT COLLATE "C" NOT NULL,fingerprint TEXT COLLATE "C" NOT NULL,module TEXT COLLATE "C" NOT NULL,object_id TEXT COLLATE "C" NOT NULL,PRIMARY KEY(account_id,key));
 
 -- Audiobooks.
-CREATE TABLE books(id TEXT COLLATE "C" PRIMARY KEY,library_id TEXT COLLATE "C" NOT NULL REFERENCES audio_libraries(id) DEFERRABLE,title TEXT COLLATE "C" NOT NULL,author TEXT COLLATE "C" NOT NULL,narrator TEXT COLLATE "C" NOT NULL,series TEXT COLLATE "C" NOT NULL,available BIGINT NOT NULL DEFAULT 1, artwork TEXT COLLATE "C" NOT NULL DEFAULT '', added_ns BIGINT NOT NULL DEFAULT 0);
+CREATE TABLE books(id TEXT COLLATE "C" PRIMARY KEY,library_id TEXT COLLATE "C" NOT NULL REFERENCES libraries(id) ON DELETE CASCADE DEFERRABLE,title TEXT COLLATE "C" NOT NULL,author TEXT COLLATE "C" NOT NULL,narrator TEXT COLLATE "C" NOT NULL,series TEXT COLLATE "C" NOT NULL,available BIGINT NOT NULL DEFAULT 1, artwork TEXT COLLATE "C" NOT NULL DEFAULT '', added_ns BIGINT NOT NULL DEFAULT 0);
 CREATE INDEX books_by_library ON books(library_id,id);
-CREATE TABLE tracks(id TEXT COLLATE "C" PRIMARY KEY,book_id TEXT COLLATE "C" NOT NULL REFERENCES books DEFERRABLE,path TEXT COLLATE "C" NOT NULL,digest TEXT COLLATE "C" NOT NULL,size BIGINT NOT NULL,mtime_ns BIGINT NOT NULL,duration_ms BIGINT NOT NULL,codec TEXT COLLATE "C" NOT NULL,ordinal BIGINT NOT NULL,chapters BYTEA NOT NULL,available BIGINT NOT NULL DEFAULT 1);
+CREATE TABLE tracks(id TEXT COLLATE "C" PRIMARY KEY,book_id TEXT COLLATE "C" NOT NULL REFERENCES books ON DELETE CASCADE DEFERRABLE,path TEXT COLLATE "C" NOT NULL,digest TEXT COLLATE "C" NOT NULL,size BIGINT NOT NULL,mtime_ns BIGINT NOT NULL,duration_ms BIGINT NOT NULL,codec TEXT COLLATE "C" NOT NULL,ordinal BIGINT NOT NULL,chapters BYTEA NOT NULL,available BIGINT NOT NULL DEFAULT 1);
 CREATE INDEX tracks_by_book ON tracks(book_id,ordinal);
-CREATE TABLE progress(account_id TEXT COLLATE "C" REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,book_id TEXT COLLATE "C" REFERENCES books DEFERRABLE,track_id TEXT COLLATE "C" NOT NULL REFERENCES tracks DEFERRABLE,position_ms BIGINT NOT NULL,media_revision TEXT COLLATE "C" NOT NULL,completed BIGINT NOT NULL,revision TEXT COLLATE "C" NOT NULL,updated BIGINT NOT NULL,PRIMARY KEY(account_id,book_id));
-CREATE TABLE bookmarks(id TEXT COLLATE "C" PRIMARY KEY,account_id TEXT COLLATE "C" NOT NULL REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,book_id TEXT COLLATE "C" NOT NULL REFERENCES books DEFERRABLE,track_id TEXT COLLATE "C" NOT NULL REFERENCES tracks DEFERRABLE,position_ms BIGINT NOT NULL,media_revision TEXT COLLATE "C" NOT NULL,label TEXT COLLATE "C" NOT NULL, created_seq BIGINT NOT NULL DEFAULT 0);
+CREATE TABLE progress(account_id TEXT COLLATE "C" REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,book_id TEXT COLLATE "C" REFERENCES books ON DELETE CASCADE DEFERRABLE,track_id TEXT COLLATE "C" NOT NULL REFERENCES tracks ON DELETE CASCADE DEFERRABLE,position_ms BIGINT NOT NULL,media_revision TEXT COLLATE "C" NOT NULL,completed BIGINT NOT NULL,revision TEXT COLLATE "C" NOT NULL,updated BIGINT NOT NULL,PRIMARY KEY(account_id,book_id));
+CREATE TABLE bookmarks(id TEXT COLLATE "C" PRIMARY KEY,account_id TEXT COLLATE "C" NOT NULL REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,book_id TEXT COLLATE "C" NOT NULL REFERENCES books ON DELETE CASCADE DEFERRABLE,track_id TEXT COLLATE "C" NOT NULL REFERENCES tracks ON DELETE CASCADE DEFERRABLE,position_ms BIGINT NOT NULL,media_revision TEXT COLLATE "C" NOT NULL,label TEXT COLLATE "C" NOT NULL, created_seq BIGINT NOT NULL DEFAULT 0);
 CREATE INDEX books_by_artwork ON books(artwork) WHERE artwork<>'';
 CREATE INDEX books_by_added ON books(library_id,added_ns);
 CREATE INDEX progress_by_account ON progress(account_id,updated);
 CREATE INDEX bookmarks_by_account ON bookmarks(account_id,book_id);
-CREATE TABLE book_changes(seq BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,library_id TEXT COLLATE "C" NOT NULL,account_id TEXT COLLATE "C" NOT NULL,kind TEXT COLLATE "C" NOT NULL,item_id TEXT COLLATE "C" NOT NULL,at_ns BIGINT NOT NULL);
+CREATE TABLE book_changes(seq BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,title_id TEXT NOT NULL DEFAULT '',library_id TEXT COLLATE "C" NOT NULL,account_id TEXT COLLATE "C" NOT NULL,kind TEXT COLLATE "C" NOT NULL,item_id TEXT COLLATE "C" NOT NULL,at_ns BIGINT NOT NULL);
 CREATE INDEX book_changes_by_key ON book_changes(library_id,account_id,kind,item_id);
 CREATE INDEX book_changes_by_time ON book_changes(at_ns);
 CREATE TABLE book_changes_feed(id BIGINT PRIMARY KEY CHECK(id=1),pruned_through BIGINT NOT NULL);
@@ -661,25 +660,25 @@ INSERT INTO book_changes_feed VALUES(1,0);
 CREATE TABLE book_scans(library_id TEXT COLLATE "C" PRIMARY KEY,overflow BIGINT NOT NULL,error_codes TEXT COLLATE "C" NOT NULL);
 
 -- Podcasts.
-CREATE TABLE podcast_shows(id TEXT COLLATE "C" PRIMARY KEY, source TEXT COLLATE "C" NOT NULL UNIQUE, library TEXT COLLATE "C" NOT NULL REFERENCES audio_libraries(id) DEFERRABLE, title TEXT COLLATE "C" NOT NULL, publisher TEXT COLLATE "C" NOT NULL, generation BIGINT NOT NULL DEFAULT 0, refreshed BIGINT NOT NULL DEFAULT 0, artwork TEXT COLLATE "C" NOT NULL DEFAULT '');
-CREATE TABLE podcast_episodes(seq BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,id TEXT COLLATE "C" NOT NULL UNIQUE,show_id TEXT COLLATE "C" NOT NULL REFERENCES podcast_shows DEFERRABLE, source_key TEXT COLLATE "C" NOT NULL, title TEXT COLLATE "C" NOT NULL, notes TEXT COLLATE "C" NOT NULL,published TEXT COLLATE "C" NOT NULL,seen_generation BIGINT NOT NULL,status TEXT COLLATE "C" NOT NULL,current_edition TEXT COLLATE "C", artwork TEXT COLLATE "C" NOT NULL DEFAULT '', added_ns BIGINT NOT NULL DEFAULT 0, UNIQUE(show_id,source_key));
+CREATE TABLE podcast_shows(id TEXT COLLATE "C" PRIMARY KEY, source TEXT COLLATE "C" NOT NULL UNIQUE, library TEXT COLLATE "C" NOT NULL REFERENCES libraries(id) ON DELETE CASCADE DEFERRABLE, title TEXT COLLATE "C" NOT NULL, publisher TEXT COLLATE "C" NOT NULL, generation BIGINT NOT NULL DEFAULT 0, refreshed BIGINT NOT NULL DEFAULT 0, artwork TEXT COLLATE "C" NOT NULL DEFAULT '');
+CREATE TABLE podcast_episodes(seq BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,id TEXT COLLATE "C" NOT NULL UNIQUE,show_id TEXT COLLATE "C" NOT NULL REFERENCES podcast_shows ON DELETE CASCADE DEFERRABLE, source_key TEXT COLLATE "C" NOT NULL, title TEXT COLLATE "C" NOT NULL, notes TEXT COLLATE "C" NOT NULL,published TEXT COLLATE "C" NOT NULL,seen_generation BIGINT NOT NULL,status TEXT COLLATE "C" NOT NULL,current_edition TEXT COLLATE "C", artwork TEXT COLLATE "C" NOT NULL DEFAULT '', added_ns BIGINT NOT NULL DEFAULT 0, UNIQUE(show_id,source_key));
 CREATE INDEX podcast_episodes_show ON podcast_episodes(show_id,seq);
-CREATE TABLE podcast_blobs(library TEXT COLLATE "C" REFERENCES audio_libraries(id) DEFERRABLE,digest TEXT COLLATE "C",size BIGINT NOT NULL,mtime BIGINT NOT NULL,present BIGINT NOT NULL,PRIMARY KEY(library,digest));
-CREATE TABLE podcast_editions(id TEXT COLLATE "C" PRIMARY KEY,episode TEXT COLLATE "C" NOT NULL REFERENCES podcast_episodes(id) DEFERRABLE,digest TEXT COLLATE "C" NOT NULL,codec TEXT COLLATE "C" NOT NULL,duration BIGINT NOT NULL,UNIQUE(episode,digest));
+CREATE TABLE podcast_blobs(library TEXT COLLATE "C" REFERENCES libraries(id) ON DELETE CASCADE DEFERRABLE,digest TEXT COLLATE "C",size BIGINT NOT NULL,mtime BIGINT NOT NULL,present BIGINT NOT NULL,PRIMARY KEY(library,digest));
+CREATE TABLE podcast_editions(id TEXT COLLATE "C" PRIMARY KEY,episode TEXT COLLATE "C" NOT NULL REFERENCES podcast_episodes(id) ON DELETE CASCADE DEFERRABLE,digest TEXT COLLATE "C" NOT NULL,codec TEXT COLLATE "C" NOT NULL,duration BIGINT NOT NULL,UNIQUE(episode,digest));
 CREATE INDEX podcast_editions_blob ON podcast_editions(digest);
 CREATE TABLE podcast_receipts(source TEXT COLLATE "C" NOT NULL,batch TEXT COLLATE "C" NOT NULL,generation BIGINT NOT NULL,report_digest TEXT COLLATE "C" NOT NULL,committed BIGINT NOT NULL,PRIMARY KEY(source,batch));
 CREATE TABLE podcast_reservation_uses(source TEXT COLLATE "C" NOT NULL,reservation TEXT COLLATE "C" NOT NULL,PRIMARY KEY(source,reservation));
-CREATE TABLE podcast_follows(account TEXT COLLATE "C" REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,show_id TEXT COLLATE "C" REFERENCES podcast_shows DEFERRABLE,after_seq BIGINT NOT NULL,PRIMARY KEY(account,show_id));
-CREATE TABLE podcast_states(account TEXT COLLATE "C" REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,episode TEXT COLLATE "C" REFERENCES podcast_episodes(id) DEFERRABLE,read BIGINT NOT NULL DEFAULT 0,pin BIGINT NOT NULL DEFAULT 0,played BIGINT NOT NULL DEFAULT 0,played_at BIGINT NOT NULL DEFAULT 0,PRIMARY KEY(account,episode));
-CREATE TABLE podcast_progress(account TEXT COLLATE "C" REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,episode TEXT COLLATE "C" REFERENCES podcast_episodes(id) DEFERRABLE,edition TEXT COLLATE "C" NOT NULL REFERENCES podcast_editions DEFERRABLE,position BIGINT NOT NULL,completed BIGINT NOT NULL,revision TEXT COLLATE "C" NOT NULL,updated BIGINT NOT NULL,PRIMARY KEY(account,episode));
-CREATE TABLE podcast_queue(account TEXT COLLATE "C" REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,episode TEXT COLLATE "C" REFERENCES podcast_episodes(id) DEFERRABLE,ordinal BIGINT NOT NULL,PRIMARY KEY(account,episode),UNIQUE(account,ordinal));
+CREATE TABLE podcast_follows(account TEXT COLLATE "C" REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,show_id TEXT COLLATE "C" REFERENCES podcast_shows ON DELETE CASCADE DEFERRABLE,after_seq BIGINT NOT NULL,PRIMARY KEY(account,show_id));
+CREATE TABLE podcast_states(account TEXT COLLATE "C" REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,episode TEXT COLLATE "C" REFERENCES podcast_episodes(id) ON DELETE CASCADE DEFERRABLE,read BIGINT NOT NULL DEFAULT 0,pin BIGINT NOT NULL DEFAULT 0,played BIGINT NOT NULL DEFAULT 0,played_at BIGINT NOT NULL DEFAULT 0,PRIMARY KEY(account,episode));
+CREATE TABLE podcast_progress(account TEXT COLLATE "C" REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,episode TEXT COLLATE "C" REFERENCES podcast_episodes(id) ON DELETE CASCADE DEFERRABLE,edition TEXT COLLATE "C" NOT NULL REFERENCES podcast_editions ON DELETE CASCADE DEFERRABLE,position BIGINT NOT NULL,completed BIGINT NOT NULL,revision TEXT COLLATE "C" NOT NULL,updated BIGINT NOT NULL,PRIMARY KEY(account,episode));
+CREATE TABLE podcast_queue(account TEXT COLLATE "C" REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,episode TEXT COLLATE "C" REFERENCES podcast_episodes(id) ON DELETE CASCADE DEFERRABLE,ordinal BIGINT NOT NULL,PRIMARY KEY(account,episode),UNIQUE(account,ordinal));
 CREATE TABLE podcast_queue_revisions(account TEXT COLLATE "C" PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,revision TEXT COLLATE "C" NOT NULL, updated BIGINT NOT NULL DEFAULT 0);
-CREATE TABLE podcast_bookmarks(id TEXT COLLATE "C" PRIMARY KEY,account TEXT COLLATE "C" NOT NULL REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,episode TEXT COLLATE "C" NOT NULL REFERENCES podcast_episodes(id) DEFERRABLE,edition TEXT COLLATE "C" NOT NULL REFERENCES podcast_editions DEFERRABLE,position BIGINT NOT NULL,label TEXT COLLATE "C" NOT NULL, created_seq BIGINT NOT NULL DEFAULT 0);
+CREATE TABLE podcast_bookmarks(id TEXT COLLATE "C" PRIMARY KEY,account TEXT COLLATE "C" NOT NULL REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,episode TEXT COLLATE "C" NOT NULL REFERENCES podcast_episodes(id) ON DELETE CASCADE DEFERRABLE,edition TEXT COLLATE "C" NOT NULL REFERENCES podcast_editions ON DELETE CASCADE DEFERRABLE,position BIGINT NOT NULL,label TEXT COLLATE "C" NOT NULL, created_seq BIGINT NOT NULL DEFAULT 0);
 CREATE INDEX podcast_shows_artwork ON podcast_shows(artwork) WHERE artwork<>'';
 CREATE INDEX podcast_episodes_artwork ON podcast_episodes(artwork) WHERE artwork<>'';
 CREATE INDEX podcast_episodes_added ON podcast_episodes(added_ns);
 CREATE INDEX podcast_progress_account ON podcast_progress(account,updated);
-CREATE TABLE podcast_changes(seq BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,library_id TEXT COLLATE "C" NOT NULL,account_id TEXT COLLATE "C" NOT NULL,kind TEXT COLLATE "C" NOT NULL,item_id TEXT COLLATE "C" NOT NULL,at_ns BIGINT NOT NULL);
+CREATE TABLE podcast_changes(seq BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,title_id TEXT NOT NULL DEFAULT '',library_id TEXT COLLATE "C" NOT NULL,account_id TEXT COLLATE "C" NOT NULL,kind TEXT COLLATE "C" NOT NULL,item_id TEXT COLLATE "C" NOT NULL,at_ns BIGINT NOT NULL);
 CREATE INDEX podcast_changes_by_key ON podcast_changes(library_id,account_id,kind,item_id);
 CREATE INDEX podcast_changes_by_account ON podcast_changes(account_id,kind,item_id);
 CREATE INDEX podcast_changes_by_time ON podcast_changes(at_ns);
@@ -687,14 +686,14 @@ CREATE TABLE podcast_changes_feed(id BIGINT PRIMARY KEY CHECK(id=1),pruned_throu
 INSERT INTO podcast_changes_feed VALUES(1,0);
 
 -- Music.
-CREATE TABLE music_scans(library_id TEXT COLLATE "C" PRIMARY KEY REFERENCES audio_libraries(id) DEFERRABLE,generation BIGINT NOT NULL,digest TEXT COLLATE "C" NOT NULL,accepted_ns BIGINT NOT NULL,files BIGINT NOT NULL,errors BIGINT NOT NULL, overflow BIGINT NOT NULL DEFAULT 0, error_codes TEXT COLLATE "C" NOT NULL DEFAULT '{}', unapproved_removed BIGINT NOT NULL DEFAULT 0, peak_tracks BIGINT NOT NULL DEFAULT 0);
+CREATE TABLE music_scans(library_id TEXT COLLATE "C" PRIMARY KEY REFERENCES libraries(id) ON DELETE CASCADE DEFERRABLE,generation BIGINT NOT NULL,digest TEXT COLLATE "C" NOT NULL,accepted_ns BIGINT NOT NULL,files BIGINT NOT NULL,errors BIGINT NOT NULL, overflow BIGINT NOT NULL DEFAULT 0, error_codes TEXT COLLATE "C" NOT NULL DEFAULT '{}', unapproved_removed BIGINT NOT NULL DEFAULT 0, peak_tracks BIGINT NOT NULL DEFAULT 0);
 CREATE TABLE music_artists(id TEXT COLLATE "C" PRIMARY KEY,name TEXT COLLATE "C" NOT NULL,sort_name TEXT COLLATE "C" NOT NULL,mbid TEXT COLLATE "C" NOT NULL,added_ns BIGINT NOT NULL,shuffle BIGINT NOT NULL);
-CREATE TABLE music_albums(id TEXT COLLATE "C" PRIMARY KEY,library_id TEXT COLLATE "C" NOT NULL REFERENCES audio_libraries(id) DEFERRABLE,title TEXT COLLATE "C" NOT NULL,sort_title TEXT COLLATE "C" NOT NULL,artist_id TEXT COLLATE "C" NOT NULL REFERENCES music_artists DEFERRABLE,
+CREATE TABLE music_albums(id TEXT COLLATE "C" PRIMARY KEY,library_id TEXT COLLATE "C" NOT NULL REFERENCES libraries(id) ON DELETE CASCADE DEFERRABLE,title TEXT COLLATE "C" NOT NULL,sort_title TEXT COLLATE "C" NOT NULL,artist_id TEXT COLLATE "C" NOT NULL REFERENCES music_artists DEFERRABLE,
  compilation BIGINT NOT NULL,year BIGINT NOT NULL,original_year BIGINT NOT NULL,mb_release TEXT COLLATE "C" NOT NULL,mb_release_group TEXT COLLATE "C" NOT NULL,rg_gain DOUBLE PRECISION,rg_peak DOUBLE PRECISION,artwork TEXT COLLATE "C" NOT NULL,
  disc_count BIGINT NOT NULL,track_count BIGINT NOT NULL,duration_ms BIGINT NOT NULL,added_ns BIGINT NOT NULL,available BIGINT NOT NULL,shuffle BIGINT NOT NULL,fp TEXT COLLATE "C" NOT NULL);
 CREATE INDEX music_albums_by_library ON music_albums(library_id,available);
 CREATE INDEX music_albums_by_artist ON music_albums(artist_id);
-CREATE TABLE music_tracks(id TEXT COLLATE "C" PRIMARY KEY,library_id TEXT COLLATE "C" NOT NULL REFERENCES audio_libraries(id) DEFERRABLE,album_id TEXT COLLATE "C" NOT NULL REFERENCES music_albums DEFERRABLE,title TEXT COLLATE "C" NOT NULL,sort_title TEXT COLLATE "C" NOT NULL,artist_sort TEXT COLLATE "C" NOT NULL,
+CREATE TABLE music_tracks(id TEXT COLLATE "C" PRIMARY KEY,library_id TEXT COLLATE "C" NOT NULL REFERENCES libraries(id) ON DELETE CASCADE DEFERRABLE,album_id TEXT COLLATE "C" NOT NULL REFERENCES music_albums ON DELETE CASCADE DEFERRABLE,title TEXT COLLATE "C" NOT NULL,sort_title TEXT COLLATE "C" NOT NULL,artist_sort TEXT COLLATE "C" NOT NULL,
  disc BIGINT NOT NULL,number BIGINT NOT NULL,year BIGINT NOT NULL,compilation BIGINT NOT NULL,mb_recording TEXT COLLATE "C" NOT NULL,mb_track TEXT COLLATE "C" NOT NULL,mb_release TEXT COLLATE "C" NOT NULL,mb_artists TEXT COLLATE "C" NOT NULL,
  rg_track_gain DOUBLE PRECISION,rg_track_peak DOUBLE PRECISION,rg_album_gain DOUBLE PRECISION,rg_album_peak DOUBLE PRECISION,artwork TEXT COLLATE "C" NOT NULL,
  version TEXT COLLATE "C" NOT NULL,path TEXT COLLATE "C" NOT NULL,size BIGINT NOT NULL,mtime_ns BIGINT NOT NULL,codec TEXT COLLATE "C" NOT NULL,container TEXT COLLATE "C" NOT NULL,bitrate_kbps BIGINT NOT NULL,sample_rate BIGINT NOT NULL,
@@ -703,29 +702,29 @@ CREATE TABLE music_tracks(id TEXT COLLATE "C" PRIMARY KEY,library_id TEXT COLLAT
 CREATE INDEX music_tracks_by_library ON music_tracks(library_id,available);
 CREATE INDEX music_tracks_by_album ON music_tracks(album_id,disc,number);
 CREATE INDEX music_tracks_by_recording ON music_tracks(library_id,mb_recording);
-CREATE TABLE music_files(library_id TEXT COLLATE "C" NOT NULL REFERENCES audio_libraries(id) DEFERRABLE,path TEXT COLLATE "C" NOT NULL,digest TEXT COLLATE "C" NOT NULL,track_id TEXT COLLATE "C" NOT NULL REFERENCES music_tracks DEFERRABLE,size BIGINT NOT NULL,mtime_ns BIGINT NOT NULL,
+CREATE TABLE music_files(library_id TEXT COLLATE "C" NOT NULL REFERENCES libraries(id) ON DELETE CASCADE DEFERRABLE,path TEXT COLLATE "C" NOT NULL,digest TEXT COLLATE "C" NOT NULL,track_id TEXT COLLATE "C" NOT NULL REFERENCES music_tracks ON DELETE CASCADE DEFERRABLE,size BIGINT NOT NULL,mtime_ns BIGINT NOT NULL,
  codec TEXT COLLATE "C" NOT NULL,container TEXT COLLATE "C" NOT NULL,bitrate_kbps BIGINT NOT NULL,sample_rate BIGINT NOT NULL,bit_depth BIGINT NOT NULL,channels BIGINT NOT NULL,lossless BIGINT NOT NULL,duration_ms BIGINT NOT NULL,
  PRIMARY KEY(library_id,path));
 CREATE INDEX music_files_by_track ON music_files(track_id);
-CREATE TABLE music_track_artists(track_id TEXT COLLATE "C" NOT NULL REFERENCES music_tracks DEFERRABLE,ordinal BIGINT NOT NULL,artist_id TEXT COLLATE "C" NOT NULL REFERENCES music_artists DEFERRABLE,PRIMARY KEY(track_id,ordinal));
+CREATE TABLE music_track_artists(track_id TEXT COLLATE "C" NOT NULL REFERENCES music_tracks ON DELETE CASCADE DEFERRABLE,ordinal BIGINT NOT NULL,artist_id TEXT COLLATE "C" NOT NULL REFERENCES music_artists DEFERRABLE,PRIMARY KEY(track_id,ordinal));
 CREATE INDEX music_track_artists_by_artist ON music_track_artists(artist_id);
 CREATE TABLE music_genres(id TEXT COLLATE "C" PRIMARY KEY,name TEXT COLLATE "C" NOT NULL);
-CREATE TABLE music_track_genres(track_id TEXT COLLATE "C" NOT NULL REFERENCES music_tracks DEFERRABLE,genre_id TEXT COLLATE "C" NOT NULL REFERENCES music_genres DEFERRABLE,PRIMARY KEY(track_id,genre_id));
+CREATE TABLE music_track_genres(track_id TEXT COLLATE "C" NOT NULL REFERENCES music_tracks ON DELETE CASCADE DEFERRABLE,genre_id TEXT COLLATE "C" NOT NULL REFERENCES music_genres DEFERRABLE,PRIMARY KEY(track_id,genre_id));
 CREATE INDEX music_track_genres_by_genre ON music_track_genres(genre_id);
-CREATE TABLE music_changes(seq BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,library_id TEXT COLLATE "C" NOT NULL,kind TEXT COLLATE "C" NOT NULL,item_id TEXT COLLATE "C" NOT NULL,generation BIGINT NOT NULL,at_ns BIGINT NOT NULL, account_id TEXT COLLATE "C" NOT NULL DEFAULT '');
+CREATE TABLE music_changes(seq BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,title_id TEXT NOT NULL DEFAULT '',library_id TEXT COLLATE "C" NOT NULL,kind TEXT COLLATE "C" NOT NULL,item_id TEXT COLLATE "C" NOT NULL,generation BIGINT NOT NULL,at_ns BIGINT NOT NULL, account_id TEXT COLLATE "C" NOT NULL DEFAULT '');
 CREATE INDEX music_changes_by_library ON music_changes(library_id,seq);
 CREATE TABLE music_feed(id BIGINT PRIMARY KEY CHECK(id=1),pruned_through BIGINT NOT NULL);
 INSERT INTO music_feed VALUES(1,0);
 CREATE TABLE music_playlists(id TEXT COLLATE "C" PRIMARY KEY,account_id TEXT COLLATE "C" NOT NULL REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,name TEXT COLLATE "C" NOT NULL,description TEXT COLLATE "C" NOT NULL,revision TEXT COLLATE "C" NOT NULL,created_ns BIGINT NOT NULL,updated_ns BIGINT NOT NULL);
 CREATE INDEX music_playlists_by_account ON music_playlists(account_id);
-CREATE TABLE music_playlist_entries(id TEXT COLLATE "C" PRIMARY KEY,playlist_id TEXT COLLATE "C" NOT NULL REFERENCES music_playlists ON DELETE CASCADE DEFERRABLE,ordinal BIGINT NOT NULL,track_id TEXT COLLATE "C" NOT NULL REFERENCES music_tracks DEFERRABLE,added_ns BIGINT NOT NULL);
+CREATE TABLE music_playlist_entries(id TEXT COLLATE "C" PRIMARY KEY,playlist_id TEXT COLLATE "C" NOT NULL REFERENCES music_playlists ON DELETE CASCADE DEFERRABLE,ordinal BIGINT NOT NULL,track_id TEXT COLLATE "C" NOT NULL REFERENCES music_tracks ON DELETE CASCADE DEFERRABLE,added_ns BIGINT NOT NULL);
 CREATE INDEX music_playlist_entries_by_playlist ON music_playlist_entries(playlist_id,ordinal);
 CREATE INDEX music_playlist_entries_by_track ON music_playlist_entries(track_id);
 CREATE TABLE music_favourites(account_id TEXT COLLATE "C" NOT NULL REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,kind TEXT COLLATE "C" NOT NULL CHECK(kind IN ('artist','album','music_track')),item_id TEXT COLLATE "C" NOT NULL,created_ns BIGINT NOT NULL,PRIMARY KEY(account_id,kind,item_id));
 CREATE INDEX music_favourites_recent ON music_favourites(account_id,created_ns);
 CREATE TABLE music_ratings(account_id TEXT COLLATE "C" NOT NULL REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,kind TEXT COLLATE "C" NOT NULL CHECK(kind IN ('album','music_track')),item_id TEXT COLLATE "C" NOT NULL,rating BIGINT NOT NULL CHECK(rating BETWEEN 1 AND 5),updated_ns BIGINT NOT NULL,PRIMARY KEY(account_id,kind,item_id));
 CREATE TABLE music_queues(account_id TEXT COLLATE "C" PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,revision TEXT COLLATE "C" NOT NULL,state TEXT COLLATE "C" NOT NULL,updated_ns BIGINT NOT NULL,device_id TEXT COLLATE "C" NOT NULL);
-CREATE TABLE music_plays(account_id TEXT COLLATE "C" NOT NULL REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,play_id TEXT COLLATE "C" NOT NULL,track_id TEXT COLLATE "C" NOT NULL REFERENCES music_tracks DEFERRABLE,started_ns BIGINT NOT NULL,played_ms BIGINT NOT NULL,completed BIGINT NOT NULL,fingerprint TEXT COLLATE "C" NOT NULL,received_ns BIGINT NOT NULL,PRIMARY KEY(account_id,play_id));
+CREATE TABLE music_plays(account_id TEXT COLLATE "C" NOT NULL REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,play_id TEXT COLLATE "C" NOT NULL,track_id TEXT COLLATE "C" NOT NULL REFERENCES music_tracks ON DELETE CASCADE DEFERRABLE,started_ns BIGINT NOT NULL,played_ms BIGINT NOT NULL,completed BIGINT NOT NULL,fingerprint TEXT COLLATE "C" NOT NULL,received_ns BIGINT NOT NULL,PRIMARY KEY(account_id,play_id));
 CREATE INDEX music_plays_recent ON music_plays(account_id,started_ns);
 CREATE TABLE music_genre_stats(library_id TEXT COLLATE "C" NOT NULL,genre_id TEXT COLLATE "C" NOT NULL,album_count BIGINT NOT NULL,track_count BIGINT NOT NULL,PRIMARY KEY(library_id,genre_id));
 CREATE TABLE music_artist_stats(library_id TEXT COLLATE "C" NOT NULL,artist_id TEXT COLLATE "C" NOT NULL,album_count BIGINT NOT NULL,track_count BIGINT NOT NULL,
@@ -797,3 +796,6 @@ CREATE UNIQUE INDEX edges_one_live ON edges((state <> 'revoked')) WHERE state <>
 -- number committing after a higher one.
 CREATE TABLE search_changes(seq BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,index_name TEXT COLLATE "C" NOT NULL,kind TEXT COLLATE "C" NOT NULL,ref_id TEXT COLLATE "C" NOT NULL,at BIGINT NOT NULL);
 CREATE INDEX search_changes_by_at ON search_changes(at);
+
+-- Only emit a tombstone when this account previously saw the item.
+CREATE TABLE audio_sync_seen(account_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,kind TEXT NOT NULL,item_id TEXT NOT NULL,scope TEXT NOT NULL,PRIMARY KEY(account_id,scope,kind,item_id));

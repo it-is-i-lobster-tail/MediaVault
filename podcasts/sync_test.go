@@ -67,11 +67,7 @@ func newPods(t *testing.T) *pods {
 }
 
 func (s *pods) grant(account string, libs ...string) {
-	s.t.Helper()
-	b, _ := json.Marshal(map[string][]string{"libraries": append([]string{}, libs...)})
-	if w := s.x.Req(s.h, "PUT", "/v1/admin/accounts/"+account+"/grants", string(b), nil); w.Code != 200 {
-		s.t.Fatalf("grant: %d %s", w.Code, w.Body)
-	}
+	s.x.Share(s.t, account, libs...)
 }
 
 // image stages a small PNG (made by ffmpeg) or arbitrary bytes into the batch.
@@ -307,7 +303,7 @@ func TestPodcastSyncStateSearchHomeArtwork(t *testing.T) {
 	}
 
 	// The media resolver names the edition, not the digest.
-	f, e := s.m.ResolveMedia(t.Context(), audiocore.Principal{AccountID: "alice"}, audiocore.MediaRef{Kind: audiocore.KindPodcast, ID: pilot})
+	f, e := s.m.ResolveMedia(t.Context(), audiocoretest.Principal(t, s.x.App, "alice"), audiocore.MediaRef{Kind: audiocore.KindPodcast, ID: pilot})
 	if e != nil || f.EditionID != pilotEdition || f.Digest == pilotEdition {
 		t.Fatalf("resolved edition %q (digest %q): %v", f.EditionID, f.Digest, e)
 	}

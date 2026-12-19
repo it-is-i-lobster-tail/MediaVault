@@ -150,6 +150,7 @@ type MediaRef struct {
 // App.OpenMedia, which confines the open to Root and verifies size, mtime and
 // digest, or with the same checks.
 type MediaFile struct {
+	TitleID    string `json:"-"`
 	Path       string `json:"-"` // absolute path, for diagnostics only
 	Root       string `json:"-"` // confinement root
 	RelPath    string `json:"-"` // slash-separated path below Root
@@ -176,6 +177,7 @@ type MediaResolver interface {
 // Change is one catalog change for GET /v1/sync: an upsert of the item as
 // the principal now sees it, or a removal (deleted, or no longer granted).
 type Change struct {
+	Scope      string `json:"-"`
 	Kind       string `json:"kind"`
 	ID         string `json:"id"`
 	LibraryID  string `json:"library_id"`

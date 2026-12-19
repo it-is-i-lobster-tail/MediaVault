@@ -26,6 +26,14 @@ func (m *Module) Name() string { return "music" }
 
 func (m *Module) Open(app *audiocore.App) error {
 	m.app = app
+	app.RegisterCatalog(audiocore.KindMusic, "SELECT library_id FROM music_albums WHERE id=?", map[string]string{
+		"album":       "SELECT id FROM music_albums WHERE library_id=?",
+		"music_track": "SELECT id FROM music_tracks WHERE library_id=?",
+		"artist":      "SELECT artist_id||'@'||library_id FROM music_artist_stats WHERE library_id=?",
+		"genre":       "SELECT genre_id||'@'||library_id FROM music_genre_stats WHERE library_id=?",
+	}, "DELETE FROM music_artist_stats WHERE library_id=?", "DELETE FROM music_genre_stats WHERE library_id=?",
+		"DELETE FROM music_favourites WHERE (kind='album' AND item_id IN (SELECT id FROM music_albums WHERE library_id=?1)) OR (kind='music_track' AND item_id IN (SELECT id FROM music_tracks WHERE library_id=?1))",
+		"DELETE FROM music_ratings WHERE (kind='album' AND item_id IN (SELECT id FROM music_albums WHERE library_id=?1)) OR (kind='music_track' AND item_id IN (SELECT id FROM music_tracks WHERE library_id=?1))")
 	return m.openSearch(app)
 }
 
@@ -75,20 +83,24 @@ func (m *Module) MediaKinds() []string { return []string{audiocore.KindMusic} }
 
 // ResolveMedia resolves a logical music track to its default audio version.
 func (m *Module) ResolveMedia(ctx context.Context, p audiocore.Principal, ref audiocore.MediaRef) (audiocore.MediaFile, error) {
-	var lib, path, codec, digest string
+	var title, lib, path, codec, digest string
 	var size, mtime, duration int64
 	var available bool
-	e := m.app.Read().QueryRowContext(ctx, `SELECT t.library_id,t.path,t.codec,t.version,t.size,t.mtime_ns,t.duration_ms,t.available FROM music_tracks t
- JOIN grants g ON g.library_id=t.library_id WHERE t.id=? AND g.account_id=?`, ref.ID, p.AccountID).Scan(&lib, &path, &codec, &digest, &size, &mtime, &duration, &available)
+	e := m.app.Read().QueryRowContext(ctx, `SELECT t.album_id,t.library_id,t.path,t.codec,t.version,t.size,t.mtime_ns,t.duration_ms,t.available FROM music_tracks t
+ WHERE t.id=?`, ref.ID).Scan(&title, &lib, &path, &codec, &digest, &size, &mtime, &duration, &available)
 	if e != nil {
 		return audiocore.MediaFile{}, e
 	}
-	root := m.app.C.LibraryRoot(lib, audiocore.KindMusic)
+	if !p.CanView(lib, title) {
+		return audiocore.MediaFile{}, sql.ErrNoRows
+	}
+	root := m.app.LibraryRoot(lib, audiocore.KindMusic)
 	if !available || root == "" {
 		return audiocore.MediaFile{}, audiocore.Problem{Status: 409, Code: "media_unavailable"}
 	}
 	f := audiocore.NewMediaFile(root, path)
 	f.Digest, f.Size, f.MTimeNS, f.Codec, f.DurationMS, f.LibraryID, f.Kind = digest, size, mtime, codec, duration, lib, audiocore.KindMusic
+	f.TitleID = title
 	return f, nil
 }
 
@@ -112,16 +124,16 @@ func (m *Module) audio(w http.ResponseWriter, r *http.Request, p audiocore.Princ
 		}
 		return m.app.ServeProfile(w, r, p, ref)
 	}
-	return m.app.ServeAudio(w, r, p, func(ctx context.Context) (audiocore.Stream, error) {
+	return m.app.ServeAudio(w, r, p, func(ctx context.Context, p audiocore.Principal) (audiocore.Stream, error) {
 		var lib, path, codec, container, digest string
 		var size, mtime int64
 		var available bool
 		e := m.app.Read().QueryRowContext(ctx, `SELECT t.library_id,t.path,t.codec,t.container,t.version,t.size,t.mtime_ns,t.available FROM music_tracks t
- JOIN grants g ON g.library_id=t.library_id WHERE t.id=? AND g.account_id=?`, r.PathValue("id"), p.AccountID).Scan(&lib, &path, &codec, &container, &digest, &size, &mtime, &available)
+ WHERE `+p.VisibleSQL("t.library_id", "t.album_id")+` AND t.id=? AND CAST(? AS TEXT) IS NOT NULL`, r.PathValue("id"), p.AccountID).Scan(&lib, &path, &codec, &container, &digest, &size, &mtime, &available)
 		if e != nil {
 			return audiocore.Stream{}, e
 		}
-		root := m.app.C.LibraryRoot(lib, audiocore.KindMusic)
+		root := m.app.LibraryRoot(lib, audiocore.KindMusic)
 		if !available || root == "" {
 			return audiocore.Stream{}, audiocore.Problem{Status: 409, Code: "media_unavailable"}
 		}

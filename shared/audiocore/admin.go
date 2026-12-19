@@ -13,82 +13,18 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 )
 
-func (a *App) setGrants(w http.ResponseWriter, r *http.Request, p Principal) error {
-	var v struct {
-		Libraries []string `json:"libraries"`
-	}
-	if e := DecodeBody(r, &v); e != nil {
-		return e
-	}
-	if v.Libraries == nil || len(v.Libraries) > 32 {
-		return ErrInvalid
-	}
-	seen := map[string]bool{}
-	for _, l := range v.Libraries {
-		if _, ok := a.C.Libraries[l]; !ok || seen[l] {
-			return ErrInvalid
-		}
-		seen[l] = true
-	}
-	ctx := r.Context()
-	account, aid := r.PathValue("id"), NewID()
-	a.streams.Lock()
-	defer a.streams.Unlock()
-	var devices []string
-	e := a.Write(ctx, func(tx *sql.Tx) error {
-		if e := Alive(ctx, tx, p); e != nil {
-			return e
-		}
-		var one int
-		if e := tx.QueryRowContext(ctx, "SELECT 1 FROM users WHERE id=?", account).Scan(&one); e != nil {
-			return e
-		}
-		rows, e := tx.QueryContext(ctx, "SELECT id FROM devices WHERE user_id=?", account)
-		if e != nil {
-			return e
-		}
-		for rows.Next() {
-			var id string
-			if e = rows.Scan(&id); e != nil {
-				rows.Close()
-				return e
-			}
-			devices = append(devices, id)
-		}
-		e = rows.Err()
-		rows.Close()
-		if e != nil {
-			return e
-		}
-		if _, e = tx.ExecContext(ctx, "DELETE FROM grants WHERE account_id=?", account); e != nil {
-			return e
-		}
-		for l := range seen {
-			if _, e = tx.ExecContext(ctx, "INSERT INTO grants VALUES(?,?)", account, l); e != nil {
-				return e
-			}
-		}
-		return Audit(ctx, tx, aid, p.AccountID, "replace-grants", account)
-	})
-	if e != nil {
-		return e
-	}
-	for _, d := range devices {
-		for _, cancel := range a.active[d] {
-			cancel()
-		}
-	}
-	JSON(w, 200, map[string]string{"audit_id": aid})
-	return nil
-}
 func (a *App) scans(w http.ResponseWriter, r *http.Request, p Principal) error {
 	a.scanMu.Lock()
 	defer a.scanMu.Unlock()
 	out := []map[string]any{}
-	for _, lib := range slices.Sorted(maps.Keys(a.C.Libraries)) {
+	for _, lib := range slices.Sorted(maps.Keys(a.Folders())) {
+		if a.Folders()[lib].Root == "" || !p.Scope.Can(access.View, access.Ref{LibraryID: lib}) {
+			continue
+		}
 		var generation, at int64
 		var digest string
 		var files, errs int
@@ -117,21 +53,13 @@ func (a *App) scans(w http.ResponseWriter, r *http.Request, p Principal) error {
 		}
 		// The primary root's counts come from the core scan record; a
 		// module reporting its kind adds the details.
-		primary, e := report(a.C.LibraryKind(lib))
+		primary, e := report(a.Folders()[lib].Kind)
 		if e != nil {
 			return e
 		}
 		primary.Generation, primary.AcceptedNS, primary.Files, primary.Errors = generation, at, files, errs
-		out = append(out, row(a.C.LibraryKind(lib), "primary", primary, a.scanFailure[lib]))
-		// Additional roots (a music root of an audiobook library) follow
-		// their library, reported by the module of that kind.
-		for _, kind := range a.C.RootKinds(lib)[min(1, len(a.C.RootKinds(lib))):] {
-			s, e := report(kind)
-			if e != nil {
-				return e
-			}
-			out = append(out, row(kind, "additional", s, a.scanFailure[a.C.ScanKey(lib, kind)]))
-		}
+		out = append(out, row(a.Folders()[lib].Kind, "primary", primary, a.scanFailure[lib]))
+
 	}
 	JSON(w, 200, map[string]any{"scans": out})
 	return nil
@@ -145,23 +73,8 @@ func (a *App) status(w http.ResponseWriter, r *http.Request, p Principal) error 
 }
 
 func (a *App) libraries(w http.ResponseWriter, r *http.Request, p Principal) error {
-	rows, e := a.db.QueryContext(r.Context(), "SELECT library_id FROM grants WHERE account_id=? ORDER BY library_id", p.AccountID)
+	out, e := a.libraryList(r, p)
 	if e != nil {
-		return e
-	}
-	defer rows.Close()
-	out := []map[string]string{}
-	for rows.Next() {
-		var k string
-		if e = rows.Scan(&k); e != nil {
-			return e
-		}
-		if _, ok := a.visibleMedia(r.Context(), k); !ok {
-			continue
-		}
-		out = append(out, map[string]string{"id": k})
-	}
-	if e = rows.Err(); e != nil {
 		return e
 	}
 	JSON(w, 200, map[string]any{"libraries": out})
@@ -192,7 +105,6 @@ func (a *App) registerCore(rt *Router) {
 	rt.Handle("GET", "/admin/system", AdminOnly, a.system)
 	rt.Handle("GET", "/admin/system/search-indexes", AdminOnly, a.searchIndexes)
 	rt.Handle("POST", "/admin/system/search-indexes/{index}/rebuild", AdminOnly, a.rebuildSearchIndex)
-	rt.Handle("PUT", "/admin/accounts/{id}/grants", AdminOnly, a.setGrants)
 	rt.Handle("GET", "/admin/audit", AdminOnly, a.audit)
 }
 
@@ -225,7 +137,7 @@ func (a *App) audit(w http.ResponseWriter, r *http.Request, p Principal) error {
 		raw, e := base64.RawURLEncoding.DecodeString(c[0])
 		at, id, found := strings.Cut(string(raw), ".")
 		n, e2 := strconv.ParseInt(at, 10, 64)
-		if !auditCursor.MatchString(c[0]) || e != nil || !found || e2 != nil || n < 0 || !ValidID(id) {
+		if !auditCursor.MatchString(c[0]) || e != nil || !found || e2 != nil || n < 0 || (!ValidID(id) && !db.ValidID(id)) {
 			return ErrInvalid
 		}
 		afterAt, afterID = n, id

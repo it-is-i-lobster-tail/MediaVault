@@ -4,10 +4,10 @@ package catalog
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -269,19 +269,24 @@ func (m Manifest) Validate() error {
 	return nil
 }
 
-// CheckSentinel rejects a wrong, missing, or malformed root marker.
-func CheckSentinel(root *os.Root, id string) error {
-	if !ValidLibraryID(id) {
-		return errors.New("invalid library ID")
-	}
+// Marker reads bounded bytes verbatim. Even a changed line ending can
+// distinguish two operator-provided disks.
+func Marker(root *os.Root) (string, error) {
 	f, err := OpenRegular(root, Sentinel)
 	if err != nil {
-		return fmt.Errorf("library sentinel: %w", err)
+		return "", err
 	}
 	defer f.Close()
 	b, err := io.ReadAll(io.LimitReader(f, 129))
-	if err != nil || len(b) > 128 || strings.TrimSpace(string(b)) != id {
-		return errors.New("invalid library sentinel")
+	if err != nil || len(b) > 128 || len(strings.TrimSpace(string(b))) == 0 {
+		return "", errors.New("invalid library sentinel")
+	}
+	return base64.StdEncoding.EncodeToString(b), nil
+}
+func CheckSentinel(root *os.Root, expected string) error {
+	got, err := Marker(root)
+	if err != nil || got != expected {
+		return errors.New("library sentinel mismatch")
 	}
 	return nil
 }

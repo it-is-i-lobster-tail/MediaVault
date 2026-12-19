@@ -51,19 +51,19 @@ func startServerWith(t *testing.T, tune func(c *audioserver.Config, d string)) *
 	t.Helper()
 	d := t.TempDir()
 	c := audioserver.Config{
-		StateDir: d + "/state", ExchangeDir: d + "/exchange", ScratchDir: d + "/scratch", Libraries: map[string]string{"demo": d + "/media"},
+		StateDir: d + "/state", ExchangeDir: d + "/exchange", ScratchDir: d + "/scratch", MediaRoots: map[string]string{"demo": d + "/media"},
 		SyncCursorKey: audiocoretest.SyncCursorKey(t, vault.GenerateKeyFile()),
 		Podcasts: &audioserver.PodcastConfig{
 			Staging: d + "/pod-input", Reports: d + "/pod-reports", Store: d + "/pod-store", MaxBytes: 512 << 20,
-			Sources: []audioserver.PodcastSource{{ID: "source", Library: "demo", Title: "Fixture"}},
+			Sources: []audioserver.PodcastSource{{ID: "source", Library: "pods", Title: "Fixture"}},
 		},
 	}
-	for _, p := range []string{c.StateDir, c.ExchangeDir, c.ScratchDir, c.Libraries["demo"], c.Podcasts.Staging, c.Podcasts.Reports, c.Podcasts.Store} {
+	for _, p := range []string{c.StateDir, c.ExchangeDir, c.ScratchDir, c.MediaRoots["demo"], c.Podcasts.Staging, c.Podcasts.Reports, c.Podcasts.Store} {
 		must(t, os.Mkdir(p, 0700))
 	}
-	must(t, os.WriteFile(c.Libraries["demo"]+"/.mediavault-library", []byte("demo"), 0600))
+	must(t, os.WriteFile(c.MediaRoots["demo"]+"/.mediavault-library", []byte("demo"), 0600))
 	// A mixed library: the music root of "demo" (seeded by seedMusic).
-	c.LibraryRoots = map[string]map[string]string{"demo": {"music": d + "/music"}}
+	c.MediaRoots["music"] = d + "/music"
 	must(t, os.Mkdir(d+"/music", 0700))
 	must(t, os.WriteFile(d+"/music/.mediavault-library", []byte("demo"), 0600))
 	if ff, e := exec.LookPath("ffmpeg"); e == nil {
@@ -75,6 +75,14 @@ func startServerWith(t *testing.T, tune func(c *audioserver.Config, d string)) *
 	database, e := db.OpenTest(context.Background(), c.StateDir+"/mediavault.db")
 	must(t, e)
 	t.Cleanup(func() { database.Close() })
+	for id, dir := range c.MediaRoots {
+		k := "music"
+		if id == "demo" {
+			k = "audiobooks"
+		}
+		audiocoretest.SeedLibrary(t, database, id, k, dir)
+	}
+	audiocoretest.SeedLibrary(t, database, "pods", "podcasts", "")
 	a, e := audioserver.Open(c, database, accesstest.Service(database), audiocoretest.Quiet())
 	must(t, e)
 	t.Cleanup(a.Close)
@@ -97,7 +105,7 @@ func (f *fixture) serve(c *audiocoretest.Caller, r *http.Request) *httptest.Resp
 // seedAudiobook publishes one book with one MP3 track and imports it.
 func (f *fixture) seedAudiobook(t *testing.T) {
 	t.Helper()
-	root := f.cfg.Libraries["demo"]
+	root := f.cfg.MediaRoots["demo"]
 	f.trackPayload = []byte("0123456789")
 	must(t, os.WriteFile(filepath.Join(root, "one.mp3"), f.trackPayload, 0600))
 	st, e := os.Stat(filepath.Join(root, "one.mp3"))
@@ -132,8 +140,8 @@ type musicFile struct {
 // imports it. art is an optional folder cover (PNG bytes) at Cover/cover.png.
 func (f *fixture) seedMusic(t *testing.T, generation int64, art []byte, files ...musicFile) {
 	t.Helper()
-	root := f.cfg.LibraryRoots["demo"]["music"]
-	m := catalog.Manifest{Version: 1, LibraryID: "demo", MediaKind: "music", Generation: generation, Complete: true}
+	root := f.cfg.MediaRoots["music"]
+	m := catalog.Manifest{Version: 1, LibraryID: "music", MediaKind: "music", Generation: generation, Complete: true}
 	if art != nil {
 		must(t, os.MkdirAll(filepath.Join(root, "Cover"), 0700))
 		must(t, os.WriteFile(filepath.Join(root, "Cover/cover.png"), art, 0600))
@@ -163,8 +171,8 @@ func (f *fixture) seedMusic(t *testing.T, generation int64, art []byte, files ..
 	must(t, m.Validate())
 	raw, e := json.Marshal(m)
 	must(t, e)
-	must(t, os.WriteFile(filepath.Join(f.cfg.ExchangeDir, catalog.ManifestFile("demo", "music", false)), raw, 0600))
-	must(t, f.app.Import(context.Background(), "demo"))
+	must(t, os.WriteFile(filepath.Join(f.cfg.ExchangeDir, "music.json"), raw, 0600))
+	must(t, f.app.Import(context.Background(), "music"))
 }
 
 // podEpisode describes one episode in a staged podcast batch; empty audio

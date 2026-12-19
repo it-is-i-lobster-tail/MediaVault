@@ -59,7 +59,7 @@ func TestScannerRealFiles(t *testing.T) {
 	if e = os.Symlink(filepath.Join(d1, "Track 2.mp3"), filepath.Join(root, "external.mp3")); e != nil {
 		t.Fatal(e)
 	}
-	opts := ScanOptions{LibraryID: "fiction", Root: root, Exchange: exchange, FFprobe: ffprobe}
+	opts := ScanOptions{Marker: testMarker(t, root), LibraryID: "fiction", Root: root, Exchange: exchange, FFprobe: ffprobe}
 	m, e := Scan(context.Background(), opts)
 	if e != nil {
 		t.Fatal(e)
@@ -214,7 +214,7 @@ func TestCorruptPreviousManifestIsNotOverwritten(t *testing.T) {
 	write(t, filepath.Join(root, Sentinel), "fiction")
 	artifact := filepath.Join(exchange, "fiction.json")
 	write(t, artifact, "truncated")
-	opts := ScanOptions{LibraryID: "fiction", Root: root, Exchange: exchange, FFprobe: ffprobe}
+	opts := ScanOptions{Marker: testMarker(t, root), LibraryID: "fiction", Root: root, Exchange: exchange, FFprobe: ffprobe}
 	if _, e := Scan(context.Background(), opts); e == nil {
 		t.Fatal("unexpected replacement of previous corrupted manifest")
 	}
@@ -222,4 +222,18 @@ func TestCorruptPreviousManifestIsNotOverwritten(t *testing.T) {
 	if e != nil || string(b) != "truncated" {
 		t.Fatal("evidence of corruption was lost")
 	}
+}
+
+func testMarker(t *testing.T, dir string) string {
+	t.Helper()
+	r, e := os.OpenRoot(dir)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer r.Close()
+	marker, e := Marker(r)
+	if e != nil {
+		t.Fatal(e)
+	}
+	return marker
 }

@@ -34,6 +34,10 @@ func snapshotIDs(ctx context.Context, q audiocore.RowQueries, p audiocore.Princi
 		query = "SELECT n.id FROM bookmarks n JOIN books b ON b.id=n.book_id WHERE b.library_id=?1 AND n.account_id=?4 AND n.id>?2 ORDER BY n.id LIMIT ?3"
 		args = append(args, p.AccountID)
 	}
+	if id, ok := strings.CutPrefix(lib, "t-"); ok {
+		query = strings.ReplaceAll(query, "library_id=?1", "id=?1")
+		args[0] = id
+	}
 	return queryIDs(ctx, q, query, args...)
 }
 
@@ -77,7 +81,7 @@ func (m *Module) resolve(ctx context.Context, q audiocore.RowQueries, p audiocor
 	case "book_progress":
 		in, args := inList(ids)
 		rows, e := q.QueryContext(ctx, `SELECT p.book_id,p.track_id,p.position_ms,p.media_revision,p.completed,p.revision,p.updated FROM progress p JOIN books b ON b.id=p.book_id
- JOIN grants g ON g.library_id=b.library_id AND g.account_id=p.account_id WHERE p.account_id=? AND p.book_id IN (`+in+`)`, append([]any{p.AccountID}, args...)...)
+ JOIN (SELECT 1 AS ok) scope_filter ON `+p.VisibleSQL("b.library_id", "b.id")+` WHERE p.account_id=? AND p.book_id IN (`+in+`)`, append([]any{p.AccountID}, args...)...)
 		if e != nil {
 			return nil, e
 		}
@@ -96,7 +100,7 @@ func (m *Module) resolve(ctx context.Context, q audiocore.RowQueries, p audiocor
 	case "book_bookmark":
 		in, args := inList(ids)
 		rows, e := q.QueryContext(ctx, `SELECT n.id,n.book_id,n.label,n.track_id,n.position_ms,n.media_revision FROM bookmarks n JOIN books b ON b.id=n.book_id
- JOIN grants g ON g.library_id=b.library_id AND g.account_id=n.account_id WHERE n.account_id=? AND n.id IN (`+in+`)`, append([]any{p.AccountID}, args...)...)
+ JOIN (SELECT 1 AS ok) scope_filter ON `+p.VisibleSQL("b.library_id", "b.id")+` WHERE n.account_id=? AND n.id IN (`+in+`)`, append([]any{p.AccountID}, args...)...)
 		if e != nil {
 			return nil, e
 		}
@@ -125,7 +129,7 @@ func (m *Module) logState(ctx context.Context, tx *sql.Tx, account, kind, book, 
 	if e := tx.QueryRowContext(ctx, "SELECT library_id FROM books WHERE id=?", book).Scan(&lib); e != nil {
 		return e
 	}
-	return m.log.LogChange(ctx, tx, lib, account, kind, id)
+	return m.log.LogChange(ctx, tx, lib, book, account, kind, id)
 }
 
 // Home lists unfinished books (continue listening, with the track to
@@ -138,9 +142,9 @@ func (m *Module) Home(ctx context.Context, p audiocore.Principal, limit int) ([]
 		done        bool
 	}
 	rows, e := db.QueryContext(ctx, `SELECT * FROM (SELECT p.book_id,p.track_id,p.position_ms,p.updated,p.completed FROM progress p JOIN books b ON b.id=p.book_id
- JOIN grants g ON g.library_id=b.library_id AND g.account_id=p.account_id WHERE p.account_id=?1 AND p.completed=0 AND b.available=1 ORDER BY p.updated DESC LIMIT ?2)
+ JOIN (SELECT 1 AS ok) scope_filter ON `+p.VisibleSQL("b.library_id", "b.id")+` WHERE p.account_id=?1 AND p.completed=0 AND b.available=1 ORDER BY p.updated DESC LIMIT ?2)
  UNION ALL SELECT * FROM (SELECT p.book_id,p.track_id,p.position_ms,p.updated,p.completed FROM progress p JOIN books b ON b.id=p.book_id
- JOIN grants g ON g.library_id=b.library_id AND g.account_id=p.account_id WHERE p.account_id=?1 AND p.completed=1 AND b.available=1 ORDER BY p.updated DESC LIMIT ?2)`, p.AccountID, limit)
+ JOIN (SELECT 1 AS ok) scope_filter ON `+p.VisibleSQL("b.library_id", "b.id")+` WHERE p.account_id=?1 AND p.completed=1 AND b.available=1 ORDER BY p.updated DESC LIMIT ?2)`, p.AccountID, limit)
 	if e != nil {
 		return nil, e
 	}
@@ -159,7 +163,7 @@ func (m *Module) Home(ctx context.Context, p audiocore.Principal, limit int) ([]
 	if e = rows.Err(); e != nil {
 		return nil, e
 	}
-	added, e := queryIDs(ctx, db, `SELECT b.id FROM books b JOIN grants g ON g.library_id=b.library_id WHERE g.account_id=? AND b.available=1 ORDER BY b.added_ns DESC,b.id LIMIT ?`, p.AccountID, limit)
+	added, e := queryIDs(ctx, db, `SELECT b.id FROM books b WHERE `+p.VisibleSQL("b.library_id", "b.id")+` AND CAST(? AS TEXT) IS NOT NULL AND b.available=1 ORDER BY b.added_ns DESC,b.id LIMIT ?`, p.AccountID, limit)
 	if e != nil {
 		return nil, e
 	}
@@ -193,7 +197,7 @@ func (m *Module) Home(ctx context.Context, p audiocore.Principal, limit int) ([]
 // library granted to p.
 func (m *Module) ArtworkVisible(ctx context.Context, p audiocore.Principal, hash string) (bool, error) {
 	var one int
-	e := m.app.Read().QueryRowContext(ctx, `SELECT 1 FROM books b JOIN grants g ON g.library_id=b.library_id WHERE b.artwork=? AND b.available=1 AND g.account_id=? LIMIT 1`, hash, p.AccountID).Scan(&one)
+	e := m.app.Read().QueryRowContext(ctx, `SELECT 1 FROM books b WHERE `+p.VisibleSQL("b.library_id", "b.id")+` AND b.artwork=? AND b.available=1 AND CAST(? AS TEXT) IS NOT NULL LIMIT 1`, hash, p.AccountID).Scan(&one)
 	if e == sql.ErrNoRows {
 		return false, nil
 	}
@@ -208,7 +212,7 @@ func (m *Module) bookItems(ctx context.Context, q audiocore.RowQueries, p audioc
 		return out, nil
 	}
 	in, args := inList(ids)
-	rows, e := q.QueryContext(ctx, `SELECT `+bookCols+`,b.added_ns FROM books b JOIN grants g ON g.library_id=b.library_id WHERE g.account_id=? AND b.available=1 AND b.id IN (`+in+`)`, append([]any{p.AccountID}, args...)...)
+	rows, e := q.QueryContext(ctx, `SELECT `+bookCols+`,b.added_ns FROM books b WHERE `+p.VisibleSQL("b.library_id", "b.id")+` AND CAST(? AS TEXT) IS NOT NULL AND b.available=1 AND b.id IN (`+in+`)`, append([]any{p.AccountID}, args...)...)
 	if e != nil {
 		return nil, e
 	}

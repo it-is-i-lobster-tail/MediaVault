@@ -50,8 +50,8 @@ type lib struct {
 func newLib(t testing.TB) *lib {
 	t.Helper()
 	f := audiocoretest.New(t, modules)
-	f.App.C.LibraryKinds = map[string]string{"demo": audiocore.KindMusic}
-	l := &lib{t: t, f: f, h: f.Handler(), root: f.Config.Libraries["demo"], id: "demo", files: map[string]catalog.MusicTrack{}}
+
+	l := &lib{t: t, f: f, h: f.Handler(), root: f.Config.MediaRoots["demo"], id: "demo", files: map[string]catalog.MusicTrack{}}
 	l.alice, _ = f.Enroll(t, l.h, "alice-phone", "alice")
 	l.bob, _ = f.Enroll(t, l.h, "bob-phone", "bob")
 	l.grant("alice", "demo")
@@ -60,11 +60,7 @@ func newLib(t testing.TB) *lib {
 }
 
 func (l *lib) grant(account string, libs ...string) {
-	l.t.Helper()
-	b, _ := json.Marshal(map[string][]string{"libraries": append([]string{}, libs...)})
-	if w := l.f.Req(l.h, "PUT", "/v1/admin/accounts/"+account+"/grants", string(b), nil); w.Code != 200 {
-		l.t.Fatalf("grant %d %s", w.Code, w.Body)
-	}
+	l.f.Share(l.t, account, libs...)
 }
 
 // add writes a file with payload and records its manifest entry.
@@ -509,6 +505,7 @@ func TestOverflowKeepsTracks(t *testing.T) {
 			Codes    map[string]int `json:"file_error_codes"`
 		} `json:"scans"`
 	}
+	l.f.Share(t, "admin", "demo")
 	w := l.f.Req(l.h, "GET", "/v1/admin/scans", "", nil)
 	if json.Unmarshal(w.Body.Bytes(), &scans) != nil || len(scans.Scans) != 1 || scans.Scans[0].Overflow != 5 ||
 		!maps.Equal(scans.Scans[0].Codes, map[string]int{"special_file": 1, "invalid_path": 1, "unsupported_codec": 1}) {
@@ -562,6 +559,7 @@ func TestUnreadableDirectoryKeepsTracks(t *testing.T) {
 			Codes map[string]int `json:"file_error_codes"`
 		} `json:"scans"`
 	}
+	l.f.Share(t, "admin", "demo")
 	w := l.f.Req(l.h, "GET", "/v1/admin/scans", "", nil)
 	if json.Unmarshal(w.Body.Bytes(), &scans) != nil || len(scans.Scans) != 1 || scans.Scans[0].Codes[catalog.UnreadableDirectory] != 1 {
 		t.Fatalf("%d %s", w.Code, w.Body)

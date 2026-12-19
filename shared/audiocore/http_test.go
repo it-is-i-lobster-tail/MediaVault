@@ -48,8 +48,8 @@ func (f *fake) Register(r *audiocore.Router) {
 		return nil
 	})
 	r.Handle("GET", "/fake/audio", audiocore.Listener, func(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
-		return f.app.ServeAudio(w, r, p, func(ctx context.Context) (audiocore.Stream, error) {
-			root := f.app.C.Libraries["demo"]
+		return f.app.ServeAudio(w, r, p, func(ctx context.Context, p audiocore.Principal) (audiocore.Stream, error) {
+			root := f.app.C.MediaRoots["demo"]
 			st, e := os.Stat(filepath.Join(root, "a.mp3"))
 			if e != nil {
 				return audiocore.Stream{}, e
@@ -101,7 +101,7 @@ func newHarness(t *testing.T) harness {
 			x.base, x.selected = m[0], m[1]
 		}
 	}
-	if e := os.WriteFile(filepath.Join(x.Config.Libraries["demo"], "a.mp3"), []byte("0123456789"), 0600); e != nil {
+	if e := os.WriteFile(filepath.Join(x.Config.MediaRoots["demo"], "a.mp3"), []byte("0123456789"), 0600); e != nil {
 		t.Fatal(e)
 	}
 	x.h = x.Handler()
@@ -214,7 +214,7 @@ func TestServeAudioRanges(t *testing.T) {
 	// granularity; this no longer depends on ctime advancing between writes.
 	// The residual window (filesystems that never update ctime, or a clock
 	// skewed past the window) is described at mediaRacyWindow.
-	path := filepath.Join(x.Config.Libraries["demo"], "a.mp3")
+	path := filepath.Join(x.Config.MediaRoots["demo"], "a.mp3")
 	st, _ := os.Stat(path)
 	if e := os.WriteFile(path, []byte("abcdefghij"), 0600); e != nil {
 		t.Fatal(e)

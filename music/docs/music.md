@@ -12,38 +12,20 @@ schemas, with undeclared fields rejected. Deviations are listed at the end.
 
 ## Configuration
 
-A library's primary root is still `libraries.<id>`. Its kind is `audiobook`
-unless `library_kinds` says `music`. A library with an audiobook primary root
-can also have a music root in `library_roots` (a mixed library: one grant
-covers both):
+Configure `media_roots` in the audio config on both the server and indexer.
+For example, `{"media_roots":{"tunes":"/srv/media/tunes"}}` permits the
+admin to create a music library through `POST /core/v1/libraries` with
+`native_folder` set to `{"root":"tunes","path":"."}`. The folder must
+already have a nonblank `.mediavault-library` marker of 1 to 128 bytes.
+Keep it unchanged. Roots must be absolute and disjoint.
 
-```json
-{
-  "libraries": {"family": "/srv/media/family", "tunes": "/srv/media/tunes"},
-  "library_kinds": {"tunes": "music"},
-  "library_roots": {"family": {"music": "/srv/media/family-music"}},
-  "ffmpeg": "/usr/bin/ffmpeg"
-}
-```
-
-- Only `music` can be an additional root, and only on a library whose primary
-  kind is not music. Roots must be absolute, clean, and must not overlap one
-  another or the service directories.
-- Every root holds its own `.mediavault-library` sentinel naming the library.
 - `ffmpeg` (optional, absolute, default `/usr/bin/ffmpeg`) is used by the API
   to resize artwork and by the indexer (`-ffmpeg`) to extract embedded
   pictures. Both run confined like ffprobe: the file as fd 3, `-protocol_whitelist file`,
   a format whitelist, a clean environment, a timeout and bounded output.
-- The indexer reads the same `library_kinds`/`library_roots` keys from
-  `MEDIAVAULT_AUDIO_CONFIG`, or scans one root with `-library ID -root DIR -kind music`.
-
-Manifests: a primary root publishes `<id>.json`; an additional music root
-publishes `<id>.music.json`. The API imports every root of a library each
-minute; a missing manifest for one root does not block the other.
-`GET /v1/admin/scans` lists each library's primary root (`root: "primary"`)
-followed by its additional roots (`root: "additional"`, `media_kind:
-"music"`), reported by the music module (core `ScanReporter`); failures of a
-music root are tracked under the scan key `<id>.music`.
+- Start the server first. The indexer reads `audio-inventory.json` in the
+  exchange directory on each run and publishes `<library UUID>.json`.
+  The server checks for new manifests once a minute.
 
 Connection limits: the main listener accepts at most `max_connections`
 (default 128) concurrent connections and `max_new_connections_per_second`

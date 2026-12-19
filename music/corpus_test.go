@@ -2,7 +2,7 @@ package music
 
 import (
 	"context"
-	"database/sql"
+
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -41,16 +41,14 @@ func TestCorpus(t *testing.T) {
 	}
 	f := audiocoretest.New(t, modules)
 	const id = "music-main"
-	f.App.C.Libraries[id] = root
-	f.App.C.LibraryKinds = map[string]string{id: audiocore.KindMusic}
+	f.App.C.MediaRoots[id] = root
+
 	f.App.C.FFmpeg = ffmpeg
-	if e := f.App.Write(context.Background(), func(tx *sql.Tx) error {
-		_, e := tx.Exec("INSERT INTO audio_libraries(id) VALUES(?)", id)
-		return e
-	}); e != nil {
+	audiocoretest.SeedLibrary(t, f.DB, id, "music", root)
+	if e := f.App.RefreshInventory(t.Context()); e != nil {
 		t.Fatal(e)
 	}
-	m, e := catalog.Scan(context.Background(), catalog.ScanOptions{LibraryID: id, Root: root, Exchange: f.Config.ExchangeDir, FFprobe: ffprobe, FFmpeg: ffmpeg, Kind: audiocore.KindMusic, Primary: true})
+	m, e := catalog.Scan(context.Background(), catalog.ScanOptions{Marker: f.App.Folders()[id].Marker, LibraryID: id, Root: root, Exchange: f.Config.ExchangeDir, FFprobe: ffprobe, FFmpeg: ffmpeg, Kind: audiocore.KindMusic, Primary: true})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -62,9 +60,7 @@ func TestCorpus(t *testing.T) {
 	}
 	h := f.Handler()
 	listener, _ := f.Enroll(t, h, "corpus-phone", "listener")
-	if w := f.Req(h, "PUT", "/v1/admin/accounts/listener/grants", `{"libraries":["`+id+`"]}`, nil); w.Code != 200 {
-		t.Fatalf("grant %d", w.Code)
-	}
+	f.Share(t, "listener", id)
 	// all follows next_cursor and appends every page's list under key.
 	all := func(route, key string, v any) {
 		t.Helper()

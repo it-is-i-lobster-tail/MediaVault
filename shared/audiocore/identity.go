@@ -20,6 +20,7 @@ const streamLife = 24 * time.Hour
 // request's access token.
 type Principal struct {
 	Scope     access.Set
+	Download  bool
 	DeviceID  string
 	AccountID string    // the user's id
 	Admin     bool      // may call admin routes

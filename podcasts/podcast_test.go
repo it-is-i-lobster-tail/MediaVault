@@ -166,11 +166,14 @@ func TestPodcastRetentionProtectsMissingFeedAndPin(t *testing.T) {
 	}
 	defer a.Close()
 	ctx := context.Background()
+	fixture := audiocoretest.On(c, a.Read())
+	fixture.App = a.App
+	fixture.Share(t, "admin", "demo")
 	older := time.Now().Add(-40 * 24 * time.Hour).Unix()
 	l := "demo"
 	size := c.Podcasts.MaxBytes * 90 / 100
 	e = a.Write(ctx, func(tx *sql.Tx) error {
-		if _, e := tx.Exec("INSERT INTO podcast_shows(id,source,library,title,publisher,generation,refreshed) VALUES('show','source','demo','Title','',2,1); INSERT INTO grants VALUES('admin','demo')"); e != nil {
+		if _, e := tx.Exec("INSERT INTO podcast_shows(id,source,library,title,publisher,generation,refreshed) VALUES('show','source','demo','Title','',2,1)"); e != nil {
 			return e
 		}
 		for i := 1; i <= 6; i++ {

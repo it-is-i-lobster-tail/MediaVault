@@ -63,7 +63,7 @@ func score(u unmatched, c candidate) float64 {
 
 func (m *Module) unmatched(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	lib := r.PathValue("id")
-	if m.app.C.LibraryRoot(lib, audiocore.KindMusic) == "" {
+	if m.app.LibraryRoot(lib, audiocore.KindMusic) == "" {
 		return audiocore.ErrNotFound
 	}
 	l, e := parseList(r, []string{"path"}, "path", 100, 50)
@@ -121,7 +121,7 @@ func (m *Module) unmatched(w http.ResponseWriter, r *http.Request, p audiocore.P
 
 func (m *Module) link(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	lib := r.PathValue("id")
-	if m.app.C.LibraryRoot(lib, audiocore.KindMusic) == "" {
+	if m.app.LibraryRoot(lib, audiocore.KindMusic) == "" {
 		return audiocore.ErrNotFound
 	}
 	var b struct {
@@ -158,7 +158,7 @@ func (m *Module) link(w http.ResponseWriter, r *http.Request, p audiocore.Princi
 		}
 		now := time.Now().UnixNano()
 		for _, id := range []string{b.TrackID, b.Replaces} {
-			if _, e := tx.ExecContext(ctx, "INSERT INTO music_changes(library_id,kind,item_id,generation,at_ns) VALUES(?,?,?,?,?)", lib, "music_track", id, gen, now); e != nil {
+			if _, e := tx.ExecContext(ctx, "INSERT INTO music_changes(title_id,library_id,kind,item_id,generation,at_ns) VALUES(coalesce((SELECT album_id FROM music_tracks WHERE id=?),?),?,?,?,?,?)", id, "", lib, "music_track", id, gen, now); e != nil {
 				return e
 			}
 		}

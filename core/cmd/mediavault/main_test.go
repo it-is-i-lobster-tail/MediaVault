@@ -89,7 +89,7 @@ func audioConfig(t *testing.T) *audioserver.Config {
 		}
 	}
 	return &audioserver.Config{StateDir: d + "/state", ExchangeDir: d + "/exchange", ScratchDir: d + "/scratch",
-		Libraries: map[string]string{"demo": d + "/media"}}
+		MediaRoots: map[string]string{"demo": d + "/media"}}
 }
 
 // postgresEnv points env at a fresh Postgres schema on the Postgres run,
@@ -342,12 +342,12 @@ func TestLayoutDirs(t *testing.T) {
 		tiers[d.Setting] = string(d.Tier)
 		media[d.Setting] = d.Media
 	}
-	for k, want := range map[string]string{"MEDIAVAULT_DATA_DIR": "fast", "MEDIAVAULT_STORE_DIR": "cold", "MEDIAVAULT_MEDIA_ROOTS films": "cold", "state_dir": "fast", "scratch_dir": "fast", "libraries demo": "cold"} {
+	for k, want := range map[string]string{"MEDIAVAULT_DATA_DIR": "fast", "MEDIAVAULT_STORE_DIR": "cold", "MEDIAVAULT_MEDIA_ROOTS films": "cold", "state_dir": "fast", "scratch_dir": "fast", "media_roots demo": "cold"} {
 		if tiers[k] != want {
 			t.Errorf("%s: tier %q, want %q (%v)", k, tiers[k], want, tiers)
 		}
 	}
-	if !media["MEDIAVAULT_MEDIA_ROOTS films"] || !media["libraries demo"] || media["MEDIAVAULT_DATA_DIR"] {
+	if !media["MEDIAVAULT_MEDIA_ROOTS films"] || !media["media_roots demo"] || media["MEDIAVAULT_DATA_DIR"] {
 		t.Errorf("media flags %v", media)
 	}
 	if n := len(layoutDirs(vcfg, nil)); n != 3 {

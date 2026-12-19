@@ -174,7 +174,7 @@ func (s *Service) ServeProfile(w http.ResponseWriter, r *http.Request, p audioco
 // transport (strong ETag = source digest).
 func (s *Service) ServeSource(w http.ResponseWriter, r *http.Request, p audiocore.Principal, ref audiocore.MediaRef, m audiocore.MediaFile) error {
 	unavailable := audiocore.Problem{Status: 409, Code: "media_unavailable"}
-	return s.app.ServeAudio(w, r, p, func(ctx context.Context) (audiocore.Stream, error) {
+	return s.app.ServeAudio(w, r, p, func(ctx context.Context, p audiocore.Principal) (audiocore.Stream, error) {
 		now, e := s.app.ResolveMedia(ctx, p, ref)
 		if e != nil {
 			return audiocore.Stream{}, e
@@ -210,7 +210,7 @@ func (s *Service) ServeEntry(w http.ResponseWriter, r *http.Request, p audiocore
 func (s *Service) ServeDownload(w http.ResponseWriter, r *http.Request, p audiocore.Principal, ref audiocore.MediaRef, sourceDigest, key, sha string, size int64) error {
 	gone := audiocore.Problem{Status: 409, Code: "representation_evicted"}
 	var corrupt = audiocore.Problem{Status: 409, Code: "representation_unavailable"}
-	e := s.app.ServeAudio(w, r, p, func(ctx context.Context) (audiocore.Stream, error) {
+	e := s.app.ServeAudio(w, r, p, func(ctx context.Context, p audiocore.Principal) (audiocore.Stream, error) {
 		now, e := s.app.ResolveMedia(ctx, p, ref)
 		if e != nil {
 			return audiocore.Stream{}, e
@@ -255,7 +255,7 @@ func (s *Service) serveLive(w http.ResponseWriter, r *http.Request, p audiocore.
 		s.mu.Unlock()
 		<-s.live
 	}()
-	ctx, done, e := s.app.AdmitStream(w, r, p, func(ctx context.Context) (func(), error) {
+	ctx, done, e := s.app.AdmitStream(w, r, p, func(ctx context.Context, p audiocore.Principal) (func(), error) {
 		now, e := s.app.ResolveMedia(ctx, p, pr.ref)
 		if e != nil {
 			return nil, e

@@ -232,9 +232,9 @@ func (m *Module) Search(ctx context.Context, p principal, sq audiocore.SearchQue
 		return out, nil
 	}
 	rd := m.app.Read()
-	libs, e := queryIDs(ctx, rd, "SELECT library_id FROM grants WHERE account_id=? ORDER BY library_id", p.AccountID)
-	if e != nil || len(libs) == 0 {
-		return out, e
+	libs := p.Scope.View.Libraries
+	if len(libs) == 0 {
+		return out, nil
 	}
 	hits := m.ix.Search(search.Query{Text: sq.Text, Kinds: sq.Kinds, Limit: sq.Limit, Scopes: search.Scopes{IDs: libs}})
 	var shows, eps []string

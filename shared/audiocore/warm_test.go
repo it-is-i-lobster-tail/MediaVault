@@ -18,7 +18,7 @@ func writeConfig(t *testing.T, extra string) string {
 	d := t.TempDir()
 	p := filepath.Join(d, "config.json")
 	body := `{"state_dir": "/srv/state", "exchange_dir": "/srv/exchange", "scratch_dir": "/srv/scratch",
-		"libraries": {"books": "/media/books"}, "library_kinds": {"books": "audiobook"}` + extra + `}`
+		"media_roots": {"books": "/media/books"}` + extra + `}`
 	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -97,13 +97,13 @@ func TestAudioLayoutDirs(t *testing.T) {
 		got[d.Setting] = d
 	}
 	want := map[string]storagelayout.Tier{"state_dir": storagelayout.Fast, "exchange_dir": storagelayout.Fast, "scratch_dir": storagelayout.Fast,
-		"transcode.cache_dir": storagelayout.Fast, "libraries books": storagelayout.Cold}
+		"transcode.cache_dir": storagelayout.Fast, "media_roots books": storagelayout.Cold}
 	for k, tier := range want {
 		if got[k].Tier != tier {
 			t.Errorf("%s: tier %q, want %q", k, got[k].Tier, tier)
 		}
 	}
-	if !got["libraries books"].Media || got["state_dir"].Media {
+	if !got["media_roots books"].Media || got["state_dir"].Media {
 		t.Errorf("media flags: %+v", got)
 	}
 }

@@ -170,11 +170,15 @@ func snapshotIDs(ctx context.Context, q querier, lib, kind, mode, after string, 
 		query = `SELECT a.id FROM music_artists a WHERE a.id>?2 AND (EXISTS(SELECT 1 FROM music_albums al WHERE al.artist_id=a.id AND al.library_id=?1` + albumAvail + `)
  OR EXISTS(SELECT 1 FROM music_track_artists ta JOIN music_tracks t ON t.id=ta.track_id WHERE ta.artist_id=a.id AND t.library_id=?1` + avail + `)) ORDER BY a.id LIMIT ?3`
 	case "genre":
-		if mode == "add" {
+		if mode == "add" && !strings.HasPrefix(lib, "t-") {
 			query = `SELECT genre_id FROM music_genre_stats WHERE library_id=?1 AND genre_id>?2 ORDER BY genre_id LIMIT ?3`
 			break
 		}
 		query = `SELECT DISTINCT tg.genre_id FROM music_track_genres tg JOIN music_tracks t ON t.id=tg.track_id WHERE t.library_id=?1` + avail + ` AND tg.genre_id>?2 ORDER BY tg.genre_id LIMIT ?3`
+	}
+	if id, ok := strings.CutPrefix(lib, "t-"); ok {
+		query = strings.NewReplacer("al.library_id=?1", "al.id=?1", "t.library_id=?1", "t.album_id=?1").Replace(query)
+		lib = id
 	}
 	rows, e := q.QueryContext(ctx, query, lib, after, limit)
 	if e != nil {
@@ -230,21 +234,10 @@ func (m *Module) ChangesSince(ctx context.Context, p audiocore.Principal, raw st
 			return nil, "", false, audiocore.ErrCursorExpired
 		}
 	}
-	rows, e := tx.QueryContext(ctx, "SELECT library_id FROM grants WHERE account_id=? ORDER BY library_id", p.AccountID)
+	granted, e := m.app.FeedScopes(ctx, tx, p, "SELECT library_id FROM music_albums WHERE id=?")
 	if e != nil {
 		return nil, "", false, e
 	}
-	var granted []string
-	for rows.Next() {
-		var l string
-		if e = rows.Scan(&l); e != nil {
-			rows.Close()
-			return nil, "", false, e
-		}
-		granted = append(granted, l)
-	}
-	rows.Close()
-	granted = m.app.VisibleLibraries(ctx, granted)
 	out := []audiocore.Change{}
 	more := false
 	for len(out) < limit {
@@ -262,7 +255,12 @@ func (m *Module) ChangesSince(ctx context.Context, p audiocore.Principal, raw st
 				continue
 			}
 			kind := feedKinds[s.Kind]
-			ids, e := snapshotIDs(ctx, tx, s.Library, kind, s.Mode, s.After, room)
+			var ids []string
+			if s.Mode == "del" && audiocore.TrackedSync(ctx) {
+				ids, e = audiocore.SeenIDs(ctx, tx, p, s.Library, kind, s.After, room)
+			} else {
+				ids, e = snapshotIDs(ctx, tx, s.Library, kind, s.Mode, s.After, room)
+			}
 			if e != nil {
 				return nil, "", false, e
 			}
@@ -273,6 +271,9 @@ func (m *Module) ChangesSince(ctx context.Context, p audiocore.Principal, raw st
 			changes, e := m.resolve(ctx, tx, p, kind, ids, reason, gone)
 			if e != nil {
 				return nil, "", false, e
+			}
+			for i := range changes {
+				changes[i].Scope = s.Library
 			}
 			out = append(out, changes...)
 			if len(ids) == room {
@@ -324,20 +325,25 @@ func (m *Module) ChangesSince(ctx context.Context, p audiocore.Principal, raw st
 			continue
 		}
 		// Catalog rows of the synced libraries and the account's own rows.
-		rows, e := tx.QueryContext(ctx, "SELECT seq,kind,item_id,account_id<>'' FROM music_changes WHERE seq>? AND ((account_id='' AND library_id IN ("+placeholders(len(c.Synced))+")) OR account_id=?) ORDER BY seq LIMIT ?",
-			append(append(append([]any{c.Seq}, anyArgs(c.Synced)...), p.AccountID), room)...)
+		visible := p.VisibleSQL("library_id", "title_id")
+		// Credits may belong to several albums. Resolve them against the current
+		// visible tracks; a removal also needs evidence of a previous upsert.
+		if len(p.Scope.View.Titles) > 0 {
+			visible = "(" + visible + " OR kind IN ('artist','genre'))"
+		}
+		rows, e := tx.QueryContext(ctx, "SELECT seq,kind,item_id,account_id<>'',library_id,title_id FROM music_changes WHERE seq>? AND ((account_id='' AND "+visible+") OR account_id=?) ORDER BY seq LIMIT ?", c.Seq, p.AccountID, room)
 		if e != nil {
 			return nil, "", false, e
 		}
 		type entry struct {
-			kind, id string
-			own      bool
+			kind, id, lib, title string
+			own                  bool
 		}
 		var page []entry
 		last := c.Seq
 		for rows.Next() {
 			var x entry
-			if e = rows.Scan(&last, &x.kind, &x.id, &x.own); e != nil {
+			if e = rows.Scan(&last, &x.kind, &x.id, &x.own, &x.lib, &x.title); e != nil {
 				rows.Close()
 				return nil, "", false, e
 			}
@@ -359,6 +365,13 @@ func (m *Module) ChangesSince(ctx context.Context, p audiocore.Principal, raw st
 			changes, e := resolve(ctx, tx, p, x.kind, []string{x.id}, "changed", "deleted")
 			if e != nil {
 				return nil, "", false, e
+			}
+			for i := range changes {
+				scope := x.lib
+				if x.title != "" && !p.CanView(scope, "") {
+					scope = "t-" + x.title
+				}
+				changes[i].Scope = scope
 			}
 			out = append(out, changes...)
 		}
@@ -393,7 +406,7 @@ func (m *Module) Home(ctx context.Context, p audiocore.Principal, limit int) ([]
 		_ = m.app.Read().QueryRowContext(ctx, "SELECT updated_ns FROM music_queues WHERE account_id=?", p.AccountID).Scan(&at)
 	} else {
 		var done bool
-		if m.app.Read().QueryRowContext(ctx, "SELECT track_id,played_ms,completed,started_ns FROM music_plays WHERE account_id=? ORDER BY started_ns DESC LIMIT 1", p.AccountID).Scan(&resume, &pos, &done, &at) != nil || done {
+		if m.app.Read().QueryRowContext(ctx, "SELECT track_id,played_ms,completed,started_ns FROM music_plays mp JOIN music_tracks t ON t.id=mp.track_id WHERE "+p.VisibleSQL("t.library_id", "t.album_id")+" AND mp.account_id=? ORDER BY started_ns DESC LIMIT 1", p.AccountID).Scan(&resume, &pos, &done, &at) != nil || done {
 			resume = ""
 		}
 	}
@@ -408,7 +421,7 @@ func (m *Module) Home(ctx context.Context, p audiocore.Principal, limit int) ([]
 			out = append(out, audiocore.HomeItem{Kind: "music_track", Section: "continue", ID: resume, Title: t.Title, PositionMS: pos, UpdatedNS: at, Available: true, Item: it, TrackID: resume})
 		}
 	}
-	rows, e := m.app.Read().QueryContext(ctx, `SELECT track_id,max(started_ns) s FROM music_plays WHERE account_id=? GROUP BY track_id ORDER BY s DESC LIMIT ?`, p.AccountID, limit*2)
+	rows, e := m.app.Read().QueryContext(ctx, `SELECT track_id,max(started_ns) s FROM music_plays mp JOIN music_tracks t ON t.id=mp.track_id WHERE `+p.VisibleSQL("t.library_id", "t.album_id")+` AND mp.account_id=? GROUP BY track_id ORDER BY s DESC LIMIT ?`, p.AccountID, limit*2)
 	if e != nil {
 		return nil, e
 	}
@@ -435,7 +448,7 @@ func (m *Module) Home(ctx context.Context, p audiocore.Principal, limit int) ([]
 			out = append(out, audiocore.HomeItem{Kind: "music_track", Section: "played", ID: id, Title: t.Title, UpdatedNS: when[id], Available: true, Item: it})
 		}
 	}
-	albums, e := loadAlbums(ctx, m.app.Read(), "WHERE al.available=1 ORDER BY al.added_ns DESC,al.id LIMIT ?", p.AccountID, limit)
+	albums, e := loadAlbums(ctx, p, m.app.Read(), "WHERE al.available=1 ORDER BY al.added_ns DESC,al.id LIMIT ?", p.AccountID, limit)
 	if e != nil {
 		return nil, e
 	}
@@ -450,8 +463,8 @@ func (m *Module) Home(ctx context.Context, p audiocore.Principal, limit int) ([]
 // ArtworkVisible reports whether hash is the artwork of a visible track or album.
 func (m *Module) ArtworkVisible(ctx context.Context, p audiocore.Principal, hash string) (bool, error) {
 	var one int
-	e := m.app.Read().QueryRowContext(ctx, `SELECT 1 WHERE EXISTS(SELECT 1 FROM music_tracks t JOIN grants g ON g.library_id=t.library_id WHERE t.artwork=?1 AND t.available=1 AND g.account_id=?2)
- OR EXISTS(SELECT 1 FROM music_albums al JOIN grants g ON g.library_id=al.library_id WHERE al.artwork=?1 AND al.available=1 AND g.account_id=?2)`, hash, p.AccountID).Scan(&one)
+	e := m.app.Read().QueryRowContext(ctx, `SELECT 1 WHERE EXISTS(SELECT 1 FROM music_tracks t WHERE `+p.VisibleSQL("t.library_id", "t.album_id")+` AND t.artwork=?1 AND t.available=1 AND CAST(?2 AS TEXT) IS NOT NULL)
+ OR EXISTS(SELECT 1 FROM music_albums al WHERE `+p.VisibleSQL("al.library_id", "al.id")+` AND al.artwork=?1 AND al.available=1 AND CAST(?2 AS TEXT) IS NOT NULL)`, hash, p.AccountID).Scan(&one)
 	if e == sql.ErrNoRows {
 		return false, nil
 	}

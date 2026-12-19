@@ -529,6 +529,11 @@ export interface paths {
          *     name its owner (default: the admin); anyone else becomes its owner
          *     and may not name another (403 `forbidden`).
          *
+         *     An admin may attach a scan folder to music or audiobooks at creation
+         *     by supplying `native_folder` with the default source mode. The folder
+         *     must have an existing .mediavault-library marker. This only configures
+         *     scanning and does not enable native storage.
+         *
          *     `source_mode` is fixed here and never changed. `vault` (the
          *     default) keeps everything as encrypted objects; `native` reads the
          *     owner's files in place from `native_folder`, which is required for
@@ -1697,11 +1702,11 @@ export interface components {
             items: components["schemas"]["UserRef"][];
             next_cursor: string | null;
         };
-        /** @description A folder of the owner's files, bound to one native library. */
+        /** @description A folder relative to a configured root, bound to one library. */
         NativeFolder: {
             /** @description A native root's name, as the server's configuration names it. */
             root: string;
-            /** @description Relative to the root, `/`-separated, without `.` or `..` segments. */
+            /** @description Relative to the root, `/`-separated, without `.` or `..` segments. For audio, `.` selects the entire root. */
             path: string;
         };
         Library: {

@@ -59,7 +59,7 @@ func visibleTrack(ctx context.Context, q audiocore.RowQuery, p audiocore.Princip
 	if !audiocore.ValidID(id) {
 		return audiocore.ErrNotFound
 	}
-	return q.QueryRowContext(ctx, "SELECT 1 FROM music_tracks t JOIN grants g ON g.library_id=t.library_id WHERE t.id=? AND g.account_id=?", id, p.AccountID).Scan(&one)
+	return q.QueryRowContext(ctx, "SELECT 1 FROM music_tracks t WHERE "+p.VisibleSQL("t.library_id", "t.album_id")+" AND t.id=? AND CAST(? AS TEXT) IS NOT NULL", id, p.AccountID).Scan(&one)
 }
 
 func validText(s string, max int, required bool) bool {
@@ -86,11 +86,13 @@ type Playlist struct {
 	Entries     *[]Entry `json:"entries,omitempty"`
 }
 
-const playlistCols = `p.id,p.name,p.description,p.revision,p.created_ns,p.updated_ns,
+func playlistCols(p audiocore.Principal) string {
+	return `p.id,p.name,p.description,p.revision,p.created_ns,p.updated_ns,
  (SELECT count(*) FROM music_playlist_entries e WHERE e.playlist_id=p.id),
- (SELECT coalesce(sum(t.duration_ms),0) FROM music_playlist_entries e JOIN music_tracks t ON t.id=e.track_id JOIN grants g ON g.library_id=t.library_id AND g.account_id=p.account_id WHERE e.playlist_id=p.id AND t.available=1),
- coalesce((SELECT group_concat(artwork) FROM (SELECT t.artwork FROM music_playlist_entries e JOIN music_tracks t ON t.id=e.track_id JOIN grants g ON g.library_id=t.library_id AND g.account_id=p.account_id
+ (SELECT coalesce(sum(t.duration_ms),0) FROM music_playlist_entries e JOIN music_tracks t ON t.id=e.track_id JOIN (SELECT 1 AS ok) scope_filter ON ` + p.VisibleSQL("t.library_id", "t.album_id") + ` WHERE e.playlist_id=p.id AND t.available=1),
+ coalesce((SELECT group_concat(artwork) FROM (SELECT t.artwork FROM music_playlist_entries e JOIN music_tracks t ON t.id=e.track_id JOIN (SELECT 1 AS ok) scope_filter ON ` + p.VisibleSQL("t.library_id", "t.album_id") + `
    WHERE e.playlist_id=p.id AND t.available=1 AND t.artwork<>'' GROUP BY t.artwork ORDER BY min(e.ordinal) LIMIT 4)),'')`
+}
 
 func scanPlaylist(row interface{ Scan(...any) error }) (Playlist, error) {
 	var v Playlist
@@ -108,12 +110,12 @@ func (m *Module) loadPlaylist(ctx context.Context, q querier, p audiocore.Princi
 	if !audiocore.ValidID(id) {
 		return Playlist{}, audiocore.ErrNotFound
 	}
-	v, e := scanPlaylist(q.QueryRowContext(ctx, "SELECT "+playlistCols+" FROM music_playlists p WHERE p.id=? AND p.account_id=?", id, p.AccountID))
+	v, e := scanPlaylist(q.QueryRowContext(ctx, "SELECT "+playlistCols(p)+" FROM music_playlists p WHERE p.id=? AND p.account_id=?", id, p.AccountID))
 	if e != nil {
 		return v, e
 	}
 	rows, e := q.QueryContext(ctx, `SELECT e.id,e.track_id,e.added_ns,coalesce(t.available,0)=1 AND g.account_id IS NOT NULL FROM music_playlist_entries e JOIN music_tracks t ON t.id=e.track_id
- LEFT JOIN grants g ON g.library_id=t.library_id AND g.account_id=? WHERE e.playlist_id=? ORDER BY e.ordinal`, p.AccountID, id)
+ LEFT JOIN (SELECT CAST(? AS TEXT) AS account_id) g ON `+p.VisibleSQL("t.library_id", "t.album_id")+` WHERE e.playlist_id=? ORDER BY e.ordinal`, p.AccountID, id)
 	if e != nil {
 		return v, e
 	}
@@ -141,7 +143,7 @@ func (m *Module) playlists(w http.ResponseWriter, r *http.Request, p audiocore.P
 	if e != nil {
 		return e
 	}
-	rows, e := m.app.Read().QueryContext(r.Context(), "SELECT "+playlistCols+" FROM music_playlists p WHERE p.account_id=?"+tail, append([]any{p.AccountID}, l.args...)...)
+	rows, e := m.app.Read().QueryContext(r.Context(), "SELECT "+playlistCols(p)+" FROM music_playlists p WHERE p.account_id=?"+tail, append([]any{p.AccountID}, l.args...)...)
 	if e != nil {
 		return e
 	}
@@ -527,9 +529,9 @@ func visibleItem(ctx context.Context, q querier, p audiocore.Principal, kind, id
 	case "music_track":
 		return visibleTrack(ctx, q, p, id)
 	case "album":
-		return q.QueryRowContext(ctx, "SELECT 1 FROM music_albums al JOIN grants g ON g.library_id=al.library_id WHERE al.id=? AND g.account_id=? AND al.available=1", id, p.AccountID).Scan(&one)
+		return q.QueryRowContext(ctx, "SELECT 1 FROM music_albums al WHERE "+p.VisibleSQL("al.library_id", "al.id")+" AND al.id=? AND CAST(? AS TEXT) IS NOT NULL AND al.available=1", id, p.AccountID).Scan(&one)
 	case "artist":
-		return q.QueryRowContext(ctx, "SELECT 1 FROM music_artists a WHERE a.id=?2 AND "+visibleArtist, p.AccountID, id).Scan(&one)
+		return q.QueryRowContext(ctx, "SELECT 1 FROM music_artists a WHERE a.id=?2 AND "+visibleArtist(p), p.AccountID, id).Scan(&one)
 	}
 	return audiocore.ErrNotFound
 }
@@ -618,9 +620,9 @@ func (m *Module) favourites(w http.ResponseWriter, r *http.Request, p audiocore.
 	// when access returns. A track whose files are gone stays listed with
 	// available: false; albums and artists are listed while they have
 	// available music.
-	l.where(`((f.kind='music_track' AND EXISTS(SELECT 1 FROM music_tracks t JOIN grants g ON g.library_id=t.library_id AND g.account_id=f.account_id WHERE t.id=f.item_id))
- OR (f.kind='album' AND EXISTS(SELECT 1 FROM music_albums al JOIN grants g ON g.library_id=al.library_id AND g.account_id=f.account_id WHERE al.id=f.item_id AND al.available=1))
- OR (f.kind='artist' AND EXISTS(SELECT 1 FROM music_artists a WHERE a.id=f.item_id AND ` + strings.ReplaceAll(visibleArtist, "?1", "f.account_id") + `)))`)
+	l.where(`((f.kind='music_track' AND EXISTS(SELECT 1 FROM music_tracks t JOIN (SELECT 1 AS ok) scope_filter ON ` + p.VisibleSQL("t.library_id", "t.album_id") + ` WHERE t.id=f.item_id))
+ OR (f.kind='album' AND EXISTS(SELECT 1 FROM music_albums al JOIN (SELECT 1 AS ok) scope_filter ON ` + p.VisibleSQL("al.library_id", "al.id") + ` WHERE al.id=f.item_id AND al.available=1))
+ OR (f.kind='artist' AND EXISTS(SELECT 1 FROM music_artists a WHERE a.id=f.item_id AND ` + strings.ReplaceAll(visibleArtist(p), "?1", "f.account_id") + `)))`)
 	tail, e := l.page("f.item_id", map[string]string{"added": "f.created_ns"}, nil)
 	if e != nil {
 		return e

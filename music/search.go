@@ -337,10 +337,7 @@ func (m *Module) Search(ctx context.Context, p audiocore.Principal, sq audiocore
 		}
 	}
 	if len(kinds) > 0 && m.ix != nil {
-		libs, e := grantedLibraries(ctx, m.app.Read(), p.AccountID)
-		if e != nil {
-			return nil, e
-		}
+		libs := p.Scope.View.Libraries
 		if len(libs) > 0 {
 			hits, e := m.indexHits(ctx, p, libs, kinds, q, limit)
 			if e != nil {
@@ -367,23 +364,6 @@ func (m *Module) Search(ctx context.Context, p audiocore.Principal, sq audiocore
 		return 0
 	})
 	return out[:min(len(out), limit)], nil
-}
-
-func grantedLibraries(ctx context.Context, q querier, account string) ([]string, error) {
-	rows, e := q.QueryContext(ctx, "SELECT library_id FROM grants WHERE account_id=? ORDER BY library_id", account)
-	if e != nil {
-		return nil, e
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var l string
-		if e = rows.Scan(&l); e != nil {
-			return nil, e
-		}
-		out = append(out, l)
-	}
-	return out, rows.Err()
 }
 
 // indexHits searches the index and loads the hits, best first. It asks the
@@ -451,7 +431,7 @@ func (m *Module) indexHits(ctx context.Context, p audiocore.Principal, libs, kin
 // substring of the name, as before the index; they are few.
 func (m *Module) searchPlaylists(ctx context.Context, p audiocore.Principal, q string, limit int) ([]audiocore.SearchHit, error) {
 	like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(strings.ToLower(q)) + "%"
-	rows, e := m.app.Read().QueryContext(ctx, "SELECT "+playlistCols+` FROM music_playlists p WHERE p.account_id=? AND lower(p.name) LIKE ? ESCAPE '\' ORDER BY lower(p.name),p.id LIMIT ?`, p.AccountID, like, limit)
+	rows, e := m.app.Read().QueryContext(ctx, "SELECT "+playlistCols(p)+` FROM music_playlists p WHERE p.account_id=? AND lower(p.name) LIKE ? ESCAPE '\' ORDER BY lower(p.name),p.id LIMIT ?`, p.AccountID, like, limit)
 	if e != nil {
 		return nil, e
 	}

@@ -85,7 +85,7 @@ func TestScannerBookCoversAndBadPaths(t *testing.T) {
 		t.Fatal(e)
 	}
 
-	opts := ScanOptions{LibraryID: "fiction", Root: root, Exchange: exchange, FFprobe: ffprobe, FFmpeg: ffmpeg}
+	opts := ScanOptions{Marker: testMarker(t, root), LibraryID: "fiction", Root: root, Exchange: exchange, FFprobe: ffprobe, FFmpeg: ffmpeg}
 	m, e := Scan(context.Background(), opts)
 	if e != nil {
 		t.Fatal(e)
@@ -149,7 +149,7 @@ func TestScannerAudiobookOverflow(t *testing.T) {
 		}
 		f.Close()
 	}
-	m, e := Scan(context.Background(), ScanOptions{LibraryID: "big", Root: root, Exchange: exchange, FFprobe: ffprobe})
+	m, e := Scan(context.Background(), ScanOptions{Marker: testMarker(t, root), LibraryID: "big", Root: root, Exchange: exchange, FFprobe: ffprobe})
 	if e != nil {
 		t.Fatalf("overflow failed the scan: %v", e)
 	}

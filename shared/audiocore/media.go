@@ -117,7 +117,11 @@ func (a *App) ResolveMedia(ctx context.Context, p Principal, ref MediaRef) (Medi
 		if r, ok := m.(MediaResolver); ok && enabled(m) {
 			for _, k := range r.MediaKinds() {
 				if k == ref.Kind {
-					return r.ResolveMedia(ctx, p, ref)
+					mf, e := r.ResolveMedia(ctx, p, ref)
+					if e == nil && p.Download && !p.CanDownload(mf.LibraryID, mf.TitleID) {
+						return MediaFile{}, Problem{403, "downloads_not_permitted"}
+					}
+					return mf, e
 				}
 			}
 		}
@@ -190,7 +194,7 @@ func (a *App) UnlockStreams() { a.streams.Unlock() }
 // after the liveness check; it authorizes the item and may return a release
 // func that runs with the stream lock held when done is called. The returned
 // context ends on revocation; done must be called exactly once.
-func (a *App) AdmitStream(w http.ResponseWriter, r *http.Request, p Principal, check func(ctx context.Context) (release func(), err error)) (context.Context, func(), error) {
+func (a *App) AdmitStream(w http.ResponseWriter, r *http.Request, p Principal, check func(ctx context.Context, p Principal) (release func(), err error)) (context.Context, func(), error) {
 	ctx, cancel := context.WithDeadline(r.Context(), p.Expiry)
 	a.streams.Lock()
 	if e := Alive(ctx, a.db, p); e != nil {
@@ -198,7 +202,14 @@ func (a *App) AdmitStream(w http.ResponseWriter, r *http.Request, p Principal, c
 		cancel()
 		return nil, nil, e
 	}
-	release, e := check(ctx)
+	sc, e := a.Access.For(ctx, p.AccountID, 0)
+	if e != nil {
+		a.streams.Unlock()
+		cancel()
+		return nil, nil, e
+	}
+	p.Scope = sc
+	release, e := check(ctx, p)
 	if e != nil {
 		a.streams.Unlock()
 		cancel()
@@ -220,6 +231,7 @@ func (a *App) AdmitStream(w http.ResponseWriter, r *http.Request, p Principal, c
 	ctl := http.NewResponseController(w)
 	stop := func() { cancel(); _ = ctl.SetWriteDeadline(time.Now()) }
 	a.active[p.DeviceID][sid] = stop
+	a.listeners[sid] = listener{p.AccountID, sc.ValidUntil, stop}
 	a.streamCount++
 	a.streams.Unlock()
 	done := func() {
@@ -227,6 +239,7 @@ func (a *App) AdmitStream(w http.ResponseWriter, r *http.Request, p Principal, c
 		a.streams.Lock()
 		defer a.streams.Unlock()
 		delete(a.active[p.DeviceID], sid)
+		delete(a.listeners, sid)
 		a.streamCount--
 		if len(a.active[p.DeviceID]) == 0 {
 			delete(a.active, p.DeviceID)
@@ -250,15 +263,15 @@ func (a *App) StreamWriter(ctx context.Context, w http.ResponseWriter) io.Writer
 // device), cancellation on revocation/grant change/certificate expiry, and
 // write-stall deadlines. resolve runs with the stream lock held after the
 // device liveness check; it checks the grant and returns the file.
-func (a *App) ServeAudio(w http.ResponseWriter, r *http.Request, p Principal, resolve func(ctx context.Context) (Stream, error)) error {
+func (a *App) ServeAudio(w http.ResponseWriter, r *http.Request, p Principal, resolve func(ctx context.Context, p Principal) (Stream, error)) error {
 	// Refused before admission: it costs no stream slot or file open.
 	if _, _, e := httprange.ParseRange(r.Header); errors.Is(e, httprange.ErrMultiRange) {
 		return Problem{416, "single_range_only"}
 	}
 	var s Stream
-	ctx, done, e := a.AdmitStream(w, r, p, func(ctx context.Context) (func(), error) {
+	ctx, done, e := a.AdmitStream(w, r, p, func(ctx context.Context, p Principal) (func(), error) {
 		var e error
-		s, e = resolve(ctx)
+		s, e = resolve(ctx, p)
 		return s.Release, e
 	})
 	if e != nil {

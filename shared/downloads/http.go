@@ -292,19 +292,20 @@ func (m *Module) reconcile(ctx context.Context, p audiocore.Principal, id string
 	if e := m.app.Read().QueryRowContext(ctx, "SELECT account FROM audio_downloads WHERE id=?", id).Scan(&account); e != nil {
 		return e
 	}
-	owner := audiocore.Principal{AccountID: account, DeviceID: p.DeviceID, Admin: p.Admin}
+	owner := p
+	if account != p.AccountID {
+		owner.AccountID = account
+		owner.Scope, e = m.app.Access.For(ctx, account, 0)
+		if e != nil {
+			return e
+		}
+	}
 	for _, f := range fs {
 		if e := m.reconcileFile(ctx, owner, f); e != nil {
 			return e
 		}
 	}
 	return nil
-}
-
-func (m *Module) granted(ctx context.Context, account, library string) bool {
-	var n int
-	_ = m.app.Read().QueryRowContext(ctx, "SELECT count(*) FROM grants WHERE account_id=? AND library_id=?", account, library).Scan(&n)
-	return n > 0
 }
 
 func (m *Module) reconcileFile(ctx context.Context, p audiocore.Principal, f File) error {
@@ -317,7 +318,7 @@ func (m *Module) reconcileFile(ctx context.Context, p audiocore.Principal, f Fil
 	switch {
 	case errors.Is(e, sql.ErrNoRows) || errors.As(e, &prob) && prob.Status == 404:
 		code := "item_removed"
-		if !m.granted(ctx, p.AccountID, f.libraryID) {
+		if !p.Scope.SeesLibrary(f.libraryID) {
 			code = "access_revoked"
 		}
 		m.stale(ctx, f.FileID, code)
@@ -327,6 +328,9 @@ func (m *Module) reconcileFile(ctx context.Context, p audiocore.Principal, f Fil
 		return nil
 	case e != nil:
 		return e
+	case !p.CanDownload(mf.LibraryID, mf.TitleID):
+		m.stale(ctx, f.FileID, "access_revoked")
+		return nil
 	case mf.Digest != f.MediaVersion:
 		m.stale(ctx, f.FileID, "media_revision_changed")
 		return nil
@@ -542,6 +546,7 @@ func (m *Module) plan(ctx context.Context, p audiocore.Principal, it itemRequest
 		return nil, audiocore.ErrNotFound // as for a module that is not enabled
 	}
 	m.app.TouchDownloadKind(ctx, it.Kind)
+	p.Download = true
 	e := m.app.Read().QueryRowContext(ctx, "SELECT id FROM audio_downloads WHERE account=? AND device=? AND kind=? AND item_id=? AND profile=? AND state NOT IN ('failed','stale') ORDER BY created_ns DESC LIMIT 1",
 		p.AccountID, p.DeviceID, it.Kind, it.ID, it.Profile).Scan(&pd.id)
 	if e == nil {
@@ -823,6 +828,7 @@ func (m *Module) page(ctx context.Context, q string, args []any, limit int, rend
 
 func (m *Module) file(w http.ResponseWriter, r *http.Request, p audiocore.Principal) error {
 	ctx := r.Context()
+	p.Download = true
 	d, e := m.load(ctx, p, r.PathValue("id"), p.DeviceID, true)
 	if e != nil {
 		return e

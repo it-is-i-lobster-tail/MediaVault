@@ -23,7 +23,7 @@ import (
 // manifest keeps the previous catalog; large removals need the offline
 // approval of its digest, as for audiobooks.
 func (m *Module) Import(ctx context.Context, lib string) error {
-	return m.app.TrackScan(m.app.C.ScanKey(lib, audiocore.KindMusic), func(status *string) error { return m.importManifest(ctx, lib, status) })
+	return m.app.TrackScan(lib, func(status *string) error { return m.importManifest(ctx, lib, status) })
 }
 
 // Change-feed entries older than this are pruned; older cursors expire.
@@ -74,11 +74,11 @@ type plan struct {
 
 func (m *Module) importManifest(ctx context.Context, lib string, status *string) error {
 	a := m.app
-	rootPath := a.C.LibraryRoot(lib, audiocore.KindMusic)
+	rootPath := a.LibraryRoot(lib, audiocore.KindMusic)
 	if rootPath == "" {
 		return errors.New("unknown music library")
 	}
-	primary := a.C.LibraryKind(lib) == audiocore.KindMusic
+	primary := true
 	mf, manifestDigest, e := readManifest(a, catalog.ManifestFile(lib, audiocore.KindMusic, primary))
 	if errors.Is(e, os.ErrNotExist) {
 		return e
@@ -105,7 +105,7 @@ func (m *Module) importManifest(ctx context.Context, lib string, status *string)
 	}
 	defer root.Close()
 	*status = "media_mount_or_content_mismatch"
-	if e = catalog.CheckSentinel(root, lib); e != nil {
+	if e = catalog.CheckSentinel(root, a.Folders()[lib].Marker); e != nil {
 		return e
 	}
 	// Existing catalog of this library.
@@ -174,7 +174,7 @@ func (m *Module) importManifest(ctx context.Context, lib string, status *string)
 			return errors.New("indexed attributes mismatch")
 		}
 	}
-	if e = catalog.CheckSentinel(root, lib); e != nil {
+	if e = catalog.CheckSentinel(root, a.Folders()[lib].Marker); e != nil {
 		return e
 	}
 	// Files the scanner could not read this time keep their previous record.
@@ -250,6 +250,12 @@ func (m *Module) importManifest(ctx context.Context, lib string, status *string)
 	m.storeArtwork(ctx, root, mf, p)
 	*status = "catalog_database_write_failed"
 	return a.Write(ctx, func(tx *sql.Tx) error {
+		if e := a.VerifyLibrary(ctx, tx, lib, audiocore.KindMusic); e != nil {
+			return e
+		}
+		if e := catalog.CheckSentinel(root, a.Folders()[lib].Marker); e != nil {
+			return e
+		}
 		if e := m.loadLinks(ctx, tx, lib, old); e != nil {
 			return e
 		}
@@ -656,7 +662,11 @@ func (m *Module) logChanges(ctx context.Context, tx *sql.Tx, rec *searchRecorder
 		return e
 	}
 	log := func(kind, id string) error {
-		_, e := tx.ExecContext(ctx, "INSERT INTO music_changes(library_id,kind,item_id,generation,at_ns) VALUES(?,?,?,?,?)", lib, kind, id, gen, now)
+		title := ""
+		if kind == "album" {
+			title = id
+		}
+		_, e := tx.ExecContext(ctx, "INSERT INTO music_changes(title_id,library_id,kind,item_id,generation,at_ns) VALUES(coalesce((SELECT album_id FROM music_tracks WHERE id=?),?),?,?,?,?,?)", id, title, lib, kind, id, gen, now)
 		return e
 	}
 	// Artists and genres linked to a changed track, before or after.

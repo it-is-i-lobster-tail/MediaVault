@@ -137,6 +137,10 @@ func (s *Server) CreateLibrary(ctx context.Context, req coregen.CreateLibraryReq
 	}
 	b := req.Body
 	in := access.LibraryInput{Name: b.Name, Kind: string(b.Kind), OwnerID: str(b.OwnerID), NativeFolder: b.NativeFolder != nil}
+	if b.NativeFolder != nil {
+		in.FolderRoot = b.NativeFolder.Root
+		in.FolderPath = b.NativeFolder.Path
+	}
 	if b.SourceMode != nil {
 		in.SourceMode = string(*b.SourceMode)
 	}

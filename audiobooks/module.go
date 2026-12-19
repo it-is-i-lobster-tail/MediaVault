@@ -27,7 +27,11 @@ func New() *Module {
 
 func (m *Module) Name() string { return "audiobook" }
 
-func (m *Module) Open(app *audiocore.App) error { m.app = app; return m.openSearch() }
+func (m *Module) Open(app *audiocore.App) error {
+	m.app = app
+	app.RegisterCatalog(audiocore.KindAudiobook, "SELECT library_id FROM books WHERE id=?", map[string]string{"book": "SELECT id FROM books WHERE library_id=?"}, "DELETE FROM book_scans WHERE library_id=?")
+	return m.openSearch()
+}
 
 func (m *Module) Register(r *audiocore.Router) {
 	r.Handle("GET", "/books", audiocore.Listener, m.books)
@@ -47,28 +51,32 @@ func (m *Module) MediaKinds() []string { return []string{audiocore.KindAudiobook
 
 // ResolveMedia resolves an audiobook track ID for an authorized principal.
 func (m *Module) ResolveMedia(ctx context.Context, p audiocore.Principal, ref audiocore.MediaRef) (audiocore.MediaFile, error) {
-	var lib, path, codec, digest string
+	var title, lib, path, codec, digest string
 	var size, mtime, duration int64
 	var available bool
-	e := m.app.Read().QueryRowContext(ctx, `SELECT b.library_id,t.path,t.codec,t.digest,t.size,t.mtime_ns,t.duration_ms,t.available FROM tracks t JOIN books b ON b.id=t.book_id
- JOIN grants g ON g.library_id=b.library_id WHERE t.id=? AND g.account_id=?`, ref.ID, p.AccountID).Scan(&lib, &path, &codec, &digest, &size, &mtime, &duration, &available)
+	e := m.app.Read().QueryRowContext(ctx, `SELECT b.id,b.library_id,t.path,t.codec,t.digest,t.size,t.mtime_ns,t.duration_ms,t.available FROM tracks t JOIN books b ON b.id=t.book_id
+ WHERE t.id=?`, ref.ID).Scan(&title, &lib, &path, &codec, &digest, &size, &mtime, &duration, &available)
 	if e != nil {
 		return audiocore.MediaFile{}, e
 	}
-	root := m.app.C.Libraries[lib]
+	if !p.CanView(lib, title) {
+		return audiocore.MediaFile{}, sql.ErrNoRows
+	}
+	root := m.app.LibraryRoot(lib, audiocore.KindAudiobook)
 	if !available || root == "" {
 		return audiocore.MediaFile{}, audiocore.Problem{Status: 409, Code: "media_unavailable"}
 	}
 	f := audiocore.NewMediaFile(root, path)
 	f.Digest, f.Size, f.MTimeNS, f.Codec, f.DurationMS, f.LibraryID, f.Kind = digest, size, mtime, codec, duration, lib, audiocore.KindAudiobook
+	f.TitleID = title
 	return f, nil
 }
 
 func (m *Module) BookmarkSelectors() []string { return nil }
 func (m *Module) DeleteBookmark(ctx context.Context, tx *sql.Tx, p audiocore.Principal, id string) (bool, error) {
-	var lib string
-	e := tx.QueryRowContext(ctx, `SELECT b.library_id FROM bookmarks n JOIN books b ON b.id=n.book_id JOIN grants g ON g.library_id=b.library_id AND g.account_id=n.account_id
- WHERE n.account_id=? AND n.id=?`, p.AccountID, id).Scan(&lib)
+	var lib, book string
+	e := tx.QueryRowContext(ctx, `SELECT b.library_id,b.id FROM bookmarks n JOIN books b ON b.id=n.book_id JOIN (SELECT 1 AS ok) scope_filter ON `+p.VisibleSQL("b.library_id", "b.id")+`
+ WHERE n.account_id=? AND n.id=?`, p.AccountID, id).Scan(&lib, &book)
 	if errors.Is(e, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -78,7 +86,7 @@ func (m *Module) DeleteBookmark(ctx context.Context, tx *sql.Tx, p audiocore.Pri
 	if _, e = tx.ExecContext(ctx, "DELETE FROM bookmarks WHERE account_id=? AND id=?", p.AccountID, id); e != nil {
 		return false, e
 	}
-	return true, m.log.LogChange(ctx, tx, lib, p.AccountID, "book_bookmark", id)
+	return true, m.log.LogChange(ctx, tx, lib, book, p.AccountID, "book_bookmark", id)
 }
 func (m *Module) CountBookmarks(ctx context.Context, q audiocore.RowQuery, account string) (n int, e error) {
 	e = q.QueryRowContext(ctx, "SELECT count(*) FROM bookmarks WHERE account_id=?", account).Scan(&n)
@@ -89,8 +97,7 @@ func (m *Module) DownloadKinds() []string { return []string{"book"} }
 
 // ExpandDownload lists a granted book's available tracks in play order.
 func (m *Module) ExpandDownload(ctx context.Context, p audiocore.Principal, kind, id string) ([]audiocore.MediaRef, error) {
-	rows, e := m.app.Read().QueryContext(ctx, `SELECT t.id FROM tracks t JOIN books b ON b.id=t.book_id JOIN grants g ON g.library_id=b.library_id
- WHERE b.id=? AND g.account_id=? AND t.available=1 ORDER BY t.ordinal,t.id`, id, p.AccountID)
+	rows, e := m.app.Read().QueryContext(ctx, `SELECT t.id FROM tracks t JOIN books b ON b.id=t.book_id WHERE `+p.VisibleSQL("b.library_id", "b.id")+` AND b.id=? AND CAST(? AS TEXT) IS NOT NULL AND t.available=1 ORDER BY t.ordinal,t.id`, id, p.AccountID)
 	if e != nil {
 		return nil, e
 	}

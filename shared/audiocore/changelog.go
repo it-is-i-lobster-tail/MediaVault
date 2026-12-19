@@ -6,7 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"slices"
-	"strconv"
+
 	"strings"
 	"time"
 
@@ -61,11 +61,11 @@ type RowQueries interface {
 const ChangeRetention = 180 * 24 * time.Hour
 
 // LogChange records that (kind, id) changed, replacing the key's older row.
-func (l *ChangeLog) LogChange(ctx context.Context, tx *sql.Tx, library, account, kind, id string) error {
+func (l *ChangeLog) LogChange(ctx context.Context, tx *sql.Tx, library, title, account, kind, id string) error {
 	if _, e := tx.ExecContext(ctx, "DELETE FROM "+l.Table+" WHERE library_id=? AND account_id=? AND kind=? AND item_id=?", library, account, kind, id); e != nil {
 		return e
 	}
-	_, e := tx.ExecContext(ctx, "INSERT INTO "+l.Table+"(library_id,account_id,kind,item_id,at_ns) VALUES(?,?,?,?,?)", library, account, kind, id, time.Now().UnixNano())
+	_, e := tx.ExecContext(ctx, "INSERT INTO "+l.Table+"(title_id,library_id,account_id,kind,item_id,at_ns) VALUES(?,?,?,?,?,?)", title, library, account, kind, id, time.Now().UnixNano())
 	return e
 }
 
@@ -179,24 +179,14 @@ func (l *ChangeLog) ChangesSince(ctx context.Context, app *App, p Principal, raw
 			return nil, "", false, ErrCursorExpired
 		}
 	}
-	rows, e := tx.QueryContext(ctx, "SELECT library_id FROM grants WHERE account_id=? ORDER BY library_id", p.AccountID)
+	query := "SELECT library_id FROM books WHERE id=?"
+	if l.Table == "podcast_changes" {
+		query = "SELECT library FROM podcast_shows WHERE id=?"
+	}
+	granted, e := app.FeedScopes(ctx, tx, p, query)
 	if e != nil {
 		return nil, "", false, e
 	}
-	var granted []string
-	for rows.Next() {
-		var lib string
-		if e = rows.Scan(&lib); e != nil {
-			rows.Close()
-			return nil, "", false, e
-		}
-		granted = append(granted, lib)
-	}
-	rows.Close()
-	if e = rows.Err(); e != nil {
-		return nil, "", false, e
-	}
-	granted = app.VisibleLibraries(ctx, granted)
 	out := []Change{}
 	for len(out) < limit {
 		room := limit - len(out)
@@ -232,7 +222,12 @@ func (l *ChangeLog) ChangesSince(ctx context.Context, app *App, p Principal, raw
 				continue
 			}
 			kind := l.Kinds[s.Kind]
-			ids, e := l.Snapshot(ctx, tx, p, s.Library, kind, s.Mode, s.After, room)
+			var ids []string
+			if s.Mode == "del" && TrackedSync(ctx) {
+				ids, e = SeenIDs(ctx, tx, p, s.Library, kind, s.After, room)
+			} else {
+				ids, e = l.Snapshot(ctx, tx, p, s.Library, kind, s.Mode, s.After, room)
+			}
 			if e != nil {
 				return nil, "", false, e
 			}
@@ -243,6 +238,9 @@ func (l *ChangeLog) ChangesSince(ctx context.Context, app *App, p Principal, raw
 			changes, e := l.resolve(ctx, tx, p, kind, ids, reason, gone)
 			if e != nil {
 				return nil, "", false, e
+			}
+			for i := range changes {
+				changes[i].Scope = s.Library
 			}
 			out = append(out, changes...)
 			if len(ids) == room {
@@ -264,24 +262,16 @@ func (l *ChangeLog) ChangesSince(ctx context.Context, app *App, p Principal, raw
 			c.Seq = maxSeq
 			break
 		}
-		args := []any{c.Seq, p.AccountID}
-		marks := make([]string, len(c.Synced))
-		for i, lib := range c.Synced {
-			args = append(args, lib)
-			marks[i] = "?" + strconv.Itoa(i+3)
-		}
-		in := strings.Join(marks, ",")
-		rows, e := tx.QueryContext(ctx, "SELECT seq,kind,item_id FROM "+l.Table+" WHERE seq>?1 AND ((account_id='' AND library_id IN ("+in+")) OR (account_id=?2 AND (library_id='' OR library_id IN ("+in+")))) ORDER BY seq LIMIT ?"+strconv.Itoa(len(c.Synced)+3),
-			append(args, room)...)
+		rows, e := tx.QueryContext(ctx, "SELECT seq,kind,item_id,library_id,title_id FROM "+l.Table+" WHERE seq>? AND (account_id='' OR account_id=?) AND (library_id='' OR "+p.VisibleSQL("library_id", "title_id")+") ORDER BY seq LIMIT ?", c.Seq, p.AccountID, room)
 		if e != nil {
 			return nil, "", false, e
 		}
-		type entry struct{ kind, id string }
+		type entry struct{ kind, id, lib, title string }
 		var page []entry
 		last := c.Seq
 		for rows.Next() {
 			var x entry
-			if e = rows.Scan(&last, &x.kind, &x.id); e != nil {
+			if e = rows.Scan(&last, &x.kind, &x.id, &x.lib, &x.title); e != nil {
 				rows.Close()
 				return nil, "", false, e
 			}
@@ -297,6 +287,13 @@ func (l *ChangeLog) ChangesSince(ctx context.Context, app *App, p Principal, raw
 			if e != nil {
 				return nil, "", false, e
 			}
+			for i := range changes {
+				scope := x.lib
+				if x.title != "" && !p.CanView(scope, "") {
+					scope = "t-" + x.title
+				}
+				changes[i].Scope = scope
+			}
 			out = append(out, changes...)
 		}
 		if len(page) < room {
@@ -310,4 +307,26 @@ func (l *ChangeLog) ChangesSince(ctx context.Context, app *App, p Principal, raw
 	c.Synced, c.All = CompactSynced(ctx, c.Synced)
 	b, _ := json.Marshal(c)
 	return out, base64.RawURLEncoding.EncodeToString(b), len(out) >= limit, nil
+}
+
+// TrackedSync distinguishes the signed HTTP feed from direct module readers.
+func TrackedSync(ctx context.Context) bool { return ctx.Value(syncGrantsKey{}) != nil }
+
+// SeenIDs pages the last known membership even after a library was deleted.
+// Resolving these IDs again preserves items still visible under another share.
+func SeenIDs(ctx context.Context, q RowQueries, p Principal, scope, kind, after string, limit int) ([]string, error) {
+	rows, e := q.QueryContext(ctx, "SELECT item_id FROM audio_sync_seen WHERE account_id=? AND scope=? AND kind=? AND item_id>? ORDER BY item_id LIMIT ?", p.AccountID, scope, kind, after, limit)
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if e = rows.Scan(&id); e != nil {
+			return nil, e
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }

@@ -163,7 +163,10 @@ const trackCols = `t.id,t.version,t.library_id,t.title,t.album_id,al.title,al.ar
  t.bit_depth,t.channels,t.lossless,t.rg_track_gain,t.rg_track_peak,t.rg_album_gain,t.rg_album_peak,t.mb_recording,t.mb_track,t.mb_release,t.mb_artists,t.artwork,t.available,t.added_ns,
  EXISTS(SELECT 1 FROM music_favourites f WHERE f.account_id=g.account_id AND f.kind='music_track' AND f.item_id=t.id),
  (SELECT rating FROM music_ratings r WHERE r.account_id=g.account_id AND r.kind='music_track' AND r.item_id=t.id)`
-const trackFrom = ` FROM music_tracks t JOIN music_albums al ON al.id=t.album_id JOIN music_artists aa ON aa.id=al.artist_id JOIN grants g ON g.library_id=t.library_id AND g.account_id=?`
+
+func trackFrom(p audiocore.Principal) string {
+	return ` FROM music_tracks t JOIN music_albums al ON al.id=t.album_id JOIN music_artists aa ON aa.id=al.artist_id JOIN (SELECT CAST(? AS TEXT) AS account_id) g ON ` + p.VisibleSQL("t.library_id", "t.album_id") + ``
+}
 
 func scanTrack(row interface{ Scan(...any) error }) (Track, error) {
 	var t Track
@@ -190,8 +193,8 @@ func scanTrack(row interface{ Scan(...any) error }) (Track, error) {
 }
 
 // loadTracks runs a track query and fills artists and genres.
-func loadTracks(ctx context.Context, q querier, where string, args ...any) ([]Track, error) {
-	rows, e := q.QueryContext(ctx, "SELECT "+trackCols+trackFrom+" "+where, args...)
+func loadTracks(ctx context.Context, p audiocore.Principal, q querier, where string, args ...any) ([]Track, error) {
+	rows, e := q.QueryContext(ctx, "SELECT "+trackCols+trackFrom(p)+" "+where, args...)
 	if e != nil {
 		return nil, e
 	}
@@ -262,10 +265,13 @@ const albumCols = `al.id,al.library_id,al.title,al.sort_title,al.artist_id,aa.na
  al.mb_release,al.mb_release_group,al.artwork,al.added_ns,al.available,
  EXISTS(SELECT 1 FROM music_favourites f WHERE f.account_id=g.account_id AND f.kind='album' AND f.item_id=al.id),
  (SELECT rating FROM music_ratings r WHERE r.account_id=g.account_id AND r.kind='album' AND r.item_id=al.id)`
-const albumFrom = ` FROM music_albums al JOIN music_artists aa ON aa.id=al.artist_id JOIN grants g ON g.library_id=al.library_id AND g.account_id=?`
 
-func loadAlbums(ctx context.Context, q querier, where string, args ...any) ([]Album, error) {
-	rows, e := q.QueryContext(ctx, "SELECT "+albumCols+albumFrom+" "+where, args...)
+func albumFrom(p audiocore.Principal) string {
+	return ` FROM music_albums al JOIN music_artists aa ON aa.id=al.artist_id JOIN (SELECT CAST(? AS TEXT) AS account_id) g ON ` + p.VisibleSQL("al.library_id", "al.id") + ``
+}
+
+func loadAlbums(ctx context.Context, p audiocore.Principal, q querier, where string, args ...any) ([]Album, error) {
+	rows, e := q.QueryContext(ctx, "SELECT "+albumCols+albumFrom(p)+" "+where, args...)
 	if e != nil {
 		return nil, e
 	}
@@ -322,21 +328,25 @@ func loadAlbums(ctx context.Context, q querier, where string, args ...any) ([]Al
 
 // Artist visibility and counts are computed over the account's granted
 // libraries only.
-const artistCols = `a.id,a.name,a.sort_name,a.mbid,
- (SELECT s.artwork FROM music_artist_stats s JOIN grants g2 ON g2.library_id=s.library_id AND g2.account_id=?1 WHERE s.artist_id=a.id AND s.artwork<>'' ORDER BY s.artwork_year DESC,s.artwork_album LIMIT 1),
- (SELECT coalesce(sum(s.album_count),0) FROM music_artist_stats s JOIN grants g2 ON g2.library_id=s.library_id AND g2.account_id=?1 WHERE s.artist_id=a.id),
- (SELECT coalesce(sum(s.track_count),0) FROM music_artist_stats s JOIN grants g2 ON g2.library_id=s.library_id AND g2.account_id=?1 WHERE s.artist_id=a.id),
+func artistCols(p audiocore.Principal) string {
+	return `a.id,a.name,a.sort_name,a.mbid,
+ (SELECT s.artwork FROM music_artist_stats s JOIN (SELECT CAST(?1 AS TEXT) AS account_id) g ON ` + p.VisibleSQL("s.library_id", "NULL") + ` WHERE s.artist_id=a.id AND s.artwork<>'' ORDER BY s.artwork_year DESC,s.artwork_album LIMIT 1),
+ (SELECT coalesce(sum(s.album_count),0) FROM music_artist_stats s JOIN (SELECT CAST(?1 AS TEXT) AS account_id) g ON ` + p.VisibleSQL("s.library_id", "NULL") + ` WHERE s.artist_id=a.id),
+ (SELECT coalesce(sum(s.track_count),0) FROM music_artist_stats s JOIN (SELECT CAST(?1 AS TEXT) AS account_id) g ON ` + p.VisibleSQL("s.library_id", "NULL") + ` WHERE s.artist_id=a.id),
  EXISTS(SELECT 1 FROM music_favourites f WHERE f.account_id=?1 AND f.kind='artist' AND f.item_id=a.id)`
+}
 
-// visibleArtist is the condition for an artist with visible music: an
+// visibleArtist(p) is the condition for an artist with visible music: an
 // album artist of an available album or a credit on an available track in a
 // granted library (music_artist_stats keeps exactly those rows).
-const visibleArtist = `EXISTS(SELECT 1 FROM music_artist_stats s JOIN grants g2 ON g2.library_id=s.library_id AND g2.account_id=?1 WHERE s.artist_id=a.id)`
+func visibleArtist(p audiocore.Principal) string {
+	return `EXISTS(SELECT 1 FROM music_artist_stats s JOIN (SELECT CAST(?1 AS TEXT) AS account_id) g ON ` + p.VisibleSQL("s.library_id", "NULL") + ` WHERE s.artist_id=a.id)`
+}
 
-// loadArtists runs "SELECT artistCols FROM music_artists a WHERE visible AND
+// loadArtists runs "SELECT artistCols(p) FROM music_artists a WHERE visible AND
 // where"; ?1 is the account and must be the first argument.
-func loadArtists(ctx context.Context, q querier, where string, args ...any) ([]Artist, error) {
-	rows, e := q.QueryContext(ctx, "SELECT "+artistCols+" FROM music_artists a WHERE "+visibleArtist+" "+where, args...)
+func loadArtists(ctx context.Context, p audiocore.Principal, q querier, where string, args ...any) ([]Artist, error) {
+	rows, e := q.QueryContext(ctx, "SELECT "+artistCols(p)+" FROM music_artists a WHERE "+visibleArtist(p)+" "+where, args...)
 	if e != nil {
 		return nil, e
 	}
@@ -355,14 +365,16 @@ func loadArtists(ctx context.Context, q querier, where string, args ...any) ([]A
 	return out, rows.Err()
 }
 
-// genreRows lists genres with visible tracks and their counts from
+// genreRows(p) lists genres with visible tracks and their counts from
 // music_genre_stats; ?1 account, ?2 library or ”.
-const genreRows = `SELECT ge.id,ge.name,sum(s.album_count) AS albums,sum(s.track_count) AS tracks FROM music_genres ge JOIN music_genre_stats s ON s.genre_id=ge.id
- JOIN grants g2 ON g2.library_id=s.library_id AND g2.account_id=?1 WHERE (?2='' OR s.library_id=?2) GROUP BY ge.id`
+func genreRows(p audiocore.Principal) string {
+	return `SELECT ge.id,ge.name,sum(s.album_count) AS albums,sum(s.track_count) AS tracks FROM music_genres ge JOIN music_genre_stats s ON s.genre_id=ge.id
+ JOIN (SELECT CAST(?1 AS TEXT) AS account_id) g ON ` + p.VisibleSQL("s.library_id", "NULL") + ` WHERE (?2='' OR s.library_id=?2) GROUP BY ge.id`
+}
 
 // loadGenres lists genres with visible tracks; ?1 account, ?2 library or ”.
-func loadGenres(ctx context.Context, q querier, where string, args ...any) ([]Genre, error) {
-	rows, e := q.QueryContext(ctx, "SELECT * FROM ("+genreRows+") ge WHERE tracks>0 "+where, args...)
+func loadGenres(ctx context.Context, p audiocore.Principal, q querier, where string, args ...any) ([]Genre, error) {
+	rows, e := q.QueryContext(ctx, "SELECT * FROM ("+genreRows(p)+") ge WHERE tracks>0 "+where, args...)
 	if e != nil {
 		return nil, e
 	}
@@ -403,25 +415,25 @@ func (m *Module) itemsWith(ctx context.Context, q querier, p audiocore.Principal
 		if unavailable {
 			cond = "WHERE t.id IN "
 		}
-		ts, e := loadTracks(ctx, q, cond+in, append([]any{p.AccountID}, anyArgs(ids)...)...)
+		ts, e := loadTracks(ctx, p, q, cond+in, append([]any{p.AccountID}, anyArgs(ids)...)...)
 		for _, t := range ts {
 			out[t.ID] = wrapTrack(t)
 		}
 		return out, e
 	case "album":
-		as, e := loadAlbums(ctx, q, "WHERE al.available=1 AND al.id IN "+in, append([]any{p.AccountID}, anyArgs(ids)...)...)
+		as, e := loadAlbums(ctx, p, q, "WHERE al.available=1 AND al.id IN "+in, append([]any{p.AccountID}, anyArgs(ids)...)...)
 		for _, a := range as {
 			out[a.ID] = wrapAlbum(a)
 		}
 		return out, e
 	case "artist":
-		as, e := loadArtists(ctx, q, "AND a.id IN "+in, append([]any{p.AccountID}, anyArgs(ids)...)...)
+		as, e := loadArtists(ctx, p, q, "AND a.id IN "+in, append([]any{p.AccountID}, anyArgs(ids)...)...)
 		for _, a := range as {
 			out[a.ID] = wrapArtist(a)
 		}
 		return out, e
 	case "genre":
-		gs, e := loadGenres(ctx, q, "AND ge.id IN "+in, append([]any{p.AccountID, ""}, anyArgs(ids)...)...)
+		gs, e := loadGenres(ctx, p, q, "AND ge.id IN "+in, append([]any{p.AccountID, ""}, anyArgs(ids)...)...)
 		for _, g := range gs {
 			out[g.ID] = wrapGenre(g)
 		}

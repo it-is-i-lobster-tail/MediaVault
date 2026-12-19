@@ -65,9 +65,9 @@ type LibraryInput struct {
 	// another user).
 	OwnerID string
 	// SourceMode is SourceVault when "".
-	SourceMode string
-	// NativeFolder says the request named a folder to bind, which a native
-	// library needs and a vault library refuses.
+	SourceMode             string
+	FolderRoot, FolderPath string
+	// NativeFolder reports whether a folder was supplied.
 	NativeFolder bool
 	// Step, if not nil, adds the caller's rows of the new library (a
 	// product's folders, say) in the create's transaction.
@@ -144,6 +144,16 @@ func (s *Service) CreateLibrary(ctx context.Context, actor Actor, in LibraryInpu
 	mode := in.SourceMode
 	if mode == "" {
 		mode = SourceVault
+	}
+	if mode == SourceVault && in.NativeFolder && s.folder != nil && (in.Kind == "music" || in.Kind == "audiobooks") {
+		if !actor.IsAdmin {
+			return Library{}, ErrNativeAdminOnly
+		}
+		if in.Step != nil {
+			return Library{}, ErrInvalid
+		}
+		in.Step = s.folder(in.Kind, in.FolderRoot, in.FolderPath)
+		in.NativeFolder = false
 	}
 	switch {
 	case mode != SourceVault && mode != SourceNative:
@@ -535,3 +545,6 @@ func (s *Service) libraryRefusal(ctx context.Context, actor Actor, id string) er
 	}
 	return ErrNotFound
 }
+
+// RegisterScanFolder installs the audio attachment step before serving requests.
+func (s *Service) RegisterScanFolder(step func(kind, root, path string) LibraryStep) { s.folder = step }

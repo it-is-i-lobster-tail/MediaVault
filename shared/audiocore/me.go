@@ -7,26 +7,8 @@ import "net/http"
 // (name, sign-in methods, devices) is the account directory's /core/v1/me.
 func (a *App) me(w http.ResponseWriter, r *http.Request, p Principal) error {
 	w.Header().Set("X-MediaVault-Durable-Creates", "1")
-	rows, e := a.db.QueryContext(r.Context(), "SELECT library_id FROM grants WHERE account_id=? ORDER BY library_id", p.AccountID)
+	libraries, e := a.libraryList(r, p)
 	if e != nil {
-		return e
-	}
-	defer rows.Close()
-	type grant struct {
-		LibraryID  string   `json:"library_id"`
-		MediaKinds []string `json:"media_kinds"`
-	}
-	grants := []grant{}
-	for rows.Next() {
-		var lib string
-		if e = rows.Scan(&lib); e != nil {
-			return e
-		}
-		if media, ok := a.visibleMedia(r.Context(), lib); ok {
-			grants = append(grants, grant{lib, media})
-		}
-	}
-	if e = rows.Err(); e != nil {
 		return e
 	}
 	features := []string{}
@@ -47,7 +29,7 @@ func (a *App) me(w http.ResponseWriter, r *http.Request, p Principal) error {
 		"account_id": p.AccountID,
 		"device_id":  p.DeviceID,
 		"admin":      p.Admin,
-		"grants":     grants,
+		"libraries":  libraries,
 		// The core limits each device's request rate and concurrent streams
 		// and every JSON request body.
 		"limits":      map[string]int{"requests_per_minute": 600, "streams_per_device": 4, "max_request_body_bytes": 16 << 10},
@@ -55,4 +37,24 @@ func (a *App) me(w http.ResponseWriter, r *http.Request, p Principal) error {
 		"transcoding": transcoding,
 	})
 	return nil
+}
+
+func (a *App) libraryList(r *http.Request, p Principal) ([]map[string]any, error) {
+	libs, _ := p.Scope.View.Args()
+	rows, e := a.db.QueryContext(r.Context(), "SELECT id,name,kind FROM libraries WHERE id IN (SELECT value FROM json_each(?)) AND kind IN ('music','audiobooks','podcasts') ORDER BY id", libs)
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	out := []map[string]any{}
+	for rows.Next() {
+		var id, name, kind string
+		if e = rows.Scan(&id, &name, &kind); e != nil {
+			return nil, e
+		}
+		if kindOn(r.Context(), mediaKinds[kind]) {
+			out = append(out, map[string]any{"id": id, "name": name, "kind": kind, "can_download": p.CanDownload(id, "")})
+		}
+	}
+	return out, rows.Err()
 }

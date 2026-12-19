@@ -56,7 +56,7 @@ func TestSharedRoutesDropServicesOffAtTheEdge(t *testing.T) {
 		return m
 	}
 	l := f.x.SignIn(t, "edge-listener", "listener")
-	s.do(call{cert: f.operator, method: "PUT", target: "/v1/admin/accounts/listener/grants", body: `{"libraries":["demo"]}`}, 200)
+	f.x.Share(t, "listener", "demo", "music", "pods")
 
 	// One library holding all three products, and the caller's state in each.
 	f.seedAudiobook(t)
