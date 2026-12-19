@@ -420,9 +420,9 @@ type EdgeReportAnswer struct {
 }
 
 // EdgeSearchAt Where the service's search lives at this entry point: `edge` (the
-// edge holds the index and answers with a search pass), `core` (the
-// default: search passes through to the core) or `off` (refused
-// through the edge).
+// edge holds the index and answers with a search pass; only under
+// `serve`), `core` (the default: search passes through to the core)
+// or `off` (refused through the edge).
 type EdgeSearchAt string
 
 // EdgeService A service that has objects and a search index.
@@ -430,8 +430,10 @@ type EdgeService string
 
 // EdgeServicePolicy How one service behaves through the edge. Under `off` only `mode`
 // may be set; `on_miss`, `artwork` and `hot_max_bytes` only under
-// `serve`; `index` only with `search: edge`; `upload` not for
-// podcasts (they are feeds). A missing member takes its default.
+// `serve`; `search: edge` only under `serve` (a service in `pass`
+// leaves nothing on the edge, a search index included); `index`
+// only with `search: edge`; `upload` not for podcasts (they are
+// feeds). A missing member takes its default.
 type EdgeServicePolicy struct {
 	// Artwork Under `serve`: `all` (every artwork object of the service is held
 	// in the cold store), `placed` (the default: artwork of placed items),
@@ -465,9 +467,9 @@ type EdgeServicePolicy struct {
 	OnMiss *EdgeOnMiss `json:"on_miss,omitempty"`
 
 	// Search Where the service's search lives at this entry point: `edge` (the
-	// edge holds the index and answers with a search pass), `core` (the
-	// default: search passes through to the core) or `off` (refused
-	// through the edge).
+	// edge holds the index and answers with a search pass; only under
+	// `serve`), `core` (the default: search passes through to the core)
+	// or `off` (refused through the edge).
 	Search *EdgeSearchAt `json:"search,omitempty"`
 
 	// Upload Uploads through the edge pass to the core (`pass`, the default) or are refused (`off`).
@@ -478,26 +480,34 @@ type EdgeServicePolicy struct {
 type EdgeServices struct {
 	// Audiobooks How one service behaves through the edge. Under `off` only `mode`
 	// may be set; `on_miss`, `artwork` and `hot_max_bytes` only under
-	// `serve`; `index` only with `search: edge`; `upload` not for
-	// podcasts (they are feeds). A missing member takes its default.
+	// `serve`; `search: edge` only under `serve` (a service in `pass`
+	// leaves nothing on the edge, a search index included); `index`
+	// only with `search: edge`; `upload` not for podcasts (they are
+	// feeds). A missing member takes its default.
 	Audiobooks *EdgeServicePolicy `json:"audiobooks,omitempty"`
 
 	// Music How one service behaves through the edge. Under `off` only `mode`
 	// may be set; `on_miss`, `artwork` and `hot_max_bytes` only under
-	// `serve`; `index` only with `search: edge`; `upload` not for
-	// podcasts (they are feeds). A missing member takes its default.
+	// `serve`; `search: edge` only under `serve` (a service in `pass`
+	// leaves nothing on the edge, a search index included); `index`
+	// only with `search: edge`; `upload` not for podcasts (they are
+	// feeds). A missing member takes its default.
 	Music *EdgeServicePolicy `json:"music,omitempty"`
 
 	// Podcasts How one service behaves through the edge. Under `off` only `mode`
 	// may be set; `on_miss`, `artwork` and `hot_max_bytes` only under
-	// `serve`; `index` only with `search: edge`; `upload` not for
-	// podcasts (they are feeds). A missing member takes its default.
+	// `serve`; `search: edge` only under `serve` (a service in `pass`
+	// leaves nothing on the edge, a search index included); `index`
+	// only with `search: edge`; `upload` not for podcasts (they are
+	// feeds). A missing member takes its default.
 	Podcasts *EdgeServicePolicy `json:"podcasts,omitempty"`
 
 	// Video How one service behaves through the edge. Under `off` only `mode`
 	// may be set; `on_miss`, `artwork` and `hot_max_bytes` only under
-	// `serve`; `index` only with `search: edge`; `upload` not for
-	// podcasts (they are feeds). A missing member takes its default.
+	// `serve`; `search: edge` only under `serve` (a service in `pass`
+	// leaves nothing on the edge, a search index included); `index`
+	// only with `search: edge`; `upload` not for podcasts (they are
+	// feeds). A missing member takes its default.
 	Video *EdgeServicePolicy `json:"video,omitempty"`
 
 	// Web The web pages pass through the edge or are off there; nothing else applies.

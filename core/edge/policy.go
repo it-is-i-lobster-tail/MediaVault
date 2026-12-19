@@ -193,8 +193,9 @@ func (p Policy) Mode(sv Service) string { return p.Service(sv).Mode }
 // Available reports whether the service is reachable through the edge.
 func (p Policy) Available(sv Service) bool { return p.Mode(sv) != ModeOff }
 
-// SearchAt is where the service's search lives through the edge: edge,
-// core or off. A service that is off, and web, have no search there.
+// SearchAt is where the service's search lives through the edge: edge
+// (only under serve: Validate refuses it otherwise), core or off. A
+// service that is off, and web, have no search there.
 func (p Policy) SearchAt(sv Service) string {
 	sp := p.Service(sv)
 	if sp.Mode == ModeOff || sv == Web {
@@ -315,6 +316,11 @@ func (p Policy) Validate() error {
 		}
 		if m.Search != "" && !oneOf(m.Search, SearchEdge, SearchCore, SearchOff) {
 			bad(f+"search", "must be edge, core or off")
+		}
+		// Pass leaves nothing of the service on the edge, so neither an
+		// index nor the passes that search it.
+		if m.Search == SearchEdge && m.Mode != ModeServe {
+			bad(f+"search", "edge applies only under serve")
 		}
 		if m.Index != "" {
 			if !oneOf(m.Index, IndexAll, IndexPlaced) {

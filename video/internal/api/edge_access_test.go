@@ -97,9 +97,16 @@ func TestEdgeRoutesRefuseBeforeNotImplemented(t *testing.T) {
 					}
 				}
 			} else {
+				// createSearchPass is built: without the edge link a
+				// service this server runs is searched at the core; web
+				// (no search index) and anything else is a bad request.
+				want := http.StatusBadRequest
+				if body == `{"service":"video"}` {
+					want = http.StatusOK
+				}
 				for name, tok := range map[string]string{"bob": bob.AccessToken, "alice": alice.AccessToken, "admin": admin.AccessToken} {
-					if got := do(tok); got.status != http.StatusNotImplemented && got.status != http.StatusBadRequest {
-						t.Errorf("%s as %s: %d %s", label, name, got.status, got.body)
+					if got := do(tok); got.status != want {
+						t.Errorf("%s as %s: %d, want %d: %s", label, name, got.status, want, got.body)
 					}
 				}
 			}

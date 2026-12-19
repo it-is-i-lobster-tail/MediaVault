@@ -360,14 +360,15 @@ func TestSpecConformance(t *testing.T) {
 		t.Errorf("reportProgress with an unknown member: %d, want 400", r.status)
 	}
 
-	// Edge operations are specified ahead of their handlers: past the
-	// access check they answer 501 not_implemented.
+	// Without the edge link every search is at the core.
+	step("createSearchPass", "POST", "/core/v1/search-passes", adminTok, map[string]any{"service": "video"}, 200)
+	// The admin edge operations need the edge link: past the access check
+	// they answer 501 not_implemented without it.
 	edgePath := "/core/v1/admin/edges/" + missingID
 	for _, s := range []struct {
 		id, method, path string
 		body             any
 	}{
-		{"createSearchPass", "POST", "/core/v1/search-passes", map[string]any{"service": "video"}},
 		{"listEdges", "GET", "/core/v1/admin/edges", nil},
 		{"createEdge", "POST", "/core/v1/admin/edges", map[string]any{"name": "edge", "object_url": "https://objects.example"}},
 		{"getEdge", "GET", edgePath, nil},

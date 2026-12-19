@@ -101,7 +101,7 @@ func TestEnforceFollowsTheActiveEdge(t *testing.T) {
 	}
 
 	p := edge.Default()
-	p.Services.Video = &edge.ServicePolicy{Mode: edge.ModePass, Search: edge.SearchEdge}
+	p.Services.Video = &edge.ServicePolicy{Mode: edge.ModeServe, Search: edge.SearchEdge}
 	if _, err := putPolicy(g.linkEnv, ed.ID, quoted(`"0"`), p); err != nil {
 		t.Fatal(err)
 	}

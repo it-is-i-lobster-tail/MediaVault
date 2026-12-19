@@ -531,12 +531,26 @@ export interface paths {
         /**
          * A search pass for searching a service on the edge.
          * @description Ask for a pass when `getServerInfo` says the service's search is at
-         *     `edge`. The answer says where this user's search lives: `edge`,
-         *     with a pass to post to `searchOnEdge` at `url`, valid until
-         *     `expires_at` (5 minutes; ask for a new one after); or `core`, when
-         *     the user's view scope is too large for a pass, and the user then
-         *     searches at the core like any client told `core`. A service whose
-         *     search is `off` here, or that is not available here, is 404
+         *     `edge`. The answer says where this user's search lives:
+         *
+         *     - `edge`, through the edge while the service's search is `edge`
+         *       there (which needs `serve`): a pass for that edge and the
+         *       caller's sign-in session, to post to `searchOnEdge` at `url`.
+         *       It carries the user's view scope in this service, read afresh
+         *       at mint: the service's libraries the user may view, whole, and
+         *       the titles shared with the user one by one (ids only), and the
+         *       access revision that scope was read under. It is valid until
+         *       `expires_at`: 5 minutes, or the earliest expiry of a share the
+         *       user holds when that comes first. Ask for a new one after it,
+         *       and after `searchOnEdge` answers 404 (an access change makes
+         *       the edge refuse passes minted before it).
+         *     - `core`, when the service's search is `core` here (always so for
+         *       a request that did not come through the edge), or when the
+         *       user's view scope is too large for a pass; the user then
+         *       searches at the core like any client told `core`.
+         *
+         *     An ended sign-in session is 401. A service this server does not
+         *     run, that is off here or whose search is `off` here is 404
          *     `service_unavailable_here`. Passes are never logged.
          */
         post: operations["createSearchPass"];
@@ -1416,8 +1430,10 @@ export interface components {
         /**
          * @description How one service behaves through the edge. Under `off` only `mode`
          *     may be set; `on_miss`, `artwork` and `hot_max_bytes` only under
-         *     `serve`; `index` only with `search: edge`; `upload` not for
-         *     podcasts (they are feeds). A missing member takes its default.
+         *     `serve`; `search: edge` only under `serve` (a service in `pass`
+         *     leaves nothing on the edge, a search index included); `index`
+         *     only with `search: edge`; `upload` not for podcasts (they are
+         *     feeds). A missing member takes its default.
          */
         EdgeServicePolicy: {
             mode: components["schemas"]["EdgeMode"];
@@ -1464,9 +1480,9 @@ export interface components {
         EdgeOnMiss: "fetch" | "deny";
         /**
          * @description Where the service's search lives at this entry point: `edge` (the
-         *     edge holds the index and answers with a search pass), `core` (the
-         *     default: search passes through to the core) or `off` (refused
-         *     through the edge).
+         *     edge holds the index and answers with a search pass; only under
+         *     `serve`), `core` (the default: search passes through to the core)
+         *     or `off` (refused through the edge).
          * @enum {string}
          */
         EdgeSearchAt: "edge" | "core" | "off";
@@ -2382,7 +2398,6 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
-            501: components["responses"]["NotImplemented"];
         };
     };
     getObject: {

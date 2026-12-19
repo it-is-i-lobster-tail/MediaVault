@@ -1077,8 +1077,10 @@ components:
       description: |
         How one service behaves through the edge. Under `off` only `mode`
         may be set; `on_miss`, `artwork` and `hot_max_bytes` only under
-        `serve`; `index` only with `search: edge`; `upload` not for
-        podcasts (they are feeds). A missing member takes its default.
+        `serve`; `search: edge` only under `serve` (a service in `pass`
+        leaves nothing on the edge, a search index included); `index`
+        only with `search: edge`; `upload` not for podcasts (they are
+        feeds). A missing member takes its default.
       required: [mode]
       properties:
         mode:
@@ -1142,9 +1144,9 @@ components:
       type: string
       description: |
         Where the service's search lives at this entry point: `edge` (the
-        edge holds the index and answers with a search pass), `core` (the
-        default: search passes through to the core) or `off` (refused
-        through the edge).
+        edge holds the index and answers with a search pass; only under
+        `serve`), `core` (the default: search passes through to the core)
+        or `off` (refused through the edge).
       enum: [edge, core, 'off']
 
     EdgeIndexScope:
