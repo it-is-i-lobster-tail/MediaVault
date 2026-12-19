@@ -168,6 +168,9 @@ export const edge: Core['Edge'] = {
   status: { reported_at: nowMs - 20 * 1000, services: [], placements: [], indexes: [{ index: 'video', documents: 1500, applied_seq: 90, lag: 0, queries: 3 }], errors: [] },
 };
 
+/** The library the edge policy's placement names, as an admin's listLibraries?all=true gives it. */
+export const placedLibrary: Core['Library'] = { id: '88888888-8888-4888-8888-888888888888', name: 'Home films', kind: 'movies', source_mode: 'vault', owner: { id: adminUser.id, display_name: adminUser.display_name }, my_role: 'owner', can_download: true, created_at: nowMs, updated_at: nowMs };
+
 export const edgePolicy: Core['EdgePolicy'] = {
   revision: 4,
   services: { video: { mode: 'serve', on_miss: 'fetch', search: 'edge', index: 'placed', index_seq: 2, artwork: 'placed', hot_max_bytes: 100 * 2 ** 30 }, music: { mode: 'pass' }, web: { mode: 'pass' } },
