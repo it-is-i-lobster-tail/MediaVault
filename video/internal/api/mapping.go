@@ -79,7 +79,7 @@ func toDevice(d auth.Device, currentDeviceID string) apigen.Device {
 }
 
 func toLibrary(l library.Library) apigen.Library {
-	return apigen.Library{CanDownload: &l.CanDownload, ID: l.ID, Name: l.Name, Kind: apigen.LibraryKind(l.Kind), CreatedAt: l.CreatedAt, UpdatedAt: l.UpdatedAt}
+	return apigen.Library{ID: l.ID, CanDownload: &l.CanDownload, Name: l.Name, Kind: apigen.LibraryKind(l.Kind), CreatedAt: l.CreatedAt, UpdatedAt: l.UpdatedAt}
 }
 
 func toAdminLibrary(l library.Library) apigen.AdminLibrary {
@@ -129,8 +129,7 @@ func isContainer(kind string) bool {
 
 func toSummary(it library.ItemSummary) apigen.ItemSummary {
 	out := apigen.ItemSummary{
-		CanDownload: it.CanDownload,
-		ID:          it.ID, LibraryID: it.LibraryID, Kind: apigen.ItemKind(it.Kind), Title: it.Title, SortTitle: it.SortTitle,
+		ID: it.ID, LibraryID: it.LibraryID, CanDownload: it.CanDownload, Kind: apigen.ItemKind(it.Kind), Title: it.Title, SortTitle: it.SortTitle,
 		Year: optI32(it.Year), Premiered: optStr(it.Premiered), RuntimeMs: it.RuntimeMs,
 		OfficialRating: optStr(it.OfficialRating), CommunityRating: it.CommunityRating,
 		ParentID: optStr(it.ParentID), SeriesID: optStr(it.SeriesID), SeriesTitle: optStr(it.SeriesTitle),

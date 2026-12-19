@@ -2811,6 +2811,7 @@ components:
       properties:
         can_download:
           type: boolean
+          description: Whether the caller may download this item. False for a view-only share.
         id:
           type: string
           format: uuid

@@ -149,13 +149,13 @@ func (q *Queries) GetLibraryByID(ctx context.Context, id string) (GetLibraryByID
 	return i, err
 }
 
-const getVisibleLibrary = `-- name: GetVisibleLibrary :one
+const getLibraryWithOwner = `-- name: GetLibraryWithOwner :one
 SELECT l.id, l.name, l.kind, l.created_at, l.updated_at, l.owner_id, u.display_name AS owner_name
 FROM libraries l JOIN users u ON u.id = l.owner_id
 WHERE l.id = ?1
 `
 
-type GetVisibleLibraryRow struct {
+type GetLibraryWithOwnerRow struct {
 	ID        string
 	Name      string
 	Kind      string
@@ -165,9 +165,9 @@ type GetVisibleLibraryRow struct {
 	OwnerName string
 }
 
-func (q *Queries) GetVisibleLibrary(ctx context.Context, id string) (GetVisibleLibraryRow, error) {
-	row := q.db.QueryRowContext(ctx, getVisibleLibrary, id)
-	var i GetVisibleLibraryRow
+func (q *Queries) GetLibraryWithOwner(ctx context.Context, id string) (GetLibraryWithOwnerRow, error) {
+	row := q.db.QueryRowContext(ctx, getLibraryWithOwner, id)
+	var i GetLibraryWithOwnerRow
 	err := row.Scan(
 		&i.ID,
 		&i.Name,

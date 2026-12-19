@@ -150,7 +150,7 @@ func newFixtureWith(t *testing.T, edit func(*Deps)) *fixture {
 		t.Fatal(err)
 	}
 	deps := Deps{
-		Access: lf.Access, DB: lf.DB, Library: lf.Store, Worker: fx.w, Signer: signer,
+		DB: lf.DB, Access: lf.Access, Library: lf.Store, Worker: fx.w, Signer: signer,
 		Roots:   map[string]string{"films": fx.films, "tv": fx.tv},
 		DataDir: fx.dataDir, Now: fx.clock.Now,
 	}

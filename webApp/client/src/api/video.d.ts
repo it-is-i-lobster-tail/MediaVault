@@ -1418,6 +1418,7 @@ export interface components {
         };
         /** @description The item fields every list shows. */
         ItemSummary: {
+            /** @description Whether the caller may download this item. False for a view-only share. */
             can_download: boolean;
             /** Format: uuid */
             id: string;

@@ -5,10 +5,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"path"
 	"strings"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarydb"
 )
@@ -19,10 +19,14 @@ func (s *Store) ListLibraries(ctx context.Context, a access.Set) ([]Library, err
 	return s.listLibraries(ctx, a, a.Unrestricted())
 }
 
-// AdminLibraries returns metadata for the operator console.
+// AdminLibraries bypasses the caller's access set because the admin console
+// lists every library, including those the administrator cannot browse.
 func (s *Store) AdminLibraries(ctx context.Context) ([]Library, error) {
 	return s.listLibraries(ctx, access.Set{}, true)
 }
+
+// listLibraries ignores the access filter when all is set because the admin
+// console and server maintenance need the full library list.
 func (s *Store) listLibraries(ctx context.Context, a access.Set, all bool) ([]Library, error) {
 	rows, err := s.q.ListVisibleLibraries(ctx, librarydb.ListVisibleLibrariesParams{System: boolInt(all), Libs: idsJSON(a.View.Libraries)})
 	if err != nil {
@@ -30,7 +34,7 @@ func (s *Store) listLibraries(ctx context.Context, a access.Set, all bool) ([]Li
 	}
 	libs := make([]Library, len(rows))
 	for i, r := range rows {
-		libs[i] = Library{CanDownload: a.Can(access.Download, access.Ref{LibraryID: r.ID}), ID: r.ID, Name: r.Name, Kind: r.Kind, OwnerID: r.OwnerID, OwnerName: r.OwnerName, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
+		libs[i] = Library{ID: r.ID, CanDownload: a.Can(access.Download, access.Ref{LibraryID: r.ID}), Name: r.Name, Kind: r.Kind, OwnerID: r.OwnerID, OwnerName: r.OwnerName, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
 	}
 	if err := s.fillLibraries(ctx, libs); err != nil {
 		return nil, err
@@ -48,9 +52,10 @@ func (s *Store) GetLibrary(ctx context.Context, a access.Set, id string) (Librar
 	return l, err
 }
 
-// AdminLibrary returns metadata for the operator console.
+// AdminLibrary reads metadata without an access check so the admin console
+// can inspect any library it lists. Browse callers check access in GetLibrary.
 func (s *Store) AdminLibrary(ctx context.Context, id string) (Library, error) {
-	r, err := s.q.GetVisibleLibrary(ctx, id)
+	r, err := s.q.GetLibraryWithOwner(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Library{}, ErrNotFound
 	}

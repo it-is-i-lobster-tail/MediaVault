@@ -226,7 +226,7 @@ func TestXJobNotFoundRecreatesOnceThenGivesUp(t *testing.T) {
 	ctx := context.Background()
 	fx := newFixture(t)
 	lw := &loopWorker{Worker: fx.w}
-	svc, err := New(Deps{Access: fx.f.Access, DB: fx.f.DB, Library: fx.f.Store, Worker: lw, Signer: fx.svc.signer,
+	svc, err := New(Deps{DB: fx.f.DB, Access: fx.f.Access, Library: fx.f.Store, Worker: lw, Signer: fx.svc.signer,
 		Roots: map[string]string{"films": fx.films, "tv": fx.tv}, DataDir: fx.dataDir, Now: fx.clock.Now})
 	if err != nil {
 		t.Fatal(err)
@@ -892,7 +892,7 @@ func TestXNoJobAfterTheSessionEnded(t *testing.T) {
 	ctx := context.Background()
 	fx := newFixture(t)
 	gw := &gateWorker{Worker: fx.w, entered: make(chan struct{}), release: make(chan struct{})}
-	svc, err := New(Deps{Access: fx.f.Access, DB: fx.f.DB, Library: fx.f.Store, Worker: gw, Signer: fx.svc.signer,
+	svc, err := New(Deps{DB: fx.f.DB, Access: fx.f.Access, Library: fx.f.Store, Worker: gw, Signer: fx.svc.signer,
 		Roots: map[string]string{"films": fx.films, "tv": fx.tv}, DataDir: fx.dataDir, Now: fx.clock.Now})
 	if err != nil {
 		t.Fatal(err)
