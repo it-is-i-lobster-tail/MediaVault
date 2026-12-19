@@ -110,13 +110,12 @@ test('leaving a playing book keeps its place (pagehide, keepalive)', async () =>
 // The browser's clock is moved on past two access-token lives while a part
 // plays. The page's timer renews the session a minute before each expiry,
 // so the browser never holds a dead token and the element plays on with
-// each new cookie. (A rotation retires the access token it replaces, so a
-// position write sent with it in the same instant is answered 401 and sent
-// again after the page's /me probe, as client.ts intends; an element
-// request caught the same way is recorded below.) (Dropping the cookie by hand
-// instead opens a gap a real expiry does not have: element requests in it
-// meet no token at all.) The server's own clock is not moved: the old
-// tokens are retired by rotation, which the changed cookie shows.
+// each new cookie. (The access token a refresh replaces is accepted for
+// a few seconds more, so a request sent with it in the same instant is
+// not refused.) (Dropping the cookie by hand instead opens a gap a real
+// expiry does not have: element requests in it meet no token at all.)
+// The server's own clock is not moved: the changed cookie shows each
+// rotation.
 test('an audiobook part plays on past two access-token expiries', async () => {
   // Last in the file: the clock stays installed in this context.
   await page.clock.install();
@@ -167,16 +166,10 @@ test('an audiobook part plays on past two access-token expiries', async () => {
   expect(await fetchTrack()).toBe(206);
   expect(refreshes).toEqual([200, 200, 200]);
   const stalls = await page.evaluate(() => (window as unknown as { stalls: string[] }).stalls);
-  if (refused.length > 0) {
-    // A known race, not this test's: core/auth keeps one access token per
-    // session, so a refresh retires the old one at once, and an element
-    // request sent with it in that instant is refused; the page then
-    // reloads the element from where it was (useCookieSession). Recorded,
-    // so that a fix shows as its absence.
-    test.info().annotations.push({ type: 'rotation race', description: `${refused.length} track request(s) refused during a refresh; events ${stalls.join(' ')}` });
-  } else {
-    expect(stalls).toEqual([]);
-  }
+  // The access token a refresh replaced is still accepted for a short
+  // grace, so no element request sent with it in that instant is refused.
+  expect(refused).toEqual([]);
+  expect(stalls).toEqual([]);
   expect(await audio(page).evaluate((el: HTMLAudioElement) => !el.paused && !el.error)).toBe(true);
   expect(await fetchTrack()).toBe(206);
 });
