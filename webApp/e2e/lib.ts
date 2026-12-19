@@ -93,10 +93,25 @@ export async function viewerPage(browser: Browser, baseURL: string | undefined, 
   return page;
 }
 
-/** Opens a page by following its links from the home page's navigation. */
+/**
+ * Opens a page by following its links from the home page's navigation,
+ * loading more of a list until the link is in it: lists are in id order,
+ * so a title can be on any page.
+ */
 export async function openTitle(page: Page, section: 'Video' | 'Audiobooks', ...links: string[]): Promise<void> {
   await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: section, exact: true }).click();
-  for (const name of links) await page.getByRole('link', { name, exact: true }).click();
+  const more = page.getByRole('button', { name: 'Load more' });
+  const rows = page.locator('main tbody tr');
+  for (const name of links) {
+    const link = page.getByRole('link', { name, exact: true });
+    await expect(link.or(more).first()).toBeVisible();
+    while (!(await link.isVisible())) {
+      const n = await rows.count();
+      await more.click();
+      await expect.poll(() => rows.count()).toBeGreaterThan(n);
+    }
+    await link.click();
+  }
 }
 
 /** The media pages' API calls from a test: the session header the pages send. */
