@@ -634,30 +634,27 @@ describe("recipients", () => {
   });
 
   // DEFECT: the picked id outlives its option when the search changes (Sharing.tsx:63-80, 91-92).
-  it(
-    "a user picked and then filtered out of the list is not shared with unseen",
-    async () => {
-      const m = mockApi({
-        ...ownerRoutes(),
-        "GET /core/v1/share-recipients": (c: Call) =>
-          c.query.get("q") ? page([]) : { body: fx.recipients },
-        "POST /core/v1/shares": { status: 201, body: fx.share },
-      });
-      open(`/video/libraries/${lib.id}`);
-      const d = await openShareDialog();
-      await userEvent.selectOptions(
-        await within(d).findByRole("combobox", { name: "User" }),
-        "Vic Viewer",
-      );
-      await userEvent.type(within(d).getByLabelText("Find a user"), "zzz");
-      await within(d).findByRole("option", { name: "Nobody matches" });
-      await userEvent.click(within(d).getByRole("button", { name: "Share" }));
-      await sleep(30);
-      const sent = m.find("POST", "/core/v1/shares");
-      // The select shows no choice, so nothing may go out for the hidden user.
-      expect(sent).toHaveLength(0);
-    },
-  );
+  it("a user picked and then filtered out of the list is not shared with unseen", async () => {
+    const m = mockApi({
+      ...ownerRoutes(),
+      "GET /core/v1/share-recipients": (c: Call) =>
+        c.query.get("q") ? page([]) : { body: fx.recipients },
+      "POST /core/v1/shares": { status: 201, body: fx.share },
+    });
+    open(`/video/libraries/${lib.id}`);
+    const d = await openShareDialog();
+    await userEvent.selectOptions(
+      await within(d).findByRole("combobox", { name: "User" }),
+      "Vic Viewer",
+    );
+    await userEvent.type(within(d).getByLabelText("Find a user"), "zzz");
+    await within(d).findByRole("option", { name: "Nobody matches" });
+    await userEvent.click(within(d).getByRole("button", { name: "Share" }));
+    await sleep(30);
+    const sent = m.find("POST", "/core/v1/shares");
+    // The select shows no choice, so nothing may go out for the hidden user.
+    expect(sent).toHaveLength(0);
+  });
 
   it("201+ recipients: more are loaded a page at a time, and a pick from page 2 sends its id", async () => {
     const all = Array.from({ length: 230 }, (_, i) => ({
@@ -724,6 +721,105 @@ describe("recipients", () => {
     expect(
       screen.getByRole("button", { name: "Revoke the share with a user" }),
     ).toBeTruthy();
+  });
+});
+
+describe("a hidden user is never shared with (debounce and loading)", () => {
+  const setup = () =>
+    mockApi({
+      ...ownerRoutes(),
+      "GET /core/v1/share-recipients": (c: Call) =>
+        c.query.get("q")
+          ? page([
+              {
+                id: "80000000-0000-4000-8000-000000000001",
+                display_name: "Zed",
+              },
+            ])
+          : { body: fx.recipients },
+      "POST /core/v1/shares": { status: 201, body: fx.share },
+    });
+  it("while a new search is in flight, Share sends nothing for the earlier pick", async () => {
+    const m = setup();
+    open(`/video/libraries/${lib.id}`);
+    const d = await openShareDialog();
+    await userEvent.selectOptions(
+      await within(d).findByRole("combobox", { name: "User" }),
+      "Vic Viewer",
+    );
+    const release = hold(
+      (r) =>
+        new URL(r.url).pathname === "/core/v1/share-recipients" &&
+        new URL(r.url).searchParams.has("q"),
+    );
+    fireEvent.change(within(d).getByLabelText("Find a user"), {
+      target: { value: "z" },
+    });
+    await sleep(400);
+    await userEvent.click(within(d).getByRole("button", { name: "Share" }));
+    await sleep(30);
+    expect(m.find("POST", "/core/v1/shares")).toHaveLength(0);
+    release();
+    await within(d).findByRole("option", { name: "Zed" });
+    expect(
+      (within(d).getByRole("combobox", { name: "User" }) as HTMLSelectElement)
+        .value,
+    ).toBe("");
+    await userEvent.click(within(d).getByRole("button", { name: "Share" }));
+    await sleep(30);
+    expect(m.find("POST", "/core/v1/shares")).toHaveLength(0);
+  });
+  it("inside the pause the list still shows the pick, and what is sent is what is shown", async () => {
+    const m = setup();
+    open(`/video/libraries/${lib.id}`);
+    const d = await openShareDialog();
+    await userEvent.selectOptions(
+      await within(d).findByRole("combobox", { name: "User" }),
+      "Vic Viewer",
+    );
+    fireEvent.change(within(d).getByLabelText("Find a user"), {
+      target: { value: "z" },
+    });
+    const shown = (
+      within(d).getByRole("combobox", { name: "User" }) as HTMLSelectElement
+    ).selectedOptions[0]!.textContent;
+    await userEvent.click(within(d).getByRole("button", { name: "Share" }));
+    await waitFor(() =>
+      expect(
+        m.find("POST", "/core/v1/shares").length +
+          within(d).queryAllByRole("alert").length,
+      ).toBeGreaterThan(0),
+    );
+    const sent = m
+      .find("POST", "/core/v1/shares")
+      .map(
+        (c) => (c.body as { grantee: { user_id?: string } }).grantee.user_id,
+      );
+    expect(shown).toBe("Vic Viewer");
+    expect(sent.every((id) => id === fx.viewerUser.id)).toBe(true);
+  });
+  it("a search that fails leaves no pick behind", async () => {
+    const m = mockApi({
+      ...ownerRoutes(),
+      "GET /core/v1/share-recipients": (c: Call) =>
+        c.query.get("q")
+          ? problem(500, "internal_error")
+          : { body: fx.recipients },
+      "POST /core/v1/shares": { status: 201, body: fx.share },
+    });
+    open(`/video/libraries/${lib.id}`);
+    const d = await openShareDialog();
+    await userEvent.selectOptions(
+      await within(d).findByRole("combobox", { name: "User" }),
+      "Vic Viewer",
+    );
+    fireEvent.change(within(d).getByLabelText("Find a user"), {
+      target: { value: "z" },
+    });
+    await sleep(400);
+    await userEvent.click(within(d).getByRole("button", { name: "Share" }));
+    await sleep(30);
+    expect(m.find("POST", "/core/v1/shares")).toHaveLength(0);
   });
 });
 
@@ -961,25 +1057,22 @@ describe("the owner check", () => {
     }
   });
   // DEFECT: useLoad keeps the previous library's answer while the next loads (hooks.ts:34, Sharing.tsx:255-257).
-  it(
-    "moving from a library you own to one you only view shows no controls for the second",
-    async () => {
-      const other = fx.sharedLibrary.id;
-      mockApi({ ...ownerRoutes(), "GET /api/v1/items": page([]) });
-      open(`/video/libraries/${lib.id}`);
-      await screen.findByRole("button", { name: "Share…" });
-      const release = hold(
-        (r) => new URL(r.url).pathname === "/core/v1/libraries",
-      );
-      act(() => navigate(`/video/libraries/${other}`));
-      await sleep(40);
-      // The list for the new library is still in flight: nothing may be offered for it yet.
-      expect(screen.queryByRole("button", { name: "Share…" })).toBeNull();
-      release();
-      await sleep(40);
-      expect(screen.queryByRole("button", { name: "Share…" })).toBeNull();
-    },
-  );
+  it("moving from a library you own to one you only view shows no controls for the second", async () => {
+    const other = fx.sharedLibrary.id;
+    mockApi({ ...ownerRoutes(), "GET /api/v1/items": page([]) });
+    open(`/video/libraries/${lib.id}`);
+    await screen.findByRole("button", { name: "Share…" });
+    const release = hold(
+      (r) => new URL(r.url).pathname === "/core/v1/libraries",
+    );
+    act(() => navigate(`/video/libraries/${other}`));
+    await sleep(40);
+    // The list for the new library is still in flight: nothing may be offered for it yet.
+    expect(screen.queryByRole("button", { name: "Share…" })).toBeNull();
+    release();
+    await sleep(40);
+    expect(screen.queryByRole("button", { name: "Share…" })).toBeNull();
+  });
   it("audio ids that are not core ids are never sent to core", async () => {
     const id = "a".repeat(32);
     const m = mockApi({
