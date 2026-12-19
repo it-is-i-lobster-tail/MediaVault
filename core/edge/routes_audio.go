@@ -46,7 +46,6 @@ var audioRoutes = []audioRoute{
 	{"GET", []string{"v1", "search"}, "audio_shared"},                                            // search
 	{"GET", []string{"v1", "shows"}, "podcasts"},                                                 // listShows
 	{"GET", []string{"v1", "sync"}, "audio_shared"},                                              // syncChanges
-	{"PUT", []string{"v1", "admin", "accounts", "{id}", "grants"}, "admin"},                      // replaceAccountGrants
 	{"POST", []string{"v1", "admin", "episodes", "{id}", "edition"}, "admin"},                    // approveEpisodeEdition
 	{"GET", []string{"v1", "admin", "episodes", "{id}", "editions"}, "admin"},                    // listEpisodeEditions
 	{"POST", []string{"v1", "admin", "libraries", "{id}", "links"}, "admin"},                     // linkTrack
