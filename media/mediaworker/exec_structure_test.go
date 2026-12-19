@@ -69,21 +69,37 @@ func TestOnlyWorkerStartsProcesses(t *testing.T) {
 			pkg, strings.Join(importers[pkg], ", "), execHome)
 	}
 	// A tree without some of the layout's folders (the worker image's test
-	// stage copies only a few) cannot tell a removed package from an
-	// absent one, so only the entries under an absent folder go unchecked.
+	// stage copies only a few, from a build context its .dockerignore
+	// filters) cannot tell a removed package from an absent one, so there
+	// an entry whose own directory is absent goes unchecked. A directory
+	// that is there is always checked, and on a whole tree an absent one
+	// means the package was removed.
 	missing := missingTopLevel(root)
-	if len(missing) > 0 {
-		t.Logf("partial tree, missing %s: their entries' \"no longer imports\" checks are left out", strings.Join(missing, ", "))
+	var excused []string
+	stale := func(pkg string) bool {
+		if importers[pkg] != nil {
+			return false
+		}
+		if excusedEntry(root, pkg, missing) {
+			excused = append(excused, pkg)
+			return false
+		}
+		return true
 	}
 	for pkg, why := range execAllowed {
-		if importers[pkg] == nil && !underMissing(pkg, missing) {
+		if stale(pkg) {
 			t.Errorf("%s is allowed os/exec (%s) but no longer imports it: delete its entry", pkg, why)
 		}
 	}
 	for pkg, issue := range execUntilRemoved {
-		if importers[pkg] == nil && !underMissing(pkg, missing) {
+		if stale(pkg) {
 			t.Errorf("%s no longer imports os/exec: delete its entry (removed by %s)", pkg, issue)
 		}
+	}
+	if len(missing) > 0 {
+		slices.Sort(excused)
+		t.Logf("partial tree, missing %s: \"no longer imports\" checks left out for the entries not in it: %s",
+			strings.Join(missing, ", "), strings.Join(excused, ", "))
 	}
 }
 
@@ -101,14 +117,21 @@ func missingTopLevel(root string) []string {
 	return missing
 }
 
-// underMissing reports whether pkg lies under one of the missing folders.
-func underMissing(pkg string, missing []string) bool {
-	top, _, _ := strings.Cut(pkg, "/")
-	return slices.Contains(missing, top)
+// excusedEntry reports whether an entry for pkg is spared the "no longer
+// imports" check: only on a partial tree, and only when pkg's directory is
+// not in it.
+func excusedEntry(root, pkg string, missing []string) bool {
+	if len(missing) == 0 {
+		return false
+	}
+	fi, err := os.Stat(filepath.Join(root, filepath.FromSlash(pkg)))
+	return err != nil || !fi.IsDir()
 }
 
 // TestPartialTreeDecision: a tree lacking one layout folder names exactly
-// it, only entries under it are excused, and a whole tree excuses none.
+// it; there an entry whose directory is absent (under the missing folder
+// or a present one) is excused and one whose directory is present is not;
+// a whole tree excuses none.
 func TestPartialTreeDecision(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module x\n"), 0o600); err != nil {
@@ -121,18 +144,31 @@ func TestPartialTreeDecision(t *testing.T) {
 			}
 		}
 	}
+	if err := os.MkdirAll(filepath.Join(root, "video", "internal", "ctl"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	missing := missingTopLevel(root)
 	if !slices.Equal(missing, []string{"podcasts"}) {
 		t.Fatalf("missing = %v, want [podcasts]", missing)
 	}
-	if !underMissing("podcasts/feed", missing) || underMissing("shared/catalog", missing) || underMissing("podcastsx/feed", missing) {
-		t.Error("only entries under podcasts/ are excused")
+	for pkg, want := range map[string]bool{
+		"podcasts/feed":                  true,  // under the missing folder
+		"video/deploy/test/images-smoke": true,  // filtered out under a present folder
+		"video/internal/ctl":             false, // present: always checked
+	} {
+		if got := excusedEntry(root, pkg, missing); got != want {
+			t.Errorf("partial tree, %s: excused = %v, want %v", pkg, got, want)
+		}
 	}
 	if err := os.Mkdir(filepath.Join(root, "podcasts"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if m := missingTopLevel(root); len(m) != 0 {
-		t.Errorf("a whole tree reads as missing %v", m)
+	missing = missingTopLevel(root)
+	if len(missing) != 0 {
+		t.Fatalf("a whole tree reads as missing %v", missing)
+	}
+	if excusedEntry(root, "video/deploy/test/images-smoke", missing) {
+		t.Error("whole tree: an absent entry directory is excused")
 	}
 }
 
