@@ -9,6 +9,7 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
+	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
 )
 
 // tableDump renders every table (FTS shadow tables included) as text.
@@ -54,9 +55,9 @@ func tableDump(t *testing.T, d *sql.DB) map[string]string {
 func TestUnchangedRescanWritesNothing(t *testing.T) {
 	ctx := context.Background()
 	d, s, _ := newStore(t)
-	movies, err := s.CreateLibrary(ctx, "Films", library.KindMovies, []library.Folder{{Root: "f", Path: "."}})
+	movies, err := librarytest.CreateLibrary(ctx, s, "Films", library.KindMovies, []library.Folder{{Root: "f", Path: "."}})
 	xMust(t, err)
-	shows, err := s.CreateLibrary(ctx, "TV", library.KindShows, []library.Folder{{Root: "t", Path: "."}})
+	shows, err := librarytest.CreateLibrary(ctx, s, "TV", library.KindShows, []library.Folder{{Root: "t", Path: "."}})
 	xMust(t, err)
 
 	apply := func(first bool) int64 {

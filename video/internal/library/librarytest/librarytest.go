@@ -1,15 +1,19 @@
 // Package librarytest seeds a small library through the library write API,
-// for tests of library and of the packages above it.
+// for tests of library and of the packages above it. Libraries are made
+// only through core/access (CreateLibrary), as the server makes them.
 package librarytest
 
 import (
 	"context"
 	"database/sql"
 	"fmt"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
+	"github.com/it-is-i-lobster-tail/mediavault/core/access/accesstest"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/search/feed"
@@ -81,10 +85,83 @@ func Open(t testing.TB) (*sql.DB, *library.Store, *Clock) {
 	}
 	t.Cleanup(func() { d.Close() })
 	clock := NewClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	s := library.New(d, clock.Now)
+	s := NewStore(d, clock.Now)
 	StartSearch(t, s)
 	CatchUpSearch(t, s) // the first build, of nothing, is done before any search
 	return d, s, clock
+}
+
+var (
+	storesMu sync.Mutex
+	stores   = map[*library.Store]*sql.DB{}
+)
+
+// NewStore is library.New for tests, remembering the database so
+// CreateLibrary can go through core/access.
+func NewStore(d *sql.DB, now func() time.Time) *library.Store {
+	s := library.New(d, now)
+	storesMu.Lock()
+	stores[s] = d
+	storesMu.Unlock()
+	return s
+}
+
+// CreateLibrary creates a video library with its folders the way the
+// admin route does: through core/access (accesstest.CreateLibrary, owned
+// by accesstest.OwnerID), the folders attached in its transaction. s must
+// come from NewStore or Open. Errors are core/access's or the store's,
+// unchanged.
+func CreateLibrary(ctx context.Context, s *library.Store, name, kind string, folders []library.Folder) (library.Library, error) {
+	storesMu.Lock()
+	d, ok := stores[s]
+	storesMu.Unlock()
+	if !ok {
+		panic("librarytest.CreateLibrary: the store was not made by librarytest.NewStore or Open")
+	}
+	l, err := accesstest.CreateLibrary(ctx, d, name, kind, StepFor(s, folders))
+	if err != nil {
+		return library.Library{}, err
+	}
+	return s.GetLibrary(ctx, library.SystemAccess, l.ID)
+}
+
+// UpdateLibrary renames a library made by CreateLibrary and replaces its
+// folders as the admin route does: through core/access, the folders in
+// its transaction. It returns the ids of the artwork rows that went.
+func UpdateLibrary(ctx context.Context, s *library.Store, id, name string, folders []library.Folder) (library.Library, []string, error) {
+	storesMu.Lock()
+	d, ok := stores[s]
+	storesMu.Unlock()
+	if !ok {
+		panic("librarytest.UpdateLibrary: the store was not made by librarytest.NewStore or Open")
+	}
+	var removed []string
+	_, err := accesstest.UpdateLibrary(ctx, d, id, access.LibraryPatch{
+		Name: &name,
+		Step: func(ctx context.Context, tx *sql.Tx, id string) (func(context.Context), error) {
+			var err error
+			if removed, err = s.ReplaceFoldersIn(ctx, tx, id, folders); err != nil {
+				return nil, err
+			}
+			return func(context.Context) { s.LibrariesChanged() }, nil
+		},
+	})
+	if err != nil {
+		return library.Library{}, nil, err
+	}
+	l, err := s.GetLibrary(ctx, library.SystemAccess, id)
+	return l, removed, err
+}
+
+// StepFor is the in-transaction step that attaches folders to a new
+// library, telling s's hooks once the create has committed.
+func StepFor(s *library.Store, folders []library.Folder) access.LibraryStep {
+	return func(ctx context.Context, tx *sql.Tx, id string) (func(context.Context), error) {
+		if err := s.CreateLibraryIn(ctx, tx, id, folders); err != nil {
+			return nil, err
+		}
+		return func(context.Context) { s.LibrariesChanged() }, nil
+	}
 }
 
 // StartSearch starts s's search index and closes it when the test ends
@@ -162,11 +239,11 @@ func Seed(t testing.TB) *Fixture {
 		}
 	}
 	var err error
-	f.Films, err = s.CreateLibrary(ctx, "Films", library.KindMovies, []library.Folder{{Root: "films", Path: "."}})
+	f.Films, err = CreateLibrary(ctx, s, "Films", library.KindMovies, []library.Folder{{Root: "films", Path: "."}})
 	must(err)
-	f.TV, err = s.CreateLibrary(ctx, "TV", library.KindShows, []library.Folder{{Root: "tv", Path: "shows"}})
+	f.TV, err = CreateLibrary(ctx, s, "TV", library.KindShows, []library.Folder{{Root: "tv", Path: "shows"}})
 	must(err)
-	f.Tube, err = s.CreateLibrary(ctx, "Tube", library.KindYouTube, []library.Folder{{Root: "tv", Path: "youtube"}})
+	f.Tube, err = CreateLibrary(ctx, s, "Tube", library.KindYouTube, []library.Folder{{Root: "tv", Path: "youtube"}})
 	must(err)
 
 	CreateUser(t, d, f.AdminID, "Admin", true)

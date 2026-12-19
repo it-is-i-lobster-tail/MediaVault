@@ -5,15 +5,15 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"path"
 	"strings"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarydb"
 )
 
-// ListLibraries returns the libraries visible to a, by name, with folders
-// and item counts.
+// ListLibraries returns the libraries visible to a, by name (then id:
+// names are unique only per owner), with folders and item counts.
 func (s *Store) ListLibraries(ctx context.Context, a Access) ([]Library, error) {
 	rows, err := s.q.ListVisibleLibraries(ctx, librarydb.ListVisibleLibrariesParams{AllLibraries: a.allInt(), UserID: a.UserID})
 	if err != nil {
@@ -21,7 +21,7 @@ func (s *Store) ListLibraries(ctx context.Context, a Access) ([]Library, error) 
 	}
 	libs := make([]Library, len(rows))
 	for i, r := range rows {
-		libs[i] = Library{ID: r.ID, Name: r.Name, Kind: r.Kind, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
+		libs[i] = Library{ID: r.ID, Name: r.Name, Kind: r.Kind, OwnerID: r.OwnerID, OwnerName: r.OwnerName, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
 	}
 	if err := s.fillLibraries(ctx, libs); err != nil {
 		return nil, err
@@ -38,7 +38,7 @@ func (s *Store) GetLibrary(ctx context.Context, a Access, id string) (Library, e
 	if err != nil {
 		return Library{}, fmt.Errorf("library: get library: %w", err)
 	}
-	libs := []Library{{ID: r.ID, Name: r.Name, Kind: r.Kind, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}}
+	libs := []Library{{ID: r.ID, Name: r.Name, Kind: r.Kind, OwnerID: r.OwnerID, OwnerName: r.OwnerName, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}}
 	if err := s.fillLibraries(ctx, libs); err != nil {
 		return Library{}, err
 	}
@@ -75,123 +75,84 @@ func (s *Store) fillLibraries(ctx context.Context, libs []Library) error {
 	return nil
 }
 
-// CreateLibrary creates a library with its folders. ErrInvalid for a bad
-// name, kind or folder; ErrConflict for a duplicate name or a folder that
-// overlaps one already in use.
-func (s *Store) CreateLibrary(ctx context.Context, name, kind string, folders []Folder) (Library, error) {
-	name = strings.TrimSpace(name)
-	if err := validateName(name); err != nil {
-		return Library{}, err
-	}
-	if kind != KindMovies && kind != KindShows && kind != KindYouTube {
-		return Library{}, invalid("kind must be movies, shows or youtube")
-	}
+// CreateLibraryIn attaches a new library's folders in the transaction
+// that creates it, which the caller holds: core/access's create, which
+// inserts the library row, audits it and moves the access revision on.
+// ErrInvalid for a bad folder, ErrConflict for one that overlaps a folder
+// in use. The caller calls LibrariesChanged once it has committed.
+func (s *Store) CreateLibraryIn(ctx context.Context, tx *sql.Tx, id string, folders []Folder) error {
 	clean, err := validateFolders(folders)
 	if err != nil {
-		return Library{}, err
+		return err
 	}
-	id := db.NewID()
-	now := s.nowMs()
-	err = s.tx(ctx, func(q *librarydb.Queries, _ *sql.Tx) error {
-		if err := checkName(ctx, q, name, id); err != nil {
-			return err
-		}
-		if err := checkOverlap(ctx, q, id, clean); err != nil {
-			return err
-		}
-		if err := q.InsertLibrary(ctx, librarydb.InsertLibraryParams{ID: id, Name: name, Kind: kind, CreatedAt: now, UpdatedAt: now}); err != nil {
-			return fmt.Errorf("library: insert library: %w", err)
-		}
-		for _, f := range clean {
-			if err := q.InsertFolder(ctx, librarydb.InsertFolderParams{ID: db.NewID(), LibraryID: id, Root: f.Root, Path: f.Path}); err != nil {
-				return fmt.Errorf("library: insert folder: %w", err)
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return Library{}, err
+	q := s.q.WithTx(tx)
+	if err := checkOverlap(ctx, q, id, clean); err != nil {
+		return err
 	}
-	s.fireLibrariesChanged()
-	return s.GetLibrary(ctx, SystemAccess, id)
+	for _, f := range clean {
+		if err := q.InsertFolder(ctx, librarydb.InsertFolderParams{ID: db.NewID(), LibraryID: id, Root: f.Root, Path: f.Path}); err != nil {
+			return fmt.Errorf("library: insert folder: %w", err)
+		}
+	}
+	return nil
 }
 
-// UpdateLibrary renames a library and replaces its folders. Folders kept
-// (same root and path) keep their files and items; files of removed folders
-// go, and items left without files are pruned at once; the ids of artwork
-// rows removed with them are returned so the caller can delete the files.
-func (s *Store) UpdateLibrary(ctx context.Context, id, name string, folders []Folder) (Library, []string, error) {
-	name = strings.TrimSpace(name)
-	if err := validateName(name); err != nil {
-		return Library{}, nil, err
-	}
+// ReplaceFoldersIn replaces a library's folders in a transaction the
+// caller holds (core/access's update, so a rename and a folder change land
+// together). Folders kept (same root and path) keep their files and items;
+// files of removed folders go, and items left without files are pruned at
+// once; the ids of artwork rows removed with them are returned so the
+// caller can delete the files. The caller calls LibrariesChanged once it
+// has committed.
+func (s *Store) ReplaceFoldersIn(ctx context.Context, tx *sql.Tx, id string, folders []Folder) ([]string, error) {
 	clean, err := validateFolders(folders)
 	if err != nil {
-		return Library{}, nil, err
+		return nil, err
 	}
-	var artwork []string
-	err = s.tx(ctx, func(q *librarydb.Queries, tx *sql.Tx) error {
-		if _, err := q.GetLibraryByID(ctx, id); errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
-		} else if err != nil {
-			return fmt.Errorf("library: get library: %w", err)
-		}
-		if err := checkName(ctx, q, name, id); err != nil {
-			return err
-		}
-		if err := checkOverlap(ctx, q, id, clean); err != nil {
-			return err
-		}
-		if _, err := q.UpdateLibrary(ctx, librarydb.UpdateLibraryParams{Name: name, UpdatedAt: s.nowMs(), ID: id}); err != nil {
-			return fmt.Errorf("library: update library: %w", err)
-		}
-		existing, err := q.ListFolders(ctx, id)
-		if err != nil {
-			return fmt.Errorf("library: list folders: %w", err)
-		}
-		want := map[Folder]bool{}
-		for _, f := range clean {
-			want[f] = true
-		}
-		removed := false
-		for _, e := range existing {
-			k := Folder{Root: e.Root, Path: e.Path}
-			if want[k] {
-				delete(want, k)
-				continue
-			}
-			if err := q.DeleteFolder(ctx, e.ID); err != nil {
-				return fmt.Errorf("library: delete folder: %w", err)
-			}
-			removed = true
-		}
-		for _, f := range clean {
-			if !want[f] {
-				continue
-			}
-			if err := q.InsertFolder(ctx, librarydb.InsertFolderParams{ID: db.NewID(), LibraryID: id, Root: f.Root, Path: f.Path}); err != nil {
-				return fmt.Errorf("library: insert folder: %w", err)
-			}
-		}
-		if removed {
-			w := &Writer{s: s, q: q, tx: tx}
-			res, err := w.PruneItems(ctx, id)
-			if err != nil {
-				return err
-			}
-			artwork = res.ArtworkIDs
-			if err := w.RecomputeLibrary(ctx, id); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	q := s.q.WithTx(tx)
+	if err := checkOverlap(ctx, q, id, clean); err != nil {
+		return nil, err
+	}
+	existing, err := q.ListFolders(ctx, id)
 	if err != nil {
-		return Library{}, nil, err
+		return nil, fmt.Errorf("library: list folders: %w", err)
 	}
-	s.fireLibrariesChanged()
-	lib, err := s.GetLibrary(ctx, SystemAccess, id)
-	return lib, artwork, err
+	want := map[Folder]bool{}
+	for _, f := range clean {
+		want[f] = true
+	}
+	removed := false
+	for _, e := range existing {
+		k := Folder{Root: e.Root, Path: e.Path}
+		if want[k] {
+			delete(want, k)
+			continue
+		}
+		if err := q.DeleteFolder(ctx, e.ID); err != nil {
+			return nil, fmt.Errorf("library: delete folder: %w", err)
+		}
+		removed = true
+	}
+	for _, f := range clean {
+		if !want[f] {
+			continue
+		}
+		if err := q.InsertFolder(ctx, librarydb.InsertFolderParams{ID: db.NewID(), LibraryID: id, Root: f.Root, Path: f.Path}); err != nil {
+			return nil, fmt.Errorf("library: insert folder: %w", err)
+		}
+	}
+	if !removed {
+		return nil, nil
+	}
+	w := &Writer{s: s, q: q, tx: tx}
+	res, err := w.PruneItems(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := w.RecomputeLibrary(ctx, id); err != nil {
+		return nil, err
+	}
+	return res.ArtworkIDs, nil
 }
 
 // DeleteLibraryIn deletes a library and everything in it, then the
@@ -236,7 +197,8 @@ func (s *Store) DeleteLibraryIn(ctx context.Context, tx *sql.Tx, id string) ([]s
 }
 
 // LibrariesChanged runs the OnLibrariesChanged hooks, for a change the
-// store did not commit itself (DeleteLibraryIn).
+// store did not commit itself (CreateLibraryIn, ReplaceFoldersIn,
+// DeleteLibraryIn).
 func (s *Store) LibrariesChanged() { s.fireLibrariesChanged() }
 
 // OnLibrariesChanged registers fn, called synchronously after a library is
@@ -256,24 +218,6 @@ func (s *Store) fireLibrariesChanged() {
 	for _, h := range hooks {
 		h()
 	}
-}
-
-func validateName(name string) error {
-	if name == "" || len(name) > 200 {
-		return invalid("name must be 1 to 200 characters")
-	}
-	return nil
-}
-
-func checkName(ctx context.Context, q *librarydb.Queries, name, id string) error {
-	n, err := q.LibraryNameTaken(ctx, librarydb.LibraryNameTakenParams{Name: name, ID: id})
-	if err != nil {
-		return fmt.Errorf("library: check name: %w", err)
-	}
-	if n > 0 {
-		return fmt.Errorf("%w: a library named %q exists", ErrConflict, name)
-	}
-	return nil
 }
 
 // validateFolders checks each folder's root and path and that no two given

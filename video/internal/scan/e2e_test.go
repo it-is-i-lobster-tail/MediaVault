@@ -24,6 +24,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	scanfw "github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
+	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
 	"github.com/it-is-i-lobster-tail/mediavault/video/tools/fixtures/manifest"
 )
 
@@ -100,7 +101,7 @@ func TestEndToEndFixtureLibrary(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { d.Close() })
-	st := library.New(d, nil)
+	st := librarytest.NewStore(d, nil)
 
 	srv, err := mediaworker.New(ctx, mediaworker.Config{Roots: map[string]string{"fx": dir}, ScratchDir: t.TempDir(), ScratchOnDisk: true, MaxConcurrent: 4,
 		Logger: slog.New(slog.DiscardHandler)})
@@ -122,7 +123,7 @@ func TestEndToEndFixtureLibrary(t *testing.T) {
 
 	e := &e2e{t: t, dir: dir, m: m, db: d, st: st, svc: svc, cw: cw, libs: map[string]library.Library{}, byName: map[string]string{}}
 	for _, l := range m.Libraries {
-		lib, err := st.CreateLibrary(ctx, l.Name, l.Kind, []library.Folder{{Root: "fx", Path: l.Path}})
+		lib, err := librarytest.CreateLibrary(ctx, st, l.Name, l.Kind, []library.Folder{{Root: "fx", Path: l.Path}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -236,7 +237,7 @@ func TestEndToEndFixtureLibrary(t *testing.T) {
 
 	t.Run("cancel mid-scan, then scan again", func(t *testing.T) {
 		e.t = t
-		lib, err := st.CreateLibrary(ctx, "codecs", library.KindMovies, []library.Folder{{Root: "fx", Path: "codecs"}})
+		lib, err := librarytest.CreateLibrary(ctx, st, "codecs", library.KindMovies, []library.Folder{{Root: "fx", Path: "codecs"}})
 		if err != nil {
 			t.Fatal(err)
 		}

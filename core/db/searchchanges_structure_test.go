@@ -42,7 +42,6 @@ var searchWriteExempt = map[string]string{
 	"music/import.go:refreshArtistStats": "importManifest and link record the snapshot's changes",
 	"music/admin.go:mergeTrack":          "link records both tracks and the snapshot's changes",
 	// Video writes that change nothing a document holds.
-	"video/internal/library/libraries.go:CreateLibrary": "a new library holds no items",
 	"video/internal/library/scanner.go:SetItemScanKey":  "scan_key is not searched",
 	"video/internal/library/writer.go:RecomputeLibrary": "runtimes and child counts are not searched",
 	"video/internal/library/writer.go:RecomputeItems":   "runtimes and child counts are not searched",

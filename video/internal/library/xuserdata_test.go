@@ -197,7 +197,7 @@ func TestSetPlayedEmptyAndChannel(t *testing.T) {
 	d, s, _ := newStore(t)
 	librarytest.CreateUser(t, d, "u1", "u1", true)
 	u := library.Access{UserID: "u1", AllLibraries: true}
-	lib, _ := s.CreateLibrary(ctx, "Tube", library.KindYouTube, []library.Folder{{Root: "t", Path: "."}})
+	lib, _ := librarytest.CreateLibrary(ctx, s, "Tube", library.KindYouTube, []library.Folder{{Root: "t", Path: "."}})
 	var empty, ch string
 	var vids []string
 	xMust(t, s.Write(ctx, func(w *library.Writer) error {

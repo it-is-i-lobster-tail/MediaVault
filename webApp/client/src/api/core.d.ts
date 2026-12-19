@@ -576,7 +576,8 @@ export interface paths {
         head?: never;
         /**
          * Rename a library, or give it another owner.
-         * @description The owner or an admin renames it. Only an admin names a new owner
+         * @description The owner or an admin renames it (audited); a name is unique among
+         *     the owner's libraries, 409 otherwise. Only an admin names a new owner
          *     (audited; the new owner's own share on it goes, and the former owner
          *     keeps nothing). Someone who sees the library but does not own it
          *     gets 403 `not_owner`; someone who does not see it, 404. The mode

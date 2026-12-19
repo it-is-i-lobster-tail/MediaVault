@@ -56,7 +56,7 @@ func TestKeyframeIndexHoldsNoConnection(t *testing.T) {
 		e.write(t, "films/"+name+"/"+name+".mkv", "video "+name)
 	}
 	ctx := context.Background()
-	lib, err := st.CreateLibrary(ctx, "Films", library.KindMovies, []library.Folder{{Root: "m", Path: "films"}})
+	lib, err := librarytest.CreateLibrary(ctx, st, "Films", library.KindMovies, []library.Folder{{Root: "m", Path: "films"}})
 	if err != nil {
 		t.Fatal(err)
 	}

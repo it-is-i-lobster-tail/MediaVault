@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access/accesstest"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/core/objectstore"
 	"github.com/it-is-i-lobster-tail/mediavault/core/secrettest"
@@ -47,7 +48,11 @@ func TestEnsureTwiceAndConcurrent(t *testing.T) {
 	ctx := context.Background()
 	id := db.NewID()
 	err := db.Tx(ctx, f.d, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO libraries (id, name, kind, created_at, updated_at) VALUES (?, 'x', 'movies', 1, 1)`, id); err != nil {
+		// By hand: the test needs the create's transaction for itself.
+		if err := accesstest.InsertOwner(ctx, tx); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO libraries (id, name, kind, created_at, updated_at, owner_id) VALUES (?, 'x', 'movies', 1, 1, ?)`, id, accesstest.OwnerID); err != nil {
 			return err
 		}
 		if err := f.k.Ensure(ctx, tx, id); err != nil {

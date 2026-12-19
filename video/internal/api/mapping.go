@@ -88,6 +88,7 @@ func toLibrary(l library.Library) apigen.Library {
 func toAdminLibrary(l library.Library) apigen.AdminLibrary {
 	out := apigen.AdminLibrary{
 		ID: l.ID, Name: l.Name, Kind: apigen.LibraryKind(l.Kind), CreatedAt: l.CreatedAt, UpdatedAt: l.UpdatedAt,
+		OwnerID: l.OwnerID, OwnerName: l.OwnerName,
 		Folders: make([]apigen.LibraryFolder, len(l.Folders)),
 	}
 	for i, f := range l.Folders {

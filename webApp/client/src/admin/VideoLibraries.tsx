@@ -157,7 +157,7 @@ function LibraryCard({ lib, onChange }: { lib: Library; onChange: () => void }) 
     onChange();
   });
   return (
-    <Section title={`${lib.name} (${kindNames[lib.kind]})`}>
+    <Section title={`${lib.name} (${kindNames[lib.kind]}, owner ${lib.owner_name})`}>
       <Field label="Name">{(id) => <input id={id} required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />}</Field>
       <FolderList folders={folders} onRemove={(i) => setFolders(folders.filter((_, j) => j !== i))} />
       <FolderPicker onAdd={(f) => setFolders(addFolder(folders, f))} />
@@ -232,7 +232,8 @@ function Scans({ names }: { names: Map<string, string> }) {
 
 export function VideoLibraries() {
   const libs = useVideoLibraries();
-  const names = new Map(libs.items?.map((l) => [l.id, l.name]));
+  // Names are unique per owner only, so the owner tells two apart.
+  const names = new Map(libs.items?.map((l) => [l.id, `${l.name} (${l.owner_name})`]));
   return (
     <Page title="Video libraries">
       <ErrorNote error={libs.error} onRetry={libs.reload} />

@@ -88,7 +88,7 @@ const countOwned = `-- name: CountOwned :one
 SELECT COUNT(*) FROM libraries WHERE owner_id = ?
 `
 
-func (q *Queries) CountOwned(ctx context.Context, ownerID sql.NullString) (int64, error) {
+func (q *Queries) CountOwned(ctx context.Context, ownerID string) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countOwned, ownerID)
 	var count int64
 	err := row.Scan(&count)
@@ -196,19 +196,25 @@ func (q *Queries) GetActor(ctx context.Context, id string) (GetActorRow, error) 
 }
 
 const getLibrary = `-- name: GetLibrary :one
-SELECT id, kind, owner_id FROM libraries WHERE id = ?
+SELECT id, kind, owner_id, name FROM libraries WHERE id = ?
 `
 
 type GetLibraryRow struct {
 	ID      string
 	Kind    string
-	OwnerID sql.NullString
+	OwnerID string
+	Name    string
 }
 
 func (q *Queries) GetLibrary(ctx context.Context, id string) (GetLibraryRow, error) {
 	row := q.db.QueryRowContext(ctx, getLibrary, id)
 	var i GetLibraryRow
-	err := row.Scan(&i.ID, &i.Kind, &i.OwnerID)
+	err := row.Scan(
+		&i.ID,
+		&i.Kind,
+		&i.OwnerID,
+		&i.Name,
+	)
 	return i, err
 }
 
@@ -224,7 +230,7 @@ type GetLibraryInfoRow struct {
 	Name       string
 	Kind       string
 	SourceMode string
-	OwnerID    sql.NullString
+	OwnerID    string
 	OwnerName  string
 	CreatedAt  int64
 	UpdatedAt  int64
@@ -278,7 +284,7 @@ type GetShareRow struct {
 	CreatedBy    string
 	CreatedAt    int64
 	UpdatedAt    int64
-	OwnerID      sql.NullString
+	OwnerID      string
 	GranteeName  string
 }
 
@@ -348,7 +354,7 @@ type InsertLibraryParams struct {
 	Kind       string
 	CreatedAt  int64
 	UpdatedAt  int64
-	OwnerID    sql.NullString
+	OwnerID    string
 	SourceMode string
 }
 
@@ -421,7 +427,7 @@ type ListAllSharesRow struct {
 	CreatedBy    string
 	CreatedAt    int64
 	UpdatedAt    int64
-	OwnerID      sql.NullString
+	OwnerID      string
 	GranteeName  string
 }
 
@@ -506,7 +512,7 @@ type ListLibraryInfoRow struct {
 	Name       string
 	Kind       string
 	SourceMode string
-	OwnerID    sql.NullString
+	OwnerID    string
 	OwnerName  string
 	CreatedAt  int64
 	UpdatedAt  int64
@@ -566,11 +572,11 @@ type ListOwnedSharesRow struct {
 	CreatedBy    string
 	CreatedAt    int64
 	UpdatedAt    int64
-	OwnerID      sql.NullString
+	OwnerID      string
 	GranteeName  string
 }
 
-func (q *Queries) ListOwnedShares(ctx context.Context, ownerID sql.NullString) ([]ListOwnedSharesRow, error) {
+func (q *Queries) ListOwnedShares(ctx context.Context, ownerID string) ([]ListOwnedSharesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listOwnedShares, ownerID)
 	if err != nil {
 		return nil, err
@@ -634,7 +640,7 @@ type ListSharedWithRow struct {
 	CreatedAt    int64
 	LibraryName  string
 	LibraryKind  string
-	OwnerID      sql.NullString
+	OwnerID      string
 	OwnerName    string
 }
 
@@ -709,7 +715,7 @@ UPDATE libraries SET owner_id = ?, updated_at = ? WHERE id = ?
 `
 
 type SetLibraryOwnerParams struct {
-	OwnerID   sql.NullString
+	OwnerID   string
 	UpdatedAt int64
 	ID        string
 }

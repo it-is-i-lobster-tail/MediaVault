@@ -142,9 +142,9 @@ func TestSearchPersonRule(t *testing.T) {
 	d, s, _ := newStore(t)
 	w := &world{D: d, S: s}
 	librarytest.CreateUser(t, d, "u", "u", false)
-	one, err := s.CreateLibrary(ctx, "One", library.KindMovies, []library.Folder{{Root: "o", Path: "."}})
+	one, err := librarytest.CreateLibrary(ctx, s, "One", library.KindMovies, []library.Folder{{Root: "o", Path: "."}})
 	xMust(t, err)
-	two, err := s.CreateLibrary(ctx, "Two", library.KindMovies, []library.Folder{{Root: "t", Path: "."}})
+	two, err := librarytest.CreateLibrary(ctx, s, "Two", library.KindMovies, []library.Folder{{Root: "t", Path: "."}})
 	xMust(t, err)
 	librarytest.Grant(t, d, "u", one.ID)
 	u := library.Access{UserID: "u"}
@@ -204,8 +204,8 @@ func TestSearchHiddenItemsDoNotStarveVisibleOnes(t *testing.T) {
 	d, s, _ := newStore(t)
 	w := &world{D: d, S: s}
 	librarytest.CreateUser(t, d, "u", "u", false)
-	hidden, _ := s.CreateLibrary(ctx, "Hidden", library.KindMovies, []library.Folder{{Root: "h", Path: "."}})
-	vis, _ := s.CreateLibrary(ctx, "Vis", library.KindMovies, []library.Folder{{Root: "v", Path: "."}})
+	hidden, _ := librarytest.CreateLibrary(ctx, s, "Hidden", library.KindMovies, []library.Folder{{Root: "h", Path: "."}})
+	vis, _ := librarytest.CreateLibrary(ctx, s, "Vis", library.KindMovies, []library.Folder{{Root: "v", Path: "."}})
 	librarytest.Grant(t, d, "u", vis.ID)
 	for i := range 30 {
 		addMovie(t, w, hidden, fmt.Sprint("h", i), "Zebra Hidden", "")

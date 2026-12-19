@@ -11,6 +11,7 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
+	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
 )
 
 func TestCreateScanConcurrentExactlyOneWins(t *testing.T) {
@@ -21,7 +22,7 @@ func TestCreateScanConcurrentExactlyOneWins(t *testing.T) {
 			if kind == "file" {
 				d, s, _ = xOpenFile(t)
 			}
-			lib, err := s.CreateLibrary(ctx, "L", library.KindMovies, []library.Folder{{Root: "r", Path: "."}})
+			lib, err := librarytest.CreateLibrary(ctx, s, "L", library.KindMovies, []library.Folder{{Root: "r", Path: "."}})
 			xMust(t, err)
 			for round := 0; round < 3; round++ {
 				var wg sync.WaitGroup
@@ -64,7 +65,7 @@ func TestCreateScanConcurrentExactlyOneWins(t *testing.T) {
 				xMust(t, s.MarkScanFinished(ctx, winner.ID, scan.Done, scan.Counters{}, ""))
 			}
 			// Different libraries do not block each other.
-			l2, _ := s.CreateLibrary(ctx, "L2", library.KindMovies, []library.Folder{{Root: "r2", Path: "."}})
+			l2, _ := librarytest.CreateLibrary(ctx, s, "L2", library.KindMovies, []library.Folder{{Root: "r2", Path: "."}})
 			if _, err := s.CreateScan(ctx, lib.ID); err != nil {
 				t.Fatal(err)
 			}
@@ -81,7 +82,7 @@ func TestCreateScanConcurrentExactlyOneWins(t *testing.T) {
 func TestScanStateTransitions(t *testing.T) {
 	ctx := context.Background()
 	d, s, _ := newStore(t)
-	lib, _ := s.CreateLibrary(ctx, "L", library.KindMovies, []library.Folder{{Root: "r", Path: "."}})
+	lib, _ := librarytest.CreateLibrary(ctx, s, "L", library.KindMovies, []library.Folder{{Root: "r", Path: "."}})
 	sc, err := s.CreateScan(ctx, lib.ID)
 	xMust(t, err)
 	if sc.StartedAt != nil || sc.FinishedAt != nil {
@@ -135,8 +136,8 @@ func TestScanStateTransitions(t *testing.T) {
 		t.Errorf("GetScan unknown err = %v", err)
 	}
 	// FailInterruptedScans.
-	l2, _ := s.CreateLibrary(ctx, "L2", library.KindMovies, []library.Folder{{Root: "r2", Path: "."}})
-	l3, _ := s.CreateLibrary(ctx, "L3", library.KindMovies, []library.Folder{{Root: "r3", Path: "."}})
+	l2, _ := librarytest.CreateLibrary(ctx, s, "L2", library.KindMovies, []library.Folder{{Root: "r2", Path: "."}})
+	l3, _ := librarytest.CreateLibrary(ctx, s, "L3", library.KindMovies, []library.Folder{{Root: "r3", Path: "."}})
 	q, _ := s.CreateScan(ctx, lib.ID)
 	r, _ := s.CreateScan(ctx, l2.ID)
 	xMust(t, s.MarkScanRunning(ctx, r.ID))
@@ -171,9 +172,9 @@ func TestScanStateTransitions(t *testing.T) {
 func TestScanEntriesPagingFilterAndBatches(t *testing.T) {
 	ctx := context.Background()
 	d, s, _ := newStore(t)
-	lib, _ := s.CreateLibrary(ctx, "L", library.KindMovies, []library.Folder{{Root: "r", Path: "."}})
+	lib, _ := librarytest.CreateLibrary(ctx, s, "L", library.KindMovies, []library.Folder{{Root: "r", Path: "."}})
 	sc, _ := s.CreateScan(ctx, lib.ID)
-	other, _ := s.CreateLibrary(ctx, "O", library.KindMovies, []library.Folder{{Root: "o", Path: "."}})
+	other, _ := librarytest.CreateLibrary(ctx, s, "O", library.KindMovies, []library.Folder{{Root: "o", Path: "."}})
 	osc, _ := s.CreateScan(ctx, other.ID)
 	sev := []string{"info", "warning", "error"}
 	var batch []scan.Entry
@@ -271,10 +272,10 @@ func TestListScansPagingWithTies(t *testing.T) {
 	ctx := context.Background()
 	d, _, _ := newStore(t)
 	// A frozen clock makes every created_at equal, so the id decides the order.
-	s := library.New(d, func() time.Time { return time.UnixMilli(42) })
+	s := librarytest.NewStore(d, func() time.Time { return time.UnixMilli(42) })
 	var libs []library.Library
 	for i := 0; i < 3; i++ {
-		l, err := s.CreateLibrary(ctx, fmt.Sprintf("L%d", i), library.KindMovies, []library.Folder{{Root: "r", Path: fmt.Sprint(i)}})
+		l, err := librarytest.CreateLibrary(ctx, s, fmt.Sprintf("L%d", i), library.KindMovies, []library.Folder{{Root: "r", Path: fmt.Sprint(i)}})
 		xMust(t, err)
 		libs = append(libs, l)
 	}

@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access/accesstest"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 )
@@ -184,17 +185,7 @@ func TestRotateRootConcurrentRunsAndEnsure(t *testing.T) {
 		defer wg.Done()
 		k := New(r.d, r.ba, r.store)
 		for range 5 {
-			id := db.NewID()
-			err := db.Tx(ctx, r.d, func(tx *sql.Tx) error {
-				if _, err := tx.ExecContext(ctx, `INSERT INTO libraries (id, name, kind, created_at, updated_at, source_mode) VALUES (?, ?, 'movies', 1, 1, 'vault')`, id, id); err != nil {
-					return err
-				}
-				return k.Ensure(ctx, tx, id)
-			})
-			if err == nil {
-				err = k.PutObject(ctx, id)
-			}
-			if err != nil {
+			if _, err := accesstest.CreateLibraryWith(ctx, r.d, k, db.NewID(), "movies", nil); err != nil {
 				errs <- err
 			}
 		}

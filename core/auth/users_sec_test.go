@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access/accesstest"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 )
 
@@ -624,24 +626,32 @@ func TestSecSetLibraryAccess(t *testing.T) {
 	e := newEnv(t, envOpts{})
 	u, _ := e.s.CreateUser(ctx, auth.CreateUserParams{DisplayName: "u"})
 	other, _ := e.s.CreateUser(ctx, auth.CreateUserParams{DisplayName: "other"})
-	for _, id := range []string{"L1", "L2", "L3"} {
-		e.exec(`INSERT INTO libraries (id, name, kind, created_at, updated_at) VALUES (?, ?, 'movies', 0, 0)`, id, "lib "+id)
+	var libs []string
+	for _, n := range []string{"L1", "L2", "L3"} {
+		l, err := accesstest.CreateLibrary(ctx, e.db, n, "movies", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		libs = append(libs, l.ID)
 	}
-	if err := e.s.SetLibraryAccess(ctx, u.ID, false, []string{"L1", "L2", "L1"}); err != nil {
+	// The lists come back in id order, so L1 to L3 are the ids sorted.
+	slices.Sort(libs)
+	L1, L2, L3 := libs[0], libs[1], libs[2]
+	if err := e.s.SetLibraryAccess(ctx, u.ID, false, []string{L1, L2, L1}); err != nil {
 		t.Fatalf("duplicates in list: %v", err)
 	}
 	ids, _ := e.s.ListLibraryAccess(ctx, u.ID)
-	if fmt.Sprint(ids) != "[L1 L2]" {
+	if fmt.Sprint(ids) != fmt.Sprint([]string{L1, L2}) {
 		t.Fatalf("ids = %v", ids)
 	}
 	// Unknown ids are ErrInvalid and change nothing at all (atomic).
-	for _, bad := range [][]string{{"nope"}, {"L3", "nope"}, {"nope", "L3"}, {""}, {"L1'; DROP TABLE users;--"}, {strings.Repeat("L", 10000)}} {
+	for _, bad := range [][]string{{"nope"}, {L3, "nope"}, {"nope", L3}, {""}, {"L1'; DROP TABLE users;--"}, {strings.Repeat("L", 10000)}} {
 		err := e.s.SetLibraryAccess(ctx, u.ID, true, bad)
 		if !errors.Is(err, auth.ErrInvalid) {
 			t.Errorf("ids %.20q: %v", fmt.Sprint(bad), err)
 		}
 		ids, _ = e.s.ListLibraryAccess(ctx, u.ID)
-		if got, _ := e.s.GetUser(ctx, u.ID); fmt.Sprint(ids) != "[L1 L2]" || got.AllLibraries {
+		if got, _ := e.s.GetUser(ctx, u.ID); fmt.Sprint(ids) != fmt.Sprint([]string{L1, L2}) || got.AllLibraries {
 			t.Fatalf("failed SetLibraryAccess changed state: %v all=%v", ids, got.AllLibraries)
 		}
 	}
@@ -651,11 +661,11 @@ func TestSecSetLibraryAccess(t *testing.T) {
 		t.Fatalf("SetLibraryAccess error echoes %d bytes", len(err.Error()))
 	}
 	// Replace semantics, all_libraries flag, clearing.
-	if err := e.s.SetLibraryAccess(ctx, u.ID, true, []string{"L3"}); err != nil {
+	if err := e.s.SetLibraryAccess(ctx, u.ID, true, []string{L3}); err != nil {
 		t.Fatal(err)
 	}
 	ids, _ = e.s.ListLibraryAccess(ctx, u.ID)
-	if got, _ := e.s.GetUser(ctx, u.ID); fmt.Sprint(ids) != "[L3]" || !got.AllLibraries {
+	if got, _ := e.s.GetUser(ctx, u.ID); fmt.Sprint(ids) != fmt.Sprint([]string{L3}) || !got.AllLibraries {
 		t.Fatalf("replace: %v %+v", ids, got)
 	}
 	if err := e.s.SetLibraryAccess(ctx, u.ID, false, nil); err != nil {
@@ -670,8 +680,8 @@ func TestSecSetLibraryAccess(t *testing.T) {
 		t.Fatalf("other user's grants: %v", ids)
 	}
 	// Deleting a library drops the grant (cascade).
-	e.s.SetLibraryAccess(ctx, u.ID, false, []string{"L1"})
-	e.exec(`DELETE FROM libraries WHERE id = 'L1'`)
+	e.s.SetLibraryAccess(ctx, u.ID, false, []string{L1})
+	e.exec(`DELETE FROM libraries WHERE id = ?`, L1)
 	if ids, _ := e.s.ListLibraryAccess(ctx, u.ID); len(ids) != 0 {
 		t.Fatalf("grant survives library deletion: %v", ids)
 	}

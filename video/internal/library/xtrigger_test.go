@@ -7,12 +7,13 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
+	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
 )
 
 func TestScanTriggerRecorded(t *testing.T) {
 	ctx := context.Background()
 	_, s, _ := newStore(t)
-	lib, err := s.CreateLibrary(ctx, "L", library.KindMovies, []library.Folder{{Root: "r", Path: "."}})
+	lib, err := librarytest.CreateLibrary(ctx, s, "L", library.KindMovies, []library.Folder{{Root: "r", Path: "."}})
 	xMust(t, err)
 	for _, trig := range []string{scan.TriggerManual, scan.TriggerWatch, scan.TriggerSchedule} {
 		sc, err := s.CreateScanWith(ctx, lib.ID, trig)
@@ -42,7 +43,7 @@ func TestLastScanTimes(t *testing.T) {
 	ctx := context.Background()
 	_, s, _ := newStore(t)
 	mk := func(name string) library.Library {
-		lib, err := s.CreateLibrary(ctx, name, library.KindMovies, []library.Folder{{Root: name, Path: "."}})
+		lib, err := librarytest.CreateLibrary(ctx, s, name, library.KindMovies, []library.Folder{{Root: name, Path: "."}})
 		xMust(t, err)
 		return lib
 	}
@@ -83,18 +84,18 @@ func TestOnLibrariesChanged(t *testing.T) {
 	_, s, _ := newStore(t)
 	n := 0
 	s.OnLibrariesChanged(func() { n++ })
-	lib, err := s.CreateLibrary(ctx, "L", library.KindMovies, []library.Folder{{Root: "r", Path: "a"}})
+	lib, err := librarytest.CreateLibrary(ctx, s, "L", library.KindMovies, []library.Folder{{Root: "r", Path: "a"}})
 	xMust(t, err)
 	if n != 1 {
 		t.Fatalf("after create: %d calls", n)
 	}
-	_, _, err = s.UpdateLibrary(ctx, lib.ID, "L", []library.Folder{{Root: "r", Path: "b"}})
+	_, _, err = librarytest.UpdateLibrary(ctx, s, lib.ID, "L", []library.Folder{{Root: "r", Path: "b"}})
 	xMust(t, err)
 	if n != 2 {
 		t.Fatalf("after update: %d calls", n)
 	}
 	// A refused change is no change.
-	if _, err := s.CreateLibrary(ctx, "L", library.KindMovies, []library.Folder{{Root: "r", Path: "c"}}); err == nil {
+	if _, err := librarytest.CreateLibrary(ctx, s, "L", library.KindMovies, []library.Folder{{Root: "r", Path: "c"}}); err == nil {
 		t.Fatal("duplicate name accepted")
 	}
 	if n != 2 {
