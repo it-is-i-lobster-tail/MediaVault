@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureSession, type Core } from '../api/client';
@@ -177,6 +177,82 @@ describe('the Edge page', () => {
       expect(within(clock as HTMLElement).queryByText('clock off') !== null).toBe(warn);
     });
   }
+
+  it('shows the cache panel for an active edge that has reported, and not for a pending one', async () => {
+    mockApi();
+    const { unmount } = open();
+    expect(await screen.findByRole('heading', { name: 'Cache' })).toBeTruthy();
+    expect(await screen.findByRole('meter', { name: 'hot use, all services' })).toBeTruthy();
+    unmount();
+    const pending = { ...fx.edge, state: 'pending' as const, enrolled_at: null, last_seen_at: null, applied_revision: null, status: undefined };
+    mockApi({ 'GET /core/v1/admin/edges': { body: { items: [pending], next_cursor: null } }, 'GET /core/v1/admin/edges/:edge_id': { body: pending } });
+    open();
+    expect(await screen.findByText('pending')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Cache' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Purge hot cache' })).toBeNull();
+  });
+
+  /** A server whose purge raises the policy to revision 5, and which takes a save only at the current revision. */
+  function purging() {
+    let rev = fx.edgePolicy.revision;
+    const policy = `/core/v1/admin/edges/${fx.edge.id}/policy`;
+    return mockApi({
+      [`GET ${policy}`]: () => ({ body: { ...fx.edgePolicy, revision: rev, purge_seq: fx.edgePolicy.purge_seq + rev - 4 } }),
+      [`POST /core/v1/admin/edges/${fx.edge.id}/purge`]: () => {
+        rev = 5;
+        return { status: 202 };
+      },
+      [`PUT ${policy}`]: (c) => (c.headers.get('If-Match') === `"${rev}"` ? { body: { ...(c.body as Core['EdgePolicy']), revision: rev + 1 } } : { status: 412, body: { code: 'revision_mismatch', status: 412 } }),
+    });
+  }
+
+  async function purge() {
+    await userEvent.click(await screen.findByRole('button', { name: 'Purge hot cache' }));
+    await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Purge' }));
+    await screen.findByText('purge pending');
+  }
+
+  it('reloads the policy after a purge, so an unedited services form saves without a conflict', async () => {
+    const m = purging();
+    open();
+    await purge();
+    expect(await screen.findByText(/^Revision 5\./)).toBeTruthy();
+    await userEvent.selectOptions(screen.getByLabelText('music mode'), 'off');
+    await userEvent.click(screen.getByRole('button', { name: 'Save services' }));
+    expect(await screen.findByText('Saved as revision 6.')).toBeTruthy();
+    const puts = m.find('PUT', `/core/v1/admin/edges/${fx.edge.id}/policy`);
+    expect(puts.map((c) => c.headers.get('If-Match'))).toEqual(['"5"']);
+    expect((puts[0]!.body as Core['EdgePolicy']).purge_seq).toBe(fx.edgePolicy.purge_seq + 1);
+  });
+
+  it('keeps unsaved services edits across a purge', async () => {
+    const m = purging();
+    open();
+    await userEvent.selectOptions(await screen.findByLabelText('music mode'), 'off');
+    await purge();
+    await waitFor(() => expect(m.find('GET', `/core/v1/admin/edges/${fx.edge.id}/policy`)).toHaveLength(3));
+    await new Promise((r) => setTimeout(r, 20));
+    expect((screen.getByLabelText('music mode') as HTMLSelectElement).value).toBe('off');
+    expect(screen.getByText(/^Revision 4\./)).toBeTruthy();
+  });
+
+  it('shows a failed new code or delete inside its dialog', async () => {
+    mockApi({
+      [`POST /core/v1/admin/edges/${fx.edge.id}/enrolment-code`]: { status: 500, body: { code: 'internal', title: 'Code refused', status: 500 } },
+      [`DELETE /core/v1/admin/edges/${fx.edge.id}`]: { status: 500, body: { code: 'internal', title: 'Delete refused', status: 500 } },
+    });
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'New enrolment code' }));
+    let dialog = screen.getByRole('alertdialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Make code' }));
+    expect(await within(dialog).findByRole('alert')).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Revoke and delete' }));
+    dialog = screen.getByRole('alertdialog');
+    await userEvent.type(within(dialog).getByRole('textbox'), fx.edge.name);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Revoke and delete' }));
+    expect(await within(dialog).findByRole('alert')).toBeTruthy();
+  });
 
   it('uses the new id the edge gets with a new enrolment code', async () => {
     const renewed = { ...fx.edge, id: '77777777-7777-4777-8777-777777777777', state: 'pending' as const };
