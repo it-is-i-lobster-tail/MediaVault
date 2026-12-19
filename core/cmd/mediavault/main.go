@@ -27,6 +27,7 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edge"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgenode"
@@ -56,6 +57,13 @@ func runEdge(args, environ []string, stderr io.Writer) int {
 }
 
 func run(getenv func(string) string, stderr io.Writer) error {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
+	return runUntil(ctx, getenv, stderr)
+}
+
+// runUntil is run but for the signals, so that a test can end it.
+func runUntil(ctx context.Context, getenv func(string) string, stderr io.Writer) error {
 	video.RestrictUmask()
 	vcfg, err := video.LoadConfig(getenv)
 	if err != nil {
@@ -72,8 +80,8 @@ func run(getenv func(string) string, stderr io.Writer) error {
 		acfg = &c
 	}
 	// The web app is optional too: without its build directory the server
-	// is the APIs alone.
-	// web stays a nil interface without it: routes tells the two apart.
+	// is the APIs alone. web stays a nil interface then, not a nil
+	// *webhost.Handler, which routes would take for a web app.
 	var web http.Handler
 	if dir := getenv("MEDIAVAULT_WEB_DIR"); dir != "" {
 		h, err := webhost.Open(dir)
@@ -88,8 +96,6 @@ func run(getenv func(string) string, stderr io.Writer) error {
 	log.Info("mediavault starting", "config", vcfg, "audio", acfg != nil, "web", web != nil)
 	storagelayout.Log(log, layoutDirs(vcfg, acfg))
 
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
-	defer stop()
 	ln, err := net.Listen("tcp", vcfg.Listen)
 	if err != nil {
 		return fmt.Errorf("MEDIAVAULT_LISTEN: %w", err)
@@ -103,7 +109,7 @@ func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audios
 
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	vs, err := video.Start(ctx, vcfg, logging.BuildVersion(), log, edges(vcfg, log))
+	vs, err := video.Start(ctx, vcfg, logging.BuildVersion(), log, edges(vcfg, log), services(acfg != nil, web != nil))
 	if err != nil {
 		return err
 	}
@@ -168,6 +174,19 @@ func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audios
 	}
 	vs.Close(shutCtx)
 	return result
+}
+
+// services are what serve mounts: video always, the audio products with
+// their configuration, the web app with its build directory.
+func services(audio, web bool) []coregen.ServiceName {
+	out := []coregen.ServiceName{coregen.ServiceNameVideo}
+	if audio {
+		out = append(out, coregen.ServiceNameMusic, coregen.ServiceNameAudiobooks, coregen.ServiceNamePodcasts)
+	}
+	if web {
+		out = append(out, coregen.ServiceNameWeb)
+	}
+	return out
 }
 
 // edges builds the core's half of the edge link. Ticket keys come from

@@ -171,6 +171,9 @@ type envOpts struct {
 
 func noLimits() *api.Limits { return &api.Limits{} }
 
+// videoOnly is what the video server alone serves.
+var videoOnly = []coregen.ServiceName{coregen.ServiceNameVideo}
+
 func newEnv(t *testing.T, o envOpts) *env {
 	t.Helper()
 	f := librarytest.Seed(t)
@@ -219,7 +222,7 @@ func newEnv(t *testing.T, o envOpts) *env {
 	e.srv, err = api.New(api.Deps{
 		Edges: edges, Auth: e.auth, Access: access.New(f.DB, testKeys{}, nil), Library: f.Store, Scans: e.scans, Worker: fakeWorker{}, Playback: e.pb, Events: e.hub,
 		Roots: roots, DataDir: e.dataDir,
-		Version: "test", OIDCEnabled: true, SchemaVersion: 1, Limits: o.limits, DirectPlay: o.directPlay,
+		Version: "test", Services: videoOnly, OIDCEnabled: true, SchemaVersion: 1, Limits: o.limits, DirectPlay: o.directPlay,
 		AppleAppIDs: o.appleAppIDs, DownloadHold: o.downloadHold,
 	})
 	if err != nil {

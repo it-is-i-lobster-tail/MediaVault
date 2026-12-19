@@ -63,11 +63,20 @@ func TestE2E(t *testing.T) {
 
 func stepFirstRun(t *testing.T, st *stack) {
 	var info struct {
-		SetupRequired bool `json:"setup_required"`
+		SetupRequired bool     `json:"setup_required"`
+		Services      []string `json:"services"`
+		Search        map[string]struct {
+			At string `json:"at"`
+		} `json:"search"`
 	}
 	r := st.mustCtl("anon", "--json", "server")
 	if err := json.Unmarshal([]byte(r.out), &info); err != nil || !info.SetupRequired {
 		t.Fatalf("server info before setup: %s", r.out)
+	}
+	// mediavault-video runs video alone: that is the whole list, searched
+	// at the core.
+	if len(info.Services) != 1 || info.Services[0] != "video" || len(info.Search) != 1 || info.Search["video"].At != "core" {
+		t.Errorf("server info lists services %v, search %v; want video alone, at core", info.Services, info.Search)
 	}
 	// The setup code is on the server's stderr.
 	var code string

@@ -15,6 +15,7 @@ import (
 	coreaccess "github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/authapi"
+	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore"
 	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
 	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
@@ -132,6 +133,9 @@ type Deps struct {
 	// at /.well-known/apple-app-site-association; none means a 404 there.
 	AppleAppIDs    []string
 	TrustedProxies []netip.Prefix
+	// Services are the services the process serves, which the core API's
+	// server info lists; the process that mounts them knows them.
+	Services []coregen.ServiceName
 	// SchemaVersion is the database's newest applied migration.
 	SchemaVersion int
 	// Edges is the core's half of the edge link (nil: no edge link).
@@ -201,7 +205,7 @@ func New(d Deps) (*Server, error) {
 	s := &Server{d: d, log: d.Logger, now: d.Now, started: d.Now(), host: host, streamOpts: d.EventStream, bg: context.Background()}
 	s.core, err = authapi.Mount(host, authapi.Deps{
 		Auth: d.Auth, Access: d.Access, ServerName: d.ServerName, Version: d.Version, OIDCEnabled: d.OIDCEnabled,
-		AppleAppIDs: d.AppleAppIDs, Limits: limits.authLimits(), Now: d.Now, Logger: d.Logger,
+		AppleAppIDs: d.AppleAppIDs, Services: d.Services, Limits: limits.authLimits(), Now: d.Now, Logger: d.Logger,
 		Edges: edgeAdmin,
 	})
 	if err != nil {

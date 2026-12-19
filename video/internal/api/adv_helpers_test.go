@@ -107,7 +107,7 @@ func newAdvEnv(t *testing.T, o advOpts) *env {
 	e.srv, err = api.New(api.Deps{
 		Auth: e.auth, Access: e.acc, Library: f.Store, Scans: e.scans, Worker: o.worker, Playback: e.pb, Events: e.hub,
 		Roots: roots, DataDir: e.dataDir, TrustedProxies: proxies,
-		Version: "test", OIDCEnabled: true, SchemaVersion: 1, Limits: lim, Logger: o.logger, Now: o.now,
+		Version: "test", Services: videoOnly, OIDCEnabled: true, SchemaVersion: 1, Limits: lim, Logger: o.logger, Now: o.now,
 	})
 	if err != nil {
 		t.Fatal(err)

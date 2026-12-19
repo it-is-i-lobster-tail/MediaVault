@@ -15,6 +15,7 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
@@ -70,7 +71,9 @@ type Edges func(d *sql.DB) (*edgecore.Service, error)
 // Start opens the database and starts every service and background job;
 // they run until ctx ends. The caller serves Handler and, on shutdown,
 // calls EndStreams before stopping its listener and Close after.
-func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, edges Edges) (s *Server, err error) {
+// services are what the caller's process serves (video and whatever it
+// mounts beside it), as the core API's server info lists them.
+func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, edges Edges, services []coregen.ServiceName) (s *Server, err error) {
 	if cfg.Keyring == nil {
 		return nil, errors.New("MEDIAVAULT_KEY_FILE: required: every server secret comes from it")
 	}
@@ -173,7 +176,7 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, ed
 		Auth: authSvc, Access: access.New(d, noLibraryKeys{}, nil), Library: store, Scans: scans, Worker: wc, Playback: pb, Events: hub,
 		Roots: cfg.Roots, DataDir: cfg.DataDir, ServerName: cfg.ServerName, Version: version,
 		OIDCEnabled: cfg.OIDC.Issuer != "", TrustedProxies: cfg.TrustedProxies,
-		AppleAppIDs:   cfg.SignIn.AppleAppIDs,
+		AppleAppIDs: cfg.SignIn.AppleAppIDs, Services: services,
 		SchemaVersion: sv, Edges: edgeSvc, Logger: log,
 	})
 	if err != nil {

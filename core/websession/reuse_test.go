@@ -13,6 +13,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth/oidctest"
 	"github.com/it-is-i-lobster-tail/mediavault/core/authapi"
+	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
 	"github.com/it-is-i-lobster-tail/mediavault/core/websession"
@@ -45,7 +46,9 @@ func TestReusedRefreshCookieEndsTheSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := authapi.Mount(host, authapi.Deps{Auth: svc, Access: access.New(d, nil, nil), Limits: authapi.DefaultLimits(time.Now)}); err != nil {
+	// The web app is what holds a refresh cookie.
+	web := []coregen.ServiceName{coregen.ServiceNameWeb}
+	if _, err := authapi.Mount(host, authapi.Deps{Auth: svc, Access: access.New(d, nil, nil), Services: web, Limits: authapi.DefaultLimits(time.Now)}); err != nil {
 		t.Fatal(err)
 	}
 	h := websession.Wrap(host.Handler())

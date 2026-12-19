@@ -2,12 +2,14 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -91,6 +93,25 @@ func audioConfig(t *testing.T) *audioserver.Config {
 		Libraries: map[string]string{"demo": d + "/media"}}
 }
 
+// postgresEnv points env at a fresh Postgres schema on the Postgres run,
+// where the one server keeps video and audio.
+func postgresEnv(t *testing.T, env map[string]string) {
+	t.Helper()
+	if db.TestPostgresURL() == "" {
+		return
+	}
+	dsn, drop, err := db.NewTestPostgresSchema(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(drop)
+	file := filepath.Join(t.TempDir(), "postgres-url")
+	if err := os.WriteFile(file, []byte(dsn), 0600); err != nil {
+		t.Fatal(err)
+	}
+	env["MEDIAVAULT_DATABASE"], env["MEDIAVAULT_POSTGRES_URL_FILE"] = "postgres", file
+}
+
 func TestOneServer(t *testing.T) {
 	data, media := t.TempDir(), t.TempDir()
 	env := map[string]string{
@@ -101,19 +122,7 @@ func TestOneServer(t *testing.T) {
 		"MEDIAVAULT_LISTEN":      "127.0.0.1:0",
 		"MEDIAVAULT_VIDEO_WATCH": "off",
 	}
-	// On the Postgres run, the one server keeps video and audio there.
-	if db.TestPostgresURL() != "" {
-		dsn, drop, err := db.NewTestPostgresSchema(context.Background())
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(drop)
-		file := filepath.Join(t.TempDir(), "postgres-url")
-		if err := os.WriteFile(file, []byte(dsn), 0600); err != nil {
-			t.Fatal(err)
-		}
-		env["MEDIAVAULT_DATABASE"], env["MEDIAVAULT_POSTGRES_URL_FILE"] = "postgres", file
-	}
+	postgresEnv(t, env)
 	vcfg, err := video.LoadConfig(func(k string) string { return env[k] })
 	if err != nil {
 		t.Fatal(err)
@@ -312,5 +321,97 @@ func TestLayoutDirs(t *testing.T) {
 	}
 	if n := len(layoutDirs(vcfg, nil)); n != 2 {
 		t.Errorf("video alone: %d directories", n)
+	}
+}
+
+// TestServerInfoServices: the binary's own start-up, from its settings,
+// tells apps exactly the services it mounts: video always, the audio
+// products with their configuration file, the web app with its build.
+func TestServerInfoServices(t *testing.T) {
+	all := []string{"video", "music", "audiobooks", "podcasts", "web"}
+	for _, c := range []struct {
+		audio, web bool
+		want       []string
+	}{
+		{true, true, all},
+		{false, false, all[:1]},
+	} {
+		env := map[string]string{
+			"MEDIAVAULT_DATA_DIR":    t.TempDir(),
+			"MEDIAVAULT_KEY_FILE":    testKeyFile(t),
+			"MEDIAVAULT_MEDIA_ROOTS": "films=" + t.TempDir(),
+			"MEDIAVAULT_MEDIA_URL":   "http://127.0.0.1:1",
+			"MEDIAVAULT_VIDEO_WATCH": "off",
+		}
+		postgresEnv(t, env)
+		if c.audio {
+			b, err := json.Marshal(audioConfig(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			file := filepath.Join(t.TempDir(), "audio.json")
+			if err := os.WriteFile(file, b, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			env["MEDIAVAULT_AUDIO_CONFIG"] = file
+		}
+		if c.web {
+			dir := t.TempDir()
+			for _, name := range []string{"index.html", "admin/index.html"} {
+				if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, name), []byte("pages"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			env["MEDIAVAULT_WEB_DIR"] = dir
+		}
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		env["MEDIAVAULT_LISTEN"] = ln.Addr().String()
+		ln.Close()
+
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() { done <- runUntil(ctx, func(k string) string { return env[k] }, io.Discard) }()
+		var info struct {
+			Services []string `json:"services"`
+		}
+		for deadline := time.Now().Add(30 * time.Second); ; {
+			res, err := http.Get("http://" + env["MEDIAVAULT_LISTEN"] + "/core/v1/server")
+			if err == nil {
+				err = json.NewDecoder(res.Body).Decode(&info)
+				res.Body.Close()
+				if err != nil || res.StatusCode != 200 {
+					t.Fatalf("server info: %d %v", res.StatusCode, err)
+				}
+				break
+			}
+			select {
+			case err := <-done:
+				t.Fatalf("serve stopped: %v", err)
+			case <-time.After(50 * time.Millisecond):
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the server never answered")
+			}
+		}
+		if !slices.Equal(info.Services, c.want) {
+			t.Errorf("audio %v, web %v: services %v, want %v", c.audio, c.web, info.Services, c.want)
+		}
+		// Without a web app a page path is the APIs' answer, not a
+		// handler with nothing behind it.
+		if res, err := http.Get("http://" + env["MEDIAVAULT_LISTEN"] + "/"); err != nil {
+			t.Errorf("GET /: %v", err)
+		} else {
+			res.Body.Close()
+		}
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
 	}
 }
