@@ -19,15 +19,26 @@ func TestLibraryPlacements(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	const films, songs = "00000000-0000-4000-8000-0000000000a1", "00000000-0000-4000-8000-0000000000a2"
+	// Libraries come through core/access, the only writer of the table,
+	// acting as an admin.
+	admin := db.NewID()
 	err = db.Tx(ctx, d, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO libraries (id, name, kind, created_at, updated_at) VALUES (?, 'Films', 'movies', 1, 1), (?, 'Songs', 'music', 1, 1)`, films, songs)
+		_, err := tx.ExecContext(ctx, `INSERT INTO users (id, display_name, is_admin, created_at, updated_at) VALUES (?, 'admin', 1, 1, 1)`, admin)
 		return err
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	lp := libraryPlacements{access.New(d, nil, nil)}
+	a := access.New(d, noKeys{}, nil)
+	create := func(name, kind string) string {
+		lib, err := a.CreateLibrary(ctx, access.Actor{UserID: admin, IsAdmin: true}, access.LibraryInput{Name: name, Kind: kind})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return lib.ID
+	}
+	films, songs := create("Films", "movies"), create("Songs", "music")
+	lp := libraryPlacements{a}
 	for _, c := range []struct {
 		p  edge.Placement
 		ok bool
@@ -44,3 +55,9 @@ func TestLibraryPlacements(t *testing.T) {
 		}
 	}
 }
+
+// noKeys is a library key hook that makes no keys.
+type noKeys struct{}
+
+func (noKeys) Ensure(context.Context, *sql.Tx, string) error { return nil }
+func (noKeys) PutObject(context.Context, string) error       { return nil }

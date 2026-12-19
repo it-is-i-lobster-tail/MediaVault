@@ -2,7 +2,6 @@ package edgecore
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -214,26 +213,10 @@ func TestSearchPassCap(t *testing.T) {
 	e := newTixEnv(t)
 	const titles = 10
 	libs := make([]string, 0, edge.MaxPassIDs-titles)
-	err := db.Tx(context.Background(), e.d, func(tx *sql.Tx) error {
-		add := func(kind string) (string, error) {
-			id := db.NewID()
-			_, err := tx.ExecContext(context.Background(), `INSERT INTO libraries (id, name, kind, created_at, updated_at, source_mode, owner_id) VALUES (?, ?, ?, 1, 1, 'vault', ?)`,
-				id, id, kind, e.viewer.UserID)
-			return id, err
-		}
-		for range edge.MaxPassIDs - titles {
-			id, err := add("movies")
-			if err != nil {
-				return err
-			}
-			libs = append(libs, id)
-		}
-		_, err := add("music")
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
+	for range edge.MaxPassIDs - titles {
+		libs = append(libs, e.libraryOf(e.viewer.UserID, "movies", "vault"))
 	}
+	e.libraryOf(e.viewer.UserID, "music", "vault")
 	home := e.lib("movies", "vault")
 	var ids []string
 	e.acc.RegisterTitles([]string{"movies"}, func(_ context.Context, id string) (string, error) {

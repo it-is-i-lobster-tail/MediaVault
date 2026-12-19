@@ -41,10 +41,7 @@ func TestEdgeHoldsItsInventory(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	hotLib, coldLib := db.NewID(), db.NewID()
-	for _, id := range []string{hotLib, coldLib} {
-		exec(`INSERT INTO libraries (id, name, kind, created_at, updated_at) VALUES (?, ?, 'movies', 1, 1)`, id, "Films "+id)
-	}
+	hotLib, coldLib := h.library(t, d, "Films hot"), h.library(t, d, "Films cold")
 	// No publish path runs here yet, so the rows and ciphertext are written
 	// as a publish would leave them.
 	content := map[string][]byte{}

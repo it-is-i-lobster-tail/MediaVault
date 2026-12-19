@@ -44,11 +44,11 @@ func newTixEnv(t *testing.T) *tixEnv {
 	e := &tixEnv{kr: kr, sess: mintSessions{}}
 	var le *linkEnv
 	le = newLinkEnv(t, func(d *Deps) {
-		e.acc = access.New(d.DB, nil, func() time.Time { return le.now })
+		e.acc = access.New(d.DB, noKeys{}, func() time.Time { return le.now })
 		d.Keys, d.Catalog, d.Rights, d.Sessions, d.PublicURL = kr, blobs.New(d.DB, nil, nil, nil), e.acc, e.sess, coreOrigin
 	})
 	r := le.enrol(le.addEdge(edgeA))
-	e.invEnv = &invEnv{linkEnv: le, cred: r.Credential, policy: edge.Default()}
+	e.invEnv = &invEnv{linkEnv: le, cred: r.Credential, policy: edge.Default(), libs: newLibraryMaker(t, le.d, e.acc)}
 	user := func() auth.Principal {
 		p := auth.Principal{UserID: db.NewID(), SessionID: db.NewID()}
 		e.exec(`INSERT INTO users (id, display_name, created_at, updated_at) VALUES (?, 'u', 1, 1)`, p.UserID)
@@ -61,9 +61,7 @@ func newTixEnv(t *testing.T) *tixEnv {
 
 // lib adds a library the owner owns.
 func (e *tixEnv) lib(kind, mode string) string {
-	id := e.library(kind, mode)
-	e.exec(`UPDATE libraries SET owner_id = ? WHERE id = ?`, e.owner.UserID, id)
-	return id
+	return e.libraryOf(e.owner.UserID, kind, mode)
 }
 
 func (e *tixEnv) policy(change func(p *edge.Policy)) {

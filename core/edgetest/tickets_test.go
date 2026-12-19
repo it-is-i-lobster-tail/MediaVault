@@ -90,8 +90,7 @@ func TestObjectTicketThroughTheEdge(t *testing.T) {
 		}
 	}
 	// As a publish would leave the catalog (PublishFixtures cannot yet).
-	lib := db.NewID()
-	exec(`INSERT INTO libraries (id, name, kind, created_at, updated_at, owner_id) VALUES (?, ?, 'movies', 1, 1, ?)`, lib, "Films "+lib, h.Admin.UserID)
+	lib := h.library(t, d, "Films")
 	blob := func(state string) string {
 		id := db.NewID()
 		sum := sha512.Sum384([]byte(id))

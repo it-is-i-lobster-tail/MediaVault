@@ -25,7 +25,8 @@ func TestEdgeReadsSearchSnapshot(t *testing.T) {
 	h := New(t)
 	h.Enrol()
 	d := h.coreDB()
-	lib, folder, item, file := db.NewID(), db.NewID(), db.NewID(), db.NewID()
+	lib := h.library(t, d, "Films")
+	folder, item, file := db.NewID(), db.NewID(), db.NewID()
 	const (
 		folderPath = "Hidden-Folder-Kq3"
 		relPath    = "Sub.Dir-Zx8/release.group-file-Wv5.2024.1080p.mkv"
@@ -37,7 +38,6 @@ func TestEdgeReadsSearchSnapshot(t *testing.T) {
 			q    string
 			args []any
 		}{
-			{`INSERT INTO libraries (id, name, kind, created_at, updated_at, owner_id) VALUES (?, 'Films', 'movies', 1, 1, ?)`, []any{lib, h.Admin.UserID}},
 			{`INSERT INTO library_folders (id, library_id, root, path) VALUES (?, ?, 'fx', ?)`, []any{folder, lib, folderPath}},
 			{`INSERT INTO items (id, library_id, kind, title_id, scan_key, title, sort_title, original_title, overview, added_at, updated_at)
 				VALUES (?, ?, 'movie', ?, ?, 'Findable Title', 'findable title', 'Titre Original', 'An overview of it', 5, 5)`, []any{item, lib, item, scanKey}},

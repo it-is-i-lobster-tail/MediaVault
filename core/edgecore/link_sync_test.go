@@ -171,11 +171,11 @@ func exec(t *testing.T, d *sql.DB, q string, args ...any) {
 func TestShareRevokedWakesThePoll(t *testing.T) {
 	e, a := accessEnv(t)
 	ctx := context.Background()
-	owner, viewer, lib := db.NewID(), db.NewID(), db.NewID()
+	owner, viewer := db.NewID(), db.NewID()
 	for _, u := range []string{owner, viewer} {
 		exec(t, e.d, `INSERT INTO users (id, display_name, created_at, updated_at) VALUES (?, ?, 1, 1)`, u, "u")
 	}
-	exec(t, e.d, `INSERT INTO libraries (id, name, kind, created_at, updated_at, owner_id) VALUES (?, ?, 'movies', 1, 1, ?)`, lib, lib, owner)
+	lib := newLibraryMaker(t, e.d, nil).add(owner, "movies", "Films")
 	sh, err := a.Share(ctx, access.Actor{UserID: owner}, access.ShareInput{Kind: access.KindLibrary, ResourceID: lib, GranteeID: viewer, Action: access.View})
 	if err != nil {
 		t.Fatal(err)

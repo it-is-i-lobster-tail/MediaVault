@@ -28,6 +28,7 @@ type invEnv struct {
 	*linkEnv
 	cred   string
 	policy edge.Policy
+	libs   *libraryMaker // made on first use unless set
 }
 
 func newInvEnv(t *testing.T) *invEnv {
@@ -48,13 +49,22 @@ func (e *invEnv) exec(q string, args ...any) {
 	}
 }
 
-// library adds a library row; native ones too, as the database allows
-// them while the API refuses them.
+// library adds a library of kind and mode; native ones too, as the
+// database allows them while the API refuses them.
 func (e *invEnv) library(kind, mode string) string {
-	id := db.NewID()
-	e.exec(`INSERT INTO libraries (id, name, kind, created_at, updated_at, source_mode) VALUES (?, ?, ?, 1, 1, ?)`,
-		id, "Secret Library Name "+id, kind, mode)
-	return id
+	return e.libraryOf("", kind, mode)
+}
+
+// libraryOf adds a library owner owns (the maker's admin when "").
+func (e *invEnv) libraryOf(owner, kind, mode string) string {
+	if e.libs == nil {
+		e.libs = newLibraryMaker(e.t, e.d, nil)
+	}
+	name := "Secret Library Name " + db.NewID()
+	if mode == "native" {
+		return e.libs.addNative(owner, kind, name)
+	}
+	return e.libs.add(owner, kind, name)
 }
 
 // blob adds a catalog row: state committed, staging or retired; damaged

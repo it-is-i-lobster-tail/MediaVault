@@ -52,10 +52,7 @@ func TestEdgeReadsItsInventory(t *testing.T) {
 	}
 	// Nothing publishes into the origin store yet (PublishFixtures), so
 	// the catalog rows are written as a publish would leave them.
-	lib, other := db.NewID(), db.NewID()
-	for _, id := range []string{lib, other} {
-		exec(`INSERT INTO libraries (id, name, kind, created_at, updated_at) VALUES (?, ?, 'movies', 1, 1)`, id, "Films "+id)
-	}
+	lib, other := h.library(t, d, "Films one"), h.library(t, d, "Films two")
 	blob := func(lib, state string) string {
 		id := db.NewID()
 		sum := sha512.Sum384([]byte(id))
