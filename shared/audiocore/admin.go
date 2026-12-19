@@ -156,6 +156,9 @@ func (a *App) libraries(w http.ResponseWriter, r *http.Request, p Principal) err
 		if e = rows.Scan(&k); e != nil {
 			return e
 		}
+		if _, ok := a.visibleMedia(r.Context(), k); !ok {
+			continue
+		}
 		out = append(out, map[string]string{"id": k})
 	}
 	if e = rows.Err(); e != nil {

@@ -25,7 +25,17 @@ info:
     services (libraries, `/me`, sync, home, unscoped search) while every
     audio service is off there, and `search` with one `scope` unless that
     service's search there is `core`. `getArtwork` answers its usual
-    `404 not_found`.
+    `404 not_found`. A route that spans services answers there only for
+    the audio services that are on: one that is off is left out as on a
+    server that does not run it, before anything is counted, paged or put
+    in a cursor (its items, bookmarks, progress, downloads and libraries
+    holding only its media are absent, `features` and `media_kinds` do not
+    name it, and the operations its module serves, such as music's
+    favourites, ratings and plays, answer `404 not_found`); a search over
+    several scopes leaves out each whose search there is not `core`. A
+    sync cursor is good only for the services it was issued with: used
+    directly after the edge, or after the edge's services changed, it is
+    `410 cursor_expired`.
 
     **Non-JSON errors.** Before a request reaches the API, the HTTP server
     itself may answer with plain text (`text/plain`, no `Problem` body):
@@ -261,6 +271,7 @@ paths:
             ETag: {$ref: '#/components/headers/ETag'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '500': {$ref: '#/components/responses/InternalError'}
   /me/favourites/{kind}/{id}:
@@ -297,6 +308,7 @@ paths:
         '204': {description: The item is not a favourite}
         '400': {$ref: '#/components/responses/InvalidRequest'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/IdempotencyInProgress'}
         '422': {$ref: '#/components/responses/IdempotencyKeyReused'}
         '429': {$ref: '#/components/responses/RateLimited'}
@@ -373,6 +385,7 @@ paths:
               schema: {$ref: '#/components/schemas/PlayBatchResult'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/IdempotencyInProgress'}
         '422': {$ref: '#/components/responses/IdempotencyKeyReused'}
         '429': {$ref: '#/components/responses/RateLimited'}

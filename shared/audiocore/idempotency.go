@@ -197,7 +197,7 @@ func (a *App) idempotent(h Handler, durable bool) Handler {
 					return err
 				}
 				for _, mod := range a.modules {
-					if mod.Name() != owner || !enabled(mod) {
+					if mod.Name() != owner || !serves(ctx, mod) {
 						continue
 					}
 					reader, ok := mod.(creationReader)

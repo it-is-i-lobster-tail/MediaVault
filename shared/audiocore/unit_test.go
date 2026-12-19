@@ -1,14 +1,18 @@
 package audiocore
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/it-is-i-lobster-tail/mediavault/core/edge"
 )
 
 func TestRateLimiter(t *testing.T) {
@@ -167,6 +171,53 @@ func TestRangeUnsatisfiableMatchesServeContent(t *testing.T) {
 	}{{`"a"`, false, true}, {`"b", "a"`, false, true}, {`*`, false, true}, {`W/"a"`, false, false}, {`W/"a"`, true, true}, {`"b"`, true, false}} {
 		if etagListMatch(tc.list, `"a"`, tc.weak) != tc.ok {
 			t.Errorf("%s weak=%t", tc.list, tc.weak)
+		}
+	}
+}
+
+// scoped is a searcher named as the module of its scope's product.
+type scoped struct{ name, scope string }
+
+func (m scoped) Name() string          { return m.name }
+func (m scoped) Open(*App) error       { return nil }
+func (m scoped) Register(*Router)      {}
+func (m scoped) SearchScope() string   { return m.scope }
+func (m scoped) SearchKinds() []string { return []string{m.scope} }
+func (m scoped) Search(ctx context.Context, p Principal, q SearchQuery) ([]SearchHit, error) {
+	return []SearchHit{{Kind: m.scope, ID: m.scope, Score: 0.5, Item: Wrap(m.scope, m.scope, m.scope)}}, nil
+}
+
+// TestSearchScopesThroughTheEdge: a search over several scopes answers,
+// through the edge, only the scopes whose service is on there with its
+// search at the core; directly, every scope.
+func TestSearchScopesThroughTheEdge(t *testing.T) {
+	a := &App{modules: []Module{scoped{KindMusic, ScopeMusic}, scoped{KindAudiobook, ScopeAudiobooks}, scoped{KindPodcast, ScopePodcasts}}}
+	sp := func(mode, search string) *edge.ServicePolicy { return &edge.ServicePolicy{Mode: mode, Search: search} }
+	through := func(s edge.ServicePolicies) context.Context {
+		return edge.WithEntry(edge.WithVia(context.Background()), edge.Entry{Policy: edge.Policy{Services: s}})
+	}
+	for _, tc := range []struct {
+		name string
+		ctx  context.Context
+		want string
+	}{
+		{"direct", context.Background(), "audiobooks,music,podcasts"},
+		{"every search at the core", through(edge.ServicePolicies{Music: sp(edge.ModeServe, edge.SearchCore), Audiobooks: sp(edge.ModePass, edge.SearchCore), Podcasts: sp(edge.ModeServe, edge.SearchCore)}), "audiobooks,music,podcasts"},
+		{"search at the edge or off", through(edge.ServicePolicies{Music: sp(edge.ModeServe, edge.SearchCore), Audiobooks: sp(edge.ModeServe, edge.SearchEdge), Podcasts: sp(edge.ModeServe, edge.SearchOff)}), "music"},
+		{"a service off", through(edge.ServicePolicies{Audiobooks: sp(edge.ModeServe, edge.SearchCore)}), "audiobooks"},
+		{"through the edge without an entry", edge.WithVia(context.Background()), ""},
+	} {
+		got, e := a.searchScopes(tc.ctx, Principal{}, searchScopes, SearchQuery{Text: "x", Limit: 10})
+		if e != nil {
+			t.Fatal(e)
+		}
+		var names []string
+		for _, h := range got {
+			names = append(names, h.item.(map[string]any)["kind"].(string))
+		}
+		slices.Sort(names)
+		if s := strings.Join(names, ","); s != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, s, tc.want)
 		}
 	}
 }
