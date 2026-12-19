@@ -2,7 +2,9 @@ package audiocore
 
 import (
 	"context"
+	"database/sql"
 	"slices"
+	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 )
@@ -39,6 +41,12 @@ func (a *App) SweepAccess(ctx context.Context) {
 	}
 	a.streams.Unlock()
 	a.checkDownloads(ctx, access.Change{Everyone: true})
+	if err := a.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "DELETE FROM audio_sync_cursors WHERE expires_at<=?", time.Now().Unix())
+		return err
+	}); err != nil {
+		a.Log.Warn("audio_cursor_cleanup_failed")
+	}
 }
 func (a *App) checkDownloads(ctx context.Context, c access.Change) {
 	for _, m := range a.modules {

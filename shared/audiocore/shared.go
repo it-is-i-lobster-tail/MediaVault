@@ -211,7 +211,23 @@ func (a *App) sync(w http.ResponseWriter, r *http.Request, p Principal) error {
 	if raw := r.URL.Query().Get("cursor"); raw != "" {
 		var got syncCursor
 		b, ok := a.openSyncCursor(p.AccountID, raw)
-		if !ok || Decode(strings.NewReader(string(b)), &got, 4096) != nil || got.V != 1 || got.Modules == nil || got.Grants == nil {
+		if !ok {
+			return ErrCursorExpired
+		}
+		// Only authenticated references can fetch state. Inline cursors from
+		// earlier releases still decode directly.
+		if len(b) == sha256.Size+1 && b[0] == '@' {
+			var payload string
+			err := a.db.QueryRowContext(ctx, "SELECT payload FROM audio_sync_cursors WHERE account_id=? AND digest=? AND expires_at>?", p.AccountID, hex.EncodeToString(b[1:]), time.Now().Unix()).Scan(&payload)
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrCursorExpired
+			}
+			if err != nil {
+				return err
+			}
+			b = []byte(payload)
+		}
+		if Decode(strings.NewReader(string(b)), &got, int64(len(b))) != nil || got.V != 1 || got.Modules == nil || got.Grants == nil {
 			return ErrCursorExpired
 		}
 		// A cursor belongs to the account that received it, to its kinds
@@ -225,13 +241,26 @@ func (a *App) sync(w http.ResponseWriter, r *http.Request, p Principal) error {
 	changes := []any{}
 	var seen []Change
 	want := func(k string) bool { return kinds == nil || kinds[k] }
+	// Advance library membership only for changes that fit on this page.
+	nextLibs := []string{}
 	for _, lib := range cur.Grants {
-		if !slices.Contains(granted, lib) && want("library") {
+		if slices.Contains(granted, lib) || len(changes) == lim {
+			nextLibs = append(nextLibs, lib)
+			continue
+		}
+		if want("library") {
 			changes = append(changes, map[string]any{"op": "delete", "kind": "library", "id": lib, "reason": "access_revoked"})
 		}
 	}
 	for _, lib := range granted {
-		if !slices.Contains(cur.Grants, lib) && want("library") {
+		if len(changes) == lim {
+			break
+		}
+		if slices.Contains(cur.Grants, lib) {
+			continue
+		}
+		nextLibs = append(nextLibs, lib)
+		if want("library") {
 			media, _ := a.visibleMedia(ctx, lib)
 			var name string
 			if err := a.db.QueryRowContext(ctx, "SELECT name FROM libraries WHERE id=?", lib).Scan(&name); err != nil {
@@ -241,6 +270,8 @@ func (a *App) sync(w http.ResponseWriter, r *http.Request, p Principal) error {
 				"library": map[string]any{"library_id": lib, "name": name, "media": media}})
 		}
 	}
+	slices.Sort(nextLibs)
+	granted = nextLibs
 	ctx = context.WithValue(ctx, syncGrantsKey{}, syncGrants{prev: cur.Grants, next: granted})
 	cur.Grants = granted
 	more := false
@@ -299,11 +330,20 @@ func (a *App) sync(w http.ResponseWriter, r *http.Request, p Principal) error {
 	cur.Snapshot = more && snapshot
 	b, _ := json.Marshal(cur)
 	next := a.sealSyncCursor(p.AccountID, b)
-	if len(next) > 2048 {
-		return ErrCursorExpired
-	}
-	if len(seen) > 0 {
+	// Keep small cursors stateless. Large checkpoints are content addressed
+	// so another device advancing never overwrites an earlier page.
+	overflow := len(next) > 2048
+	if len(seen) > 0 || overflow {
 		if err := a.Write(ctx, func(tx *sql.Tx) error {
+			if overflow {
+				digest := sha256.Sum256(b)
+				next = a.sealSyncCursor(p.AccountID, append([]byte{'@'}, digest[:]...))
+				_, err := tx.ExecContext(ctx, `INSERT INTO audio_sync_cursors(account_id,digest,payload,expires_at) VALUES(?,?,?,?)
+ ON CONFLICT(account_id,digest) DO UPDATE SET expires_at=excluded.expires_at`, p.AccountID, hex.EncodeToString(digest[:]), string(b), time.Now().Add(ChangeRetention).Unix())
+				if err != nil {
+					return err
+				}
+			}
 			for _, c := range seen {
 				if _, e := tx.ExecContext(ctx, "INSERT INTO audio_sync_seen(account_id,scope,kind,item_id) VALUES(?,?,?,?) ON CONFLICT DO NOTHING", p.AccountID, c.Scope, c.Kind, c.ID); e != nil {
 					return e

@@ -145,7 +145,7 @@ type feedCursor struct {
 func decodeFeed(ctx context.Context, raw string) (feedCursor, error) {
 	var c feedCursor
 	b, e := base64.RawURLEncoding.DecodeString(raw)
-	if e != nil || audiocore.Decode(strings.NewReader(string(b)), &c, 2048) != nil || c.Seq < 0 || c.Synced == nil || len(c.Synced) > 64 {
+	if e != nil || audiocore.Decode(strings.NewReader(string(b)), &c, int64(len(b))) != nil || c.Seq < 0 || c.Synced == nil {
 		return c, audiocore.ErrCursorExpired
 	}
 	var ok bool

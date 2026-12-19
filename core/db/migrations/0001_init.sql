@@ -871,3 +871,13 @@ CREATE INDEX search_changes_by_at ON search_changes(at);
 
 -- Only emit a tombstone when this account previously saw the item.
 CREATE TABLE audio_sync_seen(account_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,kind TEXT NOT NULL,item_id TEXT NOT NULL,scope TEXT NOT NULL,PRIMARY KEY(account_id,scope,kind,item_id));
+
+-- Immutable oversized sync checkpoints expire with the change feed.
+CREATE TABLE audio_sync_cursors(
+    account_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    digest TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    expires_at BIGINT NOT NULL,
+    PRIMARY KEY(account_id,digest)
+);
+CREATE INDEX audio_sync_expiry ON audio_sync_cursors(expires_at);

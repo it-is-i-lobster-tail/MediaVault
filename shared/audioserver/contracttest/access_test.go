@@ -206,3 +206,107 @@ func TestProductAccess(t *testing.T) {
 		})
 	}
 }
+
+func TestLargeSync(t *testing.T) {
+	for _, tc := range []struct{ kind, query string }{
+		{"library", ""},
+		{"book", "INSERT INTO books(id,library_id,title,author,narrator,series) VALUES(?,'demo','Book','','','')"},
+		{"show", "INSERT INTO podcast_shows(id,source,library,title,publisher) VALUES(?1,?1,'pods','Show','')"},
+		{"album", "INSERT INTO music_albums VALUES(?,'music','Album','','1234567890abcdef1234567890abcdef',0,0,0,'','',NULL,NULL,'',1,1,1000,0,1,0,'')"},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			f := startServer(t)
+			c := f.x.SignIn(t, "one", "listener")
+			other := f.x.SignIn(t, "two", "listener")
+			ctx := context.Background()
+			owner := access.Actor{UserID: accesstest.OwnerID}
+			d := f.app.Read()
+			if tc.kind == "album" {
+				_, e := d.Exec("INSERT INTO music_artists VALUES('1234567890abcdef1234567890abcdef','Artist','','',0,0)")
+				must(t, e)
+			}
+			var share access.Share
+			want := map[string]bool{}
+			for range 200 {
+				id := audiocore.NewID()
+				want[id] = true
+				kind := access.KindTitle
+				if tc.kind == "library" {
+					kind = access.KindLibrary
+					audiocoretest.SeedLibrary(t, d, id, "music", "")
+				} else {
+					_, e := d.Exec(tc.query, id)
+					must(t, e)
+				}
+				var e error
+				share, e = f.app.Access.Share(ctx, owner, access.ShareInput{GranteeID: c.UserID, Kind: kind, ResourceID: id, Action: access.View})
+				must(t, e)
+			}
+			type change struct{ Op, ID string }
+			page := func(who *audiocoretest.Caller, cursor string) ([]change, string, bool) {
+				w := f.serve(who, httptest.NewRequest("GET", "/v1/sync?kinds="+tc.kind+"&limit=31&cursor="+cursor, nil))
+				if w.Code != 200 {
+					t.Fatalf("sync status %d", w.Code)
+				}
+				var v struct {
+					Changes []change
+					Next    string `json:"next_cursor"`
+					More    bool   `json:"has_more"`
+				}
+				must(t, json.Unmarshal(w.Body.Bytes(), &v))
+				if len(v.Changes) > 31 {
+					t.Fatal("page overflow")
+				}
+				if len(v.Next) > 2048 || v.Next == "" {
+					t.Fatal("invalid cursor size")
+				}
+				return v.Changes, v.Next, v.More
+			}
+			cursor := ""
+			for i := 0; ; i++ {
+				if i > 20 {
+					t.Fatal("no progress")
+				}
+				changes, next, more := page(c, cursor)
+				if i == 1 {
+					again, n, _ := page(other, cursor)
+					if n != next || fmt.Sprint(again) != fmt.Sprint(changes) {
+						t.Fatal("replay diverged")
+					}
+				}
+				for _, x := range changes {
+					if !want[x.ID] || x.Op != "upsert" {
+						t.Fatal("unexpected snapshot item")
+					}
+					delete(want, x.ID)
+				}
+				cursor = next
+				if !more {
+					break
+				}
+			}
+			if len(want) != 0 {
+				t.Fatalf("missing %d", len(want))
+			}
+			must(t, f.app.Access.Revoke(ctx, owner, share.ID))
+			for _, who := range []*audiocoretest.Caller{c, other} {
+				changes, _, more := page(who, cursor)
+				if more || len(changes) != 1 || changes[0] != (change{"delete", share.ResourceID}) {
+					t.Fatalf("wrong removals: %d", len(changes))
+				}
+			}
+			if w := f.serve(f.operator, httptest.NewRequest("GET", "/v1/sync?kinds="+tc.kind+"&cursor="+cursor, nil)); w.Code != 410 {
+				t.Fatal("accepted another account's cursor")
+			}
+			_, err := d.Exec("UPDATE audio_sync_cursors SET expires_at=0")
+			must(t, err)
+			f.app.SweepAccess(ctx)
+			var n int
+			must(t, d.QueryRow("SELECT count(*) FROM audio_sync_cursors").Scan(&n))
+			if n != 0 {
+				t.Fatal("expired checkpoints retained")
+			}
+
+		})
+	}
+}

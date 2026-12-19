@@ -540,8 +540,6 @@ func (m *Module) createAll(ctx context.Context, p audiocore.Principal, items []i
 	return ids, nil
 }
 
-// plan finds the device's active download of the item, or expands and plans
-// a new one without writing anything.
 // Recheck every file of the original snapshot, including playlist entries
 // that might no longer appear in a fresh expansion.
 func (m *Module) checkReplay(ctx context.Context, p audiocore.Principal, body []byte) error {
@@ -576,6 +574,8 @@ func (m *Module) checkFiles(ctx context.Context, p audiocore.Principal, id strin
 	return nil
 }
 
+// plan finds the device's active download of the item, or expands and plans
+// a new one without writing anything.
 func (m *Module) plan(ctx context.Context, p audiocore.Principal, it itemRequest) (*plannedDownload, error) {
 	pd := &plannedDownload{it: it}
 	if slices.Contains(m.app.DownloadKindsOff(ctx), it.Kind) {

@@ -100,7 +100,7 @@ type logCursor struct {
 func (l *ChangeLog) decode(ctx context.Context, raw string) (logCursor, error) {
 	var c logCursor
 	b, e := base64.RawURLEncoding.DecodeString(raw)
-	if e != nil || Decode(strings.NewReader(string(b)), &c, 2048) != nil || c.Seq < 0 || len(c.Synced) > 64 {
+	if e != nil || Decode(strings.NewReader(string(b)), &c, int64(len(b))) != nil || c.Seq < 0 {
 		return c, ErrCursorExpired
 	}
 	var ok bool
