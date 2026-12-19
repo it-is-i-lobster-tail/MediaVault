@@ -227,3 +227,58 @@ func TestReuseCheck(t *testing.T) {
 		})
 	}
 }
+
+// Many checks at once on a connection whose reader is parked all return,
+// and a peek leaves what the server sent for the reader that follows.
+func TestReuseCheckParallelAndNonConsuming(t *testing.T) {
+	for _, useTLS := range []bool{false, true} {
+		name := "tcp"
+		if useTLS {
+			name = "tls"
+		}
+		t.Run(name+"/parallel_parked", func(t *testing.T) {
+			c, _ := idleConn(t, useTLS)
+			nc := c.PgConn().Conn()
+			go func() {
+				var b [1]byte
+				_, _ = nc.Read(b[:])
+			}()
+			time.Sleep(100 * time.Millisecond)
+			const n = 32
+			done := make(chan bool, n)
+			for i := 0; i < n; i++ {
+				go func() {
+					done <- shouldPing(context.Background(), stdlib.ShouldPingParams{Conn: c})
+				}()
+			}
+			for i := 0; i < n; i++ {
+				select {
+				case v := <-done:
+					if v {
+						t.Error("a quiet open connection would be pinged")
+					}
+				case <-time.After(5 * time.Second):
+					t.Fatal("a parallel reuse check blocked")
+				}
+			}
+		})
+		t.Run(name+"/peek_keeps_byte", func(t *testing.T) {
+			c, s := idleConn(t, useTLS)
+			if _, err := s.Write([]byte{'N', 0, 0, 0, 5, 0}); err != nil {
+				t.Fatal(err)
+			}
+			waitUntil(t, c)
+			for i := 0; i < 3; i++ {
+				if !sentUnasked(c.PgConn().Conn()) {
+					t.Fatalf("check %d lost the byte", i)
+				}
+			}
+			nc := c.PgConn().Conn()
+			_ = nc.SetReadDeadline(time.Now().Add(3 * time.Second))
+			var b [1]byte
+			if _, err := io.ReadFull(nc, b[:]); err != nil || b[0] != 'N' {
+				t.Fatalf("read after the checks = %q, %v; want N", b[0], err)
+			}
+		})
+	}
+}
