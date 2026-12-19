@@ -38,6 +38,8 @@ function ownerRoutes(shares: () => Core['Share'][] = () => []) {
 
 async function openShareDialog() {
   await userEvent.click(await screen.findByRole('button', { name: 'Share…' }));
+  // The recipient search's first pause ends inside act, not after the test.
+  await act(async () => void (await new Promise((r) => setTimeout(r, 300))));
   return dialog();
 }
 
@@ -47,15 +49,11 @@ beforeEach(() => {
   logged = (['log', 'info', 'warn', 'error', 'debug'] as const).map((k) => vi.spyOn(console, k));
 });
 afterEach(() => {
-  // Unmount first, so a failed console check cannot leave this test's tree
-  // behind for the next one (duplicate landmarks, a second dialog).
+  // Unmounting first stops the recipient search's pending pause, which would
+  // otherwise land outside act and log.
   cleanup();
   expect(logged.flatMap((s) => s.mock.calls)).toEqual([]);
 });
-
-/** Lets the recipient search's pause (250 ms) run out inside act, so its
- * update never lands between steps of a slow test. */
-const settleSearch = () => act(async () => void (await new Promise((r) => setTimeout(r, 300))));
 
 describe('sharing a library', () => {
   it('with one user, to view, without an end', async () => {
@@ -444,7 +442,6 @@ describe('axe', () => {
     expect(await run()).toEqual([]);
     await openShareDialog();
     await within(dialog()).findByRole('option', { name: 'Vic Viewer' });
-    await settleSearch();
     expect(await run()).toEqual([]);
     await userEvent.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
     await userEvent.click(screen.getByRole('button', { name: 'Change the share with Vic Viewer' }));
