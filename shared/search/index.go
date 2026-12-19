@@ -48,13 +48,15 @@ type Schema struct {
 // Document is one searchable thing. Fields holds one string per schema
 // field, in schema order (missing trailing fields are empty). Scope is the
 // library the document belongs to; an empty scope is visible to everyone.
-// Tie orders documents of equal score, higher first.
+// Tie orders documents of equal score, higher first. The JSON names are
+// the edge link's (SearchDocument in core/api/edge.yaml), which carries a
+// document as it is: a field added here needs a name there.
 type Document struct {
-	Kind   string
-	ID     string
-	Scope  string
-	Fields []string
-	Tie    int64
+	Kind   string   `json:"kind"`
+	ID     string   `json:"id"`
+	Scope  string   `json:"scope"`
+	Fields []string `json:"fields"`
+	Tie    int64    `json:"tie"`
 }
 
 // Scopes is the allow rule of a search: every scope, or only the listed

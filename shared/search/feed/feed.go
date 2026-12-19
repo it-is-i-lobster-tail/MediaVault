@@ -31,9 +31,11 @@ type Source struct {
 	// snapshot. It must not touch the index.
 	All func(ctx context.Context) iter.Seq2[search.Document, error]
 	// Load returns the current documents for keys (at most
-	// Options.LoadBatch of them, each once). A key with no document in
-	// the result is deleted from the index.
-	Load func(ctx context.Context, keys []Key) ([]search.Document, error)
+	// Options.LoadBatch of them, each once), read through tx only: the
+	// feeder's read transaction (db.ReadTx), which every call for one
+	// Feeder.Load shares so that they read one state of the database. A
+	// key with no document in the result is deleted from the index.
+	Load func(ctx context.Context, tx *sql.Tx, keys []Key) ([]search.Document, error)
 }
 
 // Options tune a feeder; the zero value is the production setting.
@@ -232,18 +234,25 @@ func (f *Feeder) Keys(after Key, limit int, keep func(scope string) bool) []Key 
 	return out
 }
 
-// Load reads the current documents of keys from the source, at most
-// LoadBatch keys a call; a key with none is gone. The documents may be
-// newer than the index, which a copy following the changes after the
-// index's position applies again without harm.
+// Load reads the current documents of keys from the source, in
+// LoadBatch calls inside one read transaction, so the documents are one
+// state of the database however many calls it takes; a key with none is
+// gone. The documents may be newer than the index, which a copy following
+// the changes after the index's position applies again without harm.
 func (f *Feeder) Load(ctx context.Context, keys []Key) ([]search.Document, error) {
 	var out []search.Document
-	for c := range slices.Chunk(keys, f.opt.LoadBatch) {
-		docs, err := f.src.Load(ctx, c)
-		if err != nil {
-			return nil, fmt.Errorf("search/feed: load %d documents of %s: %w", len(c), f.ix.Name(), err)
+	err := db.ReadTx(ctx, f.d, func(tx *sql.Tx) error {
+		for c := range slices.Chunk(keys, f.opt.LoadBatch) {
+			docs, err := f.src.Load(ctx, tx, c)
+			if err != nil {
+				return fmt.Errorf("search/feed: load %d documents of %s: %w", len(c), f.ix.Name(), err)
+			}
+			out = append(out, docs...)
 		}
-		out = append(out, docs...)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return out, nil
 }
@@ -608,7 +617,12 @@ func (f *Feeder) apply(ctx context.Context, keys []Key) error {
 		}
 	}
 	for c := range slices.Chunk(uniq, f.opt.LoadBatch) {
-		docs, err := f.src.Load(ctx, c)
+		var docs []search.Document
+		err := db.ReadTx(ctx, f.d, func(tx *sql.Tx) error {
+			var err error
+			docs, err = f.src.Load(ctx, tx, c)
+			return err
+		})
 		if err != nil {
 			return fmt.Errorf("search/feed: load %d documents of %s: %w", len(c), f.ix.Name(), err)
 		}

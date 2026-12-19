@@ -30,6 +30,17 @@ type fakeIndex struct {
 	applied int64
 	ready   bool
 	loads   int
+	fail    error // Load's answer while set
+}
+
+// testDoc is a document as the composition root hands one over: the
+// product's document in its own JSON.
+func testDoc(kind, id, lib string, fields ...string) SearchDoc {
+	b, err := json.Marshal(map[string]any{"kind": kind, "id": id, "scope": lib, "fields": append([]string{}, fields...), "tie": 3})
+	if err != nil {
+		panic(err)
+	}
+	return SearchDoc{Kind: kind, ID: id, Library: lib, JSON: b}
 }
 
 func (f *fakeIndex) Name() string { return f.name }
@@ -61,10 +72,10 @@ func (f *fakeIndex) Keys(after SearchKey, limit int, keep func(string) bool) []S
 func (f *fakeIndex) Load(_ context.Context, keys []SearchKey) ([]SearchDoc, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if len(keys) > searchLoadBatch {
-		return nil, fmt.Errorf("%d keys in one load", len(keys))
-	}
 	f.loads++
+	if f.fail != nil {
+		return nil, f.fail
+	}
 	var out []SearchDoc
 	for _, k := range keys {
 		if d, ok := f.docs[k]; ok {
@@ -109,7 +120,7 @@ func (e *searchEnv) put(ix *fakeIndex, kind, id, lib string, fields ...string) {
 	if fields == nil {
 		delete(ix.docs, k)
 	} else {
-		ix.docs[k] = SearchDoc{Kind: kind, ID: id, Library: lib, Fields: fields, Tie: 3}
+		ix.docs[k] = testDoc(kind, id, lib, fields...)
 	}
 	ix.applied = top
 }
@@ -440,28 +451,44 @@ func TestSearchChanges(t *testing.T) {
 	e.problem(e.get("/edge/v1/search/video/changes?after=-1", ""), 400, "invalid_request")
 }
 
-// TestSearchDocumentsHoldOnlySearchFields: a document on the wire has
-// kind, id, scope, fields and tie and nothing else, whatever the product
-// put beside them.
-func TestSearchDocumentsHoldOnlySearchFields(t *testing.T) {
+// TestSearchDocumentsArriveWhole: the link writes a document as the
+// composition root encoded it, member for member and byte for byte, on
+// the snapshot and the change routes alike, a member it does not know
+// (as MED-74's title id will be) included; what it reads for itself
+// (kind, id, library) adds nothing. That the encoding holds the whole
+// shared/search.Document and only it is TestLinkDocIsTheWholeDocument
+// in core/cmd/mediavault.
+func TestSearchDocumentsArriveWhole(t *testing.T) {
 	e := newSearchEnv(t)
 	lib := e.library("movies", "vault")
-	e.put(e.video, "movie", "a", lib, "Alpha", "Original", "Pat Person", "An overview")
 	e.setPolicy(func(p *edge.Policy) { p.Services.Video = searchEdge("") })
+	e.put(e.video, "movie", "a", lib, "Alpha")
+	doc := json.RawMessage(`{"kind":"movie","id":"a","scope":"` + lib + `","title_id":"t-1","fields":["Alpha","","",""],"tie":7,"later":{"x":[1,2]}}`)
+	e.video.mu.Lock()
+	e.video.docs[SearchKey{"movie", "a"}] = SearchDoc{Kind: "movie", ID: "a", Library: lib, JSON: doc}
+	e.video.mu.Unlock()
+
 	a := e.get("/edge/v1/search/video/snapshot", "")
-	var raw struct {
-		Items []map[string]json.RawMessage `json:"items"`
+	var snap struct {
+		Items []json.RawMessage `json:"items"`
 	}
-	if err := json.Unmarshal(a.body, &raw); err != nil || len(raw.Items) != 1 {
-		t.Fatalf("%d %s", a.status, a.body)
+	if a.status != 200 || json.Unmarshal(a.body, &snap) != nil || len(snap.Items) != 1 || !bytes.Equal(snap.Items[0], doc) {
+		t.Fatalf("snapshot: %d %s", a.status, a.body)
 	}
-	var keys []string
-	for k := range raw.Items[0] {
-		keys = append(keys, k)
+	a = e.get("/edge/v1/search/video/changes?after=0", "")
+	var ch struct {
+		Items []struct {
+			Op       string          `json:"op"`
+			Document json.RawMessage `json:"document"`
+		} `json:"items"`
 	}
-	slices.Sort(keys)
-	if !slices.Equal(keys, []string{"fields", "id", "kind", "scope", "tie"}) {
-		t.Fatalf("document members %v", keys)
+	if a.status != 200 || json.Unmarshal(a.body, &ch) != nil || len(ch.Items) != 1 || ch.Items[0].Op != "upsert" || !bytes.Equal(ch.Items[0].Document, doc) {
+		t.Fatalf("changes: %d %s", a.status, a.body)
+	}
+	// The generated types still read both pages.
+	var p edgegen.SearchSnapshotPage
+	if err := json.Unmarshal(e.get("/edge/v1/search/video/snapshot", "").body, &p); err != nil || p.Items[0].TitleID == nil || *p.Items[0].TitleID != "t-1" || p.Items[0].Tie != 7 {
+		t.Fatalf("as the spec reads it: %+v %v", p, err)
 	}
 	if strings.Contains(string(a.body), "Secret Library Name") {
 		t.Fatal("a library name went to the edge")
@@ -503,7 +530,7 @@ func TestSearchChangesWaitForLateCommits(t *testing.T) {
 	setDoc := func(id string, applied int64) {
 		e.video.mu.Lock()
 		defer e.video.mu.Unlock()
-		e.video.docs[SearchKey{"movie", id}] = SearchDoc{Kind: "movie", ID: id, Library: lib, Fields: []string{id}}
+		e.video.docs[SearchKey{"movie", id}] = testDoc("movie", id, lib, id)
 		e.video.applied = max(e.video.applied, applied)
 	}
 	pos := e.video.applied

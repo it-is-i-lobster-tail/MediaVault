@@ -132,7 +132,7 @@ func (m *Module) allSearchDocs(ctx context.Context) iter.Seq2[search.Document, e
 
 // loadSearchDocs returns the current documents of keys; a key left out is
 // deleted from the index.
-func (m *Module) loadSearchDocs(ctx context.Context, keys []feed.Key) ([]search.Document, error) {
+func (m *Module) loadSearchDocs(ctx context.Context, tx *sql.Tx, keys []feed.Key) ([]search.Document, error) {
 	byKind := map[string][]string{}
 	want := map[feed.Key]bool{}
 	for _, k := range keys {
@@ -151,7 +151,7 @@ func (m *Module) loadSearchDocs(ctx context.Context, keys []feed.Key) ([]search.
 		if len(refs) == 0 {
 			continue
 		}
-		rows, e := m.app.Read().QueryContext(ctx, searchQueries[kind]+" AND "+searchRefColumn[kind]+" IN ("+placeholders(len(refs))+")", anyArgs(refs)...)
+		rows, e := tx.QueryContext(ctx, searchQueries[kind]+" AND "+searchRefColumn[kind]+" IN ("+placeholders(len(refs))+")", anyArgs(refs)...)
 		if e != nil {
 			return nil, e
 		}

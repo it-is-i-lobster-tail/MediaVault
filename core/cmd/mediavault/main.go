@@ -12,6 +12,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -33,6 +34,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/websession"
 	audiocore "github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audioserver"
+	"github.com/it-is-i-lobster-tail/mediavault/shared/search"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/search/feed"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/storagelayout"
 	video "github.com/it-is-i-lobster-tail/mediavault/video/server"
@@ -223,7 +225,8 @@ func (x feederIndex) Keys(after edgecore.SearchKey, limit int, keep func(string)
 	return out
 }
 
-// Load copies the documents' search fields and nothing else.
+// Load hands the link each document whole (linkDoc), from one Feeder.Load,
+// so a page is one state of the database.
 func (x feederIndex) Load(ctx context.Context, keys []edgecore.SearchKey) ([]edgecore.SearchDoc, error) {
 	in := make([]feed.Key, len(keys))
 	for i, k := range keys {
@@ -235,9 +238,25 @@ func (x feederIndex) Load(ctx context.Context, keys []edgecore.SearchKey) ([]edg
 	}
 	out := make([]edgecore.SearchDoc, len(docs))
 	for i, d := range docs {
-		out[i] = edgecore.SearchDoc{Kind: d.Kind, ID: d.ID, Library: d.Scope, Fields: d.Fields, Tie: d.Tie}
+		if out[i], err = linkDoc(d); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
+}
+
+// linkDoc is d as the edge link carries it: the whole document in its own
+// JSON, so whatever shared/search.Document holds reaches the edge, and its
+// key and scope beside it for the link to page and filter on.
+func linkDoc(d search.Document) (edgecore.SearchDoc, error) {
+	if d.Fields == nil {
+		d.Fields = []string{} // the wire's fields are a list, never null
+	}
+	b, err := json.Marshal(d)
+	if err != nil {
+		return edgecore.SearchDoc{}, fmt.Errorf("search document for the edge: %w", err)
+	}
+	return edgecore.SearchDoc{Kind: d.Kind, ID: d.ID, Library: d.Scope, JSON: b}, nil
 }
 
 // libraryPlacements checks edge placements against the libraries table.

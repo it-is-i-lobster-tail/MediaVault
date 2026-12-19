@@ -31,7 +31,8 @@ type store struct {
 
 	mu        sync.Mutex
 	loads     [][]Key
-	duringAll func() // run once, after All's first document
+	views     []int64 // the newest seq each load call under watchViews saw
+	duringAll func()  // run once, after All's first document
 }
 
 func newStore(t *testing.T) *store {
@@ -79,20 +80,39 @@ func (s *store) all(ctx context.Context) iter.Seq2[search.Document, error] {
 	}
 }
 
-func (s *store) load(ctx context.Context, keys []Key) ([]search.Document, error) {
+func (s *store) load(ctx context.Context, tx *sql.Tx, keys []Key) ([]search.Document, error) {
+	// The newest seq as this call reads the database: every call of one
+	// Feeder.Load must see the same one.
+	var top sql.NullInt64
+	if err := tx.QueryRowContext(ctx, `SELECT max(seq) FROM search_changes`).Scan(&top); err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	s.loads = append(s.loads, slices.Clone(keys))
+	if ctx.Value(watchViews{}) != nil {
+		s.views = append(s.views, top.Int64)
+	}
 	s.mu.Unlock()
 	q := `SELECT kind, id, title FROM feedtest_docs WHERE ` + strings.TrimSuffix(strings.Repeat(`(kind = ? AND id = ?) OR `, len(keys)), ` OR `)
 	var args []any
 	for _, k := range keys {
 		args = append(args, k.Kind, k.ID)
 	}
-	return s.query(ctx, q, args...)
+	return queryOn(ctx, tx, q, args...)
 }
 
+// watchViews marks a context whose load calls record the state they read,
+// apart from the feeder's own.
+type watchViews struct{}
+
 func (s *store) query(ctx context.Context, q string, args ...any) ([]search.Document, error) {
-	rows, err := s.d.QueryContext(ctx, q, args...)
+	return queryOn(ctx, s.d, q, args...)
+}
+
+func queryOn(ctx context.Context, on interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}, q string, args ...any) ([]search.Document, error) {
+	rows, err := on.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}

@@ -661,7 +661,9 @@ type SearchChange struct {
 	// (artists, album); audiobooks `title`, `author`, `series`,
 	// `narrator`; podcasts `title`, `show_title`, `publisher`. Never a
 	// path, a file name, a media root, an artwork key, a URL or any
-	// other column.
+	// other column. It is the index's document as the core holds it,
+	// member for member: a member added there arrives here, and an edge
+	// ignores one it does not know.
 	Document *SearchDocument `json:"document,omitempty"`
 	ID       string          `json:"id"`
 	Kind     string          `json:"kind"`
@@ -693,7 +695,9 @@ type SearchChangePage struct {
 // (artists, album); audiobooks `title`, `author`, `series`,
 // `narrator`; podcasts `title`, `show_title`, `publisher`. Never a
 // path, a file name, a media root, an artwork key, a URL or any
-// other column.
+// other column. It is the index's document as the core holds it,
+// member for member: a member added there arrives here, and an edge
+// ignores one it does not know.
 type SearchDocument struct {
 	// Fields The index's text fields, in the index's schema order.
 	Fields []string `json:"fields"`
@@ -1095,7 +1099,8 @@ type ClientInterface interface {
 	// to (the core's own, or the number before one below it that may
 	// still commit) and the service's `index_seq` and `libraries` at that time (the
 	// cursor keeps them); the edge then follows `getSearchChanges` from
-	// `seq`. A document read on a later page may already hold a later
+	// `seq`. The documents of one page are read from one state of the
+	// database. A document read on a later page may already hold a later
 	// change, which applying the change again leaves unchanged. If
 	// `index_seq` or the indexed libraries change while the edge pages,
 	// a later page is 410 `snapshot_required`: start again. The ETag
@@ -1411,7 +1416,8 @@ func (c *Client) GetSearchChanges(ctx context.Context, index IndexPath, params *
 // to (the core's own, or the number before one below it that may
 // still commit) and the service's `index_seq` and `libraries` at that time (the
 // cursor keeps them); the edge then follows `getSearchChanges` from
-// `seq`. A document read on a later page may already hold a later
+// `seq`. The documents of one page are read from one state of the
+// database. A document read on a later page may already hold a later
 // change, which applying the change again leaves unchanged. If
 // `index_seq` or the indexed libraries change while the edge pages,
 // a later page is 410 `snapshot_required`: start again. The ETag
@@ -2275,7 +2281,8 @@ type ClientWithResponsesInterface interface {
 	// to (the core's own, or the number before one below it that may
 	// still commit) and the service's `index_seq` and `libraries` at that time (the
 	// cursor keeps them); the edge then follows `getSearchChanges` from
-	// `seq`. A document read on a later page may already hold a later
+	// `seq`. The documents of one page are read from one state of the
+	// database. A document read on a later page may already hold a later
 	// change, which applying the change again leaves unchanged. If
 	// `index_seq` or the indexed libraries change while the edge pages,
 	// a later page is 410 `snapshot_required`: start again. The ETag
@@ -3246,7 +3253,8 @@ func (c *ClientWithResponses) GetSearchChangesWithResponse(ctx context.Context, 
 // to (the core's own, or the number before one below it that may
 // still commit) and the service's `index_seq` and `libraries` at that time (the
 // cursor keeps them); the edge then follows `getSearchChanges` from
-// `seq`. A document read on a later page may already hold a later
+// `seq`. The documents of one page are read from one state of the
+// database. A document read on a later page may already hold a later
 // change, which applying the change again leaves unchanged. If
 // `index_seq` or the indexed libraries change while the edge pages,
 // a later page is 410 `snapshot_required`: start again. The ETag

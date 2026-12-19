@@ -59,7 +59,7 @@ func (m *indexed) Open(a *audiocore.App) error {
 				}
 			}
 		},
-		Load: func(ctx context.Context, keys []feed.Key) ([]search.Document, error) {
+		Load: func(ctx context.Context, _ *sql.Tx, keys []feed.Key) ([]search.Document, error) {
 			m.mu.Lock()
 			defer m.mu.Unlock()
 			var out []search.Document
@@ -263,7 +263,7 @@ func TestRegisterSearchIndexRefusals(t *testing.T) {
 		All: func(context.Context) iter.Seq2[search.Document, error] {
 			return func(func(search.Document, error) bool) {}
 		},
-		Load: func(context.Context, []feed.Key) ([]search.Document, error) { return nil, nil },
+		Load: func(context.Context, *sql.Tx, []feed.Key) ([]search.Document, error) { return nil, nil },
 	}
 	for name, reg := range map[string]func(a *audiocore.App) error{
 		"unknown scope": func(a *audiocore.App) error {

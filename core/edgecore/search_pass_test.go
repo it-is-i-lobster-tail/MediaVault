@@ -3,7 +3,10 @@ package edgecore
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +16,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edge"
+	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore/edgegen"
 	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
 )
 
@@ -262,5 +266,90 @@ func TestSearchPassCap(t *testing.T) {
 	var he *httpapi.Error
 	if !errors.As(err, &he) || he.Status != 409 || he.Code != "search_scope_too_large" {
 		t.Fatalf("the refusal: %+v", he)
+	}
+}
+
+// TestSearchRevokeDrops: revoking a title share or a library share moves
+// the access revision on, so a pass minted before is refused, and the
+// next pass leaves the title or the library out; withdrawing a library
+// from the edge drops its documents from the snapshot (a pull begun
+// before starts again) and makes the next change of one a delete.
+func TestSearchRevokeDrops(t *testing.T) {
+	e := newTixEnv(t)
+	lib, kept := e.lib("movies", "vault"), e.lib("movies", "vault")
+	title := db.NewID()
+	e.acc.RegisterTitles([]string{"movies"}, func(_ context.Context, id string) (string, error) {
+		if id == title {
+			return kept, nil
+		}
+		return "", access.ErrNotFound
+	})
+	libShare := e.share(access.KindLibrary, lib, e.viewer, 0)
+	titleShare := e.share(access.KindTitle, title, e.viewer, 0)
+	e.policy(func(p *edge.Policy) {
+		p.Services.Video = searchEdge(edge.IndexPlaced)
+		p.Placements = []edge.Placement{place(edge.Video, lib, edge.TierCold, edge.ObjectsOriginals), place(edge.Video, kept, edge.TierCold, edge.ObjectsOriginals)}
+	})
+	key, _ := e.kr.EdgeTicketKey(edgeA)
+	mint := func() edge.Pass {
+		t.Helper()
+		sp, err := e.svc.SearchPass(e.via(), e.viewer, edge.Video)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return e.verifyPass(sp, edge.Video)
+	}
+	revoke := func(name string, id string) {
+		t.Helper()
+		sp, err := e.svc.SearchPass(e.via(), e.viewer, edge.Video)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.acc.Revoke(context.Background(), access.Actor{UserID: e.owner.UserID}, id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := edge.VerifyPass(sp.Pass, key, edgeA, edge.Video, e.rev(), e.now); err == nil {
+			t.Fatalf("%s: a pass minted before the revoke still verifies", name)
+		}
+	}
+	if ps := mint(); !slices.Equal(ps.Scope.Libraries, []string{lib}) || !slices.Equal(ps.Scope.Titles, []string{title}) {
+		t.Fatalf("before: %+v", ps.Scope)
+	}
+	revoke("title share", titleShare.ID)
+	if ps := mint(); !slices.Equal(ps.Scope.Libraries, []string{lib}) || len(ps.Scope.Titles) != 0 {
+		t.Fatalf("after the title share: %+v", ps.Scope)
+	}
+	revoke("library share", libShare.ID)
+	if ps := mint(); len(ps.Scope.Libraries) != 0 || len(ps.Scope.Titles) != 0 {
+		t.Fatalf("after the library share: %+v", ps.Scope)
+	}
+
+	// The edge's own access to the library.
+	se := &searchEnv{invEnv: e.invEnv, video: &fakeIndex{name: "video", docs: map[SearchKey]SearchDoc{}, ready: true}}
+	e.svc.SetSearchIndex(edge.Video, se.video)
+	se.put(se.video, "movie", "gone", lib, "Withdrawn")
+	se.put(se.video, "movie", "stays", kept, "Kept")
+	page, docs, _ := se.snapshot("video", 1)
+	if !slices.Equal(docIDs(docs), []string{"gone", "stays"}) {
+		t.Fatalf("before the withdrawal: %v", docIDs(docs))
+	}
+	first := se.get("/edge/v1/search/video/snapshot?limit=1", "")
+	var fp edgegen.SearchSnapshotPage
+	if json.Unmarshal(first.body, &fp) != nil || fp.NextCursor == nil {
+		t.Fatalf("first page: %s", first.body)
+	}
+	e.policy(func(p *edge.Policy) {
+		p.Placements = []edge.Placement{place(edge.Video, kept, edge.TierCold, edge.ObjectsOriginals)}
+	})
+	se.problem(se.get("/edge/v1/search/video/snapshot?limit=1&cursor="+url.QueryEscape(*fp.NextCursor), ""), 410, "snapshot_required")
+	if _, docs, _ := se.snapshot("video", 1); !slices.Equal(docIDs(docs), []string{"stays"}) {
+		t.Fatalf("after the withdrawal: %v", docIDs(docs))
+	}
+	se.put(se.video, "movie", "gone", lib, "Withdrawn, edited")
+	a := se.get(fmt.Sprintf("/edge/v1/search/video/changes?after=%d", page.Seq), "")
+	var cp edgegen.SearchChangePage
+	if a.status != 200 || json.Unmarshal(a.body, &cp) != nil || !slices.Equal(cp.Libraries, []string{kept}) ||
+		len(cp.Items) != 1 || cp.Items[0].ID != "gone" || cp.Items[0].Op != edgegen.SearchChangeOpDelete || cp.Items[0].Document != nil {
+		t.Fatalf("changes after the withdrawal: %d %s", a.status, a.body)
 	}
 }

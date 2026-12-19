@@ -6,6 +6,7 @@ import (
 	"crypto/sha512"
 	"database/sql"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -22,17 +23,19 @@ import (
 // SearchKey names one document of a search index.
 type SearchKey struct{ Kind, ID string }
 
-// SearchDoc is a search document as the link carries it: what search
-// matches on and nothing else (the index schema's text fields), so no
-// path, file name or other column can reach the edge.
+// SearchDoc is a search document as the link carries it. JSON is the
+// product's document (shared/search.Document) encoded as it is, which the
+// link writes to the edge unchanged: a member the products add arrives
+// with no change here, and nothing but the index's document (what search
+// matches on, never a path, file name or other column) can. Kind, ID and
+// Library are read from it for the link itself, to page and to filter.
 type SearchDoc struct {
 	Kind, ID string
 	// Library is the document's scope; "" for one the core shows to
 	// everyone it lets see the things behind it, which the edge cannot
 	// check, so it never gets such a document.
 	Library string
-	Fields  []string
-	Tie     int64
+	JSON    json.RawMessage
 }
 
 // SearchIndex is one service's running in-memory index on the core
@@ -48,8 +51,9 @@ type SearchIndex interface {
 	// Keys lists up to limit keys of the index's documents after
 	// `after`, in (kind, id) byte order, whose library keep accepts.
 	Keys(after SearchKey, limit int, keep func(library string) bool) []SearchKey
-	// Load returns the current documents of keys; a key without one is
-	// gone.
+	// Load returns the current documents of keys, all read from one
+	// state of the database however many keys there are; a key without
+	// one is gone.
 	Load(ctx context.Context, keys []SearchKey) ([]SearchDoc, error)
 }
 
@@ -78,9 +82,6 @@ func (s *Service) searchIndex(sv edge.Service) SearchIndex {
 const (
 	searchDefaultLimit = 1000
 	searchMaxLimit     = 5000
-	// searchLoadBatch is the most keys one Load call takes (the feeder's
-	// own batch).
-	searchLoadBatch = 256
 )
 
 var (
@@ -190,30 +191,68 @@ func (s *Service) searchScopeOf(ctx context.Context, index edgegen.EdgeService) 
 	return searchScope{edgeID: c.id, sv: sv, ix: ix, libs: ids, indexSeq: p.Service(sv).IndexSeq, applied: applied}, nil
 }
 
-// load reads keys' documents in the index's batches, in keys' order,
-// keeping only those of an indexed library.
+// load reads keys' documents in one Load, so a page is one state of the
+// database, keeping only those of an indexed library.
 func (sc searchScope) load(ctx context.Context, keys []SearchKey) (map[SearchKey]SearchDoc, error) {
 	out := make(map[SearchKey]SearchDoc, len(keys))
-	for c := range slices.Chunk(keys, searchLoadBatch) {
-		docs, err := sc.ix.Load(ctx, c)
-		if err != nil {
-			return nil, fmt.Errorf("edgecore: search documents: %w", err)
-		}
-		for _, d := range docs {
-			if sc.has(d.Library) {
-				out[SearchKey{d.Kind, d.ID}] = d
-			}
+	if len(keys) == 0 {
+		return out, nil
+	}
+	docs, err := sc.ix.Load(ctx, keys)
+	if err != nil {
+		return nil, fmt.Errorf("edgecore: search documents: %w", err)
+	}
+	for _, d := range docs {
+		if sc.has(d.Library) && len(d.JSON) > 0 {
+			out[SearchKey{d.Kind, d.ID}] = d
 		}
 	}
 	return out, nil
 }
 
-func wireDoc(d SearchDoc) edgegen.SearchDocument {
-	f := d.Fields
-	if f == nil {
-		f = []string{}
+// The wire forms of the search pages: the generated ones with each
+// document as the product encoded it (SearchDoc.JSON), in place of the
+// generated SearchDocument, which would drop a member it does not know.
+type (
+	snapshotPage struct {
+		edgegen.SearchSnapshotPage
+		Items []json.RawMessage `json:"items"`
 	}
-	return edgegen.SearchDocument{Kind: d.Kind, ID: d.ID, Scope: d.Library, Fields: f, Tie: d.Tie}
+	changePage struct {
+		edgegen.SearchChangePage
+		Items []change `json:"items"`
+	}
+	change struct {
+		edgegen.SearchChange
+		Document json.RawMessage `json:"document,omitempty"`
+	}
+	snapshotAnswer struct {
+		page snapshotPage
+		tag  string
+	}
+	changesAnswer changePage
+)
+
+func writeJSON(w http.ResponseWriter, v any, header func(http.Header)) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if header != nil {
+		header(w.Header())
+	}
+	w.WriteHeader(http.StatusOK)
+	_, err = w.Write(b)
+	return err
+}
+
+func (a snapshotAnswer) VisitGetSearchSnapshotResponse(w http.ResponseWriter) error {
+	return writeJSON(w, a.page, func(h http.Header) { h.Set("ETag", a.tag) })
+}
+
+func (a changesAnswer) VisitGetSearchChangesResponse(w http.ResponseWriter) error {
+	return writeJSON(w, changePage(a), nil)
 }
 
 func searchLimit(l *int32) (int, error) {
@@ -301,10 +340,10 @@ func (l link) GetSearchSnapshot(ctx context.Context, r edgegen.GetSearchSnapshot
 	if err != nil {
 		return nil, err
 	}
-	page := edgegen.SearchSnapshotPage{Seq: seq, IndexSeq: sc.indexSeq, Libraries: sc.libs, Items: []edgegen.SearchDocument{}}
+	page := snapshotPage{SearchSnapshotPage: edgegen.SearchSnapshotPage{Seq: seq, IndexSeq: sc.indexSeq, Libraries: sc.libs}, Items: []json.RawMessage{}}
 	for _, k := range keys {
 		if d, ok := docs[k]; ok {
-			page.Items = append(page.Items, wireDoc(d))
+			page.Items = append(page.Items, d.JSON)
 		}
 	}
 	if more {
@@ -312,7 +351,7 @@ func (l link) GetSearchSnapshot(ctx context.Context, r edgegen.GetSearchSnapshot
 		next := auth.EncodeCursor(snapshotCursor{snapshotList, c.id, string(sc.sv), seq, sc.indexSeq, last.Kind, last.ID, tag})
 		page.NextCursor = &next
 	}
-	return edgegen.GetSearchSnapshot200JSONResponse{Body: page, Headers: edgegen.GetSearchSnapshot200ResponseHeaders{ETag: &tag}}, nil
+	return snapshotAnswer{page, tag}, nil
 }
 
 // GetSearchChanges answers a service's search changes after a sequence,
@@ -370,17 +409,15 @@ func (l link) GetSearchChanges(ctx context.Context, r edgegen.GetSearchChangesRe
 		return nil, err
 	}
 	slices.SortFunc(keys, func(a, b SearchKey) int { return cmp.Compare(last[a], last[b]) })
-	page := edgegen.SearchChangePage{Items: []edgegen.SearchChange{}, LastSeq: after, AppliedSeq: sc.applied, Libraries: sc.libs}
+	page := changePage{SearchChangePage: edgegen.SearchChangePage{LastSeq: pos, AppliedSeq: sc.applied, Libraries: sc.libs}, Items: []change{}}
 	for _, k := range keys {
-		ch := edgegen.SearchChange{Seq: last[k], Op: edgegen.SearchChangeOpDelete, Kind: k.Kind, ID: k.ID}
+		ch := change{SearchChange: edgegen.SearchChange{Seq: last[k], Op: edgegen.SearchChangeOpDelete, Kind: k.Kind, ID: k.ID}}
 		if d, ok := docs[k]; ok {
-			w := wireDoc(d)
-			ch.Op, ch.Document = edgegen.SearchChangeOpUpsert, &w
+			ch.Op, ch.Document = edgegen.SearchChangeOpUpsert, d.JSON
 		}
 		page.Items = append(page.Items, ch)
 	}
-	page.LastSeq = pos
-	return edgegen.GetSearchChanges200JSONResponse(page), nil
+	return changesAnswer(page), nil
 }
 
 // searchGapWait is how long a missing change number is waited for, as

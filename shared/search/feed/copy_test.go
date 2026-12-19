@@ -90,7 +90,9 @@ func TestFeederKeysEmptyAndPaging(t *testing.T) {
 // TestSnapshotRacesWrites: a copy made the way the edge link makes one
 // (the applied position, then the keys page by page and each page's
 // documents loaded) while inserts, updates and deletes go on, plus the
-// changes after that position applied afterwards, equals the index.
+// changes after that position applied afterwards, equals the index. Each
+// page's documents are one state of the database: every source call of
+// one Load sees the same newest seq while the writes go on.
 func TestSnapshotRacesWrites(t *testing.T) {
 	for round := range 5 {
 		s := newStore(t)
@@ -129,15 +131,30 @@ func TestSnapshotRacesWrites(t *testing.T) {
 		pos := f.Status().AppliedSeq
 		copyOf := map[Key]string{}
 		after := Key{}
-		limit := 3 + rng.IntN(5)
+		limit := 5 + rng.IntN(5) // over LoadBatch: two or three source calls a page
+		split := 0
 		for {
 			keys := f.Keys(after, limit, nil)
 			if len(keys) == 0 {
 				break
 			}
-			docs, err := f.Load(ctx, keys)
+			s.mu.Lock()
+			s.views = nil
+			s.mu.Unlock()
+			docs, err := f.Load(context.WithValue(ctx, watchViews{}, true), keys)
 			if err != nil {
 				t.Fatal(err)
+			}
+			s.mu.Lock()
+			views := slices.Clone(s.views)
+			s.mu.Unlock()
+			if len(views) > 1 {
+				split++
+			}
+			for _, v := range views {
+				if v != views[0] {
+					t.Fatalf("round %d: one page read in several states of the database: %v", round, views)
+				}
 			}
 			for _, d := range docs {
 				copyOf[Key{d.Kind, d.ID}] = d.Fields[0]
@@ -147,6 +164,9 @@ func TestSnapshotRacesWrites(t *testing.T) {
 		close(stop)
 		wg.Wait()
 		catchUp(t, f)
+		if split == 0 {
+			t.Fatalf("round %d: no page took more than one source call", round)
+		}
 
 		// The changes after pos, each key as it is now.
 		rows, err := s.d.QueryContext(ctx, `SELECT kind, ref_id FROM search_changes WHERE index_name = ? AND seq > ? ORDER BY seq`, testIndex, pos)

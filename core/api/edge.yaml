@@ -415,7 +415,8 @@ paths:
         to (the core's own, or the number before one below it that may
         still commit) and the service's `index_seq` and `libraries` at that time (the
         cursor keeps them); the edge then follows `getSearchChanges` from
-        `seq`. A document read on a later page may already hold a later
+        `seq`. The documents of one page are read from one state of the
+        database. A document read on a later page may already hold a later
         change, which applying the change again leaves unchanged. If
         `index_seq` or the indexed libraries change while the edge pages,
         a later page is 410 `snapshot_required`: start again. The ETag
@@ -1005,7 +1006,9 @@ components:
         (artists, album); audiobooks `title`, `author`, `series`,
         `narrator`; podcasts `title`, `show_title`, `publisher`. Never a
         path, a file name, a media root, an artwork key, a URL or any
-        other column.
+        other column. It is the index's document as the core holds it,
+        member for member: a member added there arrives here, and an edge
+        ignores one it does not know.
       required: [kind, id, scope, fields, tie]
       properties:
         kind:

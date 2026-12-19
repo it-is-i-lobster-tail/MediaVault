@@ -1,6 +1,7 @@
 package search
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 )
@@ -89,5 +90,65 @@ func TestKeysEmptyAndPaging(t *testing.T) {
 	// Documents with an empty scope are kept only when keep says so.
 	if got := ix.Keys(Key{}, 10, func(string) bool { return false }); len(got) != 0 {
 		t.Fatalf("keep none: %v", got)
+	}
+}
+
+// keysIndex is an index of n documents in its base, for paging costs.
+func keysIndex(tb testing.TB, n int) *Index {
+	tb.Helper()
+	ix, err := New(testSchema)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	tb.Cleanup(func() { ix.Close() })
+	err = ix.Load(func(yield func(Document, error) bool) {
+		for i := range n {
+			if !yield(doc("movie", fmt.Sprintf("%08d", i), "l", "Title"), nil) {
+				return
+			}
+		}
+	})
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return ix
+}
+
+// pageNs is the time of one 100-key page from the middle of ix.
+func pageNs(ix *Index, n int) float64 {
+	after := Key{"movie", fmt.Sprintf("%08d", n/2)}
+	r := testing.Benchmark(func(b *testing.B) {
+		for b.Loop() {
+			if len(ix.Keys(after, 100, nil)) != 100 {
+				b.Fatal("short page")
+			}
+		}
+	})
+	return float64(r.T.Nanoseconds()) / float64(r.N)
+}
+
+// TestKeysPageCostFlat: a page seeks to its cursor, so a page of an index
+// of 100k documents costs about what one of 1k costs; walking the whole
+// index for every page would make it a hundred times more.
+func TestKeysPageCostFlat(t *testing.T) {
+	if testing.Short() {
+		t.Skip("timing test")
+	}
+	small, large := pageNs(keysIndex(t, 1000), 1000), pageNs(keysIndex(t, 100_000), 100_000)
+	t.Logf("a 100-key page: %.0f ns of 1k documents, %.0f ns of 100k", small, large)
+	if large > 5*small {
+		t.Fatalf("a page of 100k documents costs %.1f times one of 1k", large/small)
+	}
+}
+
+func BenchmarkKeysPage(b *testing.B) {
+	for _, n := range []int{1000, 100_000} {
+		ix := keysIndex(b, n)
+		after := Key{"movie", fmt.Sprintf("%08d", n/2)}
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			for b.Loop() {
+				ix.Keys(after, 100, nil)
+			}
+		})
 	}
 }
