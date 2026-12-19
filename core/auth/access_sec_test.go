@@ -2,12 +2,11 @@ package auth_test
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"testing"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access/accesstest"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
-	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 )
 
 // TestSecAccessRevisionFollowsUserChanges: the token check hands the
@@ -43,10 +42,7 @@ func TestSecAccessRevisionFollowsUserChanges(t *testing.T) {
 	}
 
 	owner := e.login("owner", nil, "")
-	if err := db.Tx(ctx, e.db, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO libraries (id, name, kind, created_at, updated_at, owner_id) VALUES (?, 'Films', 'movies', 1, 1, ?)`, db.NewID(), owner.UserID)
-		return err
-	}); err != nil {
+	if _, err := accesstest.CreateLibraryFor(ctx, e.db, owner.UserID, "Films", "movies"); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.s.DeleteUser(ctx, owner.UserID); !errors.Is(err, auth.ErrOwnsLibraries) || !errors.Is(err, auth.ErrConflict) {

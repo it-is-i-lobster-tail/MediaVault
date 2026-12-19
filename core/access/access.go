@@ -76,7 +76,8 @@ var (
 	ErrConflict = errors.New("access: share changed")
 	// ErrInvalid: the request is malformed or names something unacceptable.
 	ErrInvalid = errors.New("access: invalid request")
-	// ErrNameTaken: another library has the name.
+	// ErrNameTaken: the owner has another library of the name (names are
+	// unique per owner, so this says nothing of other users' libraries).
 	ErrNameTaken = errors.New("access: library name taken")
 	// ErrSourceModeNotAllowed: the library's kind cannot be native (only
 	// music can).

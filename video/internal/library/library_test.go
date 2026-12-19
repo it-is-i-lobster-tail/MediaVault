@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
@@ -347,14 +348,14 @@ func TestLibraryFoldersAndScans(t *testing.T) {
 		{{Root: "films", Path: "a//b"}},
 		{{Root: "new", Path: "a"}, {Root: "new", Path: "a/b"}},
 	} {
-		if _, err := s.CreateLibrary(ctx, "X", library.KindMovies, folders); !errors.Is(err, library.ErrInvalid) {
+		if _, err := librarytest.CreateLibrary(ctx, s, "X", library.KindMovies, folders); !errors.Is(err, library.ErrInvalid) {
 			t.Errorf("folders %v: err = %v", folders, err)
 		}
 	}
-	if _, err := s.CreateLibrary(ctx, "X", library.KindMovies, []library.Folder{{Root: "tv", Path: "shows/sub"}}); !errors.Is(err, library.ErrConflict) {
+	if _, err := librarytest.CreateLibrary(ctx, s, "X", library.KindMovies, []library.Folder{{Root: "tv", Path: "shows/sub"}}); !errors.Is(err, library.ErrConflict) {
 		t.Errorf("overlap err = %v", err)
 	}
-	if _, err := s.CreateLibrary(ctx, "Films", library.KindMovies, []library.Folder{{Root: "other", Path: "."}}); !errors.Is(err, library.ErrConflict) {
+	if _, err := librarytest.CreateLibrary(ctx, s, "Films", library.KindMovies, []library.Folder{{Root: "other", Path: "."}}); !errors.Is(err, access.ErrNameTaken) {
 		t.Errorf("duplicate name err = %v", err)
 	}
 

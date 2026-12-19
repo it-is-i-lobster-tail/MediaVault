@@ -76,7 +76,7 @@ func xOpenFile(t testing.TB) (*sql.DB, *library.Store, *librarytest.Clock) {
 	}
 	t.Cleanup(func() { d.Close() })
 	clock := librarytest.NewClock(testEpoch)
-	s := library.New(d, clock.Now)
+	s := librarytest.NewStore(d, clock.Now)
 	librarytest.StartSearch(t, s)
 	stores.Store(d, s)
 	t.Cleanup(func() { stores.Delete(d) })
@@ -265,7 +265,7 @@ func (w *world) buildLib(t testing.TB, tag, root string, year int) *libW {
 	t.Helper()
 	ctx := context.Background()
 	s := w.S
-	lib, err := s.CreateLibrary(ctx, tag+" Lib", library.KindShows, []library.Folder{{Root: root, Path: "."}})
+	lib, err := librarytest.CreateLibrary(ctx, s, tag+" Lib", library.KindShows, []library.Folder{{Root: root, Path: "."}})
 	xMust(t, err)
 	l := &libW{Lib: lib, Tag: tag, ByKind: map[string][]string{}}
 	nf := 0

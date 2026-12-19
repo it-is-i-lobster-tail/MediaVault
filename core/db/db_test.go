@@ -32,7 +32,10 @@ func TestOpenMemory(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	if _, err := d.Exec(`INSERT INTO libraries (id, name, kind, created_at, updated_at) VALUES ('a', 'Films', 'movies', 1, 1)`); err != nil {
+	if _, err := d.Exec(`INSERT INTO users (id, display_name, created_at, updated_at) VALUES ('u', 'u', 1, 1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec(`INSERT INTO libraries (id, name, kind, created_at, updated_at, owner_id) VALUES ('a', 'Films', 'movies', 1, 1, 'u')`); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -186,14 +186,17 @@ CREATE TABLE setup_codes (
 
 CREATE TABLE libraries (
     id         TEXT COLLATE "C" PRIMARY KEY,
-    name       TEXT COLLATE "C" NOT NULL UNIQUE,
+    name       TEXT COLLATE "C" NOT NULL,
     kind       TEXT COLLATE "C" NOT NULL CHECK (kind IN ('movies', 'shows', 'youtube', 'music', 'audiobooks', 'podcasts')),
     created_at BIGINT NOT NULL,
     updated_at BIGINT NOT NULL,
-    owner_id   TEXT COLLATE "C" REFERENCES users(id) ON DELETE RESTRICT DEFERRABLE,
-    source_mode TEXT COLLATE "C" NOT NULL DEFAULT 'vault' CHECK (source_mode IN ('vault', 'native'))
+    owner_id   TEXT COLLATE "C" NOT NULL REFERENCES users(id) ON DELETE RESTRICT DEFERRABLE,
+    source_mode TEXT COLLATE "C" NOT NULL DEFAULT 'vault' CHECK (source_mode IN ('vault', 'native')),
+    -- Names are unique per owner, not per server: a server-wide rule would
+    -- tell a user that someone else has a library of the name they chose.
+    -- It also serves lookups by owner.
+    UNIQUE (owner_id, name)
 );
-CREATE INDEX libraries_owner ON libraries(owner_id);
 
 CREATE TABLE library_keys (
     library_id  TEXT COLLATE "C" NOT NULL REFERENCES libraries(id) ON DELETE CASCADE DEFERRABLE,

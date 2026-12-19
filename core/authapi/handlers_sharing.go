@@ -47,7 +47,7 @@ func accessProblem(err error) error {
 	case errors.Is(err, access.ErrConflict):
 		return e(http.StatusConflict, codeShareConflict, "the share changed since the revision sent; read it again")
 	case errors.Is(err, access.ErrNameTaken):
-		return e(http.StatusConflict, httpapi.CodeConflict, "another library has that name")
+		return e(http.StatusConflict, httpapi.CodeConflict, "the owner already has a library of that name")
 	case errors.Is(err, access.ErrNativeDisabled):
 		return e(http.StatusConflict, codeNativeDisabled, "native libraries are not enabled on this server")
 	case errors.Is(err, access.ErrSourceModeNotAllowed):

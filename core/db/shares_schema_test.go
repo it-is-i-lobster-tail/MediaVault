@@ -87,6 +87,8 @@ func TestSharesSchema(t *testing.T) {
 		`INSERT INTO users (id, display_name, created_at, updated_at) VALUES ('u1', 'Owner', 1, 1)`,
 		`INSERT INTO users (id, display_name, created_at, updated_at) VALUES ('u2', 'Friend', 1, 1)`,
 		`INSERT INTO libraries (id, name, kind, created_at, updated_at, owner_id) VALUES ('l1', 'Music', 'music', 1, 1, 'u1')`,
+		// Names are unique per owner: another owner may use the name.
+		`INSERT INTO libraries (id, name, kind, created_at, updated_at, owner_id) VALUES ('l2', 'Music', 'music', 1, 1, 'u2')`,
 		`INSERT INTO shares (id, library_id, resource_kind, resource_id, grantee_id, action, created_by, created_at, updated_at)
 		 VALUES ('s1', 'l1', 'library', 'l1', NULL, 'view', 'u1', 1, 1)`,
 		`INSERT INTO shares (id, library_id, resource_kind, resource_id, grantee_id, action, created_by, created_at, updated_at)
@@ -103,13 +105,18 @@ func TestSharesSchema(t *testing.T) {
 		 VALUES ('s4', 'l1', 'library', 'other', 'u1', 'view', 'u1', 1, 1)`,
 		"an unknown action": `INSERT INTO shares (id, library_id, resource_kind, resource_id, grantee_id, action, created_by, created_at, updated_at)
 		 VALUES ('s5', 'l1', 'title', 't1', 'u2', 'edit', 'u1', 1, 1)`,
-		"deleting a library's owner": `DELETE FROM users WHERE id = 'u1'`,
+		"deleting a library's owner":           `DELETE FROM users WHERE id = 'u1'`,
+		"a library without an owner":           `INSERT INTO libraries (id, name, kind, created_at, updated_at) VALUES ('l3', 'Films', 'movies', 1, 1)`,
+		"a second library of one owner's name": `INSERT INTO libraries (id, name, kind, created_at, updated_at, owner_id) VALUES ('l4', 'Music', 'movies', 1, 1, 'u1')`,
 	} {
 		if err := exec(q); err == nil {
 			t.Errorf("%s was accepted", name)
 		}
 	}
-	// A grantee's shares go with the user.
+	// A grantee's shares go with the user (once its own library has gone).
+	if err := exec(`DELETE FROM libraries WHERE id = 'l2'`); err != nil {
+		t.Fatal(err)
+	}
 	if err := exec(`DELETE FROM users WHERE id = 'u2'`); err != nil {
 		t.Fatal(err)
 	}
@@ -128,13 +135,19 @@ func TestLibrarySourceMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Close()
+	if err := Tx(ctx, d, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO users (id, display_name, created_at, updated_at) VALUES ('u', 'u', 1, 1)`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 	insert := func(id, mode string) error {
 		return Tx(ctx, d, func(tx *sql.Tx) error {
 			if mode == "" {
-				_, err := tx.ExecContext(ctx, `INSERT INTO libraries (id, name, kind, created_at, updated_at) VALUES (?, ?, 'movies', 1, 1)`, id, id)
+				_, err := tx.ExecContext(ctx, `INSERT INTO libraries (id, name, kind, created_at, updated_at, owner_id) VALUES (?, ?, 'movies', 1, 1, 'u')`, id, id)
 				return err
 			}
-			_, err := tx.ExecContext(ctx, `INSERT INTO libraries (id, name, kind, created_at, updated_at, source_mode) VALUES (?, ?, 'movies', 1, 1, ?)`, id, id, mode)
+			_, err := tx.ExecContext(ctx, `INSERT INTO libraries (id, name, kind, created_at, updated_at, owner_id, source_mode) VALUES (?, ?, 'movies', 1, 1, 'u', ?)`, id, id, mode)
 			return err
 		})
 	}

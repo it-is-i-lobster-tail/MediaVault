@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
@@ -19,7 +20,7 @@ func TestUpsertItemIdempotenceAndStability(t *testing.T) {
 	ctx := context.Background()
 	w, lib := searchLib(t)
 	s := w.S
-	other, _ := s.CreateLibrary(ctx, "Other", library.KindMovies, []library.Folder{{Root: "o", Path: "."}})
+	other, _ := librarytest.CreateLibrary(ctx, s, "Other", library.KindMovies, []library.Folder{{Root: "o", Path: "."}})
 	var id1, id2, idShow, idOther string
 	var added1 int64
 	in := library.ItemInput{LibraryID: lib.ID, Kind: "movie", ScanKey: "k", Title: "The Title", Overview: "o", Year: xInt(2000), CommunityRating: xF64(7.5),
@@ -392,7 +393,7 @@ func TestMediaFileLifecycle(t *testing.T) {
 	ctx := context.Background()
 	w, lib := searchLib(t)
 	s := w.S
-	other, _ := s.CreateLibrary(ctx, "Other", library.KindMovies, []library.Folder{{Root: "o", Path: "."}})
+	other, _ := librarytest.CreateLibrary(ctx, s, "Other", library.KindMovies, []library.Folder{{Root: "o", Path: "."}})
 	m := addMovie(t, w, lib, "m", "M", "")
 	folder := lib.Folders[0].ID
 	var id string
@@ -541,8 +542,8 @@ func TestMissingFilesAndPrune(t *testing.T) {
 	ctx := context.Background()
 	d, s, clock := newStore(t)
 	librarytest.CreateUser(t, d, "u", "u", true)
-	lib, _ := s.CreateLibrary(ctx, "L", library.KindShows, []library.Folder{{Root: "r", Path: "."}})
-	other, _ := s.CreateLibrary(ctx, "O", library.KindMovies, []library.Folder{{Root: "o", Path: "."}})
+	lib, _ := librarytest.CreateLibrary(ctx, s, "L", library.KindShows, []library.Folder{{Root: "r", Path: "."}})
+	other, _ := librarytest.CreateLibrary(ctx, s, "O", library.KindMovies, []library.Folder{{Root: "o", Path: "."}})
 	files := map[string]string{}
 	items := map[string]string{}
 	art := map[string]string{}
@@ -689,8 +690,8 @@ func TestMissingFilesAndPrune(t *testing.T) {
 func TestDeleteFilesMissingBeforeBoundary(t *testing.T) {
 	ctx := context.Background()
 	d, s, _ := newStore(t)
-	lib, _ := s.CreateLibrary(ctx, "L", library.KindMovies, []library.Folder{{Root: "r", Path: "."}})
-	other, _ := s.CreateLibrary(ctx, "O", library.KindMovies, []library.Folder{{Root: "o", Path: "."}})
+	lib, _ := librarytest.CreateLibrary(ctx, s, "L", library.KindMovies, []library.Folder{{Root: "r", Path: "."}})
+	other, _ := librarytest.CreateLibrary(ctx, s, "O", library.KindMovies, []library.Folder{{Root: "o", Path: "."}})
 	var a, b string
 	xMust(t, s.Write(ctx, func(wr *library.Writer) error {
 		a, _ = wr.UpsertMediaFile(ctx, library.MediaFileInput{LibraryID: lib.ID, FolderID: lib.Folders[0].ID, RelPath: "a", FileKey: "a", Size: 1, Mtime: 1})
@@ -717,7 +718,7 @@ func TestDeleteFilesMissingBeforeBoundary(t *testing.T) {
 func TestRecomputeAgainstReference(t *testing.T) {
 	ctx := context.Background()
 	d, s, _ := newStore(t)
-	lib, _ := s.CreateLibrary(ctx, "L", library.KindShows, []library.Folder{{Root: "r", Path: "."}})
+	lib, _ := librarytest.CreateLibrary(ctx, s, "L", library.KindShows, []library.Folder{{Root: "r", Path: "."}})
 	type spec struct {
 		name string
 		part int
@@ -856,7 +857,7 @@ func TestLibraryFolderValidation(t *testing.T) {
 		"windows drive": one("r", `C:\x`),
 	}
 	for name, f := range invalid {
-		if _, err := s.CreateLibrary(ctx, "X", library.KindMovies, f); !errors.Is(err, library.ErrInvalid) {
+		if _, err := librarytest.CreateLibrary(ctx, s, "X", library.KindMovies, f); !errors.Is(err, library.ErrInvalid) {
 			t.Errorf("%s: err = %v, want ErrInvalid", name, err)
 		}
 	}
@@ -869,7 +870,7 @@ func TestLibraryFolderValidation(t *testing.T) {
 		"unicode and spaces": one("r7", "Films (2020)/日本 映画"), "dots in names": one("r8", "..hidden/.a/b.."),
 	}
 	for name, f := range ok {
-		lib, err := s.CreateLibrary(ctx, "lib-"+name, library.KindMovies, f)
+		lib, err := librarytest.CreateLibrary(ctx, s, "lib-"+name, library.KindMovies, f)
 		if err != nil {
 			t.Errorf("%s: %v", name, err)
 			continue
@@ -888,23 +889,23 @@ func TestLibraryFolderValidation(t *testing.T) {
 		"same path": one("r", "movies"), "subfolder": one("r", "movies/sub"), "parent": one("r", "a/b"), "whole root vs sub": one("r", "."),
 		"whole root again": one("r2", "a"), "dot vs dot": one("r2", "."), "sub of dotted root": one("r3", "x/y"),
 	} {
-		_, err := s.CreateLibrary(ctx, "clash-"+name, library.KindMovies, f)
+		_, err := librarytest.CreateLibrary(ctx, s, "clash-"+name, library.KindMovies, f)
 		if !errors.Is(err, library.ErrConflict) {
 			t.Errorf("%s: err = %v, want ErrConflict", name, err)
 		}
 	}
-	if _, err := s.CreateLibrary(ctx, "lib-simple", library.KindMovies, one("zz", "a")); !errors.Is(err, library.ErrConflict) {
+	if _, err := librarytest.CreateLibrary(ctx, s, "lib-simple", library.KindMovies, one("zz", "a")); !errors.Is(err, access.ErrNameTaken) {
 		t.Errorf("duplicate name err = %v", err)
 	}
-	if _, err := s.CreateLibrary(ctx, "ok-name", "bogus", one("zz", "a")); !errors.Is(err, library.ErrInvalid) {
+	if _, err := librarytest.CreateLibrary(ctx, s, "ok-name", "bogus", one("zz", "a")); !errors.Is(err, access.ErrInvalid) {
 		t.Errorf("bad kind err = %v", err)
 	}
 	for _, n := range []string{"", "   ", strings.Repeat("n", 201)} {
-		if _, err := s.CreateLibrary(ctx, n, library.KindMovies, one("zz", "a")); !errors.Is(err, library.ErrInvalid) {
+		if _, err := librarytest.CreateLibrary(ctx, s, n, library.KindMovies, one("zz", "a")); !errors.Is(err, access.ErrInvalid) {
 			t.Errorf("name %q err = %v", n[:min(len(n), 5)], err)
 		}
 	}
-	if lib, err := s.CreateLibrary(ctx, "  spaced  ", library.KindYouTube, one("zz", "a")); err != nil || lib.Name != "spaced" {
+	if lib, err := librarytest.CreateLibrary(ctx, s, "  spaced  ", library.KindYouTube, one("zz", "a")); err != nil || lib.Name != "spaced" {
 		t.Errorf("trim: %+v %v", lib, err)
 	}
 	// A failed create leaves no library behind (checked on the last conflicting attempt).
@@ -912,7 +913,7 @@ func TestLibraryFolderValidation(t *testing.T) {
 		t.Errorf("%d clashing libraries created", n)
 	}
 	// Case-insensitive names are distinct (informational) and unknown-id operations.
-	if _, _, err := s.UpdateLibrary(ctx, "nope", "x", one("q", "q")); !errors.Is(err, library.ErrNotFound) {
+	if _, _, err := librarytest.UpdateLibrary(ctx, s, "nope", "x", one("q", "q")); !errors.Is(err, access.ErrNotFound) {
 		t.Errorf("update unknown err = %v", err)
 	}
 	if _, err := s.DeleteLibraryForTest(ctx, "nope"); !errors.Is(err, library.ErrNotFound) {
@@ -923,10 +924,10 @@ func TestLibraryFolderValidation(t *testing.T) {
 func TestUpdateLibrary(t *testing.T) {
 	ctx := context.Background()
 	d, s, _ := newStore(t)
-	a, _ := s.CreateLibrary(ctx, "A", library.KindMovies, []library.Folder{{Root: "r", Path: "a"}, {Root: "r", Path: "b"}})
-	b, _ := s.CreateLibrary(ctx, "B", library.KindMovies, []library.Folder{{Root: "r", Path: "c"}})
+	a, _ := librarytest.CreateLibrary(ctx, s, "A", library.KindMovies, []library.Folder{{Root: "r", Path: "a"}, {Root: "r", Path: "b"}})
+	b, _ := librarytest.CreateLibrary(ctx, s, "B", library.KindMovies, []library.Folder{{Root: "r", Path: "c"}})
 	// Rename to itself and keep folders: ids of kept folders are stable.
-	out, _, err := s.UpdateLibrary(ctx, a.ID, "A", []library.Folder{{Root: "r", Path: "b"}, {Root: "r", Path: "a"}, {Root: "r", Path: "d"}})
+	out, _, err := librarytest.UpdateLibrary(ctx, s, a.ID, "A", []library.Folder{{Root: "r", Path: "b"}, {Root: "r", Path: "a"}, {Root: "r", Path: "d"}})
 	xMust(t, err)
 	if len(out.Folders) != 3 {
 		t.Fatalf("folders = %+v", out.Folders)
@@ -942,16 +943,16 @@ func TestUpdateLibrary(t *testing.T) {
 	if kept != 2 {
 		t.Errorf("kept folders changed ids: %d of 2", kept)
 	}
-	if _, _, err := s.UpdateLibrary(ctx, a.ID, "B", []library.Folder{{Root: "r", Path: "a"}}); !errors.Is(err, library.ErrConflict) {
+	if _, _, err := librarytest.UpdateLibrary(ctx, s, a.ID, "B", []library.Folder{{Root: "r", Path: "a"}}); !errors.Is(err, access.ErrNameTaken) {
 		t.Errorf("rename onto existing err = %v", err)
 	}
-	if _, _, err := s.UpdateLibrary(ctx, a.ID, "A", []library.Folder{{Root: "r", Path: "c/sub"}}); !errors.Is(err, library.ErrConflict) {
+	if _, _, err := librarytest.UpdateLibrary(ctx, s, a.ID, "A", []library.Folder{{Root: "r", Path: "c/sub"}}); !errors.Is(err, library.ErrConflict) {
 		t.Errorf("overlap with other library err = %v", err)
 	}
-	if _, _, err := s.UpdateLibrary(ctx, a.ID, "A", nil); !errors.Is(err, library.ErrInvalid) {
+	if _, _, err := librarytest.UpdateLibrary(ctx, s, a.ID, "A", nil); !errors.Is(err, library.ErrInvalid) {
 		t.Errorf("no folders err = %v", err)
 	}
-	if _, _, err := s.UpdateLibrary(ctx, a.ID, "", []library.Folder{{Root: "r", Path: "a"}}); !errors.Is(err, library.ErrInvalid) {
+	if _, _, err := librarytest.UpdateLibrary(ctx, s, a.ID, "", []library.Folder{{Root: "r", Path: "a"}}); !errors.Is(err, access.ErrInvalid) {
 		t.Errorf("empty name err = %v", err)
 	}
 	got, _ := s.GetLibrary(ctx, library.SystemAccess, a.ID)
@@ -959,12 +960,14 @@ func TestUpdateLibrary(t *testing.T) {
 		t.Errorf("failed updates changed the library: %+v", got)
 	}
 	// Widening a folder to its parent is fine; the freed paths become usable by another library.
-	out, _, err = s.UpdateLibrary(ctx, a.ID, "A2", []library.Folder{{Root: "r", Path: "a"}})
+	out, _, err = librarytest.UpdateLibrary(ctx, s, a.ID, "A2", []library.Folder{{Root: "r", Path: "a"}})
 	xMust(t, err)
-	if len(out.Folders) != 1 || out.UpdatedAt <= a.UpdatedAt {
+	// updated_at is whole milliseconds, so two writes may share one: it
+	// must only never go backwards.
+	if len(out.Folders) != 1 || out.Name != "A2" || out.UpdatedAt < a.UpdatedAt {
 		t.Errorf("update = %+v", out)
 	}
-	if _, err := s.CreateLibrary(ctx, "C", library.KindMovies, []library.Folder{{Root: "r", Path: "b"}}); err != nil {
+	if _, err := librarytest.CreateLibrary(ctx, s, "C", library.KindMovies, []library.Folder{{Root: "r", Path: "b"}}); err != nil {
 		t.Errorf("freed folder not reusable: %v", err)
 	}
 	_ = b
@@ -1103,7 +1106,7 @@ func TestWriterConcurrentUseOfOneStore(t *testing.T) {
 	// Many goroutines upserting the same keys through Write: ids stay unique per key.
 	ctx := context.Background()
 	d, s, _ := xOpenFile(t)
-	lib, err := s.CreateLibrary(ctx, "L", library.KindMovies, []library.Folder{{Root: "r", Path: "."}})
+	lib, err := librarytest.CreateLibrary(ctx, s, "L", library.KindMovies, []library.Folder{{Root: "r", Path: "."}})
 	xMust(t, err)
 	var wg sync.WaitGroup
 	ids := make([][]string, 8)

@@ -17,6 +17,7 @@ import (
 
 	scanfw "github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
+	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/naming"
 )
 
@@ -157,7 +158,7 @@ func TestWalkLibraryFolderIsSymlink(t *testing.T) {
 
 func (e *ttEnv) mkLibNoMkdir(name, kind, path string) library.Library {
 	e.t.Helper()
-	l, err := e.st.CreateLibrary(context.Background(), name, kind, []library.Folder{{Root: "m", Path: path}})
+	l, err := librarytest.CreateLibrary(context.Background(), e.st, name, kind, []library.Folder{{Root: "m", Path: path}})
 	if err != nil {
 		e.t.Fatal(err)
 	}

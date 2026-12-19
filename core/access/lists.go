@@ -39,7 +39,7 @@ func (s *Service) ListShares(ctx context.Context, actor Actor, f ShareFilter) ([
 			rows = append(rows, accessdb.GetShareRow(r))
 		}
 	} else {
-		rs, err := s.q.ListOwnedShares(ctx, nullString(actor.UserID))
+		rs, err := s.q.ListOwnedShares(ctx, actor.UserID)
 		if err != nil {
 			return nil, fmt.Errorf("access: list shares: %w", err)
 		}
@@ -82,7 +82,7 @@ func (s *Service) GetShare(ctx context.Context, actor Actor, id string) (Share, 
 // is the same 404 to its former grantee everywhere.
 func seesShare(actor Actor, row accessdb.GetShareRow, now int64) bool {
 	switch {
-	case actor.IsAdmin, row.OwnerID.Valid && row.OwnerID.String == actor.UserID:
+	case actor.IsAdmin, row.OwnerID == actor.UserID:
 		return true
 	case row.ExpiresAt.Valid && row.ExpiresAt.Int64 <= now:
 		return false
@@ -117,7 +117,7 @@ func (s *Service) SharedWith(ctx context.Context, userID string) ([]SharedEntry,
 		out = append(out, SharedEntry{
 			ShareID: r.ID, Kind: Kind(r.ResourceKind), ResourceID: r.ResourceID,
 			LibraryID: r.LibraryID, LibraryName: r.LibraryName, LibraryKind: r.LibraryKind,
-			OwnerID: r.OwnerID.String, OwnerName: r.OwnerName, Action: a, ExpiresAt: r.ExpiresAt.Int64,
+			OwnerID: r.OwnerID, OwnerName: r.OwnerName, Action: a, ExpiresAt: r.ExpiresAt.Int64,
 		})
 	}
 	return out, nil
@@ -132,7 +132,7 @@ type Recipient struct{ ID, DisplayName string }
 // directory of the server's users.
 func (s *Service) Recipients(ctx context.Context, actor Actor, prefix string) ([]Recipient, error) {
 	if !actor.IsAdmin {
-		n, err := s.q.CountOwned(ctx, nullString(actor.UserID))
+		n, err := s.q.CountOwned(ctx, actor.UserID)
 		if err != nil {
 			return nil, fmt.Errorf("access: count owned libraries: %w", err)
 		}

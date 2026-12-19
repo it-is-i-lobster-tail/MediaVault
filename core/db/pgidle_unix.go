@@ -13,11 +13,15 @@ import (
 // server sends nothing unasked to an idle session of ours except to end
 // it (an error and the close, as when it shuts down or restarts).
 //
-// The peek goes through Control, not Read: Read waits for the descriptor's
-// read lock, and pgx can leave a read of its own in flight on an idle
-// connection (its background reader), which holds that lock until the
-// server sends something. A peek behind it never returned, and neither did
-// the pool. MSG_DONTWAIT keeps the peek from blocking without the lock.
+// The peek runs under Control, not Read: pgconn's background reader,
+// started by a slow write, can still be parked in Read on an idle
+// connection, holding the socket's read lock until the server sends
+// something, so waiting for that lock would never return. While that
+// reader is parked it may take what the server sends before the peek
+// sees it; a close is still seen (the end of the stream stays readable),
+// and an error sent ahead of the close is then only missed for the
+// moment between the two, which costs the statement at worst what it
+// cost with no check at all.
 func sentUnasked(c net.Conn) bool {
 	if tc, ok := c.(*tls.Conn); ok {
 		c = tc.NetConn()

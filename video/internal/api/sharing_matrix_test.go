@@ -483,7 +483,10 @@ func TestSharingRevisionAndConflicts(t *testing.T) {
 	step("transfer to the same owner", 0, func() {
 		e.mustJSON(e.do("PATCH", "/core/v1/libraries/"+f.lib, w.admin.AccessToken, map[string]any{"owner_id": tid}), 200, nil)
 	})
-	step("rename", 0, func() {
+	step("rename", 1, func() {
+		e.mustJSON(e.do("PATCH", "/core/v1/libraries/"+f.lib, w.target.AccessToken, map[string]any{"name": marker + " r"}), 200, nil)
+	})
+	step("rename to the same name", 0, func() {
 		e.mustJSON(e.do("PATCH", "/core/v1/libraries/"+f.lib, w.target.AccessToken, map[string]any{"name": marker + " r"}), 200, nil)
 	})
 	step("delete", 1, func() {

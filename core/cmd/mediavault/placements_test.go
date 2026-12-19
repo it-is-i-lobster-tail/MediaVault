@@ -2,10 +2,10 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"testing"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/access"
+	"github.com/it-is-i-lobster-tail/mediavault/core/access/accesstest"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edge"
 )
@@ -19,14 +19,14 @@ func TestLibraryPlacements(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	const films, songs = "00000000-0000-4000-8000-0000000000a1", "00000000-0000-4000-8000-0000000000a2"
-	err = db.Tx(ctx, d, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO libraries (id, name, kind, created_at, updated_at) VALUES (?, 'Films', 'movies', 1, 1), (?, 'Songs', 'music', 1, 1)`, films, songs)
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
+	mk := func(name, kind string) string {
+		l, err := accesstest.CreateLibrary(ctx, d, name, kind, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l.ID
 	}
+	films, songs := mk("Films", "movies"), mk("Songs", "music")
 	lp := libraryPlacements{access.New(d, nil, nil)}
 	for _, c := range []struct {
 		p  edge.Placement

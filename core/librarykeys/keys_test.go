@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access/accesstest"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/core/objectstore"
 	"github.com/it-is-i-lobster-tail/mediavault/core/secrettest"
@@ -50,14 +51,26 @@ func setup(t *testing.T) *fixture {
 	return &fixture{d: d, kr: kr, store: store, k: New(d, kr, store)}
 }
 
-// createLibrary inserts a library and ensures its key in one transaction,
-// as library create does, then writes the key object.
+// createLibrary creates a library through core/access with these keys as
+// its key hook. core/access refuses native libraries until they can be
+// bound, so a native one is written by hand, as that create will do: the
+// row and its key in one transaction, then the key object.
 func (f *fixture) createLibrary(t *testing.T, mode string) string {
 	t.Helper()
 	ctx := context.Background()
+	if mode == "vault" {
+		l, err := accesstest.CreateLibraryWith(ctx, f.d, f.k, db.NewID(), "movies", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l.ID
+	}
 	id := db.NewID()
 	err := db.Tx(ctx, f.d, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO libraries (id, name, kind, created_at, updated_at, source_mode) VALUES (?, ?, 'movies', 1, 1, ?)`, id, id, mode); err != nil {
+		if err := accesstest.InsertOwner(ctx, tx); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO libraries (id, name, kind, created_at, updated_at, owner_id, source_mode) VALUES (?, ?, 'movies', 1, 1, ?, ?)`, id, id, accesstest.OwnerID, mode); err != nil {
 			return err
 		}
 		return f.k.Ensure(ctx, tx, id)
@@ -124,7 +137,10 @@ func TestEnsureErrorRollsBack(t *testing.T) {
 	// its foreign key; the caller's earlier insert must go with it.
 	other := db.NewID()
 	err := db.Tx(ctx, f.d, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO libraries (id, name, kind, created_at, updated_at) VALUES (?, 'x', 'movies', 1, 1)`, other); err != nil {
+		if err := accesstest.InsertOwner(ctx, tx); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO libraries (id, name, kind, created_at, updated_at, owner_id) VALUES (?, 'x', 'movies', 1, 1, ?)`, other, accesstest.OwnerID); err != nil {
 			return err
 		}
 		return f.k.Ensure(ctx, tx, db.NewID())

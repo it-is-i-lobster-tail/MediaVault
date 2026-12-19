@@ -306,7 +306,7 @@ func (s *Service) DeleteUser(ctx context.Context, id string) error {
 		}
 		// Checked first: the schema refuses it too, but each database
 		// names that refusal differently.
-		owned, err := q.CountOwnedLibraries(ctx, sql.NullString{String: id, Valid: true})
+		owned, err := q.CountOwnedLibraries(ctx, id)
 		if err != nil {
 			return err
 		}

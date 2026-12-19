@@ -14,8 +14,8 @@ func TestScannerHelpers(t *testing.T) {
 	ctx := context.Background()
 	d, s, _ := newStore(t)
 	librarytest.CreateUser(t, d, "u", "u", true)
-	lib, _ := s.CreateLibrary(ctx, "L", library.KindShows, []library.Folder{{Root: "r", Path: "."}})
-	other, _ := s.CreateLibrary(ctx, "O", library.KindMovies, []library.Folder{{Root: "o", Path: "."}})
+	lib, _ := librarytest.CreateLibrary(ctx, s, "L", library.KindShows, []library.Folder{{Root: "r", Path: "."}})
+	other, _ := librarytest.CreateLibrary(ctx, s, "O", library.KindMovies, []library.Folder{{Root: "o", Path: "."}})
 	var series, season, ep, movie, otherMovie string
 	files := map[string]string{}
 	xMust(t, s.Write(ctx, func(w *library.Writer) error {
