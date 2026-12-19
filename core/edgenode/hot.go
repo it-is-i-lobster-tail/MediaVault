@@ -386,7 +386,7 @@ func (h *Hot) Fill(ctx context.Context, svc edge.Service, id string, r io.Reader
 		return ErrBusy
 	}
 	// Room is checked against what could be evicted before anything is.
-	if !fits(h.acc.used(svc)-h.loose[svc], size, h.limits[svc]) || !fits(h.acc.total()-h.looseTotal(), size, h.global) {
+	if !h.room(svc, size) {
 		h.mu.Unlock()
 		return ErrNoRoom
 	}
@@ -418,6 +418,12 @@ func (h *Hot) Fill(ctx context.Context, svc edge.Service, id string, r io.Reader
 	h.insert(&hotEntry{r: ref, size: size, touched: h.now()})
 	// The policy may have shrunk while the fill ran.
 	return h.enforce(ctx)
+}
+
+// room reports whether size more bytes of svc fit once everything
+// evictable is evicted. The caller holds h.mu.
+func (h *Hot) room(svc edge.Service, size int64) bool {
+	return fits(h.acc.used(svc)-h.loose[svc], size, h.limits[svc]) && fits(h.acc.total()-h.looseTotal(), size, h.global)
 }
 
 func (h *Hot) looseTotal() int64 {
@@ -502,4 +508,29 @@ func (h *Hot) Bytes() map[edge.Service]int64 {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.acc.bytes()
+}
+
+// held lists the blobs the cache holds; fits says whether a fill of size
+// bytes of r could be stored. Both are for the inventory sync, which
+// decides before it fetches a byte.
+func (h *Hot) held() []ref {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := make([]ref, 0, len(h.entries))
+	for r := range h.entries {
+		out = append(out, r)
+	}
+	return out
+}
+
+func (h *Hot) has(r ref) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.entries[r] != nil
+}
+
+func (h *Hot) fits(r ref, size int64) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.room(r.svc, size)
 }

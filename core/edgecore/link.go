@@ -284,11 +284,6 @@ func (l link) RotateEdgeCredential(ctx context.Context, _ edgegen.RotateEdgeCred
 // The rest of the link is built by later items; the gate has checked the
 // edge credential before any of these runs.
 
-// GetInventoryObject is not built yet.
-func (link) GetInventoryObject(context.Context, edgegen.GetInventoryObjectRequestObject) (edgegen.GetInventoryObjectResponseObject, error) {
-	return nil, errNotBuilt
-}
-
 // FetchEdgeMiss is not built yet.
 func (link) FetchEdgeMiss(context.Context, edgegen.FetchEdgeMissRequestObject) (edgegen.FetchEdgeMissResponseObject, error) {
 	return nil, errNotBuilt

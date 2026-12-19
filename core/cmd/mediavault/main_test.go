@@ -131,7 +131,7 @@ func TestOneServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { web.Close() })
-	go func() { done <- serve(ctx, ln, vcfg, acfg, web, slog.New(slog.DiscardHandler)) }()
+	go func() { done <- serve(ctx, ln, vcfg, acfg, web, nil, slog.New(slog.DiscardHandler)) }()
 	t.Cleanup(func() {
 		cancel()
 		select {
@@ -284,7 +284,7 @@ func TestVideoOnly(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- serve(ctx, ln, vcfg, nil, nil, slog.New(slog.DiscardHandler)) }()
+	go func() { done <- serve(ctx, ln, vcfg, nil, nil, nil, slog.New(slog.DiscardHandler)) }()
 	res, err := http.Get("http://" + ln.Addr().String() + "/v1/libraries")
 	if err != nil {
 		t.Fatal(err)

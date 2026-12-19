@@ -84,7 +84,9 @@ type node struct {
 	log  *slog.Logger
 	now  func() time.Time
 	link *edgegen.Client
-	root *os.Root // the data directory
+	// objects is the link for object bodies (newLinkClient).
+	objects *edgegen.Client
+	root    *os.Root // the data directory
 
 	// mu serialises every use of the credential with its rotation, so no
 	// call presents a credential that is being replaced: link calls hold
@@ -107,11 +109,17 @@ type node struct {
 	// counts to the report once they exist.
 	served  tierCounter
 	indexes indexReporter
+
+	// imu guards inv, the inventory sync's state; inventoryNow asks for a
+	// pull at once.
+	imu          sync.Mutex
+	inv          inventory
+	inventoryNow chan struct{}
 }
 
 // Run starts the edge and serves its health endpoint on MEDIAVAULT_LISTEN
 // until ctx ends, rotating the credential daily, syncing the policy and
-// reporting every minute.
+// the held objects and reporting every minute.
 func Run(ctx context.Context, s Settings, version string, log *slog.Logger) error {
 	n, err := start(ctx, s, version, log, time.Now)
 	if err != nil {
@@ -144,6 +152,7 @@ func Run(ctx context.Context, s Settings, version string, log *slog.Logger) erro
 	var wg sync.WaitGroup
 	wg.Go(func() { n.syncPolicy(bg) })
 	wg.Go(func() { n.sendReports(bg) })
+	wg.Go(func() { n.syncInventory(bg) })
 	defer wg.Wait() // before the tiers close
 	defer stopBg()
 
@@ -191,12 +200,13 @@ func start(ctx context.Context, s Settings, version string, log *slog.Logger, no
 	if err != nil {
 		return nil, &SettingError{Var: envDataDir, Msg: unwrapPath(err).Error()}
 	}
-	link, err := newLinkClient(s)
+	link, objects, err := newLinkClient(s)
 	if err != nil {
 		root.Close()
 		return nil, err
 	}
-	n := &node{s: s, log: log, now: now, link: link, root: root, version: version, reportNow: make(chan struct{}, 1)}
+	n := &node{s: s, log: log, now: now, link: link, objects: objects, root: root, version: version,
+		reportNow: make(chan struct{}, 1), inventoryNow: make(chan struct{}, 1)}
 	if err := n.loadOrEnrol(ctx, version); err != nil {
 		root.Close()
 		return nil, err

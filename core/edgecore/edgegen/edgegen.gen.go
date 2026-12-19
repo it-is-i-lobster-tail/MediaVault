@@ -589,6 +589,12 @@ type InventoryItem struct {
 	// ObjectID The blob id.
 	ObjectID string `json:"object_id"`
 
+	// PlacementID The placement the entry is held for, which the edge's report
+	// counts it under: of the placements that cover the object, the
+	// first in the policy whose tier is the entry's. Absent for
+	// artwork listed only under `artwork: all`.
+	PlacementID *string `json:"placement_id,omitempty"`
+
 	// Service A service that has objects and a search index.
 	Service EdgeService `json:"service"`
 

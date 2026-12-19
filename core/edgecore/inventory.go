@@ -69,6 +69,24 @@ type LibraryPlan struct {
 	Service                     edge.Service
 	Tier                        string
 	Originals, Derived, Artwork bool
+	// PlacementID is the placement the edge counts the library's entries
+	// under: the first whose tier is Tier; empty for artwork held only
+	// under `artwork: all`.
+	PlacementID string
+}
+
+// Holds reports whether the plan lists blobs of kind k: the inventory's
+// selection (blobs.SoundQuery's flags) for one blob.
+func (lp LibraryPlan) Holds(k blobs.Kind) bool {
+	switch k {
+	case blobs.Original, blobs.Podcast:
+		return lp.Originals
+	case blobs.Rendition, blobs.Subtitle:
+		return lp.Derived
+	case blobs.Artwork:
+		return lp.Artwork
+	}
+	return false
 }
 
 // Plan resolves the placements against the library kind: a placement of
@@ -90,6 +108,9 @@ func (p Placed) Plan(libs []blobs.Library) []LibraryPlan {
 				continue
 			}
 			lp.Originals = true
+			if lp.PlacementID == "" || pl.Tier == edge.TierHot && lp.Tier != edge.TierHot {
+				lp.PlacementID = pl.ID
+			}
 			if pl.Tier == edge.TierHot {
 				lp.Tier = edge.TierHot
 			}
@@ -171,13 +192,34 @@ func (s *Service) merged(ctx context.Context, plans []LibraryPlan, after string,
 		}
 		b := next.buf[0]
 		next.buf = next.buf[1:]
-		if !yield(edgegen.InventoryItem{
+		it := edgegen.InventoryItem{
 			ObjectID: b.ID, Service: edgegen.EdgeService(next.plan.Service), Tier: edgegen.EdgeTier(next.plan.Tier),
 			Size: b.CipherSize, Digest: hex.EncodeToString(b.CipherSHA384),
-		}) {
+		}
+		if id := next.plan.PlacementID; id != "" {
+			it.PlacementID = &id
+		}
+		if !yield(it) {
 			return nil
 		}
 	}
+}
+
+// activePolicy is the stored policy of an edge that is still active;
+// a revoked one is errEdgeRevoked.
+func (s *Service) activePolicy(ctx context.Context, edgeID string) (edge.Policy, error) {
+	e, err := s.q.GetEdge(ctx, edgeID)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && e.State != "active" {
+		return edge.Policy{}, errEdgeRevoked
+	}
+	if err != nil {
+		return edge.Policy{}, fmt.Errorf("edgecore: read edge: %w", err)
+	}
+	p, err := edge.DecodePolicy([]byte(e.Policy))
+	if err != nil {
+		return edge.Policy{}, fmt.Errorf("edgecore: stored policy: %w", err)
+	}
+	return p, nil
 }
 
 // inventoryCursor is the keyset of the next page, the edge it was issued
@@ -207,7 +249,11 @@ func validTag(t string) bool {
 // hashEntry adds one item to the list's hash, with every field, so the
 // ETag changes when any entry does, its tier included.
 func hashEntry(h hash.Hash, it edgegen.InventoryItem) {
-	fmt.Fprintf(h, "%s %s %s %d %s\n", it.ObjectID, it.Service, it.Tier, it.Size, it.Digest)
+	pl := ""
+	if it.PlacementID != nil {
+		pl = *it.PlacementID
+	}
+	fmt.Fprintf(h, "%s %s %s %d %s %s\n", it.ObjectID, it.Service, it.Tier, it.Size, it.Digest, pl)
 }
 
 // ListEdgeInventory answers a page of the objects the edge should hold.
@@ -237,16 +283,9 @@ func (l link) ListEdgeInventory(ctx context.Context, r edgegen.ListEdgeInventory
 	if s.blobs == nil {
 		return nil, errCatalogMissing
 	}
-	e, err := s.q.GetEdge(ctx, c.id)
-	if errors.Is(err, sql.ErrNoRows) || err == nil && e.State != "active" {
-		return nil, errEdgeRevoked
-	}
+	p, err := s.activePolicy(ctx, c.id)
 	if err != nil {
-		return nil, fmt.Errorf("edgecore: read edge: %w", err)
-	}
-	p, err := edge.DecodePolicy([]byte(e.Policy))
-	if err != nil {
-		return nil, fmt.Errorf("edgecore: stored policy: %w", err)
+		return nil, err
 	}
 	plans, err := s.plan(ctx, Resolve(p))
 	if err != nil {

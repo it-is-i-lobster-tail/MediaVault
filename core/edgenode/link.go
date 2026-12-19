@@ -25,8 +25,9 @@ const maxAnswer = 1 << 20
 // newLinkClient is the generated link client over TLS 1.3 to CoreAddr,
 // with SNI and the certificate check for the core's name. Proxies from
 // the environment and redirects are never followed: the core is a fixed
-// peer.
-func newLinkClient(s Settings) (*edgegen.Client, error) {
+// peer. objects is the same link without the minute's limit on a whole
+// call, for object bodies, which the inventory sync bounds by progress.
+func newLinkClient(s Settings) (link, objects *edgegen.Client, err error) {
 	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
 	tr := &http.Transport{
 		Proxy: nil,
@@ -44,12 +45,13 @@ func newLinkClient(s Settings) (*edgegen.Client, error) {
 		ResponseHeaderTimeout: 30 * time.Second,
 		IdleConnTimeout:       90 * time.Second,
 	}
-	hc := &http.Client{
-		Transport:     tr,
-		Timeout:       time.Minute,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	noRedirect := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	hc := &http.Client{Transport: tr, Timeout: time.Minute, CheckRedirect: noRedirect}
+	if link, err = edgegen.NewClient(s.CoreURL+"/edge/v1", edgegen.WithHTTPClient(hc)); err != nil {
+		return nil, nil, err
 	}
-	return edgegen.NewClient(s.CoreURL+"/edge/v1", edgegen.WithHTTPClient(hc))
+	objects, err = edgegen.NewClient(s.CoreURL+"/edge/v1", edgegen.WithHTTPClient(&http.Client{Transport: tr, CheckRedirect: noRedirect}))
+	return link, objects, err
 }
 
 // The generated client's typed answers would hold the credential and the

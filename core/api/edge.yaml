@@ -764,6 +764,14 @@ components:
         digest:
           type: string
           description: The ciphertext's SHA-384, lower-case hex (the blob catalog's cipher digest).
+        placement_id:
+          type: string
+          format: uuid
+          description: |
+            The placement the entry is held for, which the edge's report
+            counts it under: of the placements that cover the object, the
+            first in the policy whose tier is the entry's. Absent for
+            artwork listed only under `artwork: all`.
 
     InventoryPage:
       type: object

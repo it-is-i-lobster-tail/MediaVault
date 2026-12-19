@@ -20,6 +20,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore/edgedb"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore/edgegen"
 	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
+	"github.com/it-is-i-lobster-tail/mediavault/core/objectstore"
 	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 )
 
@@ -91,6 +92,10 @@ type Deps struct {
 	// Catalog nil answers the inventory 503: an empty list would tell the
 	// edge to delete what it holds.
 	Catalog Catalog
+	// Objects is the origin store the inventory's objects are read from,
+	// as stored: the link never decrypts or publishes. nil answers the
+	// object route 503.
+	Objects objectstore.Store
 	// Rights nil mints no ticket: no right can be checked.
 	Rights Rights
 	// PublicURL is the server's own origin (and path prefix), the base of
@@ -111,18 +116,19 @@ func DefaultEnrolLimit(now func() time.Time) *auth.Limiter {
 
 // Service is the core's half of the edge link.
 type Service struct {
-	db     *sql.DB
-	q      *edgedb.Queries
-	keys   TicketKeys
-	access Revisions
-	sess   Sessions
-	places Placements
-	blobs  Catalog
-	rights Rights
-	audit  Audit
-	limit  *auth.Limiter
-	now    func() time.Time
-	log    *slog.Logger
+	db      *sql.DB
+	q       *edgedb.Queries
+	keys    TicketKeys
+	access  Revisions
+	sess    Sessions
+	places  Placements
+	blobs   Catalog
+	objects objectstore.Store
+	rights  Rights
+	audit   Audit
+	limit   *auth.Limiter
+	now     func() time.Time
+	log     *slog.Logger
 
 	publicURL string
 
@@ -145,7 +151,7 @@ func New(d Deps) (*Service, error) {
 	if d.EnrolLimit == nil {
 		d.EnrolLimit = DefaultEnrolLimit(d.Now)
 	}
-	return &Service{db: d.DB, q: edgedb.New(d.DB), keys: d.Keys, access: d.Access, sess: d.Sessions, places: d.Placements, blobs: d.Catalog, rights: d.Rights, publicURL: d.PublicURL, audit: d.Audit, limit: d.EnrolLimit, now: d.Now, log: d.Logger}, nil
+	return &Service{db: d.DB, q: edgedb.New(d.DB), keys: d.Keys, access: d.Access, sess: d.Sessions, places: d.Placements, blobs: d.Catalog, objects: d.Objects, rights: d.Rights, publicURL: d.PublicURL, audit: d.Audit, limit: d.EnrolLimit, now: d.Now, log: d.Logger}, nil
 }
 
 // Scope is the route class the generated link wrapper marked on ctx.
@@ -183,9 +189,12 @@ func (s *Service) Mount(h *httpapi.Host) error {
 	if err := h.Limit("POST "+BaseURL+"/enrol", s.limit, true); err != nil {
 		return fmt.Errorf("edgecore: %w", err)
 	}
-	// The long poll waits up to 30 s, the host's handler deadline.
-	if err := h.Streaming("GET " + BaseURL + "/policy"); err != nil {
-		return fmt.Errorf("edgecore: %w", err)
+	// The long poll waits up to 30 s, the host's handler deadline; an
+	// object takes as long as its size needs.
+	for _, p := range []string{"GET " + BaseURL + "/policy", "GET " + BaseURL + "/inventory/objects/{object_id}"} {
+		if err := h.Streaming(p); err != nil {
+			return fmt.Errorf("edgecore: %w", err)
+		}
 	}
 	return nil
 }

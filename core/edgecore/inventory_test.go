@@ -217,8 +217,14 @@ func TestInventorySelection(t *testing.T) {
 		if it.ObjectID == filmOriginal || it.ObjectID == filmArt {
 			wantTier = edgegen.EdgeTierCold
 		}
+		// Counted under the first placement of the entry's tier.
+		wantPl := e.policy.Placements[2].ID
+		if wantTier == edgegen.EdgeTierCold {
+			wantPl = e.policy.Placements[0].ID
+		}
 		sum := sha512.Sum384([]byte(it.ObjectID))
-		if it.Service != edgegen.EdgeServiceVideo || it.Tier != wantTier || it.Size != 100 || it.Digest != hex.EncodeToString(sum[:]) {
+		if it.Service != edgegen.EdgeServiceVideo || it.Tier != wantTier || it.Size != 100 || it.Digest != hex.EncodeToString(sum[:]) ||
+			it.PlacementID == nil || *it.PlacementID != wantPl {
 			t.Errorf("entry %+v", it)
 		}
 	}
@@ -231,7 +237,7 @@ func TestInventorySelection(t *testing.T) {
 		t.Fatalf("artwork all: %v, want %v", ids(items), want)
 	}
 	for _, it := range items {
-		if it.ObjectID == otherArt && it.Tier != edgegen.EdgeTierCold {
+		if it.ObjectID == otherArt && (it.Tier != edgegen.EdgeTierCold || it.PlacementID != nil) {
 			t.Errorf("unplaced artwork in tier %s", it.Tier)
 		}
 	}
@@ -241,7 +247,8 @@ func TestInventorySelection(t *testing.T) {
 		t.Fatalf("artwork off: %v, want %v", ids(items), want)
 	}
 
-	// A body names no library, title or key: only the five fields.
+	// A body names no library, title or key: only the five fields and the
+	// placement's id, which is the policy's.
 	a, _ := e.page("", "")
 	if bytes.Contains(a.body, []byte("Secret Library Name")) || bytes.Contains(a.body, []byte(films)) {
 		t.Fatalf("the inventory names a library: %s", a.body)
@@ -249,7 +256,8 @@ func TestInventorySelection(t *testing.T) {
 	var raw struct{ Items []map[string]any }
 	_ = json.Unmarshal(a.body, &raw)
 	for _, it := range raw.Items {
-		if len(it) != 5 {
+		pl, _ := it["placement_id"].(string)
+		if len(it) != 6 || !slices.ContainsFunc(e.policy.Placements, func(p edge.Placement) bool { return p.ID == pl }) {
 			t.Fatalf("an entry has fields %v", it)
 		}
 	}

@@ -140,22 +140,8 @@ func (s *Service) edgeCovers(ctx context.Context, e edge.Entry, sv edge.Service,
 		return "", fmt.Errorf("edgecore: ticket: %w", err)
 	}
 	for _, lp := range Resolve(e.Policy).Plan(libs) {
-		if lp.LibraryID != b.LibraryID || lp.Service != sv {
-			continue
-		}
-		switch b.Kind {
-		case blobs.Original, blobs.Podcast:
-			if lp.Originals {
-				return e.ID, nil
-			}
-		case blobs.Rendition, blobs.Subtitle:
-			if lp.Derived {
-				return e.ID, nil
-			}
-		case blobs.Artwork:
-			if lp.Artwork {
-				return e.ID, nil
-			}
+		if lp.LibraryID == b.LibraryID && lp.Service == sv && lp.Holds(b.Kind) {
+			return e.ID, nil
 		}
 	}
 	if b.Kind == blobs.Artwork && sp.Artwork == edge.ArtworkOnDemand && len(libs) == 1 && libs[0].ID == b.LibraryID {

@@ -21,6 +21,7 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -30,6 +31,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/edge"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgenode"
+	"github.com/it-is-i-lobster-tail/mediavault/core/objectstore"
 	"github.com/it-is-i-lobster-tail/mediavault/core/websession"
 	audiocore "github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audioserver"
@@ -82,6 +84,13 @@ func run(args []string, getenv func(string) string, stderr io.Writer) error {
 		}
 		defer web.Close()
 	}
+	origin, err := originStore(getenv)
+	if err != nil {
+		return err
+	}
+	if origin != nil {
+		defer origin.Close()
+	}
 	log := slog.New(slog.NewJSONHandler(stderr, nil))
 	slog.SetDefault(log)
 	storagelayout.Log(log, layoutDirs(vcfg, acfg))
@@ -97,17 +106,44 @@ func run(args []string, getenv func(string) string, stderr io.Writer) error {
 	if web != nil {
 		webH = web
 	}
-	return serve(ctx, ln, vcfg, acfg, webH, log)
+	// A nil *objectstore.FS in the interface would read as a store.
+	var originS objectstore.Store
+	if origin != nil {
+		originS = origin
+	}
+	return serve(ctx, ln, vcfg, acfg, webH, originS, log)
+}
+
+// originStore opens the origin object store (MEDIAVAULT_STORE): unset,
+// there is none and the link serves no object. Only the filesystem
+// adapter is read here so far.
+func originStore(getenv func(string) string) (*objectstore.FS, error) {
+	switch getenv("MEDIAVAULT_STORE") {
+	case "":
+		return nil, nil
+	case "fs":
+	default:
+		return nil, errors.New("MEDIAVAULT_STORE: want fs (the server reads no other store yet)")
+	}
+	dir := getenv("MEDIAVAULT_STORE_DIR")
+	if !filepath.IsAbs(dir) {
+		return nil, errors.New("MEDIAVAULT_STORE_DIR: required with MEDIAVAULT_STORE=fs, an absolute path")
+	}
+	st, err := objectstore.NewFS(dir)
+	if err != nil {
+		return nil, fmt.Errorf("MEDIAVAULT_STORE_DIR: %w", err)
+	}
+	return st, nil
 }
 
 // serve runs everything on ln until ctx ends or a part fails.
-func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audioserver.Config, web http.Handler, log *slog.Logger) error {
+func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audioserver.Config, web http.Handler, origin objectstore.Store, log *slog.Logger) error {
 	defer ln.Close()
 
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	vcfg.Services = services(acfg, web)
-	vs, err := video.Start(ctx, vcfg, servercmd.BuildVersion(), log, edges(vcfg, log))
+	vs, err := video.Start(ctx, vcfg, servercmd.BuildVersion(), log, edges(vcfg, origin, log))
 	if err != nil {
 		return err
 	}
@@ -172,7 +208,7 @@ func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audios
 
 // edges builds the core's half of the edge link. Ticket keys come from
 // the key file, so without one there is no link.
-func edges(vcfg video.Config, log *slog.Logger) video.Edges {
+func edges(vcfg video.Config, origin objectstore.Store, log *slog.Logger) video.Edges {
 	if vcfg.Keyring == nil {
 		log.Info("MEDIAVAULT_KEY_FILE is not set: the edge link is off")
 		return nil
@@ -180,10 +216,11 @@ func edges(vcfg video.Config, log *slog.Logger) video.Edges {
 	return func(d *sql.DB, sessions edgecore.Sessions) (*edgecore.Service, error) {
 		a := access.New(d, nil)
 		// No audit log yet: the core's (MV-221) becomes Audit here.
-		// The inventory only lists the catalog: no library keys and no
-		// store, so nothing on the link can publish or read an object.
+		// The catalog gets no library keys and no store, so nothing on
+		// the link can publish or decrypt; the link reads the origin's
+		// ciphertext as stored.
 		catalog := blobs.New(d, nil, nil)
-		svc, err := edgecore.New(edgecore.Deps{DB: d, Keys: vcfg.Keyring, Access: a, Rights: a, Sessions: sessions, Placements: libraryPlacements{a}, Catalog: catalog, PublicURL: vcfg.PublicURL, Logger: log})
+		svc, err := edgecore.New(edgecore.Deps{DB: d, Keys: vcfg.Keyring, Access: a, Rights: a, Sessions: sessions, Placements: libraryPlacements{a}, Catalog: catalog, Objects: origin, PublicURL: vcfg.PublicURL, Logger: log})
 		if err != nil {
 			return nil, err
 		}
