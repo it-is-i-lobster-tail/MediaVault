@@ -862,7 +862,7 @@ components:
 
     EdgePlacementReport:
       type: object
-      required: [id, desired, held, failed]
+      required: [id, desired, held, failed, desired_bytes, held_bytes]
       properties:
         id:
           type: string
@@ -880,13 +880,31 @@ components:
           type: integer
           format: int64
           description: Objects of it whose last fetch failed.
+        desired_bytes:
+          type: integer
+          format: int64
+          description: The ciphertext bytes of the objects the placement asks for.
+        held_bytes:
+          type: integer
+          format: int64
+          description: The ciphertext bytes of those the edge holds, verified.
 
     EdgeIndexReport:
       type: object
-      required: [index, documents, applied_seq, lag, queries]
+      description: One search index the edge holds or is building; an edge with no index lists none.
+      required: [index, state, documents, applied_seq, lag, queries]
       properties:
         index:
           $ref: '#/components/schemas/EdgeService'
+        state:
+          $ref: '#/components/schemas/EdgeIndexState'
+        built_at:
+          type: integer
+          format: int64
+          nullable: true
+          description: |
+            When the index the edge now serves was built from its snapshot,
+            unix milliseconds; null while it serves none.
         documents:
           type: integer
           format: int64
@@ -901,6 +919,15 @@ components:
           type: integer
           format: int64
           description: Searches answered since the last report.
+
+    EdgeIndexState:
+      type: string
+      description: |
+        `building` (a snapshot is being read; an index built before keeps
+        serving until it is done), `ready` (serving and following the
+        changes) or `failed` (the last build failed; also reported in
+        `errors` as `index_build_failed`).
+      enum: [building, ready, failed]
 
     EdgeErrorReport:
       type: object
@@ -921,6 +948,7 @@ components:
             - `hot_evict_failed`: the hot cache could not delete what it should (a purge included).
             - `state_not_saved`: the edge's state file could not be written.
             - `report_failed`: an earlier report did not reach the core.
+            - `index_build_failed`: a search index could not be built from its snapshot.
 
     # -------------------------------------------------------------- search
     SearchDocument:

@@ -1586,9 +1586,27 @@ export interface components {
             held: number;
             /** Format: int64 */
             failed: number;
+            /**
+             * Format: int64
+             * @description The ciphertext bytes of the objects the placement asks for.
+             */
+            desired_bytes: number;
+            /**
+             * Format: int64
+             * @description The ciphertext bytes of those the edge holds, verified.
+             */
+            held_bytes: number;
         };
+        /** @description One search index the edge reported; none when it holds none. */
         EdgeIndexStatus: {
             index: components["schemas"]["EdgeService"];
+            state: components["schemas"]["EdgeIndexState"];
+            /**
+             * Format: int64
+             * @description When the index the edge now serves was built from its snapshot,
+             *     unix milliseconds; null while it serves none.
+             */
+            built_at?: number | null;
             /** Format: int64 */
             documents: number;
             /** Format: int64 */
@@ -1604,6 +1622,14 @@ export interface components {
              */
             queries: number;
         };
+        /**
+         * @description `building` (a snapshot is being read; an index built before keeps
+         *     serving until it is done), `ready` (serving and following the
+         *     changes) or `failed` (the last build failed; also reported in
+         *     `errors` as `index_build_failed`).
+         * @enum {string}
+         */
+        EdgeIndexState: "building" | "ready" | "failed";
         EdgeErrorStatus: {
             /** Format: int64 */
             at: number;
@@ -1616,6 +1642,7 @@ export interface components {
              *     - `hot_evict_failed`: the hot cache could not delete what it should (a purge included).
              *     - `state_not_saved`: the edge's state file could not be written.
              *     - `report_failed`: an earlier report did not reach the core.
+             *     - `index_build_failed`: a search index could not be built from its snapshot.
              */
             code: string;
         };

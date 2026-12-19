@@ -64,10 +64,13 @@ var (
 	codeHotEvictFailed    = errorCode{"hot_evict_failed"}
 	codeStateNotSaved     = errorCode{"state_not_saved"}
 	codeReportFailed      = errorCode{"report_failed"}
+	// codeIndexBuildFailed is for the search index, which this edge does
+	// not build yet: listed so the contract is whole.
+	codeIndexBuildFailed = errorCode{"index_build_failed"}
 )
 
 // errorCodes is every errorCode, for the test against the specs.
-var errorCodes = []errorCode{codePolicyUnavailable, codePolicyInvalid, codePolicyNotSaved, codeHotEvictFailed, codeStateNotSaved, codeReportFailed}
+var errorCodes = []errorCode{codePolicyUnavailable, codePolicyInvalid, codePolicyNotSaved, codeHotEvictFailed, codeStateNotSaved, codeReportFailed, codeIndexBuildFailed}
 
 // fail records an error by its code for the next report.
 func (n *node) fail(code errorCode) {

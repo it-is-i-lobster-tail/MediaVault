@@ -94,13 +94,21 @@ func reportProblems(r edgegen.EdgeReport) []string {
 		}
 	}
 	for i, p := range r.Placements {
-		if !edge.ValidUUID(p.ID) || p.Desired < 0 || p.Held < 0 || p.Failed < 0 {
+		if !edge.ValidUUID(p.ID) || p.Desired < 0 || p.Held < 0 || p.Failed < 0 || p.DesiredBytes < 0 || p.HeldBytes < 0 {
 			bad("placements[%d]: an id and counts that are not negative", i)
 		}
 	}
 	for i, ix := range r.Indexes {
 		if !heldService(ix.Index) || ix.Documents < 0 || ix.AppliedSeq < 0 || ix.Lag < 0 || ix.Queries < 0 {
 			bad("indexes[%d]: a known index and counts that are not negative", i)
+		}
+		switch ix.State {
+		case edgegen.EdgeIndexStateBuilding, edgegen.EdgeIndexStateReady, edgegen.EdgeIndexStateFailed:
+		default:
+			bad("indexes[%d].state: building, ready or failed", i)
+		}
+		if ix.BuiltAt != nil && *ix.BuiltAt < 0 {
+			bad("indexes[%d].built_at: must not be negative", i)
 		}
 	}
 	for i, e := range r.Errors {

@@ -64,6 +64,27 @@ func (e EdgeIndexScope) Valid() bool {
 	}
 }
 
+// Defines values for EdgeIndexState.
+const (
+	EdgeIndexStateBuilding EdgeIndexState = "building"
+	EdgeIndexStateFailed   EdgeIndexState = "failed"
+	EdgeIndexStateReady    EdgeIndexState = "ready"
+)
+
+// Valid indicates whether the value is a known member of the EdgeIndexState enum.
+func (e EdgeIndexState) Valid() bool {
+	switch e {
+	case EdgeIndexStateBuilding:
+		return true
+	case EdgeIndexStateFailed:
+		return true
+	case EdgeIndexStateReady:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for EdgeMode.
 const (
 	EdgeModeOff   EdgeMode = "off"
@@ -283,13 +304,18 @@ type EdgeErrorReport struct {
 	// - `hot_evict_failed`: the hot cache could not delete what it should (a purge included).
 	// - `state_not_saved`: the edge's state file could not be written.
 	// - `report_failed`: an earlier report did not reach the core.
+	// - `index_build_failed`: a search index could not be built from its snapshot.
 	Code string `json:"code"`
 }
 
-// EdgeIndexReport defines model for EdgeIndexReport.
+// EdgeIndexReport One search index the edge holds or is building; an edge with no index lists none.
 type EdgeIndexReport struct {
 	AppliedSeq int64 `json:"applied_seq"`
-	Documents  int64 `json:"documents"`
+
+	// BuiltAt When the index the edge now serves was built from its snapshot,
+	// unix milliseconds; null while it serves none.
+	BuiltAt   *int64 `json:"built_at"`
+	Documents int64  `json:"documents"`
 
 	// Index A service that has objects and a search index.
 	Index EdgeService `json:"index"`
@@ -299,11 +325,23 @@ type EdgeIndexReport struct {
 
 	// Queries Searches answered since the last report.
 	Queries int64 `json:"queries"`
+
+	// State `building` (a snapshot is being read; an index built before keeps
+	// serving until it is done), `ready` (serving and following the
+	// changes) or `failed` (the last build failed; also reported in
+	// `errors` as `index_build_failed`).
+	State EdgeIndexState `json:"state"`
 }
 
 // EdgeIndexScope With `search: edge`, the libraries the edge indexes: `all` (the
 // default) or `placed` (libraries with a placement).
 type EdgeIndexScope string
+
+// EdgeIndexState `building` (a snapshot is being read; an index built before keeps
+// serving until it is done), `ready` (serving and following the
+// changes) or `failed` (the last build failed; also reported in
+// `errors` as `index_build_failed`).
+type EdgeIndexState string
 
 // EdgeMode `off`: the core refuses the service's requests that came through the
 // edge (404 `service_unavailable_here` on API routes, the uniform 404
@@ -344,11 +382,17 @@ type EdgePlacementReport struct {
 	// Desired Objects the placement asks for.
 	Desired int64 `json:"desired"`
 
+	// DesiredBytes The ciphertext bytes of the objects the placement asks for.
+	DesiredBytes int64 `json:"desired_bytes"`
+
 	// Failed Objects of it whose last fetch failed.
 	Failed int64 `json:"failed"`
 
 	// Held Objects of it the edge holds, verified.
 	Held int64 `json:"held"`
+
+	// HeldBytes The ciphertext bytes of those the edge holds, verified.
+	HeldBytes int64 `json:"held_bytes"`
 
 	// ID The placement's id.
 	ID string `json:"id"`

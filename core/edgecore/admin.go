@@ -539,11 +539,14 @@ func statusOf(r edgegen.EdgeReport, at int64) *coregen.EdgeStatus {
 		})
 	}
 	for _, p := range r.Placements {
-		st.Placements = append(st.Placements, coregen.EdgePlacementStatus{ID: p.ID, Desired: p.Desired, Held: p.Held, Failed: p.Failed})
+		st.Placements = append(st.Placements, coregen.EdgePlacementStatus{
+			ID: p.ID, Desired: p.Desired, Held: p.Held, Failed: p.Failed, DesiredBytes: p.DesiredBytes, HeldBytes: p.HeldBytes,
+		})
 	}
 	for _, ix := range r.Indexes {
 		st.Indexes = append(st.Indexes, coregen.EdgeIndexStatus{
-			Index: coregen.EdgeService(ix.Index), Documents: ix.Documents, AppliedSeq: ix.AppliedSeq, Lag: ix.Lag, Queries: ix.Queries,
+			Index: coregen.EdgeService(ix.Index), State: coregen.EdgeIndexState(ix.State), BuiltAt: ix.BuiltAt,
+			Documents: ix.Documents, AppliedSeq: ix.AppliedSeq, Lag: ix.Lag, Queries: ix.Queries,
 		})
 	}
 	for _, e := range r.Errors {

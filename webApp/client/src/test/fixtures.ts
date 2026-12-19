@@ -165,5 +165,5 @@ export const edge: Core['Edge'] = {
   version: '0.1.0',
   policy_revision: 4,
   applied_revision: 4,
-  status: { reported_at: nowMs - 20 * 1000, services: [], placements: [], indexes: [{ index: 'video', documents: 1500, applied_seq: 90, lag: 0, queries: 3 }], errors: [] },
+  status: { reported_at: nowMs - 20 * 1000, services: [], placements: [], indexes: [{ index: 'video', state: 'ready', built_at: nowMs - 3600 * 1000, documents: 1500, applied_seq: 90, lag: 0, queries: 3 }], errors: [] },
 };

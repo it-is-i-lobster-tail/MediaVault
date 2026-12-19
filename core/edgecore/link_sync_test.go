@@ -266,7 +266,7 @@ func TestReportStoredAndShown(t *testing.T) {
 	big := validReport()
 	ps := make([]any, edge.MaxPlacements)
 	for i := range ps {
-		ps[i] = map[string]any{"id": edgeA, "desired": 1, "held": 1, "failed": 1}
+		ps[i] = map[string]any{"id": edgeA, "desired": 1, "held": 1, "failed": 1, "desired_bytes": 1, "held_bytes": 1}
 	}
 	big["placements"] = ps
 	errs := make([]any, 20)
