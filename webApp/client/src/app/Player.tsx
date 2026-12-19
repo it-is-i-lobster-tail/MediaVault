@@ -264,8 +264,8 @@ function revisionWriter<B extends object>(
   let busy = false;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let failures = 0;
-  // The last try failed without an answer, so the server may have applied it.
-  let unknown = false;
+  // Bodies sent since the last answer whose own answers were lost: the server may hold any one of them.
+  let lost: { body: B; key: string }[] = [];
   let revision: string | undefined;
   let last = '';
   let halted = false;
@@ -282,32 +282,46 @@ function revisionWriter<B extends object>(
         pending = undefined;
         continue;
       }
+      let e: unknown;
       try {
-        try {
-          revision = (await put(p.body, revision ? { 'If-Match': `"${revision}"` } : { 'If-None-Match': '*' })).revision;
-        } catch (e) {
-          // After a lost answer a 412 may be this page's own write: when what is stored is what was sent, it was.
-          if (!(unknown && e instanceof ApiError && e.status === 412)) throw e;
-          const s = await read();
-          if (!s || !holds(s, p.body)) throw e;
-          revision = s.revision;
-        }
+        revision = (await put(p.body, revision ? { 'If-Match': `"${revision}"` } : { 'If-None-Match': '*' })).revision;
+        lost = [];
         answered++;
         last = p.key;
         failures = 0;
-        unknown = false;
         if (pending === p) pending = undefined;
-      } catch (e) {
-        unknown = !(e instanceof ApiError);
-        halted = !retryable(e);
-        if (halted) pending = undefined;
-        // One report per run of failures: the page shows that saving is behind, not each try.
-        // A page that signed out shows the sign-in instead.
-        if ((halted || failures === 0) && getSession().status !== 'signed-out') failed(e instanceof Error ? e : new Error(String(e)));
-        if (pending) retry = setTimeout(() => void send(), retryWaits[Math.min(failures, retryWaits.length - 1)]);
-        failures++;
-        break;
+        continue;
+      } catch (err) {
+        e = err;
       }
+      if (!(e instanceof ApiError)) lost.push(p);
+      else if (e.status === 412 && lost.length > 0) {
+        // After a lost answer a 412 may be this page's own write: when what is stored is a body sent, it was.
+        try {
+          const s = await read();
+          const mine = s && lost.find((l) => holds(s, l.body));
+          lost = [];
+          if (mine) {
+            // The newest body, when it is not the one stored, goes next against the stored revision.
+            revision = s.revision;
+            answered++;
+            last = mine.key;
+            failures = 0;
+            continue;
+          }
+        } catch (err) {
+          // No answer either: whether the server holds a lost body is still open, so they are kept.
+          e = err;
+        }
+      }
+      halted = !retryable(e);
+      if (halted) pending = undefined;
+      // One report per run of failures: the page shows that saving is behind, not each try.
+      // A page that signed out shows the sign-in instead.
+      if ((halted || failures === 0) && getSession().status !== 'signed-out') failed(e instanceof Error ? e : new Error(String(e)));
+      if (pending) retry = setTimeout(() => void send(), retryWaits[Math.min(failures, retryWaits.length - 1)]);
+      failures++;
+      break;
     }
     busy = false;
   };

@@ -509,8 +509,7 @@ describe('position write queue under stress', () => {
   });
 
   // (b) The read after the 412 cannot be answered.
-  // Defect at a902ef9, kept as it.fails so the gates stay green; fixing it flips this to a failure.
-  it.fails('the read after a 412 fails with a 5xx: it is tried again, and the stored place is adopted once it answers', async () => {
+  it('the read after a 412 fails with a 5xx: it is tried again, and the stored place is adopted once it answers', async () => {
     const w = world(['t']);
     const { b, puts, pos } = w.of('t');
     const el = await play(b.id);
@@ -573,8 +572,7 @@ describe('position write queue under stress', () => {
   });
 
   // (d)
-  // Defect at a902ef9, kept as it.fails so the gates stay green; fixing it flips this to a failure.
-  it.fails('a lost answer, a newer body queued, then a 412 whose stored place is the older body: adopt it and send the newer', async () => {
+  it('a lost answer, a newer body queued, then a 412 whose stored place is the older body: adopt it and send the newer', async () => {
     const w = world(['w']);
     const { b, puts, pos } = w.of('w');
     const el = await play(b.id);
@@ -590,8 +588,7 @@ describe('position write queue under stress', () => {
     expect(b.rev).toBe(3);
   });
 
-  // Defect at a902ef9, kept as it.fails so the gates stay green; fixing it flips this to a failure.
-  it.fails('a lost answer on the in-flight write while a newer body is queued behind it: the newer one ends up saved', async () => {
+  it('a lost answer on the in-flight write while a newer body is queued behind it: the newer one ends up saved', async () => {
     const w = world(['x']);
     const { b, pos } = w.of('x');
     const el = await play(b.id);
@@ -705,8 +702,7 @@ describe('episode position writes after a lost answer', () => {
     }
   });
 
-  // Defect at a902ef9, kept as it.fails so the gates stay green; fixing it flips this to a failure.
-  it.fails('an episode read that fails is tried again, never adopted', async () => {
+  it('an episode read that fails is tried again, never adopted', async () => {
     const e = episodeWorld('e');
     const el = await e.start();
     e.s.mode = 'lost';
