@@ -251,15 +251,21 @@ function retryable(e: unknown): boolean {
  * access removed) ends it the same way. A failure that can pass keeps the
  * newest unsaved position and tries it again, sooner when a refresh works,
  * until the session ends: a listener's place is not lost to a server or
- * network that was away.
+ * network that was away. read gets what is stored, with its revision.
  */
-function revisionWriter<B>(key: string, put: (body: B, pre: Precondition) => Promise<{ revision: string }>): Writer<B> {
+function revisionWriter<B extends object>(
+  key: string,
+  put: (body: B, pre: Precondition) => Promise<{ revision: string }>,
+  read: () => Promise<({ revision: string } & Partial<Record<keyof B, unknown>>) | undefined>,
+): Writer<B> {
   const known = writers.get(key) as Writer<B> | undefined;
   if (known) return known;
   let pending: { body: B; key: string } | undefined;
   let busy = false;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let failures = 0;
+  // The last try failed without an answer, so the server may have applied it.
+  let unknown = false;
   let revision: string | undefined;
   let last = '';
   let halted = false;
@@ -277,16 +283,27 @@ function revisionWriter<B>(key: string, put: (body: B, pre: Precondition) => Pro
         continue;
       }
       try {
-        revision = (await put(p.body, revision ? { 'If-Match': `"${revision}"` } : { 'If-None-Match': '*' })).revision;
+        try {
+          revision = (await put(p.body, revision ? { 'If-Match': `"${revision}"` } : { 'If-None-Match': '*' })).revision;
+        } catch (e) {
+          // After a lost answer a 412 may be this page's own write: when what is stored is what was sent, it was.
+          if (!(unknown && e instanceof ApiError && e.status === 412)) throw e;
+          const s = await read();
+          if (!s || !holds(s, p.body)) throw e;
+          revision = s.revision;
+        }
         answered++;
         last = p.key;
         failures = 0;
+        unknown = false;
         if (pending === p) pending = undefined;
       } catch (e) {
+        unknown = !(e instanceof ApiError);
         halted = !retryable(e);
         if (halted) pending = undefined;
         // One report per run of failures: the page shows that saving is behind, not each try.
-        if (halted || failures === 0) failed(e instanceof Error ? e : new Error(String(e)));
+        // A page that signed out shows the sign-in instead.
+        if ((halted || failures === 0) && getSession().status !== 'signed-out') failed(e instanceof Error ? e : new Error(String(e)));
         if (pending) retry = setTimeout(() => void send(), retryWaits[Math.min(failures, retryWaits.length - 1)]);
         failures++;
         break;
@@ -325,6 +342,11 @@ function revisionWriter<B>(key: string, put: (body: B, pre: Precondition) => Pro
   return w;
 }
 
+/** Whether a stored position has every field of body that it keeps (an update can carry more, such as a flag). */
+function holds<B extends object>(stored: Partial<Record<keyof B, unknown>>, body: B): boolean {
+  return (Object.keys(body) as (keyof B)[]).every((k) => !(k in stored) || stored[k] === body[k]);
+}
+
 /** The stored position, or undefined when there is none yet (404). */
 async function stored<T>(get: () => Promise<T>): Promise<T | undefined> {
   try {
@@ -350,6 +372,7 @@ export function bookResume(bookId: string, track: BookTrack, next: BookTrack | u
   return async () => {
     const w = revisionWriter(`book ${bookId}`, async (body: Schemas['BookPositionUpdate'], header: Precondition) =>
       unwrap(await api.PUT('/me/progress/{id}', { params: { path: { id: bookId }, header }, body, keepalive: true })),
+      () => bookPosition(bookId),
     );
     const n = w.answered();
     const p = await bookPosition(bookId);
@@ -383,11 +406,13 @@ export function episodeResume(episode: Schemas['Episode']): (() => Promise<Resum
   if (!edition) return undefined;
   return async () => {
     const path = { id: episode.id };
+    const read = () => stored(async () => unwrap(await api.GET('/me/episodes/{id}/progress', { params: { path } })));
     const w = revisionWriter(`episode ${episode.id}`, async (body: Schemas['EpisodePositionUpdate'], header: Precondition) =>
       unwrap(await api.PUT('/me/episodes/{id}/progress', { params: { path, header }, body, keepalive: true })),
+      read,
     );
     const n = w.answered();
-    const p = await stored(async () => unwrap(await api.GET('/me/episodes/{id}/progress', { params: { path } })));
+    const p = await read();
     const same = p?.edition_id === edition;
     const r: Resume = { startMs: p && same && !p.completed ? p.position_ms : 0, save: () => {} };
     w.arm(p?.revision, n, (e) => r.onError?.(e));

@@ -29,11 +29,13 @@ const digest = 'e'.repeat(64);
 const part = (n: number) => ({ id: String(n).repeat(32), index: n, start_ms: n * 600_000, codec: 'mp3', duration_ms: 600_000, media_revision: digest, available: true, chapters: [] });
 const rv = (n: number) => String(n).padStart(32, '0');
 
-type Mode = 'ok' | 'expired' | 503 | 429 | 404 | 403 | 'network';
+// lost: the server applies the PUT, and its answer never arrives.
+type Mode = 'ok' | 'expired' | 503 | 429 | 404 | 403 | 'network' | 'lost';
 interface Book {
   id: string;
   mode: Mode;
   rev: number;
+  stored: object;
   hold: Promise<void> | undefined;
   inFlight: number;
   keepalive: boolean[];
@@ -59,16 +61,18 @@ function world(letters: string[]) {
   const anyExpired = () => [...books.values()].some((b) => b.mode === 'expired');
   for (const letter of letters) {
     const id = letter.repeat(32);
-    const b: Book = { id, mode: 'ok', rev: 1, hold: undefined, inFlight: 0, keepalive: [], maxInFlight: 0 };
+    const b: Book = { id, mode: 'ok', rev: 1, stored: { track_id: part(0).id, position_ms: 1000, media_revision: digest, completed: false }, hold: undefined, inFlight: 0, keepalive: [], maxInFlight: 0 };
     books.set(id, b);
     routes[`GET /v1/books/${id}`] = () => ({ body: { id, library_id: 'family', title: `Book ${letter}`, author: 'A', narrator: '', series: '', available: true, artwork_hash: null, duration_ms: 1_200_000, track_count: 2, tracks: [part(0), part(1)] } });
-    routes[`GET /v1/me/progress/${id}`] = () => ({ body: { track_id: part(0).id, position_ms: 1000, media_revision: digest, completed: false, revision: rv(b.rev) } });
+    routes[`GET /v1/me/progress/${id}`] = () => ({ body: { ...b.stored, revision: rv(b.rev) } });
     routes[`PUT /v1/me/progress/${id}`] = (c) => {
       if (b.mode === 'network') throw new TypeError('Failed to fetch');
       if (b.mode === 'expired') return { status: 401, body: { code: 'unauthorized' } };
-      if (b.mode !== 'ok') return { status: b.mode, body: { code: 'unavailable' } };
+      if (b.mode !== 'ok' && b.mode !== 'lost') return { status: b.mode, body: { code: 'unavailable' } };
       if (c.headers.get('If-Match') !== `"${rv(b.rev)}"`) return { status: 412, body: { code: 'stale_revision' } };
       b.rev++;
+      b.stored = c.body as object;
+      if (b.mode === 'lost') throw new TypeError('Failed to fetch');
       return { body: { ...(c.body as object), revision: rv(b.rev) } };
     };
   }
@@ -414,18 +418,60 @@ describe('position write queue under stress', () => {
     expect(b.rev).toBe(2);
   });
 
-  it('a PUT the server applied whose answer was lost: the retry meets a 412 and the writing ends (limit, not retried further)', async () => {
+  it('a PUT the server applied whose answer was lost: the 412 its retry meets is checked against the stored place, and writing goes on', async () => {
     const w = world(['o']);
-    const { b, puts } = w.of('o');
+    const { b, puts, pos } = w.of('o');
     const el = await play(b.id);
-    b.rev = 2; // applied by the lost attempt
-    b.mode = 'network';
+    const reads = () => w.m.find('GET', `/v1/me/progress/${b.id}`).length;
+    const before = reads();
+    b.mode = 'lost';
     await pauseAt(el, 5);
+    expect(b.rev).toBe(2);
     b.mode = 'ok';
     await advance(5_000);
     expect(puts()).toHaveLength(2);
+    expect(reads()).toBe(before + 1);
+    // The stored revision is adopted: the next write chains on it, and nothing is retried.
     await advance(300_000);
     expect(puts()).toHaveLength(2);
+    await pauseAt(el, 9);
+    expect(pos()).toEqual([5000, 5000, 9000]);
+    expect(puts()[2]!.headers.get('If-Match')).toBe(`"${rv(2)}"`);
+    expect(b.rev).toBe(3);
     expect(screen.getAllByRole('alert')).toHaveLength(1);
+  });
+
+  it('a lost answer, then another device saves: the 412 stands and the writing ends', async () => {
+    const w = world(['x']);
+    const { b, puts } = w.of('x');
+    const el = await play(b.id);
+    const reads = () => w.m.find('GET', `/v1/me/progress/${b.id}`).length;
+    const before = reads();
+    b.mode = 'lost';
+    await pauseAt(el, 5);
+    b.stored = { track_id: part(1).id, position_ms: 70_000, media_revision: digest, completed: false };
+    b.rev++;
+    b.mode = 'ok';
+    await advance(5_000);
+    expect(puts()).toHaveLength(2);
+    expect(reads()).toBe(before + 1);
+    await advance(300_000);
+    await pauseAt(el, 9);
+    expect(puts()).toHaveLength(2);
+    expect(b.stored).toEqual({ track_id: part(1).id, position_ms: 70_000, media_revision: digest, completed: false });
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+  });
+
+  it('a 412 with no lost answer before it reads nothing and ends the writing', async () => {
+    const w = world(['y']);
+    const { b, puts } = w.of('y');
+    const el = await play(b.id);
+    const reads = () => w.m.find('GET', `/v1/me/progress/${b.id}`).length;
+    const before = reads();
+    b.rev = 5;
+    await pauseAt(el, 5);
+    await advance(300_000);
+    expect(puts()).toHaveLength(1);
+    expect(reads()).toBe(before);
   });
 });
