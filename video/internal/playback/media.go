@@ -1105,7 +1105,7 @@ func (s *Service) writeCache(ctx context.Context, dir, prefix, name string, data
 		return
 	}
 	fail := func(what string, err error) {
-		s.log.WarnContext(ctx, "playback: subtitle cache: "+what, "error", err)
+		s.log.WarnContext(ctx, "playback: subtitle cache: "+what, "error", logging.Pathless(err))
 	}
 	r, err := os.OpenRoot(s.dataDir)
 	if err != nil {

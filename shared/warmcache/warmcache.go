@@ -143,7 +143,7 @@ func Warm(ctx context.Context, root *os.Root, o Options) Result {
 			break
 		}
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			log.Warn("warm-up: walk", "warmup", o.Label, "error", err)
+			log.Warn("warm-up: walk", "warmup", o.Label, "error", logging.Pathless(err))
 		}
 	}
 	r.Duration = time.Since(start)

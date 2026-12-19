@@ -820,7 +820,7 @@ func (s *Server) runJobOn(ctx context.Context, sem chan struct{}, timeout time.D
 	}
 	defer func() {
 		if err := os.RemoveAll(dir); err != nil {
-			s.log.Error("removing job dir", "error", err)
+			s.log.Error("removing job dir", "error", logging.Pathless(err))
 		}
 	}()
 	ctx, cancel := context.WithTimeout(ctx, timeout)

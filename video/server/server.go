@@ -303,6 +303,8 @@ func OpenDB(ctx context.Context, cfg config.Server, log *slog.Logger) (*sql.DB, 
 		return nil, fmt.Errorf("MEDIAVAULT_DATA_DIR: %s is not a directory", cfg.DataDir)
 	}
 	if perm := st.Mode().Perm(); perm&0o077 != 0 {
+		// The data directory is the operator's own setting, named once at
+		// start-up so the warning says which directory to fix.
 		if ownedBySelf(st) {
 			if err := os.Chmod(cfg.DataDir, perm&0o700); err != nil {
 				log.Warn("could not restrict the data directory to its owner", "data_dir", cfg.DataDir, "mode", fmt.Sprintf("%04o", perm), "error", err)

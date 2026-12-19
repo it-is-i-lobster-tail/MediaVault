@@ -20,6 +20,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 )
 
@@ -1358,7 +1359,7 @@ func (j *hlsJob) finishClose(r *hlsRun) {
 	}
 	j.input.Close()
 	if err := os.RemoveAll(j.dir); err != nil {
-		j.m.s.log.Error("removing hls job dir", "job", j.id, "error", err)
+		j.m.s.log.Error("removing hls job dir", "job", j.id, "error", logging.Pathless(err))
 	}
 	j.m.mu.Lock()
 	if j.m.jobs[j.id] == j {

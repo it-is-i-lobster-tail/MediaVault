@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	scanfw "github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
@@ -453,7 +454,7 @@ func (j *job) removeArtworkFiles(ids []string) {
 	}
 	data, err := os.OpenRoot(j.deps.DataDir)
 	if err != nil {
-		j.Log.Warn("scan: open data dir to remove artwork", "error", err)
+		j.Log.Warn("scan: open data dir to remove artwork", "error", logging.Pathless(err))
 		return
 	}
 	defer data.Close()
@@ -461,7 +462,7 @@ func (j *job) removeArtworkFiles(ids []string) {
 		for _, size := range artSizes {
 			if rel, ok := ArtworkRelPath(id, size); ok {
 				if err := data.Remove(rel); err != nil && !errors.Is(err, os.ErrNotExist) {
-					j.Log.Warn("scan: remove artwork file", "error", err)
+					j.Log.Warn("scan: remove artwork file", "error", logging.Pathless(err))
 				}
 			}
 		}

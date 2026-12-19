@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/httprange"
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/warmcache"
 )
@@ -352,7 +353,7 @@ func (a *App) WarmArtwork(ctx context.Context) {
 	}
 	root, e := os.OpenRoot(a.C.StateDir)
 	if e != nil {
-		a.Log.Warn("artwork warm-up: open the state directory", "error", e)
+		a.Log.Warn("artwork warm-up: open the state directory", "error", logging.Pathless(e))
 		return
 	}
 	defer root.Close()

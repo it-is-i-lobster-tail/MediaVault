@@ -134,7 +134,7 @@ loop:
 				break
 			}
 			if ctx.Err() == nil {
-				log.Warn("credential rotation failed; retrying", "error", err)
+				log.Warn("credential rotation failed; retrying", "error", logging.Pathless(err))
 			}
 		}
 		select {

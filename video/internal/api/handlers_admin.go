@@ -16,6 +16,7 @@ import (
 	coreaccess "github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	scanfw "github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api/apigen"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
@@ -403,7 +404,7 @@ func (s *Server) removeArtwork(ctx context.Context, ids []string) {
 	}
 	root, err := os.OpenRoot(s.d.DataDir)
 	if err != nil {
-		s.log.WarnContext(ctx, "api: open data dir to remove artwork", "error", err)
+		s.log.WarnContext(ctx, "api: open data dir to remove artwork", "error", logging.Pathless(err))
 		return
 	}
 	defer root.Close()
@@ -414,7 +415,7 @@ func (s *Server) removeArtwork(ctx context.Context, ids []string) {
 				continue
 			}
 			if err := root.Remove(rel); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				s.log.WarnContext(ctx, "api: remove artwork file", "artwork_id", id, "error", err)
+				s.log.WarnContext(ctx, "api: remove artwork file", "artwork_id", id, "error", logging.Pathless(err))
 			}
 		}
 	}
