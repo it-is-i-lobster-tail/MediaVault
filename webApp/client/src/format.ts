@@ -74,3 +74,11 @@ export function relativeMs(ms: number | null | undefined): string {
 export function dateTimeMs(ms: number | null | undefined): string {
   return dateTime(ms ? ms / 1000 : 0);
 }
+
+/** A play length, "1 h 5 min" or "3:05", from milliseconds. */
+export function playLength(ms: number): string {
+  const s = Math.round(ms / 1000);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return h > 0 ? `${h} h ${m} min` : `${m}:${String(s % 60).padStart(2, '0')}`;
+}
