@@ -202,11 +202,7 @@ function Shares({ libraryId, resource, what }: { libraryId: string; resource: Co
     (p) => p.items,
     [libraryId, resource.kind, resource.id],
   );
-  // A share names its grantee by id only; the names come from the list an
-  // owner picks from, and a user not on its first page goes unnamed.
-  const people = useLoad(async () => unwrap(await core.GET('/share-recipients', { params: { query: { limit: corePage } } })));
-  const names = new Map(people.data?.items.map((u) => [u.id, u.display_name]));
-  const whoOf = (s: Share) => (s.grantee.kind === 'everyone' ? 'everyone' : (names.get(s.grantee.user_id ?? '') ?? 'a user'));
+  const whoOf = (s: Share) => (s.grantee.kind === 'everyone' ? 'everyone' : (s.grantee.user_display_name ?? 'a user'));
   const [dialog, setDialog] = useState<Dialog>();
   const done = () => {
     setDialog(undefined);

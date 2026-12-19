@@ -43,6 +43,7 @@ function serverProblems(p: Policy): string[] {
     if ((s.on_miss !== undefined || s.artwork !== undefined || s.hot_max_bytes !== undefined) && !serve) out.push(`${name}: serve-only member under ${s.mode}`);
     if (s.on_miss !== undefined && !['fetch', 'deny'].includes(s.on_miss)) out.push(`${name}.on_miss`);
     if (s.search !== undefined && !['edge', 'core', 'off'].includes(s.search)) out.push(`${name}.search`);
+    if (s.search === 'edge' && !serve) out.push(`${name}.search: edge only under serve`);
     if (s.index !== undefined && (!['all', 'placed'].includes(s.index) || s.search !== 'edge')) out.push(`${name}.index`);
     if (s.index_seq !== undefined && (!Number.isInteger(s.index_seq) || s.index_seq < 0)) out.push(`${name}.index_seq`);
     if (s.upload !== undefined && (!['pass', 'off'].includes(s.upload) || name === 'podcasts')) out.push(`${name}.upload`);
@@ -55,10 +56,13 @@ function serverProblems(p: Policy): string[] {
   return out;
 }
 
-/** The loaded service with each member that applies given its default, which is all the form may add. */
+/**
+ * The loaded service with each member that applies given its default, which
+ * is all the form may add, and an edge search outside serve moved to the core.
+ */
 function normalised(sv: string, s: Sp): Sp {
   if (s.mode === 'off') return { mode: 'off' };
-  const o: Sp = { mode: s.mode, search: s.search ?? 'core' };
+  const o: Sp = { mode: s.mode, search: s.search === 'edge' && s.mode !== 'serve' ? 'core' : (s.search ?? 'core') };
   if (o.search === 'edge') o.index = s.index ?? 'all';
   if (s.index_seq) o.index_seq = s.index_seq;
   if (sv !== 'podcasts') o.upload = s.upload ?? 'pass';

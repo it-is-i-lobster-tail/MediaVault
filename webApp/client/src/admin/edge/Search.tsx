@@ -3,13 +3,16 @@ import { core, unwrap, type Core } from '../../api/client';
 import { Badge, Confirm, ErrorNote, Table } from '../../components/ui';
 import { count, dateTimeMs, relativeMs } from '../../format';
 import { useAction } from '../../hooks';
-import { SERVICES, type Policy, type Svc } from './policy';
+import { normaliseDraft, SERVICES, type Policy, type Svc } from './policy';
 
-/** Where a service's search lives through the edge; a service that is off there has no search either. */
+/**
+ * Where a service's search lives through the edge; a service that is off
+ * there has no search either, and one only passed through searches at the core.
+ */
 export function searchAt(p: Policy, s: Svc): Core['EdgeSearchAt'] {
   const sp = p.services[s];
   if (!sp || sp.mode === 'off') return 'off';
-  return sp.search ?? 'core';
+  return normaliseDraft(sp).search ?? 'core';
 }
 
 const stateTone = { building: 'info', ready: 'ok', failed: 'bad' } as const;
