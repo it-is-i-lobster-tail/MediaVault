@@ -962,7 +962,9 @@ func TestUpdateLibrary(t *testing.T) {
 	// Widening a folder to its parent is fine; the freed paths become usable by another library.
 	out, _, err = librarytest.UpdateLibrary(ctx, s, a.ID, "A2", []library.Folder{{Root: "r", Path: "a"}})
 	xMust(t, err)
-	if len(out.Folders) != 1 || out.UpdatedAt <= a.UpdatedAt {
+	// updated_at is whole milliseconds, so two writes may share one: it
+	// must only never go backwards.
+	if len(out.Folders) != 1 || out.Name != "A2" || out.UpdatedAt < a.UpdatedAt {
 		t.Errorf("update = %+v", out)
 	}
 	if _, err := librarytest.CreateLibrary(ctx, s, "C", library.KindMovies, []library.Folder{{Root: "r", Path: "b"}}); err != nil {
