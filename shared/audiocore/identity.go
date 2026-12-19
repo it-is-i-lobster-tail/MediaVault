@@ -34,6 +34,11 @@ type TokenOwner struct {
 	Admin            bool
 }
 
+type syncReadKey struct{}
+
+// ReadOnlyAuth tells the account directory to omit activity writes during sync.
+func ReadOnlyAuth(ctx context.Context) bool { return ctx.Value(syncReadKey{}) == true }
+
 // TokenCheck resolves a bearer access token through the account directory,
 // which runs in the same process. It returns ErrTokenExpired for a known
 // token past its expiry, ErrTokenInvalid for anything else it refuses, and

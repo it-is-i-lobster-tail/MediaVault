@@ -46,6 +46,15 @@ var platforms = map[string]bool{"ios": true, "ipados": true, "macos": true, "tvo
 // minute, best effort: it is skipped when the writer gate stays busy for
 // touchWait, so a long write never stalls authentication.
 func (s *Service) Authenticate(ctx context.Context, accessToken string) (Principal, error) {
+	return s.authenticate(ctx, accessToken, true)
+}
+
+// AuthenticateReadOnly verifies the same credentials without updating device activity.
+func (s *Service) AuthenticateReadOnly(ctx context.Context, accessToken string) (Principal, error) {
+	return s.authenticate(ctx, accessToken, false)
+}
+
+func (s *Service) authenticate(ctx context.Context, accessToken string, touch bool) (Principal, error) {
 	if !wellFormedToken(accessToken) {
 		return Principal{}, ErrUnauthenticated
 	}
@@ -71,7 +80,7 @@ func (s *Service) Authenticate(ctx context.Context, accessToken string) (Princip
 	if expires <= now {
 		return Principal{}, ErrTokenExpired
 	}
-	if now-row.LastSeenAt >= seenInterval.Milliseconds() {
+	if touch && now-row.LastSeenAt >= seenInterval.Milliseconds() {
 		cutoff := now - seenInterval.Milliseconds() + 1
 		if err := s.touch(ctx, func(q *authdb.Queries) error {
 			return q.TouchDevice(ctx, authdb.TouchDeviceParams{LastSeenAt: now, ID: row.DeviceID, LastSeenAt_2: cutoff})

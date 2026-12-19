@@ -163,6 +163,9 @@ func (a *App) Handler(check TokenCheck) http.Handler {
 				WriteError(w, ErrNotFound)
 				return
 			}
+			if path == "/sync" {
+				r = r.WithContext(context.WithValue(r.Context(), syncReadKey{}, true))
+			}
 			p, e := a.authenticate(r, check, access, rates)
 			if e == nil {
 				e = fn(w, r, p)

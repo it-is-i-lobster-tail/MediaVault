@@ -373,7 +373,11 @@ func layoutDirs(vcfg video.Config, acfg *audioserver.Config) []storagelayout.Dir
 // tokenCheck is the audio API's view of the account directory.
 func tokenCheck(dir *auth.Service) audiocore.TokenCheck {
 	return func(ctx context.Context, token string) (audiocore.TokenOwner, error) {
-		p, err := dir.Authenticate(ctx, token)
+		check := dir.Authenticate
+		if audiocore.ReadOnlyAuth(ctx) {
+			check = dir.AuthenticateReadOnly
+		}
+		p, err := check(ctx, token)
 		switch {
 		case errors.Is(err, auth.ErrTokenExpired):
 			return audiocore.TokenOwner{}, audiocore.ErrTokenExpired
