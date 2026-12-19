@@ -68,15 +68,71 @@ func TestOnlyWorkerStartsProcesses(t *testing.T) {
 		t.Errorf("%s imports os/exec (%s): only %s may start processes (architecture section 5); move the work to the media worker",
 			pkg, strings.Join(importers[pkg], ", "), execHome)
 	}
+	// A tree without some of the layout's folders (the worker image's test
+	// stage copies only a few) cannot tell a removed package from an
+	// absent one, so only the entries under an absent folder go unchecked.
+	missing := missingTopLevel(root)
+	if len(missing) > 0 {
+		t.Logf("partial tree, missing %s: their entries' \"no longer imports\" checks are left out", strings.Join(missing, ", "))
+	}
 	for pkg, why := range execAllowed {
-		if importers[pkg] == nil {
+		if importers[pkg] == nil && !underMissing(pkg, missing) {
 			t.Errorf("%s is allowed os/exec (%s) but no longer imports it: delete its entry", pkg, why)
 		}
 	}
 	for pkg, issue := range execUntilRemoved {
-		if importers[pkg] == nil {
+		if importers[pkg] == nil && !underMissing(pkg, missing) {
 			t.Errorf("%s no longer imports os/exec: delete its entry (removed by %s)", pkg, issue)
 		}
+	}
+}
+
+// layout is the module's final set of top-level folders (CLAUDE.md).
+var layout = []string{"core", "video", "music", "audiobooks", "podcasts", "webApp", "shared", "media"}
+
+// missingTopLevel names the folders of layout that root lacks.
+func missingTopLevel(root string) []string {
+	var missing []string
+	for _, d := range layout {
+		if fi, err := os.Stat(filepath.Join(root, d)); err != nil || !fi.IsDir() {
+			missing = append(missing, d)
+		}
+	}
+	return missing
+}
+
+// underMissing reports whether pkg lies under one of the missing folders.
+func underMissing(pkg string, missing []string) bool {
+	top, _, _ := strings.Cut(pkg, "/")
+	return slices.Contains(missing, top)
+}
+
+// TestPartialTreeDecision: a tree lacking one layout folder names exactly
+// it, only entries under it are excused, and a whole tree excuses none.
+func TestPartialTreeDecision(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range layout {
+		if d != "podcasts" {
+			if err := os.Mkdir(filepath.Join(root, d), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	missing := missingTopLevel(root)
+	if !slices.Equal(missing, []string{"podcasts"}) {
+		t.Fatalf("missing = %v, want [podcasts]", missing)
+	}
+	if !underMissing("podcasts/feed", missing) || underMissing("shared/catalog", missing) || underMissing("podcastsx/feed", missing) {
+		t.Error("only entries under podcasts/ are excused")
+	}
+	if err := os.Mkdir(filepath.Join(root, "podcasts"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if m := missingTopLevel(root); len(m) != 0 {
+		t.Errorf("a whole tree reads as missing %v", m)
 	}
 }
 
