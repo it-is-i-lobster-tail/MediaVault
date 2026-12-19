@@ -168,3 +168,29 @@ func TestServeLogSettings(t *testing.T) {
 		}
 	}
 }
+
+// TestServeNeverMakesTheKeyFile: a configured key file that is missing
+// stops serve with one configuration line and creates nothing. It lives
+// here because serve is the shipped binary's.
+func TestServeNeverMakesTheKeyFile(t *testing.T) {
+	dir := t.TempDir()
+	data := filepath.Join(dir, "data")
+	if err := os.Mkdir(data, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	keys := filepath.Join(dir, "keys")
+	if err := os.Mkdir(keys, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(keys, "missing")
+	_, e, code := runMain(map[string]string{"MEDIAVAULT_DATA_DIR": data, "MEDIAVAULT_KEY_FILE": p}, "serve")
+	if code == 0 || !strings.Contains(e, "MEDIAVAULT_KEY_FILE") {
+		t.Fatalf("exit %d: %s", code, e)
+	}
+	if _, err := os.Lstat(p); !os.IsNotExist(err) {
+		t.Fatal("serve made the key file")
+	}
+	if ents, _ := os.ReadDir(keys); len(ents) != 0 {
+		t.Fatalf("serve wrote into the key directory: %v", ents)
+	}
+}

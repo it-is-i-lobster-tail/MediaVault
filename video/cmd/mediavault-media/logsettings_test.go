@@ -48,6 +48,7 @@ func TestLogSettings(t *testing.T) {
 				"PATH=" + os.Getenv("PATH"),
 				"MEDIAVAULT_MEDIA_ROOTS=fx=" + t.TempDir(),
 				"MEDIAVAULT_MEDIA_SCRATCH=" + t.TempDir(),
+				"MEDIAVAULT_MEDIA_SCRATCH_ON_DISK=allow",
 				"MEDIAVAULT_MEDIA_LISTEN=" + addr,
 				"MEDIAVAULT_MEDIA_HWACCEL=none",
 				"MEDIAVAULT_LOG_FORMAT=" + tc.format,
