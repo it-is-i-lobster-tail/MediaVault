@@ -574,23 +574,18 @@ func TestSweepKeysOrder(t *testing.T) {
 	if err := f.keys.PutObject(ctx, first); err != nil {
 		t.Fatal(err)
 	}
-	gone := db.NewID()
+	// The lowest id there is: the first page lists only its key, so a
+	// library created after that page sorts after it and a later page
+	// lists it.
+	gone := "00000000-0000-4000-8000-000000000000"
 	f.put(t, "k/"+gone+"/1")
 	var created []string
 	p := &pagedStore{Store: f.fs, between: func() {
-		// Until one sorts after every key listed so far, so a later
-		// page lists it.
-		for range 64 {
-			lib := f.library(t)
-			if err := f.keys.PutObject(ctx, lib); err != nil {
-				t.Error(err)
-			}
-			created = append(created, lib)
-			if lib > first && lib > gone {
-				return
-			}
+		lib := f.library(t)
+		if err := f.keys.PutObject(ctx, lib); err != nil {
+			t.Error(err)
 		}
-		t.Error("no library id sorted last")
+		created = append(created, lib)
 	}}
 	c, err := f.with(p).SweepStrays(ctx, time.Now())
 	if err != nil || c.Keys != 1 || c.Failed != 0 {

@@ -56,18 +56,18 @@ func refusingS3(t *testing.T, status int, code string, date time.Time) *httptest
 	return srv
 }
 
-// TestStartRefusesABadStore: a store that refuses the secret key, the
-// bucket, the access key or the clock stops Start with one line naming
-// the setting, and logs one line with the kind and the result. Neither
-// names the bucket or the key, nor quotes the store.
+// TestStartRefusesABadStore: a store that refuses the access key, the
+// region or the clock stops Start with one line naming the setting, and
+// logs one line with the kind and the result (and the skew). Neither
+// names the bucket or the key, nor quotes the store. The wrong secret
+// and the unknown bucket are tested on the shipped path
+// (core/cmd/mediavault's TestServeRefusesBadStores).
 func TestStartRefusesABadStore(t *testing.T) {
 	cases := []struct {
 		name, code, want string
 		status           int
 		date             time.Time
 	}{
-		{"wrong secret", "SignatureDoesNotMatch", "MEDIAVAULT_S3_SECRET_KEY_FILE", 403, time.Time{}},
-		{"unknown bucket", "NoSuchBucket", "MEDIAVAULT_S3_BUCKET", 404, time.Time{}},
 		{"unknown access key", "InvalidAccessKeyId", "MEDIAVAULT_S3_ACCESS_KEY_FILE", 403, time.Time{}},
 		{"wrong region", "AuthorizationHeaderMalformed", "MEDIAVAULT_S3_REGION", 400, time.Time{}},
 		{"clock skew", "RequestTimeTooSkewed", "MEDIAVAULT_S3_ENDPOINT", 403, time.Now().Add(time.Hour)},
