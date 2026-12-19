@@ -4,7 +4,7 @@ FROM libraries l JOIN users u ON u.id = l.owner_id
 WHERE (CAST(sqlc.arg(system) AS INTEGER) = 1 OR l.id IN (SELECT value FROM json_each(sqlc.arg(libs))))
 ORDER BY l.name, l.id;
 
--- name: GetVisibleLibrary :one
+-- name: GetLibraryWithOwner :one
 SELECT l.id, l.name, l.kind, l.created_at, l.updated_at, l.owner_id, u.display_name AS owner_name
 FROM libraries l JOIN users u ON u.id = l.owner_id
 WHERE l.id = sqlc.arg(id);
