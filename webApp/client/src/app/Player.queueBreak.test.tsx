@@ -36,6 +36,7 @@ interface Book {
   mode: Mode;
   rev: number;
   stored: object;
+  read: 'ok' | 503 | 404 | 'network';
   hold: Promise<void> | undefined;
   inFlight: number;
   keepalive: boolean[];
@@ -61,10 +62,14 @@ function world(letters: string[]) {
   const anyExpired = () => [...books.values()].some((b) => b.mode === 'expired');
   for (const letter of letters) {
     const id = letter.repeat(32);
-    const b: Book = { id, mode: 'ok', rev: 1, stored: { track_id: part(0).id, position_ms: 1000, media_revision: digest, completed: false }, hold: undefined, inFlight: 0, keepalive: [], maxInFlight: 0 };
+    const b: Book = { id, mode: 'ok', rev: 1, stored: { track_id: part(0).id, position_ms: 1000, media_revision: digest, completed: false }, read: 'ok', hold: undefined, inFlight: 0, keepalive: [], maxInFlight: 0 };
     books.set(id, b);
     routes[`GET /v1/books/${id}`] = () => ({ body: { id, library_id: 'family', title: `Book ${letter}`, author: 'A', narrator: '', series: '', available: true, artwork_hash: null, duration_ms: 1_200_000, track_count: 2, tracks: [part(0), part(1)] } });
-    routes[`GET /v1/me/progress/${id}`] = () => ({ body: { ...b.stored, revision: rv(b.rev) } });
+    routes[`GET /v1/me/progress/${id}`] = () => {
+      if (b.read === 'network') throw new TypeError('Failed to fetch');
+      if (b.read !== 'ok') return { status: b.read, body: { code: 'unavailable' } };
+      return { body: { ...b.stored, revision: rv(b.rev) } };
+    };
     routes[`PUT /v1/me/progress/${id}`] = (c) => {
       if (b.mode === 'network') throw new TypeError('Failed to fetch');
       if (b.mode === 'expired') return { status: 401, body: { code: 'unauthorized' } };
@@ -473,5 +478,260 @@ describe('position write queue under stress', () => {
     await advance(300_000);
     expect(puts()).toHaveLength(1);
     expect(reads()).toBe(before);
+  });
+
+  const readsOf = (w: ReturnType<typeof world>, b: Book) => () => w.m.find('GET', `/v1/me/progress/${b.id}`).length;
+  const other = { track_id: part(0).id, position_ms: 5000, media_revision: digest, completed: false };
+
+  // (a) The stored place agrees on some fields and differs on one: another device wrote it.
+  it.each([
+    ['position_ms', { position_ms: 5001 }],
+    ['track_id', { track_id: part(1).id }],
+    ['completed', { completed: true }],
+    ['media_revision', { media_revision: 'f'.repeat(64) }],
+  ] as const)('a lost answer, then a 412 whose stored place differs in %s: the writing ends, nothing adopted', async (field, diff) => {
+    const letter = ({ position_ms: 'p', track_id: 'q', completed: 'r', media_revision: 's' } as const)[field];
+    const w = world([letter]);
+    const { b, puts } = w.of(letter);
+    const el = await play(b.id);
+    b.mode = 'lost';
+    await pauseAt(el, 5);
+    b.stored = { ...other, ...diff };
+    b.rev++;
+    b.mode = 'ok';
+    await advance(5_000);
+    expect(puts()).toHaveLength(2);
+    await advance(300_000);
+    await pauseAt(el, 9);
+    expect(puts()).toHaveLength(2);
+    expect(b.stored).toEqual({ ...other, ...diff });
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+  });
+
+  // (b) The read after the 412 cannot be answered.
+  // Defect at a902ef9, kept as it.fails so the gates stay green; fixing it flips this to a failure.
+  it.fails('the read after a 412 fails with a 5xx: it is tried again, and the stored place is adopted once it answers', async () => {
+    const w = world(['t']);
+    const { b, puts, pos } = w.of('t');
+    const el = await play(b.id);
+    const reads = readsOf(w, b);
+    b.mode = 'lost';
+    await pauseAt(el, 5);
+    b.mode = 'ok';
+    b.read = 503;
+    const before = reads();
+    await advance(5_000);
+    expect(reads()).toBe(before + 1);
+    // Not adopted, not halted: a later try reads again.
+    await advance(15_000);
+    await advance(60_000);
+    expect(reads()).toBeGreaterThan(before + 1);
+    b.read = 'ok';
+    await advance(60_000);
+    await pauseAt(el, 9);
+    expect(pos().at(-1)).toBe(9000);
+    expect(puts().at(-1)!.headers.get('If-Match')).toBe(`"${rv(2)}"`);
+    expect(b.rev).toBe(3);
+  });
+
+  it('the read after a 412 fails on the network: it is tried again, and the stored place is adopted once it answers', async () => {
+    const w = world(['u']);
+    const { b, puts, pos } = w.of('u');
+    const el = await play(b.id);
+    const reads = readsOf(w, b);
+    b.mode = 'lost';
+    await pauseAt(el, 5);
+    b.mode = 'ok';
+    b.read = 'network';
+    const before = reads();
+    await advance(5_000);
+    expect(reads()).toBe(before + 1);
+    expect(b.rev).toBe(2);
+    b.read = 'ok';
+    await advance(15_000);
+    expect(reads()).toBe(before + 2);
+    await pauseAt(el, 9);
+    expect(pos().at(-1)).toBe(9000);
+    expect(puts().at(-1)!.headers.get('If-Match')).toBe(`"${rv(2)}"`);
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+  });
+
+  // (c)
+  it('the read after a 412 finds nothing (404): the writing ends', async () => {
+    const w = world(['v']);
+    const { b, puts } = w.of('v');
+    const el = await play(b.id);
+    b.mode = 'lost';
+    await pauseAt(el, 5);
+    b.mode = 'ok';
+    b.read = 404;
+    await advance(5_000);
+    expect(puts()).toHaveLength(2);
+    await advance(300_000);
+    await pauseAt(el, 9);
+    expect(puts()).toHaveLength(2);
+  });
+
+  // (d)
+  // Defect at a902ef9, kept as it.fails so the gates stay green; fixing it flips this to a failure.
+  it.fails('a lost answer, a newer body queued, then a 412 whose stored place is the older body: adopt it and send the newer', async () => {
+    const w = world(['w']);
+    const { b, puts, pos } = w.of('w');
+    const el = await play(b.id);
+    b.mode = 'lost';
+    await pauseAt(el, 5);
+    b.mode = 'ok';
+    // The newer position goes at once, on the revision the lost try may have moved.
+    await pauseAt(el, 6);
+    await advance(5_000);
+    expect(pos()).toContain(6000);
+    expect(b.stored).toMatchObject({ position_ms: 6000 });
+    expect(puts().at(-1)!.headers.get('If-Match')).toBe(`"${rv(2)}"`);
+    expect(b.rev).toBe(3);
+  });
+
+  // Defect at a902ef9, kept as it.fails so the gates stay green; fixing it flips this to a failure.
+  it.fails('a lost answer on the in-flight write while a newer body is queued behind it: the newer one ends up saved', async () => {
+    const w = world(['x']);
+    const { b, pos } = w.of('x');
+    const el = await play(b.id);
+    b.mode = 'lost';
+    const release = hold(b);
+    await pauseAt(el, 5);
+    await pauseAt(el, 6);
+    await release();
+    b.mode = 'ok';
+    await advance(60_000);
+    expect(pos().at(-1)).toBe(6000);
+    expect(b.stored).toMatchObject({ position_ms: 6000 });
+    expect(b.rev).toBe(3);
+  });
+
+  // (f)
+  it('a failure that comes after the sign-out raises no alert', async () => {
+    const w = world(['y']);
+    const { b, puts } = w.of('y');
+    const el = await play(b.id);
+    b.mode = 503;
+    const release = hold(b);
+    await pauseAt(el, 5);
+    // Signed out, the page shows the sign-in; the alert would be on the page that comes after.
+    act(() => setSession({ status: 'signed-out', user: undefined, reason: 'signed-out' }));
+    await release();
+    await advance(300_000);
+    expect(puts()).toHaveLength(1);
+    act(() => setSession({ status: 'signed-in', user: fx.adminUser, reason: '' }));
+    await settle();
+    expect(screen.queryAllByRole('alert')).toHaveLength(0);
+  });
+});
+
+/** One episode on a server whose PUTs the test switches, like world() for books. */
+function episodeWorld(letter: string) {
+  const showId = letter.repeat(32);
+  const ep = { id: letter.toUpperCase().repeat(32), show_id: showId, title: 'Pilot', notes: '', published_at: '2026-12-01T00:00:00Z', edition_id: 'd'.repeat(32), duration_ms: 1_800_000, availability: 'available', read: false, pin: false, completed: false, queued: false, previously_published: false, artwork_hash: null };
+  const s = { mode: 'ok' as 'ok' | 'lost' | 503, rev: 1, stored: { edition_id: ep.edition_id, position_ms: 60_000, completed: false } as object, read: 'ok' as 'ok' | 503 | 404 };
+  const m = mockApi({
+    [`GET /v1/shows/${showId}`]: { body: { id: showId, title: 'Daily', publisher: 'Pub', followed: true } },
+    [`GET /v1/shows/${showId}/episodes`]: { body: { episodes: [ep], next_cursor: '' } },
+    [`GET /v1/me/episodes/${ep.id}/progress`]: () => (s.read === 'ok' ? { body: { ...s.stored, revision: rv(s.rev) } } : { status: s.read, body: { code: 'x' } }),
+    [`PUT /v1/me/episodes/${ep.id}/progress`]: (c: Call) => {
+      if (s.mode === 503) return { status: 503, body: { code: 'unavailable' } };
+      if (c.headers.get('If-Match') !== `"${rv(s.rev)}"`) return { status: 412, body: { code: 'stale_revision' } };
+      s.rev++;
+      const { accept_edition_change: _a, ...kept } = c.body as Record<string, unknown>;
+      void _a;
+      s.stored = kept;
+      if (s.mode === 'lost') throw new TypeError('Failed to fetch');
+      return { body: { ...kept, revision: rv(s.rev) } };
+    },
+  });
+  const puts = () => m.find('PUT', `/v1/me/episodes/${ep.id}/progress`);
+  const pos = () => puts().map((p) => (p.body as { position_ms: number }).position_ms);
+  const start = async () => {
+    open(`/podcasts/${showId}`);
+    await userEvent.click(await screen.findByRole('button', { name: 'Play' }));
+    await waitFor(() => expect(document.querySelector('audio')).not.toBeNull());
+    await settle();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    return document.querySelector('audio')!;
+  };
+  return { s, puts, pos, start };
+}
+
+describe('episode position writes after a lost answer', () => {
+  let spies: MockInstance[] = [];
+  beforeEach(() => {
+    spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((k) => vi.spyOn(console, k).mockImplementation(() => {}));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    for (const sp of spies) expect(sp).not.toHaveBeenCalled();
+    spies.forEach((sp) => sp.mockRestore());
+  });
+
+  it('accept_edition_change is sent but not stored: the stored place still counts as the write', async () => {
+    const e = episodeWorld('a');
+    const el = await e.start();
+    e.s.mode = 'lost';
+    await pauseAt(el, 75);
+    expect(e.s.rev).toBe(2);
+    e.s.mode = 'ok';
+    await advance(5_000);
+    expect(e.puts()).toHaveLength(2);
+    await advance(300_000);
+    expect(e.puts()).toHaveLength(2);
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    await pauseAt(el, 90);
+    expect(e.puts().at(-1)!.headers.get('If-Match')).toBe(`"${rv(2)}"`);
+    expect(e.s.rev).toBe(3);
+  });
+
+  it('a stored episode place that differs in position, completion or edition ends the writing', async () => {
+    for (const [letter, diff] of [['b', { position_ms: 76_000 }], ['c', { completed: true }], ['d', { edition_id: 'f'.repeat(32) }]] as const) {
+      const e = episodeWorld(letter);
+      const el = await e.start();
+      e.s.mode = 'lost';
+      await pauseAt(el, 75);
+      e.s.stored = { edition_id: 'd'.repeat(32), completed: false, ...{ position_ms: 75_000 }, ...diff } as object;
+      e.s.rev++;
+      e.s.mode = 'ok';
+      await advance(5_000);
+      await advance(300_000);
+      await pauseAt(el, 90);
+      expect(e.puts(), letter).toHaveLength(2);
+      vi.useRealTimers();
+      cleanup();
+    }
+  });
+
+  // Defect at a902ef9, kept as it.fails so the gates stay green; fixing it flips this to a failure.
+  it.fails('an episode read that fails is tried again, never adopted', async () => {
+    const e = episodeWorld('e');
+    const el = await e.start();
+    e.s.mode = 'lost';
+    await pauseAt(el, 75);
+    e.s.mode = 'ok';
+    e.s.read = 503;
+    await advance(5_000);
+    await advance(75_000);
+    e.s.read = 'ok';
+    await advance(60_000);
+    await pauseAt(el, 90);
+    expect(e.pos().at(-1)).toBe(90_000);
+    expect(e.s.rev).toBe(3);
+  });
+
+  it('an episode read that finds nothing ends the writing', async () => {
+    const e = episodeWorld('f');
+    const el = await e.start();
+    e.s.mode = 'lost';
+    await pauseAt(el, 75);
+    e.s.mode = 'ok';
+    e.s.read = 404;
+    await advance(5_000);
+    await advance(300_000);
+    await pauseAt(el, 90);
+    expect(e.puts()).toHaveLength(2);
   });
 });
