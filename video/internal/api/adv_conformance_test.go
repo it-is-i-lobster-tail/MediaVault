@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth/oidctest"
 	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
@@ -74,11 +75,13 @@ func TestSpecConformance(t *testing.T) {
 			return r
 		}
 		var errs []string
-		sp.validate(sch, v, id, &errs)
+		// Nested references are the operation's own spec's: both specs
+		// name a Library.
+		sp.forOp(op).validate(sch, v, id, &errs)
 		for _, m := range errs {
 			// The fixture's seeded users have ids like "u-bob" and zero times;
 			// real users do not.
-			if id == "adminListUsers" && (strings.Contains(m, `"u-`) || strings.Contains(m, ": 0 is not a plausible")) {
+			if (id == "adminListUsers" || id == "listShareRecipients") && (strings.Contains(m, `"u-`) || strings.Contains(m, ": 0 is not a plausible")) {
 				continue
 			}
 			t.Errorf("%s: %s", id, m)
@@ -294,7 +297,15 @@ func TestSpecConformance(t *testing.T) {
 	step("createPlaySession", "POST", "/api/v1/playback/sessions", adminTok, map[string]any{"item_id": e.f.AlienID, "capabilities": caps}, 422)
 	step("createPlaySession", "POST", "/api/v1/playback/sessions", adminTok, map[string]any{"item_id": missingID, "capabilities": caps}, 404)
 	step("createPlaySession", "POST", "/api/v1/playback/sessions", adminTok, map[string]any{"item_id": e.f.MatrixID}, 400)
-	step("getPlaySession", "GET", "/api/v1/playback/sessions/"+psID, adminTok, nil, 200)
+	psGet := step("getPlaySession", "GET", "/api/v1/playback/sessions/"+psID, adminTok, nil, 200)
+	// A play session's delivery and subtitle objects carry content keys:
+	// the spec promises these answers are never stored by a cache.
+	psList := e.do("GET", "/api/v1/playback/sessions", adminTok, nil)
+	for _, r := range []result{pr, psGet, psList} {
+		if cc := r.header.Get("Cache-Control"); cc != "no-store" {
+			t.Errorf("play session answer %d: Cache-Control %q, want no-store", r.status, cc)
+		}
+	}
 	step("getPlaySession", "GET", "/api/v1/playback/sessions/"+missingID, adminTok, nil, 404)
 	step("reportProgress", "POST", "/api/v1/playback/sessions/"+psID+"/progress", adminTok, map[string]any{"position_ms": 100000, "state": "paused"}, 204)
 	step("reportProgress", "POST", "/api/v1/playback/sessions/"+psID+"/progress", adminTok, map[string]any{"position_ms": 100000, "state": "stopped"}, 400)
@@ -360,7 +371,7 @@ func TestSpecConformance(t *testing.T) {
 		t.Errorf("reportProgress with an unknown member: %d, want 400", r.status)
 	}
 
-	// Edge operations are specified ahead of their handlers: past the
+	// Edge and object operations are specified ahead of their handlers: past the
 	// access check they answer 501 not_implemented.
 	edgePath := "/core/v1/admin/edges/" + missingID
 	for _, s := range []struct {
@@ -378,8 +389,62 @@ func TestSpecConformance(t *testing.T) {
 		{"purgeEdge", "POST", edgePath + "/purge", nil},
 		{"rebuildEdgeSearch", "POST", edgePath + "/search/video/rebuild", nil},
 		{"dropEdgeSearch", "DELETE", edgePath + "/search/video", nil},
+		{"listKeptObjects", "POST", "/core/v1/objects/kept", map[string]any{"blob_ids": []string{missingID}}},
+		{"getPublication", "GET", "/core/v1/publications/" + missingID, nil},
+		{"resolveArtworkObjects", "POST", "/api/v1/artwork/objects", map[string]any{"images": []any{map[string]any{"id": e.f.MatrixPosterID, "size": "small"}}}},
 	} {
 		step(s.id, s.method, s.path, adminTok, s.body, 501)
+	}
+	// No core stream is served before the native lane: every ticket gets
+	// the uniform 404, with no body and nothing a cache may keep.
+	covered["getCoreStream"] = true
+	if r := e.do("GET", "/core/v1/streams/"+strings.Repeat("A", 40), "", nil); r.status != 404 || len(r.body) != 0 || r.header.Get("Cache-Control") != "no-store" {
+		t.Errorf("getCoreStream: %d %q %q", r.status, r.header.Get("Cache-Control"), r.body)
+	}
+	// Libraries and sharing, with each of their refusals.
+	// Alice's earlier token was signed out; she signs in again.
+	aliceTok, _, _ = login("sub-alice", "Alice", "dev-a4")
+	revisions := access.New(e.f.DB, testKeys{}, nil)
+	libsBefore, _ := revisions.Revision(ctx)
+	clr := step("createLibrary", "POST", "/core/v1/libraries", adminTok, map[string]any{"name": "Shared films", "kind": "movies"}, 201)
+	coreLibID, _ := get(clr)["id"].(string)
+	if get(clr)["source_mode"] != "vault" {
+		t.Errorf("createLibrary without source_mode: %s", clr.body)
+	}
+	step("createLibrary", "POST", "/core/v1/libraries", adminTok, map[string]any{"name": "Pods", "kind": "podcasts", "source_mode": "native", "native_folder": map[string]any{"root": "r", "path": "p"}}, 422)
+	step("createLibrary", "POST", "/core/v1/libraries", aliceTok, map[string]any{"name": "Tunes", "kind": "music", "source_mode": "native", "native_folder": map[string]any{"root": "r", "path": "p"}}, 403)
+	step("createLibrary", "POST", "/core/v1/libraries", adminTok, map[string]any{"name": "Tunes", "kind": "music", "source_mode": "native", "native_folder": map[string]any{"root": "r", "path": "p"}}, 409)
+	step("createLibrary", "POST", "/core/v1/libraries", aliceTok, map[string]any{"name": "Mine", "kind": "music"}, 403)
+	step("core.listLibraries", "GET", "/core/v1/libraries", adminTok, nil, 200)
+	step("core.listLibraries", "GET", "/core/v1/libraries?all=true", aliceTok, nil, 403)
+	step("core.getLibrary", "GET", "/core/v1/libraries/"+coreLibID, adminTok, nil, 200)
+	step("core.getLibrary", "GET", "/core/v1/libraries/"+coreLibID, aliceTok, nil, 404)
+	step("updateLibrary", "PATCH", "/core/v1/libraries/"+coreLibID, adminTok, map[string]any{"source_mode": "native"}, 400)
+	step("updateLibrary", "PATCH", "/core/v1/libraries/"+coreLibID, adminTok, map[string]any{"name": "Shared films 2"}, 200)
+	cshr := step("createShare", "POST", "/core/v1/shares", adminTok, map[string]any{"resource": map[string]any{"kind": "library", "id": coreLibID}, "grantee": map[string]any{"kind": "user", "user_id": aliceID}, "action": "view"}, 201)
+	shareID, _ := get(cshr)["id"].(string)
+	step("createShare", "POST", "/core/v1/shares", adminTok, map[string]any{"resource": map[string]any{"kind": "library", "id": coreLibID}, "grantee": map[string]any{"kind": "user", "user_id": aliceID}, "action": "view"}, 409)
+	step("createShare", "POST", "/core/v1/shares", aliceTok, map[string]any{"resource": map[string]any{"kind": "library", "id": coreLibID}, "grantee": map[string]any{"kind": "everyone"}, "action": "view"}, 403)
+	step("createShare", "POST", "/core/v1/shares", aliceTok, map[string]any{"resource": map[string]any{"kind": "library", "id": missingID}, "grantee": map[string]any{"kind": "everyone"}, "action": "view"}, 404)
+	step("listShares", "GET", "/core/v1/shares?library_id="+coreLibID, adminTok, nil, 200)
+	step("getShare", "GET", "/core/v1/shares/"+shareID, aliceTok, nil, 200)
+	step("updateShare", "PATCH", "/core/v1/shares/"+shareID, adminTok, map[string]any{"revision": 1, "action": "download"}, 200)
+	step("updateShare", "PATCH", "/core/v1/shares/"+shareID, adminTok, map[string]any{"revision": 1, "action": "view"}, 409)
+	step("updateShare", "PATCH", "/core/v1/shares/"+shareID, aliceTok, map[string]any{"revision": 2, "action": "view"}, 403)
+	step("listSharedWithMe", "GET", "/core/v1/me/shared-with-me", aliceTok, nil, 200)
+	step("getMyAccess", "GET", "/core/v1/me/access", aliceTok, nil, 200)
+	step("listShareRecipients", "GET", "/core/v1/share-recipients?q=a", adminTok, nil, 200)
+	step("core.getLibrary", "GET", "/core/v1/libraries/"+coreLibID, aliceTok, nil, 200)
+	step("updateLibrary", "PATCH", "/core/v1/libraries/"+coreLibID, aliceTok, map[string]any{"name": "Taken"}, 403)
+	step("updateLibrary", "PATCH", "/core/v1/libraries/"+coreLibID, adminTok, map[string]any{"owner_id": aliceID}, 200)
+	step("revokeShare", "DELETE", "/core/v1/shares/"+missingID, aliceTok, nil, 404)
+	if r := e.do("DELETE", "/api/v1/admin/users/"+aliceID, adminTok, nil); r.status != 409 || !strings.Contains(string(r.body), "owner_has_libraries") {
+		t.Errorf("deleting an owner: %d %s", r.status, r.body)
+	}
+	step("deleteLibrary", "DELETE", "/core/v1/libraries/"+coreLibID, aliceTok, nil, 204)
+	step("deleteLibrary", "DELETE", "/core/v1/libraries/"+coreLibID, aliceTok, nil, 404)
+	if libsAfter, _ := revisions.Revision(ctx); libsAfter <= libsBefore {
+		t.Errorf("access revision %d after the library changes, was %d", libsAfter, libsBefore)
 	}
 	covered["putEdgePolicy"] = true
 	if r := e.doHeaders("PUT", edgePath+"/policy", adminTok, map[string]any{"revision": 0, "services": map[string]any{}, "hot": map[string]any{"max_bytes": 0}, "cold": map[string]any{"max_bytes": 0}, "placements": []any{}, "purge_seq": 0}, map[string]string{"If-Match": `"0"`}); r.status != 501 {

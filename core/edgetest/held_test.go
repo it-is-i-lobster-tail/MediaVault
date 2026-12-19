@@ -108,6 +108,8 @@ func TestEdgeHoldsItsInventory(t *testing.T) {
 			Placements []struct {
 				ID            string `json:"id"`
 				Desired, Held int64
+				DesiredBytes  int64 `json:"desired_bytes"`
+				HeldBytes     int64 `json:"held_bytes"`
 			} `json:"placements"`
 		} `json:"status"`
 	}
@@ -117,8 +119,9 @@ func TestEdgeHoldsItsInventory(t *testing.T) {
 			return false
 		}
 		want := map[string]int64{hotPl: 2, coldPl: 1}
+		wantBytes := map[string]int64{hotPl: 300_002, coldPl: 2_000_000}
 		for _, p := range e.Status.Placements {
-			if p.Desired != want[p.ID] || p.Held != want[p.ID] {
+			if p.Desired != want[p.ID] || p.Held != want[p.ID] || p.DesiredBytes != wantBytes[p.ID] || p.HeldBytes != wantBytes[p.ID] {
 				return false
 			}
 		}

@@ -95,6 +95,27 @@ func (e EdgeIndexScope) Valid() bool {
 	}
 }
 
+// Defines values for EdgeIndexState.
+const (
+	EdgeIndexStateBuilding EdgeIndexState = "building"
+	EdgeIndexStateFailed   EdgeIndexState = "failed"
+	EdgeIndexStateReady    EdgeIndexState = "ready"
+)
+
+// Valid indicates whether the value is a known member of the EdgeIndexState enum.
+func (e EdgeIndexState) Valid() bool {
+	switch e {
+	case EdgeIndexStateBuilding:
+		return true
+	case EdgeIndexStateFailed:
+		return true
+	case EdgeIndexStateReady:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for EdgeMode.
 const (
 	EdgeModeOff   EdgeMode = "off"
@@ -293,6 +314,93 @@ func (e EdgeWebMode) Valid() bool {
 	}
 }
 
+// Defines values for LibraryKind.
+const (
+	LibraryKindAudiobooks LibraryKind = "audiobooks"
+	LibraryKindMovies     LibraryKind = "movies"
+	LibraryKindMusic      LibraryKind = "music"
+	LibraryKindPodcasts   LibraryKind = "podcasts"
+	LibraryKindShows      LibraryKind = "shows"
+	LibraryKindYoutube    LibraryKind = "youtube"
+)
+
+// Valid indicates whether the value is a known member of the LibraryKind enum.
+func (e LibraryKind) Valid() bool {
+	switch e {
+	case LibraryKindAudiobooks:
+		return true
+	case LibraryKindMovies:
+		return true
+	case LibraryKindMusic:
+		return true
+	case LibraryKindPodcasts:
+		return true
+	case LibraryKindShows:
+		return true
+	case LibraryKindYoutube:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LibraryRole.
+const (
+	LibraryRoleAdmin  LibraryRole = "admin"
+	LibraryRoleOwner  LibraryRole = "owner"
+	LibraryRoleViewer LibraryRole = "viewer"
+)
+
+// Valid indicates whether the value is a known member of the LibraryRole enum.
+func (e LibraryRole) Valid() bool {
+	switch e {
+	case LibraryRoleAdmin:
+		return true
+	case LibraryRoleOwner:
+		return true
+	case LibraryRoleViewer:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LibrarySourceMode.
+const (
+	LibrarySourceModeNative LibrarySourceMode = "native"
+	LibrarySourceModeVault  LibrarySourceMode = "vault"
+)
+
+// Valid indicates whether the value is a known member of the LibrarySourceMode enum.
+func (e LibrarySourceMode) Valid() bool {
+	switch e {
+	case LibrarySourceModeNative:
+		return true
+	case LibrarySourceModeVault:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MediaDeliveryKind.
+const (
+	MediaDeliveryKindCoreStream MediaDeliveryKind = "core_stream"
+	MediaDeliveryKindObject     MediaDeliveryKind = "object"
+)
+
+// Valid indicates whether the value is a known member of the MediaDeliveryKind enum.
+func (e MediaDeliveryKind) Valid() bool {
+	switch e {
+	case MediaDeliveryKindCoreStream:
+		return true
+	case MediaDeliveryKindObject:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PairingStatus.
 const (
 	PairingStatusApproved PairingStatus = "approved"
@@ -311,6 +419,27 @@ func (e PairingStatus) Valid() bool {
 	case PairingStatusExpired:
 		return true
 	case PairingStatusPending:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PublicationState.
+const (
+	PublicationStateFailed    PublicationState = "failed"
+	PublicationStatePreparing PublicationState = "preparing"
+	PublicationStateReady     PublicationState = "ready"
+)
+
+// Valid indicates whether the value is a known member of the PublicationState enum.
+func (e PublicationState) Valid() bool {
+	switch e {
+	case PublicationStateFailed:
+		return true
+	case PublicationStatePreparing:
+		return true
+	case PublicationStateReady:
 		return true
 	default:
 		return false
@@ -362,6 +491,60 @@ func (e ServiceName) Valid() bool {
 	}
 }
 
+// Defines values for ShareAction.
+const (
+	ShareActionDownload ShareAction = "download"
+	ShareActionView     ShareAction = "view"
+)
+
+// Valid indicates whether the value is a known member of the ShareAction enum.
+func (e ShareAction) Valid() bool {
+	switch e {
+	case ShareActionDownload:
+		return true
+	case ShareActionView:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ShareGranteeKind.
+const (
+	ShareGranteeKindEveryone ShareGranteeKind = "everyone"
+	ShareGranteeKindUser     ShareGranteeKind = "user"
+)
+
+// Valid indicates whether the value is a known member of the ShareGranteeKind enum.
+func (e ShareGranteeKind) Valid() bool {
+	switch e {
+	case ShareGranteeKindEveryone:
+		return true
+	case ShareGranteeKindUser:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ShareResourceKind.
+const (
+	ShareResourceKindLibrary ShareResourceKind = "library"
+	ShareResourceKindTitle   ShareResourceKind = "title"
+)
+
+// Valid indicates whether the value is a known member of the ShareResourceKind enum.
+func (e ShareResourceKind) Valid() bool {
+	switch e {
+	case ShareResourceKindLibrary:
+		return true
+	case ShareResourceKindTitle:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SignInMethod.
 const (
 	SignInMethodEmail   SignInMethod = "email"
@@ -384,6 +567,26 @@ func (e SignInMethod) Valid() bool {
 	default:
 		return false
 	}
+}
+
+// AccessScope defines model for AccessScope.
+type AccessScope struct {
+	LibraryIds []string `json:"library_ids"`
+
+	// TitleIds Titles shared alone, outside the libraries listed.
+	TitleIds []string `json:"title_ids"`
+}
+
+// AccessSummary defines model for AccessSummary.
+type AccessSummary struct {
+	Download AccessScope `json:"download"`
+
+	// Revision The server's access revision this was read at.
+	Revision int64 `json:"revision"`
+
+	// ValidUntil The earliest expiry of a share in it; null when none expires.
+	ValidUntil *int64      `json:"valid_until"`
+	View       AccessScope `json:"view"`
 }
 
 // Device defines model for Device.
@@ -420,7 +623,10 @@ type DevicePlatform string
 
 // Edge defines model for Edge.
 type Edge struct {
-	// AppliedRevision The policy revision the edge last reported applying.
+	// AppliedRevision The last policy revision the edge reported having finished
+	// acting on, its purge included. The policy takes effect at the
+	// core at once; this follows the edge's work. A purge is done
+	// once this is at or past the revision the purge made.
 	AppliedRevision *int64 `json:"applied_revision"`
 	CreatedAt       int64  `json:"created_at"`
 	EnrolledAt      *int64 `json:"enrolled_at"`
@@ -466,7 +672,23 @@ type EdgeCreated struct {
 
 // EdgeErrorStatus defines model for EdgeErrorStatus.
 type EdgeErrorStatus struct {
-	At   int64  `json:"at"`
+	At int64 `json:"at"`
+
+	// Code One of a closed list; nothing else (no message, no object id:
+	// either could carry a title, name or path):
+	// - `policy_unavailable`: a policy poll failed or the core answered an error.
+	// - `policy_invalid`: the core's policy did not validate; the last one stays.
+	// - `policy_not_saved`: the policy could not be written to the edge's disk.
+	// - `hot_evict_failed`: the hot cache could not delete what it should (a purge included).
+	// - `state_not_saved`: the edge's state file could not be written.
+	// - `report_failed`: an earlier report did not reach the core.
+	// - `index_build_failed`: a search index could not be built from its snapshot.
+	// - `inventory_unavailable`: an inventory pull failed or the core answered an error.
+	// - `remove_failed`: a withdrawn object could not be deleted; the next pull tries again.
+	// - `object_no_room`: a listed object does not fit its tier's byte limit.
+	// - `object_not_verified`: a fetched object did not have its listed size or digest; nothing of it is kept.
+	// - `object_withdrawn`: a listed object left the inventory before it was fetched.
+	// - `object_fetch_failed`: a listed object could not be fetched.
 	Code string `json:"code"`
 }
 
@@ -474,10 +696,20 @@ type EdgeErrorStatus struct {
 // default) or `placed` (libraries with a placement).
 type EdgeIndexScope string
 
-// EdgeIndexStatus defines model for EdgeIndexStatus.
+// EdgeIndexState `building` (a snapshot is being read; an index built before keeps
+// serving until it is done), `ready` (serving and following the
+// changes) or `failed` (the last build failed; also reported in
+// `errors` as `index_build_failed`).
+type EdgeIndexState string
+
+// EdgeIndexStatus One search index the edge reported; none when it holds none.
 type EdgeIndexStatus struct {
 	AppliedSeq int64 `json:"applied_seq"`
-	Documents  int64 `json:"documents"`
+
+	// BuiltAt When the index the edge now serves was built from its snapshot,
+	// unix milliseconds; null while it serves none.
+	BuiltAt   *int64 `json:"built_at"`
+	Documents int64  `json:"documents"`
 
 	// Index A service that has objects and a search index.
 	Index EdgeService `json:"index"`
@@ -487,6 +719,12 @@ type EdgeIndexStatus struct {
 
 	// Queries Searches the edge answered in the last report's minute.
 	Queries int64 `json:"queries"`
+
+	// State `building` (a snapshot is being read; an index built before keeps
+	// serving until it is done), `ready` (serving and following the
+	// changes) or `failed` (the last build failed; also reported in
+	// `errors` as `index_build_failed`).
+	State EdgeIndexState `json:"state"`
 }
 
 // EdgeMode `off`: the core refuses the service's requests that came through the
@@ -534,10 +772,16 @@ type EdgePlacementScope string
 
 // EdgePlacementStatus defines model for EdgePlacementStatus.
 type EdgePlacementStatus struct {
-	Desired int64  `json:"desired"`
-	Failed  int64  `json:"failed"`
-	Held    int64  `json:"held"`
-	ID      string `json:"id"`
+	Desired int64 `json:"desired"`
+
+	// DesiredBytes The ciphertext bytes of the objects the placement asks for.
+	DesiredBytes int64 `json:"desired_bytes"`
+	Failed       int64 `json:"failed"`
+	Held         int64 `json:"held"`
+
+	// HeldBytes The ciphertext bytes of those the edge holds, verified.
+	HeldBytes int64  `json:"held_bytes"`
+	ID        string `json:"id"`
 }
 
 // EdgePolicy The edge's policy: one document per edge, edited by an admin, with
@@ -551,7 +795,9 @@ type EdgePolicy struct {
 	Hot        EdgeTierLimit   `json:"hot"`
 	Placements []EdgePlacement `json:"placements"`
 
-	// PurgeSeq An admin's purge raises it; the edge then drops every hot object no hot placement pins.
+	// PurgeSeq An admin's purge raises it. Whenever it differs from the last
+	// one the edge applied (lower too, since a PUT may set it back),
+	// the edge drops every hot object no hot placement pins.
 	PurgeSeq int64 `json:"purge_seq"`
 
 	// Revision Goes up by one on every change.
@@ -746,6 +992,103 @@ type EnrolmentCode struct {
 	// EdgeID The edge's new id.
 	EdgeID    string `json:"edge_id"`
 	ExpiresAt int64  `json:"expires_at"`
+}
+
+// KeptObjects defines model for KeptObjects.
+type KeptObjects struct {
+	// BlobIds The requested ids that may still be kept; the others are dropped.
+	BlobIds []string `json:"blob_ids"`
+}
+
+// KeptObjectsRequest defines model for KeptObjectsRequest.
+type KeptObjectsRequest struct {
+	BlobIds []string `json:"blob_ids"`
+}
+
+// Library defines model for Library.
+type Library struct {
+	// CanDownload The caller may download from the whole library.
+	CanDownload bool        `json:"can_download"`
+	CreatedAt   int64       `json:"created_at"`
+	ID          string      `json:"id"`
+	Kind        LibraryKind `json:"kind"`
+
+	// MyRole The caller's relation to a library: `owner`; `viewer` (through a
+	// share); `admin` (an admin who neither owns it nor holds a share).
+	MyRole LibraryRole `json:"my_role"`
+	Name   string      `json:"name"`
+	Owner  UserRef     `json:"owner"`
+
+	// SourceMode Where a library's originals live, fixed at create. `vault`: imported
+	// or uploaded files, kept as encrypted objects. `native`: the owner's
+	// files, read in place from a bound folder and never changed.
+	SourceMode LibrarySourceMode `json:"source_mode"`
+	UpdatedAt  int64             `json:"updated_at"`
+}
+
+// LibraryCreate defines model for LibraryCreate.
+type LibraryCreate struct {
+	Kind LibraryKind `json:"kind"`
+	Name string      `json:"name"`
+
+	// NativeFolder A folder of the owner's files, bound to one native library.
+	NativeFolder *NativeFolder `json:"native_folder,omitempty"`
+
+	// OwnerID The owner (admins only); the caller when absent.
+	OwnerID *string `json:"owner_id,omitempty"`
+
+	// SourceMode Where a library's originals live, fixed at create. `vault`: imported
+	// or uploaded files, kept as encrypted objects. `native`: the owner's
+	// files, read in place from a bound folder and never changed.
+	SourceMode *LibrarySourceMode `json:"source_mode,omitempty"`
+}
+
+// LibraryKind defines model for LibraryKind.
+type LibraryKind string
+
+// LibraryPage defines model for LibraryPage.
+type LibraryPage struct {
+	Items      []Library `json:"items"`
+	NextCursor *string   `json:"next_cursor"`
+}
+
+// LibraryPatch defines model for LibraryPatch.
+type LibraryPatch struct {
+	Name *string `json:"name,omitempty"`
+
+	// OwnerID A new owner (admins only).
+	OwnerID *string `json:"owner_id,omitempty"`
+}
+
+// LibraryRef defines model for LibraryRef.
+type LibraryRef struct {
+	ID   string      `json:"id"`
+	Kind LibraryKind `json:"kind"`
+	Name string      `json:"name"`
+}
+
+// LibraryRole The caller's relation to a library: `owner`; `viewer` (through a
+// share); `admin` (an admin who neither owns it nor holds a share).
+type LibraryRole string
+
+// LibrarySourceMode Where a library's originals live, fixed at create. `vault`: imported
+// or uploaded files, kept as encrypted objects. `native`: the owner's
+// files, read in place from a bound folder and never changed.
+type LibrarySourceMode string
+
+// MediaDeliveryKind How an original is delivered: `object`, a stored object
+// (`ObjectRef`); `core_stream`, a native original streamed by the
+// core (`CoreStream`). A client lists the kinds it can play in the
+// `MediaVault-Deliveries` request header.
+type MediaDeliveryKind string
+
+// NativeFolder A folder of the owner's files, bound to one native library.
+type NativeFolder struct {
+	// Path Relative to the root, `/`-separated, without `.` or `..` segments.
+	Path string `json:"path"`
+
+	// Root A native root's name, as the server's configuration names it.
+	Root string `json:"root"`
 }
 
 // OIDCExchangeRequest defines model for OidcExchangeRequest.
@@ -998,6 +1341,10 @@ type Problem struct {
 	//   pairing tried to approve a pairing;
 	//   `paired_session_cannot_register`: a session signed in by
 	//   pairing tried to register a passkey.
+	//   `not_owner`: only the library's owner may do this;
+	//   `reshare_not_allowed`: a resource seen through a share
+	//   cannot be shared on; `native_admin_only`: only an admin
+	//   binds a native folder.
 	// - 404 `not_found`: no such resource, the caller cannot see it, or
 	//   no such route; `oidc_disabled`: OIDC sign-in is not configured;
 	//   `email_disabled`: email sign-in is not configured;
@@ -1008,11 +1355,23 @@ type Problem struct {
 	//   it came through, or is never reachable there (admin
 	//   operations through the edge), on any API route of any
 	//   MediaVault API.
+	// - 202 `publication_preparing` is not a problem: the answer is
+	//   a `PublicationStatus` with `Retry-After` and `Location`.
 	// - 409 `conflict`: the change clashes with current state;
+	//   `delivery_unavailable_here`: a native original with no
+	//   publication was asked for through the edge, where it is
+	//   never streamed (any MediaVault API);
 	//   `admin_exists`: setup was already claimed;
 	//   `passkey_limit`: the account already has 20 passkeys;
 	//   `edge_limit`: an edge that is not revoked already exists
 	//   (one edge in this version).
+	//   `share_exists`: the resource already has a live share to
+	//   that grantee; `share_conflict`: the share changed since the
+	//   revision sent; `owner_has_libraries`: a user who owns a
+	//   library cannot be deleted (give it another owner first);
+	//   `native_disabled`: native creation is off on this server;
+	//   `folder_already_bound`, `folder_overlaps_binding`: the
+	//   native folder, or one above or below it, is bound already.
 	// - 412 `revision_mismatch`: `If-Match` does not name the current
 	//   revision.
 	// - 422 `placement_scope_unsupported`: an edge placement names a
@@ -1021,6 +1380,13 @@ type Problem struct {
 	// - 428 `revision_required`: a change that needs `If-Match` came
 	//   without it.
 	// - 413 `body_too_large`: the request body is over 1 MiB.
+	// - 422 `delivery_not_accepted`: the original can be delivered
+	//   only in a way the client did not list in
+	//   `MediaVault-Deliveries`; `required` names it (any MediaVault
+	//   API); `source_mode_not_allowed`: the library's kind cannot
+	//   have that `source_mode`; `native_root_unknown`: no native
+	//   root has that name; `native_folder_unsuitable`: the folder
+	//   is not a directory on a supported local file system.
 	// - 429 `rate_limited`: see `Retry-After`.
 	// - 500 `internal_error`: see `request_id` in the server log.
 	// - 501 `not_implemented`: the operation is specified but not
@@ -1037,6 +1403,12 @@ type Problem struct {
 	// RequestID The request's id, also sent as `X-Request-Id`; quote it when reporting a problem.
 	RequestID *string `json:"request_id,omitempty"`
 
+	// Required How an original is delivered: `object`, a stored object
+	// (`ObjectRef`); `core_stream`, a native original streamed by the
+	// core (`CoreStream`). A client lists the kinds it can play in the
+	// `MediaVault-Deliveries` request header.
+	Required *MediaDeliveryKind `json:"required,omitempty"`
+
 	// Status The HTTP status code.
 	Status int32 `json:"status"`
 
@@ -1047,6 +1419,32 @@ type Problem struct {
 	//
 	// Example: about:blank
 	Type string `json:"type"`
+}
+
+// PublicationState `preparing`: the core is making the encrypted copy; `ready`: it is
+// made, ask for the item again; `failed`: see `code`.
+type PublicationState string
+
+// PublicationStatus An encrypted copy of a native original, made only where one is
+// required: for an offline download, or for an item placed on the
+// edge and asked for through it; playing never starts one. The body
+// of a 202 (`publication_preparing`, with `Retry-After` and
+// `Location: /core/v1/publications/{id}`) and the answer of the core
+// API's `getPublication`.
+type PublicationStatus struct {
+	// Code Present when `failed`: a stable machine code,
+	// `source_unavailable`, `source_changed`,
+	// `publication_limit_reached`, `integrity_failed` or
+	// `publish_failed`.
+	Code *string `json:"code,omitempty"`
+	ID   string  `json:"id"`
+
+	// RetryAfterMs Present while `preparing`; how long to wait before asking again.
+	RetryAfterMs *int64 `json:"retry_after_ms,omitempty"`
+
+	// State `preparing`: the core is making the encrypted copy; `ready`: it is
+	// made, ask for the item again; `failed`: see `code`.
+	State PublicationState `json:"state"`
 }
 
 // RefreshRequest defines model for RefreshRequest.
@@ -1082,6 +1480,14 @@ type SearchPassRequest struct {
 type ServerInfo struct {
 	// APIVersion The API version (the spec's `info.version`).
 	APIVersion string `json:"api_version"`
+
+	// CoreStream The services whose native originals this entry point can
+	// stream from the core (`core_stream`): native reads are on, the
+	// service has native libraries (music first), and the request did
+	// not come through the edge. Through the edge it is always empty.
+	// Absent means none. Apps use it to say "plays at home only"
+	// before trying.
+	CoreStream *[]ServiceName `json:"core_stream,omitempty"`
 
 	// Name The server's display name.
 	Name string `json:"name"`
@@ -1139,6 +1545,98 @@ type SetupClaimRequest struct {
 	Code string `json:"code"`
 }
 
+// Share defines model for Share.
+type Share struct {
+	// Action `view`: browse, search and play. `download`: that and offline copies.
+	Action    ShareAction `json:"action"`
+	CreatedAt int64       `json:"created_at"`
+	CreatedBy string      `json:"created_by"`
+
+	// ExpiresAt When the share ends; null when it does not.
+	ExpiresAt *int64 `json:"expires_at"`
+
+	// Grantee A user, or everyone on the server (users created later included).
+	// `user_id` is present exactly when `kind` is `user`.
+	Grantee   ShareGrantee  `json:"grantee"`
+	ID        string        `json:"id"`
+	LibraryID string        `json:"library_id"`
+	Resource  ShareResource `json:"resource"`
+
+	// Revision Counts the share's changes; send it back with `updateShare`.
+	Revision  int64 `json:"revision"`
+	UpdatedAt int64 `json:"updated_at"`
+}
+
+// ShareAction `view`: browse, search and play. `download`: that and offline copies.
+type ShareAction string
+
+// ShareCreate defines model for ShareCreate.
+type ShareCreate struct {
+	// Action `view`: browse, search and play. `download`: that and offline copies.
+	Action ShareAction `json:"action"`
+
+	// ExpiresAt When the share ends, in the future; absent for never.
+	ExpiresAt *int64 `json:"expires_at,omitempty"`
+
+	// Grantee A user, or everyone on the server (users created later included).
+	// `user_id` is present exactly when `kind` is `user`.
+	Grantee  ShareGrantee  `json:"grantee"`
+	Resource ShareResource `json:"resource"`
+}
+
+// ShareGrantee A user, or everyone on the server (users created later included).
+// `user_id` is present exactly when `kind` is `user`.
+type ShareGrantee struct {
+	Kind   ShareGranteeKind `json:"kind"`
+	UserID *string          `json:"user_id,omitempty"`
+}
+
+// ShareGranteeKind defines model for ShareGranteeKind.
+type ShareGranteeKind string
+
+// SharePage defines model for SharePage.
+type SharePage struct {
+	Items      []Share `json:"items"`
+	NextCursor *string `json:"next_cursor"`
+}
+
+// SharePatch defines model for SharePatch.
+type SharePatch struct {
+	// Action `view`: browse, search and play. `download`: that and offline copies.
+	Action *ShareAction `json:"action,omitempty"`
+
+	// ExpiresAt A new end, in the future; 0 makes the share never expire.
+	ExpiresAt *int64 `json:"expires_at,omitempty"`
+	Revision  int64  `json:"revision"`
+}
+
+// ShareResource defines model for ShareResource.
+type ShareResource struct {
+	// ID The library's id, or the title's (its product's id).
+	ID   string            `json:"id"`
+	Kind ShareResourceKind `json:"kind"`
+}
+
+// ShareResourceKind defines model for ShareResourceKind.
+type ShareResourceKind string
+
+// SharedWithMeEntry defines model for SharedWithMeEntry.
+type SharedWithMeEntry struct {
+	// Action `view`: browse, search and play. `download`: that and offline copies.
+	Action    ShareAction   `json:"action"`
+	ExpiresAt *int64        `json:"expires_at"`
+	Library   LibraryRef    `json:"library"`
+	Owner     UserRef       `json:"owner"`
+	Resource  ShareResource `json:"resource"`
+	ShareID   string        `json:"share_id"`
+}
+
+// SharedWithMePage defines model for SharedWithMePage.
+type SharedWithMePage struct {
+	Items      []SharedWithMeEntry `json:"items"`
+	NextCursor *string             `json:"next_cursor"`
+}
+
 // SignInMethod How a device's session was signed in. Absent when the device has no
 // session.
 type SignInMethod string
@@ -1193,6 +1691,18 @@ type User struct {
 	MayDownload bool `json:"may_download"`
 }
 
+// UserRef defines model for UserRef.
+type UserRef struct {
+	DisplayName string `json:"display_name"`
+	ID          string `json:"id"`
+}
+
+// UserRefPage defines model for UserRefPage.
+type UserRefPage struct {
+	Items      []UserRef `json:"items"`
+	NextCursor *string   `json:"next_cursor"`
+}
+
 // Cursor defines model for Cursor.
 type Cursor = string
 
@@ -1205,11 +1715,20 @@ type EdgeIDPath = string
 // EdgeServicePath A service that has objects and a search index.
 type EdgeServicePath = EdgeService
 
+// LibraryIDPath defines model for LibraryIdPath.
+type LibraryIDPath = string
+
 // Limit defines model for Limit.
 type Limit = int32
 
 // PasskeyIDPath defines model for PasskeyIdPath.
 type PasskeyIDPath = string
+
+// PublicationIDPath defines model for PublicationIdPath.
+type PublicationIDPath = string
+
+// ShareIDPath defines model for ShareIdPath.
+type ShareIDPath = string
 
 // BadRequest An RFC 9457 problem. Switch on `code`, not on `title`.
 type BadRequest = Problem
@@ -1234,6 +1753,9 @@ type TooManyRequests = Problem
 
 // Unauthorized An RFC 9457 problem. Switch on `code`, not on `title`.
 type Unauthorized = Problem
+
+// UnprocessableEntity An RFC 9457 problem. Switch on `code`, not on `title`.
+type UnprocessableEntity = Problem
 
 // adminAuthContextKey is the context key for adminAuth security scheme
 type adminAuthContextKey string
@@ -1273,6 +1795,18 @@ type ListMyPasskeysParams struct {
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// ListLibrariesParams defines parameters for ListLibraries.
+type ListLibrariesParams struct {
+	// All Every library (admins only; 403 `forbidden` for anyone else).
+	All *bool `form:"all,omitempty" json:"all,omitempty"`
+
+	// Cursor The `next_cursor` of the previous page.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Page size.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // ListMyDevicesParams defines parameters for ListMyDevices.
 type ListMyDevicesParams struct {
 	// Cursor The `next_cursor` of the previous page.
@@ -1280,6 +1814,50 @@ type ListMyDevicesParams struct {
 
 	// Limit Page size.
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// ListSharedWithMeParams defines parameters for ListSharedWithMe.
+type ListSharedWithMeParams struct {
+	// Cursor The `next_cursor` of the previous page.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Page size.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// ListShareRecipientsParams defines parameters for ListShareRecipients.
+type ListShareRecipientsParams struct {
+	// Q Only names that start with this (case-insensitive).
+	Q *string `form:"q,omitempty" json:"q,omitempty"`
+
+	// Cursor The `next_cursor` of the previous page.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Page size.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// ListSharesParams defines parameters for ListShares.
+type ListSharesParams struct {
+	LibraryID    *string            `form:"library_id,omitempty" json:"library_id,omitempty"`
+	ResourceKind *ShareResourceKind `form:"resource_kind,omitempty" json:"resource_kind,omitempty"`
+	ResourceID   *string            `form:"resource_id,omitempty" json:"resource_id,omitempty"`
+
+	// GranteeID Shares to this user; shares to everyone are not included.
+	GranteeID *string `form:"grantee_id,omitempty" json:"grantee_id,omitempty"`
+
+	// Cursor The `next_cursor` of the previous page.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Page size.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// GetCoreStreamParams defines parameters for GetCoreStream.
+type GetCoreStreamParams struct {
+	Range       *string `json:"Range,omitempty"`
+	IfRange     *string `json:"If-Range,omitempty"`
+	IfNoneMatch *string `json:"If-None-Match,omitempty"`
 }
 
 // CreateEdgeJSONRequestBody defines body for CreateEdge for application/json ContentType.
@@ -1330,11 +1908,26 @@ type UpdateMyPasskeyJSONRequestBody = UpdatePasskeyRequest
 // RefreshTokensJSONRequestBody defines body for RefreshTokens for application/json ContentType.
 type RefreshTokensJSONRequestBody = RefreshRequest
 
+// CreateLibraryJSONRequestBody defines body for CreateLibrary for application/json ContentType.
+type CreateLibraryJSONRequestBody = LibraryCreate
+
+// UpdateLibraryJSONRequestBody defines body for UpdateLibrary for application/json ContentType.
+type UpdateLibraryJSONRequestBody = LibraryPatch
+
+// ListKeptObjectsJSONRequestBody defines body for ListKeptObjects for application/json ContentType.
+type ListKeptObjectsJSONRequestBody = KeptObjectsRequest
+
 // CreateSearchPassJSONRequestBody defines body for CreateSearchPass for application/json ContentType.
 type CreateSearchPassJSONRequestBody = SearchPassRequest
 
 // ClaimSetupJSONRequestBody defines body for ClaimSetup for application/json ContentType.
 type ClaimSetupJSONRequestBody = SetupClaimRequest
+
+// CreateShareJSONRequestBody defines body for CreateShare for application/json ContentType.
+type CreateShareJSONRequestBody = ShareCreate
+
+// UpdateShareJSONRequestBody defines body for UpdateShare for application/json ContentType.
+type UpdateShareJSONRequestBody = SharePatch
 
 // RequestEditorFn is the function signature for the RequestEditor callback function
 type RequestEditorFn func(ctx context.Context, req *http.Request) error
@@ -1514,7 +2107,9 @@ type ClientInterface interface {
 
 	// PurgeEdge Drop every unpinned object from the edge's hot cache.
 	//
-	// Raises the policy's `purge_seq` (a new revision); the edge purges on its next poll.
+	// Raises the policy's `purge_seq` (a new revision); the edge purges on
+	// its next poll. The purge is done once the edge's `applied_revision`
+	// is at or past that revision.
 	//
 	// Corresponds with POST /admin/edges/{edge_id}/purge (the `PurgeEdge` operationId).
 	PurgeEdge(ctx context.Context, edgeID EdgeIDPath, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -1940,10 +2535,121 @@ type ClientInterface interface {
 	// Corresponds with POST /auth/sign-out (the `SignOut` operationId).
 	SignOut(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListLibraries The libraries the caller owns or was given, of every product.
+	//
+	// A library is listed when the caller owns it or holds a live share on
+	// it or on a title in it. An admin passing `all=true` gets every
+	// library: its name, kind, owner and mode, never its contents (an
+	// admin sees and plays only what it owns or was given).
+	//
+	// Corresponds with GET /libraries (the `ListLibraries` operationId).
+	ListLibraries(ctx context.Context, params *ListLibrariesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateLibraryWithBody Create a library.
+	//
+	// An admin, or a user an admin allowed to create libraries, creates a
+	// library, which starts with no folder (folders are attached by the
+	// product's admin routes, or the library takes uploads). An admin may
+	// name its owner (default: the admin); anyone else becomes its owner
+	// and may not name another (403 `forbidden`).
+	//
+	// `source_mode` is fixed here and never changed. `vault` (the
+	// default) keeps everything as encrypted objects; `native` reads the
+	// owner's files in place from `native_folder`, which is required for
+	// it and refused without it. Native is for `music` libraries only
+	// (422 `source_mode_not_allowed` for any other kind, `podcasts`
+	// included), is bound by an admin only (403 `native_admin_only`), and
+	// is answered 409 `native_disabled` while native creation is off on
+	// this server. A bound folder that is unknown, unsuitable, already
+	// bound or overlapping a binding is 422 `native_root_unknown`, 422
+	// `native_folder_unsuitable`, 409 `folder_already_bound` or 409
+	// `folder_overlaps_binding`.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /libraries (the `CreateLibrary` operationId).
+	CreateLibraryWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateLibrary Create a library.
+	//
+	// An admin, or a user an admin allowed to create libraries, creates a
+	// library, which starts with no folder (folders are attached by the
+	// product's admin routes, or the library takes uploads). An admin may
+	// name its owner (default: the admin); anyone else becomes its owner
+	// and may not name another (403 `forbidden`).
+	//
+	// `source_mode` is fixed here and never changed. `vault` (the
+	// default) keeps everything as encrypted objects; `native` reads the
+	// owner's files in place from `native_folder`, which is required for
+	// it and refused without it. Native is for `music` libraries only
+	// (422 `source_mode_not_allowed` for any other kind, `podcasts`
+	// included), is bound by an admin only (403 `native_admin_only`), and
+	// is answered 409 `native_disabled` while native creation is off on
+	// this server. A bound folder that is unknown, unsuitable, already
+	// bound or overlapping a binding is 422 `native_root_unknown`, 422
+	// `native_folder_unsuitable`, 409 `folder_already_bound` or 409
+	// `folder_overlaps_binding`.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /libraries (the `CreateLibrary` operationId).
+	CreateLibrary(ctx context.Context, body CreateLibraryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteLibrary Delete a library, its catalog and its shares.
+	//
+	// The owner or an admin (audited). The source files of an import
+	// folder or a native folder are never touched. 403 `not_owner` for
+	// someone who sees it without owning it; 404 for anyone else.
+	//
+	// Corresponds with DELETE /libraries/{library_id} (the `DeleteLibrary` operationId).
+	DeleteLibrary(ctx context.Context, libraryID LibraryIDPath, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetLibrary One library.
+	//
+	// Its owner, anyone with a share in it, and admins (name, kind, owner
+	// and mode only) see it; for anyone else it is 404.
+	//
+	// Corresponds with GET /libraries/{library_id} (the `GetLibrary` operationId).
+	GetLibrary(ctx context.Context, libraryID LibraryIDPath, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateLibraryWithBody Rename a library, or give it another owner.
+	//
+	// The owner or an admin renames it. Only an admin names a new owner
+	// (audited; the new owner's own share on it goes, and the former owner
+	// keeps nothing). Someone who sees the library but does not own it
+	// gets 403 `not_owner`; someone who does not see it, 404. The mode
+	// cannot be changed: the body has no `source_mode`.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with PATCH /libraries/{library_id} (the `UpdateLibrary` operationId).
+	UpdateLibraryWithBody(ctx context.Context, libraryID LibraryIDPath, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateLibrary Rename a library, or give it another owner.
+	//
+	// The owner or an admin renames it. Only an admin names a new owner
+	// (audited; the new owner's own share on it goes, and the former owner
+	// keeps nothing). Someone who sees the library but does not own it
+	// gets 403 `not_owner`; someone who does not see it, 404. The mode
+	// cannot be changed: the body has no `source_mode`.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with PATCH /libraries/{library_id} (the `UpdateLibrary` operationId).
+	UpdateLibrary(ctx context.Context, libraryID LibraryIDPath, body UpdateLibraryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetMe The signed-in user.
 	//
 	// Corresponds with GET /me (the `GetMe` operationId).
 	GetMe(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetMyAccess Everything the caller may view and download, as ids.
+	//
+	// The caller's access as of `revision`, valid until `valid_until` (the
+	// earliest expiry of a share in it) or until the revision moves.
+	//
+	// Corresponds with GET /me/access (the `GetMyAccess` operationId).
+	GetMyAccess(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListMyDevices The signed-in user's devices.
 	//
@@ -1954,6 +2660,53 @@ type ClientInterface interface {
 	//
 	// Corresponds with DELETE /me/devices/{device_id} (the `DeleteMyDevice` operationId).
 	DeleteMyDevice(ctx context.Context, deviceID DeviceIDPath, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListSharedWithMe Live shares to the caller or to everyone, from other owners.
+	//
+	// Corresponds with GET /me/shared-with-me (the `ListSharedWithMe` operationId).
+	ListSharedWithMe(ctx context.Context, params *ListSharedWithMeParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListKeptObjectsWithBody Which of the caller's offline copies it may still keep.
+	//
+	// One route for every kind of object and every service. The body
+	// lists blob ids the device keeps offline (`ObjectRef.blob_id`); the
+	// answer lists those it may still keep: the object is committed and
+	// not damaged, and the caller still holds the download right on its
+	// library. The app drops the rest, with their keys. An id that is
+	// unknown, retired, replaced or in a library the caller cannot see
+	// is simply absent, so the answer says nothing about anyone else's
+	// objects.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /objects/kept (the `ListKeptObjects` operationId).
+	ListKeptObjectsWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListKeptObjects Which of the caller's offline copies it may still keep.
+	//
+	// One route for every kind of object and every service. The body
+	// lists blob ids the device keeps offline (`ObjectRef.blob_id`); the
+	// answer lists those it may still keep: the object is committed and
+	// not damaged, and the caller still holds the download right on its
+	// library. The app drops the rest, with their keys. An id that is
+	// unknown, retired, replaced or in a library the caller cannot see
+	// is simply absent, so the answer says nothing about anyone else's
+	// objects.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /objects/kept (the `ListKeptObjects` operationId).
+	ListKeptObjects(ctx context.Context, body ListKeptObjectsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetPublication The state of a publication of a native original.
+	//
+	// The `Location` of a 202 `publication_preparing`. Answered to a
+	// caller who may see the item it publishes; anyone else, and an
+	// unknown id, get 404 `not_found`. Once `ready`, the client repeats
+	// the request that was answered 202.
+	//
+	// Corresponds with GET /publications/{publication_id} (the `GetPublication` operationId).
+	GetPublication(ctx context.Context, publicationID PublicationIDPath, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateSearchPassWithBody A search pass for searching a service on the edge.
 	//
@@ -2005,6 +2758,110 @@ type ClientInterface interface {
 	//
 	// Corresponds with POST /setup/claim (the `ClaimSetup` operationId).
 	ClaimSetup(ctx context.Context, body ClaimSetupJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListShareRecipients Users a library owner may share with.
+	//
+	// Enabled users other than the caller, by display name, for picking a
+	// grantee. Names are shown only to admins and to callers who own a
+	// library: anyone else gets an empty page.
+	//
+	// Corresponds with GET /share-recipients (the `ListShareRecipients` operationId).
+	ListShareRecipients(ctx context.Context, params *ListShareRecipientsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListShares Shares on the caller's libraries (an admin's, on every library).
+	//
+	// Corresponds with GET /shares (the `ListShares` operationId).
+	ListShares(ctx context.Context, params *ListSharesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateShareWithBody Share a library, or a title in it, with a user or everyone.
+	//
+	// Only the library's owner shares it. Someone who sees the resource
+	// through a share gets 403 `reshare_not_allowed`; an admin who does
+	// not own the library, 403 `not_owner`; anyone else, 404 (as for a
+	// resource that does not exist). A title is the top-level thing an
+	// app opens (a movie, series, channel, album, book or show), never an
+	// episode or a track. One share per resource and grantee: 409
+	// `share_exists` while one is live (an expired one is replaced).
+	// `download` includes `view`.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /shares (the `CreateShare` operationId).
+	CreateShareWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateShare Share a library, or a title in it, with a user or everyone.
+	//
+	// Only the library's owner shares it. Someone who sees the resource
+	// through a share gets 403 `reshare_not_allowed`; an admin who does
+	// not own the library, 403 `not_owner`; anyone else, 404 (as for a
+	// resource that does not exist). A title is the top-level thing an
+	// app opens (a movie, series, channel, album, book or show), never an
+	// episode or a track. One share per resource and grantee: 409
+	// `share_exists` while one is live (an expired one is replaced).
+	// `download` includes `view`.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /shares (the `CreateShare` operationId).
+	CreateShare(ctx context.Context, body CreateShareJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RevokeShare Revoke a share.
+	//
+	// The library's owner, or an admin (audited). 403 `not_owner` for its
+	// grantee; 404 for anyone else. The grantee's next request no longer
+	// sees what it gave.
+	//
+	// Corresponds with DELETE /shares/{share_id} (the `RevokeShare` operationId).
+	RevokeShare(ctx context.Context, shareID ShareIDPath, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetShare One share, to the library's owner, an admin or its grantee.
+	//
+	// Corresponds with GET /shares/{share_id} (the `GetShare` operationId).
+	GetShare(ctx context.Context, shareID ShareIDPath, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateShareWithBody Change a share's action or expiry.
+	//
+	// The library's owner only (403 `not_owner` for its grantee or an
+	// admin; 404 for anyone else). `revision` is the share's revision the
+	// caller read: a share changed since is 409 `share_conflict`.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with PATCH /shares/{share_id} (the `UpdateShare` operationId).
+	UpdateShareWithBody(ctx context.Context, shareID ShareIDPath, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateShare Change a share's action or expiry.
+	//
+	// The library's owner only (403 `not_owner` for its grantee or an
+	// admin; 404 for anyone else). `revision` is the share's revision the
+	// caller read: a share changed since is 409 `share_conflict`.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with PATCH /shares/{share_id} (the `UpdateShare` operationId).
+	UpdateShare(ctx context.Context, shareID ShareIDPath, body UpdateShareJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetCoreStream The plaintext of a native original, by ticket.
+	//
+	// The URL of a `CoreStream`, which already holds the whole URL. The
+	// core reads the native file through its verified source reader and
+	// streams its plaintext inside TLS that ends at the core, for
+	// foreground playback only. Never answered through an edge, never
+	// redirected, never cached: every answer is `Cache-Control:
+	// no-store`. No header but `Range`, `If-Range` and `If-None-Match`
+	// is read; no token is sent: the ticket names the source version,
+	// the sign-in session, the access revision it was made under and an
+	// expiry. Each request, before any byte or validator, checks the
+	// ticket, the access revision, the session and that the version is
+	// still current; a long answer checks them again while it streams
+	// and ends when one fails. Every failure (malformed, forged or
+	// expired ticket, an older revision, an ended session, a changed or
+	// missing file, a request that came through the edge, native reads
+	// switched off) is the same 404 with no body; the client resolves
+	// the item again.
+	//
+	// Corresponds with GET /streams/{ticket} (the `GetCoreStream` operationId).
+	GetCoreStream(ctx context.Context, ticket string, params *GetCoreStreamParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
 
 // ListEdges The edges (at most one in this version).
@@ -2221,7 +3078,9 @@ func (c *Client) PutEdgePolicy(ctx context.Context, edgeID EdgeIDPath, params *P
 
 // PurgeEdge Drop every unpinned object from the edge's hot cache.
 //
-// Raises the policy's `purge_seq` (a new revision); the edge purges on its next poll.
+// Raises the policy's `purge_seq` (a new revision); the edge purges on
+// its next poll. The purge is done once the edge's `applied_revision`
+// is at or past that revision.
 //
 // Corresponds with POST /admin/edges/{edge_id}/purge (the `PurgeEdge` operationId).
 func (c *Client) PurgeEdge(ctx context.Context, edgeID EdgeIDPath, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -2997,11 +3856,202 @@ func (c *Client) SignOut(ctx context.Context, reqEditors ...RequestEditorFn) (*h
 	return c.Client.Do(req)
 }
 
+// ListLibraries The libraries the caller owns or was given, of every product.
+//
+// A library is listed when the caller owns it or holds a live share on
+// it or on a title in it. An admin passing `all=true` gets every
+// library: its name, kind, owner and mode, never its contents (an
+// admin sees and plays only what it owns or was given).
+//
+// Corresponds with GET /libraries (the `ListLibraries` operationId).
+func (c *Client) ListLibraries(ctx context.Context, params *ListLibrariesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListLibrariesRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateLibraryWithBody Create a library.
+//
+// An admin, or a user an admin allowed to create libraries, creates a
+// library, which starts with no folder (folders are attached by the
+// product's admin routes, or the library takes uploads). An admin may
+// name its owner (default: the admin); anyone else becomes its owner
+// and may not name another (403 `forbidden`).
+//
+// `source_mode` is fixed here and never changed. `vault` (the
+// default) keeps everything as encrypted objects; `native` reads the
+// owner's files in place from `native_folder`, which is required for
+// it and refused without it. Native is for `music` libraries only
+// (422 `source_mode_not_allowed` for any other kind, `podcasts`
+// included), is bound by an admin only (403 `native_admin_only`), and
+// is answered 409 `native_disabled` while native creation is off on
+// this server. A bound folder that is unknown, unsuitable, already
+// bound or overlapping a binding is 422 `native_root_unknown`, 422
+// `native_folder_unsuitable`, 409 `folder_already_bound` or 409
+// `folder_overlaps_binding`.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /libraries (the `CreateLibrary` operationId).
+func (c *Client) CreateLibraryWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateLibraryRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateLibrary Create a library.
+//
+// An admin, or a user an admin allowed to create libraries, creates a
+// library, which starts with no folder (folders are attached by the
+// product's admin routes, or the library takes uploads). An admin may
+// name its owner (default: the admin); anyone else becomes its owner
+// and may not name another (403 `forbidden`).
+//
+// `source_mode` is fixed here and never changed. `vault` (the
+// default) keeps everything as encrypted objects; `native` reads the
+// owner's files in place from `native_folder`, which is required for
+// it and refused without it. Native is for `music` libraries only
+// (422 `source_mode_not_allowed` for any other kind, `podcasts`
+// included), is bound by an admin only (403 `native_admin_only`), and
+// is answered 409 `native_disabled` while native creation is off on
+// this server. A bound folder that is unknown, unsuitable, already
+// bound or overlapping a binding is 422 `native_root_unknown`, 422
+// `native_folder_unsuitable`, 409 `folder_already_bound` or 409
+// `folder_overlaps_binding`.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /libraries (the `CreateLibrary` operationId).
+func (c *Client) CreateLibrary(ctx context.Context, body CreateLibraryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateLibraryRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteLibrary Delete a library, its catalog and its shares.
+//
+// The owner or an admin (audited). The source files of an import
+// folder or a native folder are never touched. 403 `not_owner` for
+// someone who sees it without owning it; 404 for anyone else.
+//
+// Corresponds with DELETE /libraries/{library_id} (the `DeleteLibrary` operationId).
+func (c *Client) DeleteLibrary(ctx context.Context, libraryID LibraryIDPath, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteLibraryRequest(c.Server, libraryID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetLibrary One library.
+//
+// Its owner, anyone with a share in it, and admins (name, kind, owner
+// and mode only) see it; for anyone else it is 404.
+//
+// Corresponds with GET /libraries/{library_id} (the `GetLibrary` operationId).
+func (c *Client) GetLibrary(ctx context.Context, libraryID LibraryIDPath, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetLibraryRequest(c.Server, libraryID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateLibraryWithBody Rename a library, or give it another owner.
+//
+// The owner or an admin renames it. Only an admin names a new owner
+// (audited; the new owner's own share on it goes, and the former owner
+// keeps nothing). Someone who sees the library but does not own it
+// gets 403 `not_owner`; someone who does not see it, 404. The mode
+// cannot be changed: the body has no `source_mode`.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with PATCH /libraries/{library_id} (the `UpdateLibrary` operationId).
+func (c *Client) UpdateLibraryWithBody(ctx context.Context, libraryID LibraryIDPath, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateLibraryRequestWithBody(c.Server, libraryID, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateLibrary Rename a library, or give it another owner.
+//
+// The owner or an admin renames it. Only an admin names a new owner
+// (audited; the new owner's own share on it goes, and the former owner
+// keeps nothing). Someone who sees the library but does not own it
+// gets 403 `not_owner`; someone who does not see it, 404. The mode
+// cannot be changed: the body has no `source_mode`.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with PATCH /libraries/{library_id} (the `UpdateLibrary` operationId).
+func (c *Client) UpdateLibrary(ctx context.Context, libraryID LibraryIDPath, body UpdateLibraryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateLibraryRequest(c.Server, libraryID, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // GetMe The signed-in user.
 //
 // Corresponds with GET /me (the `GetMe` operationId).
 func (c *Client) GetMe(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetMeRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetMyAccess Everything the caller may view and download, as ids.
+//
+// The caller's access as of `revision`, valid until `valid_until` (the
+// earliest expiry of a share in it) or until the revision moves.
+//
+// Corresponds with GET /me/access (the `GetMyAccess` operationId).
+func (c *Client) GetMyAccess(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetMyAccessRequest(c.Server)
 	if err != nil {
 		return nil, err
 	}
@@ -3032,6 +4082,93 @@ func (c *Client) ListMyDevices(ctx context.Context, params *ListMyDevicesParams,
 // Corresponds with DELETE /me/devices/{device_id} (the `DeleteMyDevice` operationId).
 func (c *Client) DeleteMyDevice(ctx context.Context, deviceID DeviceIDPath, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewDeleteMyDeviceRequest(c.Server, deviceID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListSharedWithMe Live shares to the caller or to everyone, from other owners.
+//
+// Corresponds with GET /me/shared-with-me (the `ListSharedWithMe` operationId).
+func (c *Client) ListSharedWithMe(ctx context.Context, params *ListSharedWithMeParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListSharedWithMeRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListKeptObjectsWithBody Which of the caller's offline copies it may still keep.
+//
+// One route for every kind of object and every service. The body
+// lists blob ids the device keeps offline (`ObjectRef.blob_id`); the
+// answer lists those it may still keep: the object is committed and
+// not damaged, and the caller still holds the download right on its
+// library. The app drops the rest, with their keys. An id that is
+// unknown, retired, replaced or in a library the caller cannot see
+// is simply absent, so the answer says nothing about anyone else's
+// objects.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /objects/kept (the `ListKeptObjects` operationId).
+func (c *Client) ListKeptObjectsWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListKeptObjectsRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListKeptObjects Which of the caller's offline copies it may still keep.
+//
+// One route for every kind of object and every service. The body
+// lists blob ids the device keeps offline (`ObjectRef.blob_id`); the
+// answer lists those it may still keep: the object is committed and
+// not damaged, and the caller still holds the download right on its
+// library. The app drops the rest, with their keys. An id that is
+// unknown, retired, replaced or in a library the caller cannot see
+// is simply absent, so the answer says nothing about anyone else's
+// objects.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /objects/kept (the `ListKeptObjects` operationId).
+func (c *Client) ListKeptObjects(ctx context.Context, body ListKeptObjectsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListKeptObjectsRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetPublication The state of a publication of a native original.
+//
+// The `Location` of a 202 `publication_preparing`. Answered to a
+// caller who may see the item it publishes; anyone else, and an
+// unknown id, get 404 `not_found`. Once `ready`, the client repeats
+// the request that was answered 202.
+//
+// Corresponds with GET /publications/{publication_id} (the `GetPublication` operationId).
+func (c *Client) GetPublication(ctx context.Context, publicationID PublicationIDPath, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetPublicationRequest(c.Server, publicationID)
 	if err != nil {
 		return nil, err
 	}
@@ -3133,6 +4270,200 @@ func (c *Client) ClaimSetupWithBody(ctx context.Context, contentType string, bod
 // Corresponds with POST /setup/claim (the `ClaimSetup` operationId).
 func (c *Client) ClaimSetup(ctx context.Context, body ClaimSetupJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewClaimSetupRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListShareRecipients Users a library owner may share with.
+//
+// Enabled users other than the caller, by display name, for picking a
+// grantee. Names are shown only to admins and to callers who own a
+// library: anyone else gets an empty page.
+//
+// Corresponds with GET /share-recipients (the `ListShareRecipients` operationId).
+func (c *Client) ListShareRecipients(ctx context.Context, params *ListShareRecipientsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListShareRecipientsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListShares Shares on the caller's libraries (an admin's, on every library).
+//
+// Corresponds with GET /shares (the `ListShares` operationId).
+func (c *Client) ListShares(ctx context.Context, params *ListSharesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListSharesRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateShareWithBody Share a library, or a title in it, with a user or everyone.
+//
+// Only the library's owner shares it. Someone who sees the resource
+// through a share gets 403 `reshare_not_allowed`; an admin who does
+// not own the library, 403 `not_owner`; anyone else, 404 (as for a
+// resource that does not exist). A title is the top-level thing an
+// app opens (a movie, series, channel, album, book or show), never an
+// episode or a track. One share per resource and grantee: 409
+// `share_exists` while one is live (an expired one is replaced).
+// `download` includes `view`.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /shares (the `CreateShare` operationId).
+func (c *Client) CreateShareWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateShareRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateShare Share a library, or a title in it, with a user or everyone.
+//
+// Only the library's owner shares it. Someone who sees the resource
+// through a share gets 403 `reshare_not_allowed`; an admin who does
+// not own the library, 403 `not_owner`; anyone else, 404 (as for a
+// resource that does not exist). A title is the top-level thing an
+// app opens (a movie, series, channel, album, book or show), never an
+// episode or a track. One share per resource and grantee: 409
+// `share_exists` while one is live (an expired one is replaced).
+// `download` includes `view`.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /shares (the `CreateShare` operationId).
+func (c *Client) CreateShare(ctx context.Context, body CreateShareJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateShareRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RevokeShare Revoke a share.
+//
+// The library's owner, or an admin (audited). 403 `not_owner` for its
+// grantee; 404 for anyone else. The grantee's next request no longer
+// sees what it gave.
+//
+// Corresponds with DELETE /shares/{share_id} (the `RevokeShare` operationId).
+func (c *Client) RevokeShare(ctx context.Context, shareID ShareIDPath, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRevokeShareRequest(c.Server, shareID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetShare One share, to the library's owner, an admin or its grantee.
+//
+// Corresponds with GET /shares/{share_id} (the `GetShare` operationId).
+func (c *Client) GetShare(ctx context.Context, shareID ShareIDPath, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetShareRequest(c.Server, shareID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateShareWithBody Change a share's action or expiry.
+//
+// The library's owner only (403 `not_owner` for its grantee or an
+// admin; 404 for anyone else). `revision` is the share's revision the
+// caller read: a share changed since is 409 `share_conflict`.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with PATCH /shares/{share_id} (the `UpdateShare` operationId).
+func (c *Client) UpdateShareWithBody(ctx context.Context, shareID ShareIDPath, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateShareRequestWithBody(c.Server, shareID, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateShare Change a share's action or expiry.
+//
+// The library's owner only (403 `not_owner` for its grantee or an
+// admin; 404 for anyone else). `revision` is the share's revision the
+// caller read: a share changed since is 409 `share_conflict`.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with PATCH /shares/{share_id} (the `UpdateShare` operationId).
+func (c *Client) UpdateShare(ctx context.Context, shareID ShareIDPath, body UpdateShareJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateShareRequest(c.Server, shareID, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetCoreStream The plaintext of a native original, by ticket.
+//
+// The URL of a `CoreStream`, which already holds the whole URL. The
+// core reads the native file through its verified source reader and
+// streams its plaintext inside TLS that ends at the core, for
+// foreground playback only. Never answered through an edge, never
+// redirected, never cached: every answer is `Cache-Control:
+// no-store`. No header but `Range`, `If-Range` and `If-None-Match`
+// is read; no token is sent: the ticket names the source version,
+// the sign-in session, the access revision it was made under and an
+// expiry. Each request, before any byte or validator, checks the
+// ticket, the access revision, the session and that the version is
+// still current; a long answer checks them again while it streams
+// and ends when one fails. Every failure (malformed, forged or
+// expired ticket, an older revision, an ended session, a changed or
+// missing file, a request that came through the edge, native reads
+// switched off) is the same 404 with no body; the client resolves
+// the item again.
+//
+// Corresponds with GET /streams/{ticket} (the `GetCoreStream` operationId).
+func (c *Client) GetCoreStream(ctx context.Context, ticket string, params *GetCoreStreamParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetCoreStreamRequest(c.Server, ticket, params)
 	if err != nil {
 		return nil, err
 	}
@@ -4408,6 +5739,239 @@ func NewSignOutRequest(server string) (*http.Request, error) {
 	return req, nil
 }
 
+// NewListLibrariesRequest constructs an http.Request for the ListLibraries method
+func NewListLibrariesRequest(server string, params *ListLibrariesParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/libraries"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.All != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "all", *params.All, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateLibraryRequest calls the generic CreateLibrary builder with application/json body
+func NewCreateLibraryRequest(server string, body CreateLibraryJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateLibraryRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewCreateLibraryRequestWithBody constructs an http.Request for the CreateLibrary method, with any body, and a specified content type
+func NewCreateLibraryRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/libraries"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteLibraryRequest constructs an http.Request for the DeleteLibrary method
+func NewDeleteLibraryRequest(server string, libraryID LibraryIDPath) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "library_id", libraryID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/libraries/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetLibraryRequest constructs an http.Request for the GetLibrary method
+func NewGetLibraryRequest(server string, libraryID LibraryIDPath) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "library_id", libraryID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/libraries/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUpdateLibraryRequest calls the generic UpdateLibrary builder with application/json body
+func NewUpdateLibraryRequest(server string, libraryID LibraryIDPath, body UpdateLibraryJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateLibraryRequestWithBody(server, libraryID, "application/json", bodyReader)
+}
+
+// NewUpdateLibraryRequestWithBody constructs an http.Request for the UpdateLibrary method, with any body, and a specified content type
+func NewUpdateLibraryRequestWithBody(server string, libraryID LibraryIDPath, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "library_id", libraryID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/libraries/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPatch, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewGetMeRequest constructs an http.Request for the GetMe method
 func NewGetMeRequest(server string) (*http.Request, error) {
 	var err error
@@ -4418,6 +5982,33 @@ func NewGetMeRequest(server string) (*http.Request, error) {
 	}
 
 	operationPath := "/me"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetMyAccessRequest constructs an http.Request for the GetMyAccess method
+func NewGetMyAccessRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/me/access"
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -4535,6 +6126,146 @@ func NewDeleteMyDeviceRequest(server string, deviceID DeviceIDPath) (*http.Reque
 	return req, nil
 }
 
+// NewListSharedWithMeRequest constructs an http.Request for the ListSharedWithMe method
+func NewListSharedWithMeRequest(server string, params *ListSharedWithMeParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/me/shared-with-me"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListKeptObjectsRequest calls the generic ListKeptObjects builder with application/json body
+func NewListKeptObjectsRequest(server string, body ListKeptObjectsJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewListKeptObjectsRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewListKeptObjectsRequestWithBody constructs an http.Request for the ListKeptObjects method, with any body, and a specified content type
+func NewListKeptObjectsRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/objects/kept"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetPublicationRequest constructs an http.Request for the GetPublication method
+func NewGetPublicationRequest(server string, publicationID PublicationIDPath) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "publication_id", publicationID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/publications/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewCreateSearchPassRequest calls the generic CreateSearchPass builder with application/json body
 func NewCreateSearchPassRequest(server string, body CreateSearchPassJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -4638,6 +6369,424 @@ func NewClaimSetupRequestWithBody(server string, contentType string, body io.Rea
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewListShareRecipientsRequest constructs an http.Request for the ListShareRecipients method
+func NewListShareRecipientsRequest(server string, params *ListShareRecipientsParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/share-recipients"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Q != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "q", *params.Q, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListSharesRequest constructs an http.Request for the ListShares method
+func NewListSharesRequest(server string, params *ListSharesParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/shares"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.LibraryID != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "library_id", *params.LibraryID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "uuid"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.ResourceKind != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "resource_kind", *params.ResourceKind, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.ResourceID != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "resource_id", *params.ResourceID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.GranteeID != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "grantee_id", *params.GranteeID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "uuid"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateShareRequest calls the generic CreateShare builder with application/json body
+func NewCreateShareRequest(server string, body CreateShareJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateShareRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewCreateShareRequestWithBody constructs an http.Request for the CreateShare method, with any body, and a specified content type
+func NewCreateShareRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/shares"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewRevokeShareRequest constructs an http.Request for the RevokeShare method
+func NewRevokeShareRequest(server string, shareID ShareIDPath) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "share_id", shareID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/shares/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetShareRequest constructs an http.Request for the GetShare method
+func NewGetShareRequest(server string, shareID ShareIDPath) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "share_id", shareID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/shares/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUpdateShareRequest calls the generic UpdateShare builder with application/json body
+func NewUpdateShareRequest(server string, shareID ShareIDPath, body UpdateShareJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateShareRequestWithBody(server, shareID, "application/json", bodyReader)
+}
+
+// NewUpdateShareRequestWithBody constructs an http.Request for the UpdateShare method, with any body, and a specified content type
+func NewUpdateShareRequestWithBody(server string, shareID ShareIDPath, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "share_id", shareID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/shares/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPatch, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetCoreStreamRequest constructs an http.Request for the GetCoreStream method
+func NewGetCoreStreamRequest(server string, ticket string, params *GetCoreStreamParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "ticket", ticket, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/streams/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.Range != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Range", *params.Range, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Range", headerParam0)
+		}
+
+		if params.IfRange != nil {
+			var headerParam1 string
+
+			headerParam1, err = runtime.StyleParamWithOptions("simple", false, "If-Range", *params.IfRange, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-Range", headerParam1)
+		}
+
+		if params.IfNoneMatch != nil {
+			var headerParam2 string
+
+			headerParam2, err = runtime.StyleParamWithOptions("simple", false, "If-None-Match", *params.IfNoneMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-None-Match", headerParam2)
+		}
+
+	}
 
 	return req, nil
 }
@@ -4800,7 +6949,9 @@ type ClientWithResponsesInterface interface {
 
 	// PurgeEdgeWithResponse Drop every unpinned object from the edge's hot cache.
 	//
-	// Raises the policy's `purge_seq` (a new revision); the edge purges on its next poll.
+	// Raises the policy's `purge_seq` (a new revision); the edge purges on
+	// its next poll. The purge is done once the edge's `applied_revision`
+	// is at or past that revision.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -5244,12 +7395,131 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /auth/sign-out (the `SignOut` operationId).
 	SignOutWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*SignOutResponse, error)
 
+	// ListLibrariesWithResponse The libraries the caller owns or was given, of every product.
+	//
+	// A library is listed when the caller owns it or holds a live share on
+	// it or on a title in it. An admin passing `all=true` gets every
+	// library: its name, kind, owner and mode, never its contents (an
+	// admin sees and plays only what it owns or was given).
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /libraries (the `ListLibraries` operationId).
+	ListLibrariesWithResponse(ctx context.Context, params *ListLibrariesParams, reqEditors ...RequestEditorFn) (*ListLibrariesResponse, error)
+
+	// CreateLibraryWithBodyWithResponse Create a library.
+	//
+	// An admin, or a user an admin allowed to create libraries, creates a
+	// library, which starts with no folder (folders are attached by the
+	// product's admin routes, or the library takes uploads). An admin may
+	// name its owner (default: the admin); anyone else becomes its owner
+	// and may not name another (403 `forbidden`).
+	//
+	// `source_mode` is fixed here and never changed. `vault` (the
+	// default) keeps everything as encrypted objects; `native` reads the
+	// owner's files in place from `native_folder`, which is required for
+	// it and refused without it. Native is for `music` libraries only
+	// (422 `source_mode_not_allowed` for any other kind, `podcasts`
+	// included), is bound by an admin only (403 `native_admin_only`), and
+	// is answered 409 `native_disabled` while native creation is off on
+	// this server. A bound folder that is unknown, unsuitable, already
+	// bound or overlapping a binding is 422 `native_root_unknown`, 422
+	// `native_folder_unsuitable`, 409 `folder_already_bound` or 409
+	// `folder_overlaps_binding`.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /libraries (the `CreateLibrary` operationId).
+	CreateLibraryWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateLibraryResponse, error)
+
+	// CreateLibraryWithResponse Create a library.
+	//
+	// An admin, or a user an admin allowed to create libraries, creates a
+	// library, which starts with no folder (folders are attached by the
+	// product's admin routes, or the library takes uploads). An admin may
+	// name its owner (default: the admin); anyone else becomes its owner
+	// and may not name another (403 `forbidden`).
+	//
+	// `source_mode` is fixed here and never changed. `vault` (the
+	// default) keeps everything as encrypted objects; `native` reads the
+	// owner's files in place from `native_folder`, which is required for
+	// it and refused without it. Native is for `music` libraries only
+	// (422 `source_mode_not_allowed` for any other kind, `podcasts`
+	// included), is bound by an admin only (403 `native_admin_only`), and
+	// is answered 409 `native_disabled` while native creation is off on
+	// this server. A bound folder that is unknown, unsuitable, already
+	// bound or overlapping a binding is 422 `native_root_unknown`, 422
+	// `native_folder_unsuitable`, 409 `folder_already_bound` or 409
+	// `folder_overlaps_binding`.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /libraries (the `CreateLibrary` operationId).
+	CreateLibraryWithResponse(ctx context.Context, body CreateLibraryJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateLibraryResponse, error)
+
+	// DeleteLibraryWithResponse Delete a library, its catalog and its shares.
+	//
+	// The owner or an admin (audited). The source files of an import
+	// folder or a native folder are never touched. 403 `not_owner` for
+	// someone who sees it without owning it; 404 for anyone else.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /libraries/{library_id} (the `DeleteLibrary` operationId).
+	DeleteLibraryWithResponse(ctx context.Context, libraryID LibraryIDPath, reqEditors ...RequestEditorFn) (*DeleteLibraryResponse, error)
+
+	// GetLibraryWithResponse One library.
+	//
+	// Its owner, anyone with a share in it, and admins (name, kind, owner
+	// and mode only) see it; for anyone else it is 404.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /libraries/{library_id} (the `GetLibrary` operationId).
+	GetLibraryWithResponse(ctx context.Context, libraryID LibraryIDPath, reqEditors ...RequestEditorFn) (*GetLibraryResponse, error)
+
+	// UpdateLibraryWithBodyWithResponse Rename a library, or give it another owner.
+	//
+	// The owner or an admin renames it. Only an admin names a new owner
+	// (audited; the new owner's own share on it goes, and the former owner
+	// keeps nothing). Someone who sees the library but does not own it
+	// gets 403 `not_owner`; someone who does not see it, 404. The mode
+	// cannot be changed: the body has no `source_mode`.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PATCH /libraries/{library_id} (the `UpdateLibrary` operationId).
+	UpdateLibraryWithBodyWithResponse(ctx context.Context, libraryID LibraryIDPath, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateLibraryResponse, error)
+
+	// UpdateLibraryWithResponse Rename a library, or give it another owner.
+	//
+	// The owner or an admin renames it. Only an admin names a new owner
+	// (audited; the new owner's own share on it goes, and the former owner
+	// keeps nothing). Someone who sees the library but does not own it
+	// gets 403 `not_owner`; someone who does not see it, 404. The mode
+	// cannot be changed: the body has no `source_mode`.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PATCH /libraries/{library_id} (the `UpdateLibrary` operationId).
+	UpdateLibraryWithResponse(ctx context.Context, libraryID LibraryIDPath, body UpdateLibraryJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateLibraryResponse, error)
+
 	// GetMeWithResponse The signed-in user.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with GET /me (the `GetMe` operationId).
 	GetMeWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetMeResponse, error)
+
+	// GetMyAccessWithResponse Everything the caller may view and download, as ids.
+	//
+	// The caller's access as of `revision`, valid until `valid_until` (the
+	// earliest expiry of a share in it) or until the revision moves.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /me/access (the `GetMyAccess` operationId).
+	GetMyAccessWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetMyAccessResponse, error)
 
 	// ListMyDevicesWithResponse The signed-in user's devices.
 	//
@@ -5264,6 +7534,57 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with DELETE /me/devices/{device_id} (the `DeleteMyDevice` operationId).
 	DeleteMyDeviceWithResponse(ctx context.Context, deviceID DeviceIDPath, reqEditors ...RequestEditorFn) (*DeleteMyDeviceResponse, error)
+
+	// ListSharedWithMeWithResponse Live shares to the caller or to everyone, from other owners.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /me/shared-with-me (the `ListSharedWithMe` operationId).
+	ListSharedWithMeWithResponse(ctx context.Context, params *ListSharedWithMeParams, reqEditors ...RequestEditorFn) (*ListSharedWithMeResponse, error)
+
+	// ListKeptObjectsWithBodyWithResponse Which of the caller's offline copies it may still keep.
+	//
+	// One route for every kind of object and every service. The body
+	// lists blob ids the device keeps offline (`ObjectRef.blob_id`); the
+	// answer lists those it may still keep: the object is committed and
+	// not damaged, and the caller still holds the download right on its
+	// library. The app drops the rest, with their keys. An id that is
+	// unknown, retired, replaced or in a library the caller cannot see
+	// is simply absent, so the answer says nothing about anyone else's
+	// objects.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /objects/kept (the `ListKeptObjects` operationId).
+	ListKeptObjectsWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ListKeptObjectsResponse, error)
+
+	// ListKeptObjectsWithResponse Which of the caller's offline copies it may still keep.
+	//
+	// One route for every kind of object and every service. The body
+	// lists blob ids the device keeps offline (`ObjectRef.blob_id`); the
+	// answer lists those it may still keep: the object is committed and
+	// not damaged, and the caller still holds the download right on its
+	// library. The app drops the rest, with their keys. An id that is
+	// unknown, retired, replaced or in a library the caller cannot see
+	// is simply absent, so the answer says nothing about anyone else's
+	// objects.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /objects/kept (the `ListKeptObjects` operationId).
+	ListKeptObjectsWithResponse(ctx context.Context, body ListKeptObjectsJSONRequestBody, reqEditors ...RequestEditorFn) (*ListKeptObjectsResponse, error)
+
+	// GetPublicationWithResponse The state of a publication of a native original.
+	//
+	// The `Location` of a 202 `publication_preparing`. Answered to a
+	// caller who may see the item it publishes; anyone else, and an
+	// unknown id, get 404 `not_found`. Once `ready`, the client repeats
+	// the request that was answered 202.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /publications/{publication_id} (the `GetPublication` operationId).
+	GetPublicationWithResponse(ctx context.Context, publicationID PublicationIDPath, reqEditors ...RequestEditorFn) (*GetPublicationResponse, error)
 
 	// CreateSearchPassWithBodyWithResponse A search pass for searching a service on the edge.
 	//
@@ -5317,6 +7638,120 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with POST /setup/claim (the `ClaimSetup` operationId).
 	ClaimSetupWithResponse(ctx context.Context, body ClaimSetupJSONRequestBody, reqEditors ...RequestEditorFn) (*ClaimSetupResponse, error)
+
+	// ListShareRecipientsWithResponse Users a library owner may share with.
+	//
+	// Enabled users other than the caller, by display name, for picking a
+	// grantee. Names are shown only to admins and to callers who own a
+	// library: anyone else gets an empty page.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /share-recipients (the `ListShareRecipients` operationId).
+	ListShareRecipientsWithResponse(ctx context.Context, params *ListShareRecipientsParams, reqEditors ...RequestEditorFn) (*ListShareRecipientsResponse, error)
+
+	// ListSharesWithResponse Shares on the caller's libraries (an admin's, on every library).
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /shares (the `ListShares` operationId).
+	ListSharesWithResponse(ctx context.Context, params *ListSharesParams, reqEditors ...RequestEditorFn) (*ListSharesResponse, error)
+
+	// CreateShareWithBodyWithResponse Share a library, or a title in it, with a user or everyone.
+	//
+	// Only the library's owner shares it. Someone who sees the resource
+	// through a share gets 403 `reshare_not_allowed`; an admin who does
+	// not own the library, 403 `not_owner`; anyone else, 404 (as for a
+	// resource that does not exist). A title is the top-level thing an
+	// app opens (a movie, series, channel, album, book or show), never an
+	// episode or a track. One share per resource and grantee: 409
+	// `share_exists` while one is live (an expired one is replaced).
+	// `download` includes `view`.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /shares (the `CreateShare` operationId).
+	CreateShareWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateShareResponse, error)
+
+	// CreateShareWithResponse Share a library, or a title in it, with a user or everyone.
+	//
+	// Only the library's owner shares it. Someone who sees the resource
+	// through a share gets 403 `reshare_not_allowed`; an admin who does
+	// not own the library, 403 `not_owner`; anyone else, 404 (as for a
+	// resource that does not exist). A title is the top-level thing an
+	// app opens (a movie, series, channel, album, book or show), never an
+	// episode or a track. One share per resource and grantee: 409
+	// `share_exists` while one is live (an expired one is replaced).
+	// `download` includes `view`.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /shares (the `CreateShare` operationId).
+	CreateShareWithResponse(ctx context.Context, body CreateShareJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateShareResponse, error)
+
+	// RevokeShareWithResponse Revoke a share.
+	//
+	// The library's owner, or an admin (audited). 403 `not_owner` for its
+	// grantee; 404 for anyone else. The grantee's next request no longer
+	// sees what it gave.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /shares/{share_id} (the `RevokeShare` operationId).
+	RevokeShareWithResponse(ctx context.Context, shareID ShareIDPath, reqEditors ...RequestEditorFn) (*RevokeShareResponse, error)
+
+	// GetShareWithResponse One share, to the library's owner, an admin or its grantee.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /shares/{share_id} (the `GetShare` operationId).
+	GetShareWithResponse(ctx context.Context, shareID ShareIDPath, reqEditors ...RequestEditorFn) (*GetShareResponse, error)
+
+	// UpdateShareWithBodyWithResponse Change a share's action or expiry.
+	//
+	// The library's owner only (403 `not_owner` for its grantee or an
+	// admin; 404 for anyone else). `revision` is the share's revision the
+	// caller read: a share changed since is 409 `share_conflict`.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PATCH /shares/{share_id} (the `UpdateShare` operationId).
+	UpdateShareWithBodyWithResponse(ctx context.Context, shareID ShareIDPath, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateShareResponse, error)
+
+	// UpdateShareWithResponse Change a share's action or expiry.
+	//
+	// The library's owner only (403 `not_owner` for its grantee or an
+	// admin; 404 for anyone else). `revision` is the share's revision the
+	// caller read: a share changed since is 409 `share_conflict`.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PATCH /shares/{share_id} (the `UpdateShare` operationId).
+	UpdateShareWithResponse(ctx context.Context, shareID ShareIDPath, body UpdateShareJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateShareResponse, error)
+
+	// GetCoreStreamWithResponse The plaintext of a native original, by ticket.
+	//
+	// The URL of a `CoreStream`, which already holds the whole URL. The
+	// core reads the native file through its verified source reader and
+	// streams its plaintext inside TLS that ends at the core, for
+	// foreground playback only. Never answered through an edge, never
+	// redirected, never cached: every answer is `Cache-Control:
+	// no-store`. No header but `Range`, `If-Range` and `If-None-Match`
+	// is read; no token is sent: the ticket names the source version,
+	// the sign-in session, the access revision it was made under and an
+	// expiry. Each request, before any byte or validator, checks the
+	// ticket, the access revision, the session and that the version is
+	// still current; a long answer checks them again while it streams
+	// and ends when one fails. Every failure (malformed, forged or
+	// expired ticket, an older revision, an ended session, a changed or
+	// missing file, a request that came through the edge, native reads
+	// switched off) is the same 404 with no body; the client resolves
+	// the item again.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /streams/{ticket} (the `GetCoreStream` operationId).
+	GetCoreStreamWithResponse(ctx context.Context, ticket string, params *GetCoreStreamParams, reqEditors ...RequestEditorFn) (*GetCoreStreamResponse, error)
 }
 
 type ListEdgesResponse struct {
@@ -7375,6 +9810,330 @@ func (r SignOutResponse) ContentType() string {
 	return ""
 }
 
+type ListLibrariesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *LibraryPage
+	// ApplicationProblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationProblemJSON400 *BadRequest
+	// ApplicationProblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationProblemJSON401 *Unauthorized
+	// ApplicationProblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationProblemJSON403 *Forbidden
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListLibrariesResponse) GetJSON200() *LibraryPage {
+	return r.JSON200
+}
+
+// GetApplicationProblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r ListLibrariesResponse) GetApplicationProblemJSON400() *BadRequest {
+	return r.ApplicationProblemJSON400
+}
+
+// GetApplicationProblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r ListLibrariesResponse) GetApplicationProblemJSON401() *Unauthorized {
+	return r.ApplicationProblemJSON401
+}
+
+// GetApplicationProblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r ListLibrariesResponse) GetApplicationProblemJSON403() *Forbidden {
+	return r.ApplicationProblemJSON403
+}
+
+// GetBody returns the raw response body bytes
+func (r ListLibrariesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListLibrariesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListLibrariesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListLibrariesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CreateLibraryResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *Library
+	// ApplicationProblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationProblemJSON400 *BadRequest
+	// ApplicationProblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationProblemJSON401 *Unauthorized
+	// ApplicationProblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationProblemJSON403 *Forbidden
+	// ApplicationProblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationProblemJSON409 *Conflict
+	// ApplicationProblemJSON422 the response for an HTTP 422 `application/problem+json` response
+	ApplicationProblemJSON422 *UnprocessableEntity
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateLibraryResponse) GetJSON201() *Library {
+	return r.JSON201
+}
+
+// GetApplicationProblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r CreateLibraryResponse) GetApplicationProblemJSON400() *BadRequest {
+	return r.ApplicationProblemJSON400
+}
+
+// GetApplicationProblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r CreateLibraryResponse) GetApplicationProblemJSON401() *Unauthorized {
+	return r.ApplicationProblemJSON401
+}
+
+// GetApplicationProblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r CreateLibraryResponse) GetApplicationProblemJSON403() *Forbidden {
+	return r.ApplicationProblemJSON403
+}
+
+// GetApplicationProblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r CreateLibraryResponse) GetApplicationProblemJSON409() *Conflict {
+	return r.ApplicationProblemJSON409
+}
+
+// GetApplicationProblemJSON422 returns the response for an HTTP 422 `application/problem+json` response
+func (r CreateLibraryResponse) GetApplicationProblemJSON422() *UnprocessableEntity {
+	return r.ApplicationProblemJSON422
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateLibraryResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateLibraryResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateLibraryResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateLibraryResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DeleteLibraryResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationProblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationProblemJSON401 *Unauthorized
+	// ApplicationProblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationProblemJSON403 *Forbidden
+	// ApplicationProblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationProblemJSON404 *NotFound
+}
+
+// GetApplicationProblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r DeleteLibraryResponse) GetApplicationProblemJSON401() *Unauthorized {
+	return r.ApplicationProblemJSON401
+}
+
+// GetApplicationProblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r DeleteLibraryResponse) GetApplicationProblemJSON403() *Forbidden {
+	return r.ApplicationProblemJSON403
+}
+
+// GetApplicationProblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r DeleteLibraryResponse) GetApplicationProblemJSON404() *NotFound {
+	return r.ApplicationProblemJSON404
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteLibraryResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteLibraryResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteLibraryResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteLibraryResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetLibraryResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Library
+	// ApplicationProblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationProblemJSON401 *Unauthorized
+	// ApplicationProblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationProblemJSON404 *NotFound
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetLibraryResponse) GetJSON200() *Library {
+	return r.JSON200
+}
+
+// GetApplicationProblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r GetLibraryResponse) GetApplicationProblemJSON401() *Unauthorized {
+	return r.ApplicationProblemJSON401
+}
+
+// GetApplicationProblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r GetLibraryResponse) GetApplicationProblemJSON404() *NotFound {
+	return r.ApplicationProblemJSON404
+}
+
+// GetBody returns the raw response body bytes
+func (r GetLibraryResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetLibraryResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetLibraryResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetLibraryResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type UpdateLibraryResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Library
+	// ApplicationProblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationProblemJSON400 *BadRequest
+	// ApplicationProblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationProblemJSON401 *Unauthorized
+	// ApplicationProblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationProblemJSON403 *Forbidden
+	// ApplicationProblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationProblemJSON404 *NotFound
+	// ApplicationProblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationProblemJSON409 *Conflict
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r UpdateLibraryResponse) GetJSON200() *Library {
+	return r.JSON200
+}
+
+// GetApplicationProblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r UpdateLibraryResponse) GetApplicationProblemJSON400() *BadRequest {
+	return r.ApplicationProblemJSON400
+}
+
+// GetApplicationProblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r UpdateLibraryResponse) GetApplicationProblemJSON401() *Unauthorized {
+	return r.ApplicationProblemJSON401
+}
+
+// GetApplicationProblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r UpdateLibraryResponse) GetApplicationProblemJSON403() *Forbidden {
+	return r.ApplicationProblemJSON403
+}
+
+// GetApplicationProblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r UpdateLibraryResponse) GetApplicationProblemJSON404() *NotFound {
+	return r.ApplicationProblemJSON404
+}
+
+// GetApplicationProblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r UpdateLibraryResponse) GetApplicationProblemJSON409() *Conflict {
+	return r.ApplicationProblemJSON409
+}
+
+// GetBody returns the raw response body bytes
+func (r UpdateLibraryResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateLibraryResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateLibraryResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r UpdateLibraryResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetMeResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -7417,6 +10176,54 @@ func (r GetMeResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetMeResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetMyAccessResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *AccessSummary
+	// ApplicationProblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationProblemJSON401 *Unauthorized
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetMyAccessResponse) GetJSON200() *AccessSummary {
+	return r.JSON200
+}
+
+// GetApplicationProblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r GetMyAccessResponse) GetApplicationProblemJSON401() *Unauthorized {
+	return r.ApplicationProblemJSON401
+}
+
+// GetBody returns the raw response body bytes
+func (r GetMyAccessResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetMyAccessResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetMyAccessResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetMyAccessResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -7520,6 +10327,185 @@ func (r DeleteMyDeviceResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r DeleteMyDeviceResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListSharedWithMeResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *SharedWithMePage
+	// ApplicationProblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationProblemJSON400 *BadRequest
+	// ApplicationProblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationProblemJSON401 *Unauthorized
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListSharedWithMeResponse) GetJSON200() *SharedWithMePage {
+	return r.JSON200
+}
+
+// GetApplicationProblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r ListSharedWithMeResponse) GetApplicationProblemJSON400() *BadRequest {
+	return r.ApplicationProblemJSON400
+}
+
+// GetApplicationProblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r ListSharedWithMeResponse) GetApplicationProblemJSON401() *Unauthorized {
+	return r.ApplicationProblemJSON401
+}
+
+// GetBody returns the raw response body bytes
+func (r ListSharedWithMeResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListSharedWithMeResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListSharedWithMeResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListSharedWithMeResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListKeptObjectsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *KeptObjects
+	// ApplicationProblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationProblemJSON400 *BadRequest
+	// ApplicationProblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationProblemJSON401 *Unauthorized
+	// ApplicationProblemJSON501 the response for an HTTP 501 `application/problem+json` response
+	ApplicationProblemJSON501 *NotImplemented
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListKeptObjectsResponse) GetJSON200() *KeptObjects {
+	return r.JSON200
+}
+
+// GetApplicationProblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r ListKeptObjectsResponse) GetApplicationProblemJSON400() *BadRequest {
+	return r.ApplicationProblemJSON400
+}
+
+// GetApplicationProblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r ListKeptObjectsResponse) GetApplicationProblemJSON401() *Unauthorized {
+	return r.ApplicationProblemJSON401
+}
+
+// GetApplicationProblemJSON501 returns the response for an HTTP 501 `application/problem+json` response
+func (r ListKeptObjectsResponse) GetApplicationProblemJSON501() *NotImplemented {
+	return r.ApplicationProblemJSON501
+}
+
+// GetBody returns the raw response body bytes
+func (r ListKeptObjectsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListKeptObjectsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListKeptObjectsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListKeptObjectsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetPublicationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *PublicationStatus
+	// ApplicationProblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationProblemJSON401 *Unauthorized
+	// ApplicationProblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationProblemJSON404 *NotFound
+	// ApplicationProblemJSON501 the response for an HTTP 501 `application/problem+json` response
+	ApplicationProblemJSON501 *NotImplemented
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetPublicationResponse) GetJSON200() *PublicationStatus {
+	return r.JSON200
+}
+
+// GetApplicationProblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r GetPublicationResponse) GetApplicationProblemJSON401() *Unauthorized {
+	return r.ApplicationProblemJSON401
+}
+
+// GetApplicationProblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r GetPublicationResponse) GetApplicationProblemJSON404() *NotFound {
+	return r.ApplicationProblemJSON404
+}
+
+// GetApplicationProblemJSON501 returns the response for an HTTP 501 `application/problem+json` response
+func (r GetPublicationResponse) GetApplicationProblemJSON501() *NotImplemented {
+	return r.ApplicationProblemJSON501
+}
+
+// GetBody returns the raw response body bytes
+func (r GetPublicationResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetPublicationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetPublicationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetPublicationResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -7719,6 +10705,439 @@ func (r ClaimSetupResponse) ContentType() string {
 	return ""
 }
 
+type ListShareRecipientsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *UserRefPage
+	// ApplicationProblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationProblemJSON400 *BadRequest
+	// ApplicationProblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationProblemJSON401 *Unauthorized
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListShareRecipientsResponse) GetJSON200() *UserRefPage {
+	return r.JSON200
+}
+
+// GetApplicationProblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r ListShareRecipientsResponse) GetApplicationProblemJSON400() *BadRequest {
+	return r.ApplicationProblemJSON400
+}
+
+// GetApplicationProblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r ListShareRecipientsResponse) GetApplicationProblemJSON401() *Unauthorized {
+	return r.ApplicationProblemJSON401
+}
+
+// GetBody returns the raw response body bytes
+func (r ListShareRecipientsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListShareRecipientsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListShareRecipientsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListShareRecipientsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListSharesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *SharePage
+	// ApplicationProblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationProblemJSON400 *BadRequest
+	// ApplicationProblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationProblemJSON401 *Unauthorized
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListSharesResponse) GetJSON200() *SharePage {
+	return r.JSON200
+}
+
+// GetApplicationProblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r ListSharesResponse) GetApplicationProblemJSON400() *BadRequest {
+	return r.ApplicationProblemJSON400
+}
+
+// GetApplicationProblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r ListSharesResponse) GetApplicationProblemJSON401() *Unauthorized {
+	return r.ApplicationProblemJSON401
+}
+
+// GetBody returns the raw response body bytes
+func (r ListSharesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListSharesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListSharesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListSharesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CreateShareResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *Share
+	// ApplicationProblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationProblemJSON400 *BadRequest
+	// ApplicationProblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationProblemJSON401 *Unauthorized
+	// ApplicationProblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationProblemJSON403 *Forbidden
+	// ApplicationProblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationProblemJSON404 *NotFound
+	// ApplicationProblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationProblemJSON409 *Conflict
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateShareResponse) GetJSON201() *Share {
+	return r.JSON201
+}
+
+// GetApplicationProblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r CreateShareResponse) GetApplicationProblemJSON400() *BadRequest {
+	return r.ApplicationProblemJSON400
+}
+
+// GetApplicationProblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r CreateShareResponse) GetApplicationProblemJSON401() *Unauthorized {
+	return r.ApplicationProblemJSON401
+}
+
+// GetApplicationProblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r CreateShareResponse) GetApplicationProblemJSON403() *Forbidden {
+	return r.ApplicationProblemJSON403
+}
+
+// GetApplicationProblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r CreateShareResponse) GetApplicationProblemJSON404() *NotFound {
+	return r.ApplicationProblemJSON404
+}
+
+// GetApplicationProblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r CreateShareResponse) GetApplicationProblemJSON409() *Conflict {
+	return r.ApplicationProblemJSON409
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateShareResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateShareResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateShareResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateShareResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type RevokeShareResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationProblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationProblemJSON401 *Unauthorized
+	// ApplicationProblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationProblemJSON403 *Forbidden
+	// ApplicationProblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationProblemJSON404 *NotFound
+}
+
+// GetApplicationProblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r RevokeShareResponse) GetApplicationProblemJSON401() *Unauthorized {
+	return r.ApplicationProblemJSON401
+}
+
+// GetApplicationProblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r RevokeShareResponse) GetApplicationProblemJSON403() *Forbidden {
+	return r.ApplicationProblemJSON403
+}
+
+// GetApplicationProblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r RevokeShareResponse) GetApplicationProblemJSON404() *NotFound {
+	return r.ApplicationProblemJSON404
+}
+
+// GetBody returns the raw response body bytes
+func (r RevokeShareResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RevokeShareResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RevokeShareResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RevokeShareResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetShareResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Share
+	// ApplicationProblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationProblemJSON401 *Unauthorized
+	// ApplicationProblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationProblemJSON404 *NotFound
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetShareResponse) GetJSON200() *Share {
+	return r.JSON200
+}
+
+// GetApplicationProblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r GetShareResponse) GetApplicationProblemJSON401() *Unauthorized {
+	return r.ApplicationProblemJSON401
+}
+
+// GetApplicationProblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r GetShareResponse) GetApplicationProblemJSON404() *NotFound {
+	return r.ApplicationProblemJSON404
+}
+
+// GetBody returns the raw response body bytes
+func (r GetShareResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetShareResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetShareResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetShareResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type UpdateShareResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Share
+	// ApplicationProblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationProblemJSON400 *BadRequest
+	// ApplicationProblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationProblemJSON401 *Unauthorized
+	// ApplicationProblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationProblemJSON403 *Forbidden
+	// ApplicationProblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationProblemJSON404 *NotFound
+	// ApplicationProblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationProblemJSON409 *Conflict
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r UpdateShareResponse) GetJSON200() *Share {
+	return r.JSON200
+}
+
+// GetApplicationProblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r UpdateShareResponse) GetApplicationProblemJSON400() *BadRequest {
+	return r.ApplicationProblemJSON400
+}
+
+// GetApplicationProblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r UpdateShareResponse) GetApplicationProblemJSON401() *Unauthorized {
+	return r.ApplicationProblemJSON401
+}
+
+// GetApplicationProblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r UpdateShareResponse) GetApplicationProblemJSON403() *Forbidden {
+	return r.ApplicationProblemJSON403
+}
+
+// GetApplicationProblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r UpdateShareResponse) GetApplicationProblemJSON404() *NotFound {
+	return r.ApplicationProblemJSON404
+}
+
+// GetApplicationProblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r UpdateShareResponse) GetApplicationProblemJSON409() *Conflict {
+	return r.ApplicationProblemJSON409
+}
+
+// GetBody returns the raw response body bytes
+func (r UpdateShareResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateShareResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateShareResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r UpdateShareResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// GetCoreStreamResponse200Headers the declared response headers of an HTTP 200 response for GetCoreStream
+type GetCoreStreamResponse200Headers struct {
+	AcceptRanges *string
+	CacheControl *string
+	ETag         *string
+}
+
+// GetCoreStreamResponse206Headers the declared response headers of an HTTP 206 response for GetCoreStream
+type GetCoreStreamResponse206Headers struct {
+	AcceptRanges *string
+	CacheControl *string
+	ContentRange *string
+	ETag         *string
+}
+
+// GetCoreStreamResponse304Headers the declared response headers of an HTTP 304 response for GetCoreStream
+type GetCoreStreamResponse304Headers struct {
+	CacheControl *string
+	ETag         *string
+}
+
+type GetCoreStreamResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *GetCoreStreamResponse200Headers
+	// Headers206 the parsed response headers for an HTTP 206 response
+	Headers206 *GetCoreStreamResponse206Headers
+	// Headers304 the parsed response headers for an HTTP 304 response
+	Headers304 *GetCoreStreamResponse304Headers
+}
+
+// GetBody returns the raw response body bytes
+func (r GetCoreStreamResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetCoreStreamResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetCoreStreamResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetCoreStreamResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // ListEdgesWithResponse The edges (at most one in this version).
 //
 // Returns a wrapper object for the known response body format(s).
@@ -7899,7 +11318,9 @@ func (c *ClientWithResponses) PutEdgePolicyWithResponse(ctx context.Context, edg
 
 // PurgeEdgeWithResponse Drop every unpinned object from the edge's hot cache.
 //
-// Raises the policy's `purge_seq` (a new revision); the edge purges on its next poll.
+// Raises the policy's `purge_seq` (a new revision); the edge purges on
+// its next poll. The purge is done once the edge's `applied_revision`
+// is at or past that revision.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -8553,6 +11974,157 @@ func (c *ClientWithResponses) SignOutWithResponse(ctx context.Context, reqEditor
 	return ParseSignOutResponse(rsp)
 }
 
+// ListLibrariesWithResponse The libraries the caller owns or was given, of every product.
+//
+// A library is listed when the caller owns it or holds a live share on
+// it or on a title in it. An admin passing `all=true` gets every
+// library: its name, kind, owner and mode, never its contents (an
+// admin sees and plays only what it owns or was given).
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /libraries (the `ListLibraries` operationId).
+func (c *ClientWithResponses) ListLibrariesWithResponse(ctx context.Context, params *ListLibrariesParams, reqEditors ...RequestEditorFn) (*ListLibrariesResponse, error) {
+	rsp, err := c.ListLibraries(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListLibrariesResponse(rsp)
+}
+
+// CreateLibraryWithBodyWithResponse Create a library.
+//
+// An admin, or a user an admin allowed to create libraries, creates a
+// library, which starts with no folder (folders are attached by the
+// product's admin routes, or the library takes uploads). An admin may
+// name its owner (default: the admin); anyone else becomes its owner
+// and may not name another (403 `forbidden`).
+//
+// `source_mode` is fixed here and never changed. `vault` (the
+// default) keeps everything as encrypted objects; `native` reads the
+// owner's files in place from `native_folder`, which is required for
+// it and refused without it. Native is for `music` libraries only
+// (422 `source_mode_not_allowed` for any other kind, `podcasts`
+// included), is bound by an admin only (403 `native_admin_only`), and
+// is answered 409 `native_disabled` while native creation is off on
+// this server. A bound folder that is unknown, unsuitable, already
+// bound or overlapping a binding is 422 `native_root_unknown`, 422
+// `native_folder_unsuitable`, 409 `folder_already_bound` or 409
+// `folder_overlaps_binding`.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /libraries (the `CreateLibrary` operationId).
+func (c *ClientWithResponses) CreateLibraryWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateLibraryResponse, error) {
+	rsp, err := c.CreateLibraryWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateLibraryResponse(rsp)
+}
+
+// CreateLibraryWithResponse Create a library.
+//
+// An admin, or a user an admin allowed to create libraries, creates a
+// library, which starts with no folder (folders are attached by the
+// product's admin routes, or the library takes uploads). An admin may
+// name its owner (default: the admin); anyone else becomes its owner
+// and may not name another (403 `forbidden`).
+//
+// `source_mode` is fixed here and never changed. `vault` (the
+// default) keeps everything as encrypted objects; `native` reads the
+// owner's files in place from `native_folder`, which is required for
+// it and refused without it. Native is for `music` libraries only
+// (422 `source_mode_not_allowed` for any other kind, `podcasts`
+// included), is bound by an admin only (403 `native_admin_only`), and
+// is answered 409 `native_disabled` while native creation is off on
+// this server. A bound folder that is unknown, unsuitable, already
+// bound or overlapping a binding is 422 `native_root_unknown`, 422
+// `native_folder_unsuitable`, 409 `folder_already_bound` or 409
+// `folder_overlaps_binding`.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /libraries (the `CreateLibrary` operationId).
+func (c *ClientWithResponses) CreateLibraryWithResponse(ctx context.Context, body CreateLibraryJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateLibraryResponse, error) {
+	rsp, err := c.CreateLibrary(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateLibraryResponse(rsp)
+}
+
+// DeleteLibraryWithResponse Delete a library, its catalog and its shares.
+//
+// The owner or an admin (audited). The source files of an import
+// folder or a native folder are never touched. 403 `not_owner` for
+// someone who sees it without owning it; 404 for anyone else.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /libraries/{library_id} (the `DeleteLibrary` operationId).
+func (c *ClientWithResponses) DeleteLibraryWithResponse(ctx context.Context, libraryID LibraryIDPath, reqEditors ...RequestEditorFn) (*DeleteLibraryResponse, error) {
+	rsp, err := c.DeleteLibrary(ctx, libraryID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteLibraryResponse(rsp)
+}
+
+// GetLibraryWithResponse One library.
+//
+// Its owner, anyone with a share in it, and admins (name, kind, owner
+// and mode only) see it; for anyone else it is 404.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /libraries/{library_id} (the `GetLibrary` operationId).
+func (c *ClientWithResponses) GetLibraryWithResponse(ctx context.Context, libraryID LibraryIDPath, reqEditors ...RequestEditorFn) (*GetLibraryResponse, error) {
+	rsp, err := c.GetLibrary(ctx, libraryID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetLibraryResponse(rsp)
+}
+
+// UpdateLibraryWithBodyWithResponse Rename a library, or give it another owner.
+//
+// The owner or an admin renames it. Only an admin names a new owner
+// (audited; the new owner's own share on it goes, and the former owner
+// keeps nothing). Someone who sees the library but does not own it
+// gets 403 `not_owner`; someone who does not see it, 404. The mode
+// cannot be changed: the body has no `source_mode`.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PATCH /libraries/{library_id} (the `UpdateLibrary` operationId).
+func (c *ClientWithResponses) UpdateLibraryWithBodyWithResponse(ctx context.Context, libraryID LibraryIDPath, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateLibraryResponse, error) {
+	rsp, err := c.UpdateLibraryWithBody(ctx, libraryID, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateLibraryResponse(rsp)
+}
+
+// UpdateLibraryWithResponse Rename a library, or give it another owner.
+//
+// The owner or an admin renames it. Only an admin names a new owner
+// (audited; the new owner's own share on it goes, and the former owner
+// keeps nothing). Someone who sees the library but does not own it
+// gets 403 `not_owner`; someone who does not see it, 404. The mode
+// cannot be changed: the body has no `source_mode`.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PATCH /libraries/{library_id} (the `UpdateLibrary` operationId).
+func (c *ClientWithResponses) UpdateLibraryWithResponse(ctx context.Context, libraryID LibraryIDPath, body UpdateLibraryJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateLibraryResponse, error) {
+	rsp, err := c.UpdateLibrary(ctx, libraryID, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateLibraryResponse(rsp)
+}
+
 // GetMeWithResponse The signed-in user.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -8564,6 +12136,22 @@ func (c *ClientWithResponses) GetMeWithResponse(ctx context.Context, reqEditors 
 		return nil, err
 	}
 	return ParseGetMeResponse(rsp)
+}
+
+// GetMyAccessWithResponse Everything the caller may view and download, as ids.
+//
+// The caller's access as of `revision`, valid until `valid_until` (the
+// earliest expiry of a share in it) or until the revision moves.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /me/access (the `GetMyAccess` operationId).
+func (c *ClientWithResponses) GetMyAccessWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetMyAccessResponse, error) {
+	rsp, err := c.GetMyAccess(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetMyAccessResponse(rsp)
 }
 
 // ListMyDevicesWithResponse The signed-in user's devices.
@@ -8590,6 +12178,81 @@ func (c *ClientWithResponses) DeleteMyDeviceWithResponse(ctx context.Context, de
 		return nil, err
 	}
 	return ParseDeleteMyDeviceResponse(rsp)
+}
+
+// ListSharedWithMeWithResponse Live shares to the caller or to everyone, from other owners.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /me/shared-with-me (the `ListSharedWithMe` operationId).
+func (c *ClientWithResponses) ListSharedWithMeWithResponse(ctx context.Context, params *ListSharedWithMeParams, reqEditors ...RequestEditorFn) (*ListSharedWithMeResponse, error) {
+	rsp, err := c.ListSharedWithMe(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListSharedWithMeResponse(rsp)
+}
+
+// ListKeptObjectsWithBodyWithResponse Which of the caller's offline copies it may still keep.
+//
+// One route for every kind of object and every service. The body
+// lists blob ids the device keeps offline (`ObjectRef.blob_id`); the
+// answer lists those it may still keep: the object is committed and
+// not damaged, and the caller still holds the download right on its
+// library. The app drops the rest, with their keys. An id that is
+// unknown, retired, replaced or in a library the caller cannot see
+// is simply absent, so the answer says nothing about anyone else's
+// objects.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /objects/kept (the `ListKeptObjects` operationId).
+func (c *ClientWithResponses) ListKeptObjectsWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ListKeptObjectsResponse, error) {
+	rsp, err := c.ListKeptObjectsWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListKeptObjectsResponse(rsp)
+}
+
+// ListKeptObjectsWithResponse Which of the caller's offline copies it may still keep.
+//
+// One route for every kind of object and every service. The body
+// lists blob ids the device keeps offline (`ObjectRef.blob_id`); the
+// answer lists those it may still keep: the object is committed and
+// not damaged, and the caller still holds the download right on its
+// library. The app drops the rest, with their keys. An id that is
+// unknown, retired, replaced or in a library the caller cannot see
+// is simply absent, so the answer says nothing about anyone else's
+// objects.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /objects/kept (the `ListKeptObjects` operationId).
+func (c *ClientWithResponses) ListKeptObjectsWithResponse(ctx context.Context, body ListKeptObjectsJSONRequestBody, reqEditors ...RequestEditorFn) (*ListKeptObjectsResponse, error) {
+	rsp, err := c.ListKeptObjects(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListKeptObjectsResponse(rsp)
+}
+
+// GetPublicationWithResponse The state of a publication of a native original.
+//
+// The `Location` of a 202 `publication_preparing`. Answered to a
+// caller who may see the item it publishes; anyone else, and an
+// unknown id, get 404 `not_found`. Once `ready`, the client repeats
+// the request that was answered 202.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /publications/{publication_id} (the `GetPublication` operationId).
+func (c *ClientWithResponses) GetPublicationWithResponse(ctx context.Context, publicationID PublicationIDPath, reqEditors ...RequestEditorFn) (*GetPublicationResponse, error) {
+	rsp, err := c.GetPublication(ctx, publicationID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetPublicationResponse(rsp)
 }
 
 // CreateSearchPassWithBodyWithResponse A search pass for searching a service on the edge.
@@ -8673,6 +12336,174 @@ func (c *ClientWithResponses) ClaimSetupWithResponse(ctx context.Context, body C
 		return nil, err
 	}
 	return ParseClaimSetupResponse(rsp)
+}
+
+// ListShareRecipientsWithResponse Users a library owner may share with.
+//
+// Enabled users other than the caller, by display name, for picking a
+// grantee. Names are shown only to admins and to callers who own a
+// library: anyone else gets an empty page.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /share-recipients (the `ListShareRecipients` operationId).
+func (c *ClientWithResponses) ListShareRecipientsWithResponse(ctx context.Context, params *ListShareRecipientsParams, reqEditors ...RequestEditorFn) (*ListShareRecipientsResponse, error) {
+	rsp, err := c.ListShareRecipients(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListShareRecipientsResponse(rsp)
+}
+
+// ListSharesWithResponse Shares on the caller's libraries (an admin's, on every library).
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /shares (the `ListShares` operationId).
+func (c *ClientWithResponses) ListSharesWithResponse(ctx context.Context, params *ListSharesParams, reqEditors ...RequestEditorFn) (*ListSharesResponse, error) {
+	rsp, err := c.ListShares(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListSharesResponse(rsp)
+}
+
+// CreateShareWithBodyWithResponse Share a library, or a title in it, with a user or everyone.
+//
+// Only the library's owner shares it. Someone who sees the resource
+// through a share gets 403 `reshare_not_allowed`; an admin who does
+// not own the library, 403 `not_owner`; anyone else, 404 (as for a
+// resource that does not exist). A title is the top-level thing an
+// app opens (a movie, series, channel, album, book or show), never an
+// episode or a track. One share per resource and grantee: 409
+// `share_exists` while one is live (an expired one is replaced).
+// `download` includes `view`.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /shares (the `CreateShare` operationId).
+func (c *ClientWithResponses) CreateShareWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateShareResponse, error) {
+	rsp, err := c.CreateShareWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateShareResponse(rsp)
+}
+
+// CreateShareWithResponse Share a library, or a title in it, with a user or everyone.
+//
+// Only the library's owner shares it. Someone who sees the resource
+// through a share gets 403 `reshare_not_allowed`; an admin who does
+// not own the library, 403 `not_owner`; anyone else, 404 (as for a
+// resource that does not exist). A title is the top-level thing an
+// app opens (a movie, series, channel, album, book or show), never an
+// episode or a track. One share per resource and grantee: 409
+// `share_exists` while one is live (an expired one is replaced).
+// `download` includes `view`.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /shares (the `CreateShare` operationId).
+func (c *ClientWithResponses) CreateShareWithResponse(ctx context.Context, body CreateShareJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateShareResponse, error) {
+	rsp, err := c.CreateShare(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateShareResponse(rsp)
+}
+
+// RevokeShareWithResponse Revoke a share.
+//
+// The library's owner, or an admin (audited). 403 `not_owner` for its
+// grantee; 404 for anyone else. The grantee's next request no longer
+// sees what it gave.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /shares/{share_id} (the `RevokeShare` operationId).
+func (c *ClientWithResponses) RevokeShareWithResponse(ctx context.Context, shareID ShareIDPath, reqEditors ...RequestEditorFn) (*RevokeShareResponse, error) {
+	rsp, err := c.RevokeShare(ctx, shareID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRevokeShareResponse(rsp)
+}
+
+// GetShareWithResponse One share, to the library's owner, an admin or its grantee.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /shares/{share_id} (the `GetShare` operationId).
+func (c *ClientWithResponses) GetShareWithResponse(ctx context.Context, shareID ShareIDPath, reqEditors ...RequestEditorFn) (*GetShareResponse, error) {
+	rsp, err := c.GetShare(ctx, shareID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetShareResponse(rsp)
+}
+
+// UpdateShareWithBodyWithResponse Change a share's action or expiry.
+//
+// The library's owner only (403 `not_owner` for its grantee or an
+// admin; 404 for anyone else). `revision` is the share's revision the
+// caller read: a share changed since is 409 `share_conflict`.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PATCH /shares/{share_id} (the `UpdateShare` operationId).
+func (c *ClientWithResponses) UpdateShareWithBodyWithResponse(ctx context.Context, shareID ShareIDPath, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateShareResponse, error) {
+	rsp, err := c.UpdateShareWithBody(ctx, shareID, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateShareResponse(rsp)
+}
+
+// UpdateShareWithResponse Change a share's action or expiry.
+//
+// The library's owner only (403 `not_owner` for its grantee or an
+// admin; 404 for anyone else). `revision` is the share's revision the
+// caller read: a share changed since is 409 `share_conflict`.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PATCH /shares/{share_id} (the `UpdateShare` operationId).
+func (c *ClientWithResponses) UpdateShareWithResponse(ctx context.Context, shareID ShareIDPath, body UpdateShareJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateShareResponse, error) {
+	rsp, err := c.UpdateShare(ctx, shareID, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateShareResponse(rsp)
+}
+
+// GetCoreStreamWithResponse The plaintext of a native original, by ticket.
+//
+// The URL of a `CoreStream`, which already holds the whole URL. The
+// core reads the native file through its verified source reader and
+// streams its plaintext inside TLS that ends at the core, for
+// foreground playback only. Never answered through an edge, never
+// redirected, never cached: every answer is `Cache-Control:
+// no-store`. No header but `Range`, `If-Range` and `If-None-Match`
+// is read; no token is sent: the ticket names the source version,
+// the sign-in session, the access revision it was made under and an
+// expiry. Each request, before any byte or validator, checks the
+// ticket, the access revision, the session and that the version is
+// still current; a long answer checks them again while it streams
+// and ends when one fails. Every failure (malformed, forged or
+// expired ticket, an older revision, an ended session, a changed or
+// missing file, a request that came through the edge, native reads
+// switched off) is the same 404 with no body; the client resolves
+// the item again.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /streams/{ticket} (the `GetCoreStream` operationId).
+func (c *ClientWithResponses) GetCoreStreamWithResponse(ctx context.Context, ticket string, params *GetCoreStreamParams, reqEditors ...RequestEditorFn) (*GetCoreStreamResponse, error) {
+	rsp, err := c.GetCoreStream(ctx, ticket, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetCoreStreamResponse(rsp)
 }
 
 // ParseListEdgesResponse parses an HTTP response from a ListEdgesWithResponse call
@@ -10407,6 +14238,258 @@ func ParseSignOutResponse(rsp *http.Response) (*SignOutResponse, error) {
 	return response, nil
 }
 
+// ParseListLibrariesResponse parses an HTTP response from a ListLibrariesWithResponse call
+func ParseListLibrariesResponse(rsp *http.Response) (*ListLibrariesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListLibrariesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest LibraryPage
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON403 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateLibraryResponse parses an HTTP response from a CreateLibraryWithResponse call
+func ParseCreateLibraryResponse(rsp *http.Response) (*CreateLibraryResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateLibraryResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest Library
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest UnprocessableEntity
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON422 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteLibraryResponse parses an HTTP response from a DeleteLibraryWithResponse call
+func ParseDeleteLibraryResponse(rsp *http.Response) (*DeleteLibraryResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteLibraryResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetLibraryResponse parses an HTTP response from a GetLibraryWithResponse call
+func ParseGetLibraryResponse(rsp *http.Response) (*GetLibraryResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetLibraryResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Library
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpdateLibraryResponse parses an HTTP response from a UpdateLibraryWithResponse call
+func ParseUpdateLibraryResponse(rsp *http.Response) (*UpdateLibraryResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateLibraryResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Library
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON409 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseGetMeResponse parses an HTTP response from a GetMeWithResponse call
 func ParseGetMeResponse(rsp *http.Response) (*GetMeResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -10423,6 +14506,39 @@ func ParseGetMeResponse(rsp *http.Response) (*GetMeResponse, error) {
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest User
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON401 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetMyAccessResponse parses an HTTP response from a GetMyAccessWithResponse call
+func ParseGetMyAccessResponse(rsp *http.Response) (*GetMyAccessResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetMyAccessResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AccessSummary
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -10510,6 +14626,140 @@ func ParseDeleteMyDeviceResponse(rsp *http.Response) (*DeleteMyDeviceResponse, e
 			return nil, err
 		}
 		response.ApplicationProblemJSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListSharedWithMeResponse parses an HTTP response from a ListSharedWithMeWithResponse call
+func ParseListSharedWithMeResponse(rsp *http.Response) (*ListSharedWithMeResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListSharedWithMeResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest SharedWithMePage
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON401 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListKeptObjectsResponse parses an HTTP response from a ListKeptObjectsWithResponse call
+func ParseListKeptObjectsResponse(rsp *http.Response) (*ListKeptObjectsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListKeptObjectsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest KeptObjects
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest NotImplemented
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetPublicationResponse parses an HTTP response from a GetPublicationWithResponse call
+func ParseGetPublicationResponse(rsp *http.Response) (*GetPublicationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetPublicationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest PublicationStatus
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest NotImplemented
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON501 = &dest
 
 	}
 
@@ -10670,6 +14920,382 @@ func ParseClaimSetupResponse(rsp *http.Response) (*ClaimSetupResponse, error) {
 	return response, nil
 }
 
+// ParseListShareRecipientsResponse parses an HTTP response from a ListShareRecipientsWithResponse call
+func ParseListShareRecipientsResponse(rsp *http.Response) (*ListShareRecipientsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListShareRecipientsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest UserRefPage
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON401 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListSharesResponse parses an HTTP response from a ListSharesWithResponse call
+func ParseListSharesResponse(rsp *http.Response) (*ListSharesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListSharesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest SharePage
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON401 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateShareResponse parses an HTTP response from a CreateShareWithResponse call
+func ParseCreateShareResponse(rsp *http.Response) (*CreateShareResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateShareResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest Share
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON409 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRevokeShareResponse parses an HTTP response from a RevokeShareWithResponse call
+func ParseRevokeShareResponse(rsp *http.Response) (*RevokeShareResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RevokeShareResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetShareResponse parses an HTTP response from a GetShareWithResponse call
+func ParseGetShareResponse(rsp *http.Response) (*GetShareResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetShareResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Share
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpdateShareResponse parses an HTTP response from a UpdateShareWithResponse call
+func ParseUpdateShareResponse(rsp *http.Response) (*UpdateShareResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateShareResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Share
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON409 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetCoreStreamResponse parses an HTTP response from a GetCoreStreamWithResponse call
+func ParseGetCoreStreamResponse(rsp *http.Response) (*GetCoreStreamResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetCoreStreamResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers GetCoreStreamResponse200Headers
+		if values := rsp.Header.Values("Accept-Ranges"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Accept-Ranges", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.AcceptRanges = &value
+		}
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.CacheControl = &value
+		}
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = &value
+		}
+		response.Headers200 = &headers
+	case rsp.StatusCode == 206:
+		var headers GetCoreStreamResponse206Headers
+		if values := rsp.Header.Values("Accept-Ranges"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Accept-Ranges", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.AcceptRanges = &value
+		}
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.CacheControl = &value
+		}
+		if values := rsp.Header.Values("Content-Range"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Content-Range", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ContentRange = &value
+		}
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = &value
+		}
+		response.Headers206 = &headers
+	case rsp.StatusCode == 304:
+		var headers GetCoreStreamResponse304Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.CacheControl = &value
+		}
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = &value
+		}
+		response.Headers304 = &headers
+	}
+
+	return response, nil
+}
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// ListEdges The edges (at most one in this version).
@@ -10762,15 +15388,42 @@ type ServerInterface interface {
 	// SignOut End the calling device's session.
 	// (POST /auth/sign-out)
 	SignOut(w http.ResponseWriter, r *http.Request)
+	// ListLibraries The libraries the caller owns or was given, of every product.
+	// (GET /libraries)
+	ListLibraries(w http.ResponseWriter, r *http.Request, params ListLibrariesParams)
+	// CreateLibrary Create a library.
+	// (POST /libraries)
+	CreateLibrary(w http.ResponseWriter, r *http.Request)
+	// DeleteLibrary Delete a library, its catalog and its shares.
+	// (DELETE /libraries/{library_id})
+	DeleteLibrary(w http.ResponseWriter, r *http.Request, libraryID LibraryIDPath)
+	// GetLibrary One library.
+	// (GET /libraries/{library_id})
+	GetLibrary(w http.ResponseWriter, r *http.Request, libraryID LibraryIDPath)
+	// UpdateLibrary Rename a library, or give it another owner.
+	// (PATCH /libraries/{library_id})
+	UpdateLibrary(w http.ResponseWriter, r *http.Request, libraryID LibraryIDPath)
 	// GetMe The signed-in user.
 	// (GET /me)
 	GetMe(w http.ResponseWriter, r *http.Request)
+	// GetMyAccess Everything the caller may view and download, as ids.
+	// (GET /me/access)
+	GetMyAccess(w http.ResponseWriter, r *http.Request)
 	// ListMyDevices The signed-in user's devices.
 	// (GET /me/devices)
 	ListMyDevices(w http.ResponseWriter, r *http.Request, params ListMyDevicesParams)
 	// DeleteMyDevice Remove one of the user's devices and end its session.
 	// (DELETE /me/devices/{device_id})
 	DeleteMyDevice(w http.ResponseWriter, r *http.Request, deviceID DeviceIDPath)
+	// ListSharedWithMe Live shares to the caller or to everyone, from other owners.
+	// (GET /me/shared-with-me)
+	ListSharedWithMe(w http.ResponseWriter, r *http.Request, params ListSharedWithMeParams)
+	// ListKeptObjects Which of the caller's offline copies it may still keep.
+	// (POST /objects/kept)
+	ListKeptObjects(w http.ResponseWriter, r *http.Request)
+	// GetPublication The state of a publication of a native original.
+	// (GET /publications/{publication_id})
+	GetPublication(w http.ResponseWriter, r *http.Request, publicationID PublicationIDPath)
 	// CreateSearchPass A search pass for searching a service on the edge.
 	// (POST /search-passes)
 	CreateSearchPass(w http.ResponseWriter, r *http.Request)
@@ -10780,6 +15433,27 @@ type ServerInterface interface {
 	// ClaimSetup Redeem the one-time setup code to become the first admin.
 	// (POST /setup/claim)
 	ClaimSetup(w http.ResponseWriter, r *http.Request)
+	// ListShareRecipients Users a library owner may share with.
+	// (GET /share-recipients)
+	ListShareRecipients(w http.ResponseWriter, r *http.Request, params ListShareRecipientsParams)
+	// ListShares Shares on the caller's libraries (an admin's, on every library).
+	// (GET /shares)
+	ListShares(w http.ResponseWriter, r *http.Request, params ListSharesParams)
+	// CreateShare Share a library, or a title in it, with a user or everyone.
+	// (POST /shares)
+	CreateShare(w http.ResponseWriter, r *http.Request)
+	// RevokeShare Revoke a share.
+	// (DELETE /shares/{share_id})
+	RevokeShare(w http.ResponseWriter, r *http.Request, shareID ShareIDPath)
+	// GetShare One share, to the library's owner, an admin or its grantee.
+	// (GET /shares/{share_id})
+	GetShare(w http.ResponseWriter, r *http.Request, shareID ShareIDPath)
+	// UpdateShare Change a share's action or expiry.
+	// (PATCH /shares/{share_id})
+	UpdateShare(w http.ResponseWriter, r *http.Request, shareID ShareIDPath)
+	// GetCoreStream The plaintext of a native original, by ticket.
+	// (GET /streams/{ticket})
+	GetCoreStream(w http.ResponseWriter, r *http.Request, ticket string, params GetCoreStreamParams)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -11627,6 +16301,187 @@ func (siw *ServerInterfaceWrapper) SignOut(w http.ResponseWriter, r *http.Reques
 	handler.ServeHTTP(w, r)
 }
 
+// ListLibraries operation middleware
+func (siw *ServerInterfaceWrapper) ListLibraries(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListLibrariesParams
+
+	// ------------- Optional query parameter "all" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "all", r.URL.Query(), &params.All, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "all"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "all", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListLibraries(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateLibrary operation middleware
+func (siw *ServerInterfaceWrapper) CreateLibrary(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateLibrary(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteLibrary operation middleware
+func (siw *ServerInterfaceWrapper) DeleteLibrary(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "library_id" -------------
+	var libraryID LibraryIDPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "library_id", r.PathValue("library_id"), &libraryID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "library_id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteLibrary(w, r, libraryID)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetLibrary operation middleware
+func (siw *ServerInterfaceWrapper) GetLibrary(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "library_id" -------------
+	var libraryID LibraryIDPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "library_id", r.PathValue("library_id"), &libraryID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "library_id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetLibrary(w, r, libraryID)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateLibrary operation middleware
+func (siw *ServerInterfaceWrapper) UpdateLibrary(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "library_id" -------------
+	var libraryID LibraryIDPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "library_id", r.PathValue("library_id"), &libraryID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "library_id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateLibrary(w, r, libraryID)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetMe operation middleware
 func (siw *ServerInterfaceWrapper) GetMe(w http.ResponseWriter, r *http.Request) {
 
@@ -11638,6 +16493,26 @@ func (siw *ServerInterfaceWrapper) GetMe(w http.ResponseWriter, r *http.Request)
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetMe(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetMyAccess operation middleware
+func (siw *ServerInterfaceWrapper) GetMyAccess(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetMyAccess(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -11731,6 +16606,110 @@ func (siw *ServerInterfaceWrapper) DeleteMyDevice(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// ListSharedWithMe operation middleware
+func (siw *ServerInterfaceWrapper) ListSharedWithMe(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListSharedWithMeParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListSharedWithMe(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListKeptObjects operation middleware
+func (siw *ServerInterfaceWrapper) ListKeptObjects(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListKeptObjects(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetPublication operation middleware
+func (siw *ServerInterfaceWrapper) GetPublication(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "publication_id" -------------
+	var publicationID PublicationIDPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "publication_id", r.PathValue("publication_id"), &publicationID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "publication_id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPublication(w, r, publicationID)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // CreateSearchPass operation middleware
 func (siw *ServerInterfaceWrapper) CreateSearchPass(w http.ResponseWriter, r *http.Request) {
 
@@ -11776,6 +16755,379 @@ func (siw *ServerInterfaceWrapper) ClaimSetup(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ClaimSetup(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListShareRecipients operation middleware
+func (siw *ServerInterfaceWrapper) ListShareRecipients(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListShareRecipientsParams
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListShareRecipients(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListShares operation middleware
+func (siw *ServerInterfaceWrapper) ListShares(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListSharesParams
+
+	// ------------- Optional query parameter "library_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "library_id", r.URL.Query(), &params.LibraryID, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "library_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "library_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "resource_kind" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "resource_kind", r.URL.Query(), &params.ResourceKind, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "resource_kind"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "resource_kind", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "resource_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "resource_id", r.URL.Query(), &params.ResourceID, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "resource_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "resource_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "grantee_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "grantee_id", r.URL.Query(), &params.GranteeID, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "grantee_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "grantee_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListShares(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateShare operation middleware
+func (siw *ServerInterfaceWrapper) CreateShare(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateShare(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RevokeShare operation middleware
+func (siw *ServerInterfaceWrapper) RevokeShare(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "share_id" -------------
+	var shareID ShareIDPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "share_id", r.PathValue("share_id"), &shareID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "share_id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RevokeShare(w, r, shareID)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetShare operation middleware
+func (siw *ServerInterfaceWrapper) GetShare(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "share_id" -------------
+	var shareID ShareIDPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "share_id", r.PathValue("share_id"), &shareID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "share_id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetShare(w, r, shareID)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateShare operation middleware
+func (siw *ServerInterfaceWrapper) UpdateShare(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "share_id" -------------
+	var shareID ShareIDPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "share_id", r.PathValue("share_id"), &shareID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "share_id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateShare(w, r, shareID)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetCoreStream operation middleware
+func (siw *ServerInterfaceWrapper) GetCoreStream(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "ticket" -------------
+	var ticket string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "ticket", r.PathValue("ticket"), &ticket, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ticket", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetCoreStreamParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Range" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Range")]; found {
+		var Range string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Range", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Range", valueList[0], &Range, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Range", Err: err})
+			return
+		}
+
+		params.Range = &Range
+
+	}
+
+	// ------------- Optional header parameter "If-Range" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Range")]; found {
+		var IfRange string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Range", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Range", valueList[0], &IfRange, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Range", Err: err})
+			return
+		}
+
+		params.IfRange = &IfRange
+
+	}
+
+	// ------------- Optional header parameter "If-None-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-None-Match")]; found {
+		var IfNoneMatch string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-None-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-None-Match", valueList[0], &IfNoneMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-None-Match", Err: err})
+			return
+		}
+
+		params.IfNoneMatch = &IfNoneMatch
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetCoreStream(w, r, ticket, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -11928,8 +17280,24 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me", wrapper.GetMe)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/devices", wrapper.ListMyDevices)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/me/devices/{device_id}", wrapper.DeleteMyDevice)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/libraries", wrapper.ListLibraries)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/libraries", wrapper.CreateLibrary)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/libraries/{library_id}", wrapper.DeleteLibrary)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/libraries/{library_id}", wrapper.GetLibrary)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/libraries/{library_id}", wrapper.UpdateLibrary)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/shares", wrapper.ListShares)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/shares", wrapper.CreateShare)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/shares/{share_id}", wrapper.RevokeShare)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/shares/{share_id}", wrapper.GetShare)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/shares/{share_id}", wrapper.UpdateShare)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/shared-with-me", wrapper.ListSharedWithMe)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/access", wrapper.GetMyAccess)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/share-recipients", wrapper.ListShareRecipients)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/setup/claim", wrapper.ClaimSetup)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/search-passes", wrapper.CreateSearchPass)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/objects/kept", wrapper.ListKeptObjects)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/publications/{publication_id}", wrapper.GetPublication)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/streams/{ticket}", wrapper.GetCoreStream)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/admin/edges", wrapper.ListEdges)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/admin/edges", wrapper.CreateEdge)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/admin/edges/{edge_id}", wrapper.DeleteEdge)
@@ -11967,6 +17335,8 @@ type TooManyRequestsApplicationProblemPlusJSONResponse struct {
 }
 
 type UnauthorizedApplicationProblemPlusJSONResponse Problem
+
+type UnprocessableEntityApplicationProblemPlusJSONResponse Problem
 
 type ListEdgesRequestObject struct {
 	Params ListEdgesParams
@@ -14499,6 +19869,399 @@ func (response SignOut401ApplicationProblemPlusJSONResponse) VisitSignOutRespons
 	return err
 }
 
+type ListLibrariesRequestObject struct {
+	Params ListLibrariesParams
+}
+
+type ListLibrariesResponseObject interface {
+	VisitListLibrariesResponse(w http.ResponseWriter) error
+}
+
+type ListLibraries200JSONResponse LibraryPage
+
+func (response ListLibraries200JSONResponse) VisitListLibrariesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListLibraries400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ListLibraries400ApplicationProblemPlusJSONResponse) VisitListLibrariesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListLibraries401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListLibraries401ApplicationProblemPlusJSONResponse) VisitListLibrariesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListLibraries403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response ListLibraries403ApplicationProblemPlusJSONResponse) VisitListLibrariesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateLibraryRequestObject struct {
+	Body *CreateLibraryJSONRequestBody
+}
+
+type CreateLibraryResponseObject interface {
+	VisitCreateLibraryResponse(w http.ResponseWriter) error
+}
+
+type CreateLibrary201JSONResponse Library
+
+func (response CreateLibrary201JSONResponse) VisitCreateLibraryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateLibrary400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response CreateLibrary400ApplicationProblemPlusJSONResponse) VisitCreateLibraryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateLibrary401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response CreateLibrary401ApplicationProblemPlusJSONResponse) VisitCreateLibraryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateLibrary403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response CreateLibrary403ApplicationProblemPlusJSONResponse) VisitCreateLibraryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateLibrary409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response CreateLibrary409ApplicationProblemPlusJSONResponse) VisitCreateLibraryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateLibrary422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableEntityApplicationProblemPlusJSONResponse
+}
+
+func (response CreateLibrary422ApplicationProblemPlusJSONResponse) VisitCreateLibraryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableEntityApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteLibraryRequestObject struct {
+	LibraryID LibraryIDPath `json:"library_id"`
+}
+
+type DeleteLibraryResponseObject interface {
+	VisitDeleteLibraryResponse(w http.ResponseWriter) error
+}
+
+type DeleteLibrary204Response struct {
+}
+
+func (response DeleteLibrary204Response) VisitDeleteLibraryResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteLibrary401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteLibrary401ApplicationProblemPlusJSONResponse) VisitDeleteLibraryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteLibrary403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteLibrary403ApplicationProblemPlusJSONResponse) VisitDeleteLibraryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteLibrary404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteLibrary404ApplicationProblemPlusJSONResponse) VisitDeleteLibraryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetLibraryRequestObject struct {
+	LibraryID LibraryIDPath `json:"library_id"`
+}
+
+type GetLibraryResponseObject interface {
+	VisitGetLibraryResponse(w http.ResponseWriter) error
+}
+
+type GetLibrary200JSONResponse Library
+
+func (response GetLibrary200JSONResponse) VisitGetLibraryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetLibrary401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetLibrary401ApplicationProblemPlusJSONResponse) VisitGetLibraryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetLibrary404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetLibrary404ApplicationProblemPlusJSONResponse) VisitGetLibraryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateLibraryRequestObject struct {
+	LibraryID LibraryIDPath `json:"library_id"`
+	Body      *UpdateLibraryJSONRequestBody
+}
+
+type UpdateLibraryResponseObject interface {
+	VisitUpdateLibraryResponse(w http.ResponseWriter) error
+}
+
+type UpdateLibrary200JSONResponse Library
+
+func (response UpdateLibrary200JSONResponse) VisitUpdateLibraryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateLibrary400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response UpdateLibrary400ApplicationProblemPlusJSONResponse) VisitUpdateLibraryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateLibrary401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response UpdateLibrary401ApplicationProblemPlusJSONResponse) VisitUpdateLibraryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateLibrary403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response UpdateLibrary403ApplicationProblemPlusJSONResponse) VisitUpdateLibraryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateLibrary404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response UpdateLibrary404ApplicationProblemPlusJSONResponse) VisitUpdateLibraryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateLibrary409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response UpdateLibrary409ApplicationProblemPlusJSONResponse) VisitUpdateLibraryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetMeRequestObject struct {
 }
 
@@ -14525,6 +20288,43 @@ type GetMe401ApplicationProblemPlusJSONResponse struct {
 }
 
 func (response GetMe401ApplicationProblemPlusJSONResponse) VisitGetMeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMyAccessRequestObject struct {
+}
+
+type GetMyAccessResponseObject interface {
+	VisitGetMyAccessResponse(w http.ResponseWriter) error
+}
+
+type GetMyAccess200JSONResponse AccessSummary
+
+func (response GetMyAccess200JSONResponse) VisitGetMyAccessResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMyAccess401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetMyAccess401ApplicationProblemPlusJSONResponse) VisitGetMyAccessResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
@@ -14634,6 +20434,200 @@ func (response DeleteMyDevice404ApplicationProblemPlusJSONResponse) VisitDeleteM
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSharedWithMeRequestObject struct {
+	Params ListSharedWithMeParams
+}
+
+type ListSharedWithMeResponseObject interface {
+	VisitListSharedWithMeResponse(w http.ResponseWriter) error
+}
+
+type ListSharedWithMe200JSONResponse SharedWithMePage
+
+func (response ListSharedWithMe200JSONResponse) VisitListSharedWithMeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSharedWithMe400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ListSharedWithMe400ApplicationProblemPlusJSONResponse) VisitListSharedWithMeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSharedWithMe401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListSharedWithMe401ApplicationProblemPlusJSONResponse) VisitListSharedWithMeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListKeptObjectsRequestObject struct {
+	Body *ListKeptObjectsJSONRequestBody
+}
+
+type ListKeptObjectsResponseObject interface {
+	VisitListKeptObjectsResponse(w http.ResponseWriter) error
+}
+
+type ListKeptObjects200JSONResponse KeptObjects
+
+func (response ListKeptObjects200JSONResponse) VisitListKeptObjectsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListKeptObjects400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ListKeptObjects400ApplicationProblemPlusJSONResponse) VisitListKeptObjectsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListKeptObjects401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListKeptObjects401ApplicationProblemPlusJSONResponse) VisitListKeptObjectsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListKeptObjects501ApplicationProblemPlusJSONResponse struct {
+	NotImplementedApplicationProblemPlusJSONResponse
+}
+
+func (response ListKeptObjects501ApplicationProblemPlusJSONResponse) VisitListKeptObjectsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotImplementedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(501)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPublicationRequestObject struct {
+	PublicationID PublicationIDPath `json:"publication_id"`
+}
+
+type GetPublicationResponseObject interface {
+	VisitGetPublicationResponse(w http.ResponseWriter) error
+}
+
+type GetPublication200JSONResponse PublicationStatus
+
+func (response GetPublication200JSONResponse) VisitGetPublicationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPublication401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetPublication401ApplicationProblemPlusJSONResponse) VisitGetPublicationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPublication404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetPublication404ApplicationProblemPlusJSONResponse) VisitGetPublicationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPublication501ApplicationProblemPlusJSONResponse struct {
+	NotImplementedApplicationProblemPlusJSONResponse
+}
+
+func (response GetPublication501ApplicationProblemPlusJSONResponse) VisitGetPublicationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotImplementedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(501)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -14854,6 +20848,604 @@ func (response ClaimSetup429ApplicationProblemPlusJSONResponse) VisitClaimSetupR
 	return err
 }
 
+type ListShareRecipientsRequestObject struct {
+	Params ListShareRecipientsParams
+}
+
+type ListShareRecipientsResponseObject interface {
+	VisitListShareRecipientsResponse(w http.ResponseWriter) error
+}
+
+type ListShareRecipients200JSONResponse UserRefPage
+
+func (response ListShareRecipients200JSONResponse) VisitListShareRecipientsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListShareRecipients400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ListShareRecipients400ApplicationProblemPlusJSONResponse) VisitListShareRecipientsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListShareRecipients401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListShareRecipients401ApplicationProblemPlusJSONResponse) VisitListShareRecipientsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSharesRequestObject struct {
+	Params ListSharesParams
+}
+
+type ListSharesResponseObject interface {
+	VisitListSharesResponse(w http.ResponseWriter) error
+}
+
+type ListShares200JSONResponse SharePage
+
+func (response ListShares200JSONResponse) VisitListSharesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListShares400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ListShares400ApplicationProblemPlusJSONResponse) VisitListSharesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListShares401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListShares401ApplicationProblemPlusJSONResponse) VisitListSharesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateShareRequestObject struct {
+	Body *CreateShareJSONRequestBody
+}
+
+type CreateShareResponseObject interface {
+	VisitCreateShareResponse(w http.ResponseWriter) error
+}
+
+type CreateShare201JSONResponse Share
+
+func (response CreateShare201JSONResponse) VisitCreateShareResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateShare400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response CreateShare400ApplicationProblemPlusJSONResponse) VisitCreateShareResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateShare401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response CreateShare401ApplicationProblemPlusJSONResponse) VisitCreateShareResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateShare403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response CreateShare403ApplicationProblemPlusJSONResponse) VisitCreateShareResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateShare404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response CreateShare404ApplicationProblemPlusJSONResponse) VisitCreateShareResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateShare409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response CreateShare409ApplicationProblemPlusJSONResponse) VisitCreateShareResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeShareRequestObject struct {
+	ShareID ShareIDPath `json:"share_id"`
+}
+
+type RevokeShareResponseObject interface {
+	VisitRevokeShareResponse(w http.ResponseWriter) error
+}
+
+type RevokeShare204Response struct {
+}
+
+func (response RevokeShare204Response) VisitRevokeShareResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type RevokeShare401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response RevokeShare401ApplicationProblemPlusJSONResponse) VisitRevokeShareResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeShare403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response RevokeShare403ApplicationProblemPlusJSONResponse) VisitRevokeShareResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeShare404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response RevokeShare404ApplicationProblemPlusJSONResponse) VisitRevokeShareResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetShareRequestObject struct {
+	ShareID ShareIDPath `json:"share_id"`
+}
+
+type GetShareResponseObject interface {
+	VisitGetShareResponse(w http.ResponseWriter) error
+}
+
+type GetShare200JSONResponse Share
+
+func (response GetShare200JSONResponse) VisitGetShareResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetShare401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetShare401ApplicationProblemPlusJSONResponse) VisitGetShareResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetShare404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetShare404ApplicationProblemPlusJSONResponse) VisitGetShareResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateShareRequestObject struct {
+	ShareID ShareIDPath `json:"share_id"`
+	Body    *UpdateShareJSONRequestBody
+}
+
+type UpdateShareResponseObject interface {
+	VisitUpdateShareResponse(w http.ResponseWriter) error
+}
+
+type UpdateShare200JSONResponse Share
+
+func (response UpdateShare200JSONResponse) VisitUpdateShareResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateShare400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response UpdateShare400ApplicationProblemPlusJSONResponse) VisitUpdateShareResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateShare401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response UpdateShare401ApplicationProblemPlusJSONResponse) VisitUpdateShareResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateShare403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response UpdateShare403ApplicationProblemPlusJSONResponse) VisitUpdateShareResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateShare404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response UpdateShare404ApplicationProblemPlusJSONResponse) VisitUpdateShareResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateShare409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response UpdateShare409ApplicationProblemPlusJSONResponse) VisitUpdateShareResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCoreStreamRequestObject struct {
+	Ticket string `json:"ticket"`
+	Params GetCoreStreamParams
+}
+
+type GetCoreStreamResponseObject interface {
+	VisitGetCoreStreamResponse(w http.ResponseWriter) error
+}
+
+type GetCoreStream200ResponseHeaders struct {
+	AcceptRanges *string
+	CacheControl *string
+	ETag         *string
+}
+
+type GetCoreStream200ApplicationOctetStreamResponse struct {
+	Body          io.Reader
+	Headers       GetCoreStream200ResponseHeaders
+	ContentLength int64
+}
+
+func (response GetCoreStream200ApplicationOctetStreamResponse) VisitGetCoreStreamResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "application/octet-stream")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	if response.Headers.AcceptRanges != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Accept-Ranges", *response.Headers.AcceptRanges, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Accept-Ranges: %w", err)
+			}
+			w.Header().Set("Accept-Ranges", v)
+		}
+	}
+	if response.Headers.CacheControl != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", *response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Cache-Control: %w", err)
+			}
+			w.Header().Set("Cache-Control", v)
+		}
+	}
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetCoreStream206ResponseHeaders struct {
+	AcceptRanges *string
+	CacheControl *string
+	ContentRange *string
+	ETag         *string
+}
+
+type GetCoreStream206ApplicationOctetStreamResponse struct {
+	Body          io.Reader
+	Headers       GetCoreStream206ResponseHeaders
+	ContentLength int64
+}
+
+func (response GetCoreStream206ApplicationOctetStreamResponse) VisitGetCoreStreamResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "application/octet-stream")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	if response.Headers.AcceptRanges != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Accept-Ranges", *response.Headers.AcceptRanges, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Accept-Ranges: %w", err)
+			}
+			w.Header().Set("Accept-Ranges", v)
+		}
+	}
+	if response.Headers.CacheControl != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", *response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Cache-Control: %w", err)
+			}
+			w.Header().Set("Cache-Control", v)
+		}
+	}
+	if response.Headers.ContentRange != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Content-Range", *response.Headers.ContentRange, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Content-Range: %w", err)
+			}
+			w.Header().Set("Content-Range", v)
+		}
+	}
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	w.WriteHeader(206)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetCoreStream304ResponseHeaders struct {
+	CacheControl *string
+	ETag         *string
+}
+
+type GetCoreStream304Response struct {
+	Headers GetCoreStream304ResponseHeaders
+}
+
+func (response GetCoreStream304Response) VisitGetCoreStreamResponse(w http.ResponseWriter) error {
+	if response.Headers.CacheControl != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", *response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Cache-Control: %w", err)
+			}
+			w.Header().Set("Cache-Control", v)
+		}
+	}
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	w.WriteHeader(304)
+	return nil
+}
+
+type GetCoreStream404Response struct {
+}
+
+func (response GetCoreStream404Response) VisitGetCoreStreamResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// ListEdges The edges (at most one in this version).
@@ -14946,15 +21538,42 @@ type StrictServerInterface interface {
 	// SignOut End the calling device's session.
 	// (POST /auth/sign-out)
 	SignOut(ctx context.Context, request SignOutRequestObject) (SignOutResponseObject, error)
+	// ListLibraries The libraries the caller owns or was given, of every product.
+	// (GET /libraries)
+	ListLibraries(ctx context.Context, request ListLibrariesRequestObject) (ListLibrariesResponseObject, error)
+	// CreateLibrary Create a library.
+	// (POST /libraries)
+	CreateLibrary(ctx context.Context, request CreateLibraryRequestObject) (CreateLibraryResponseObject, error)
+	// DeleteLibrary Delete a library, its catalog and its shares.
+	// (DELETE /libraries/{library_id})
+	DeleteLibrary(ctx context.Context, request DeleteLibraryRequestObject) (DeleteLibraryResponseObject, error)
+	// GetLibrary One library.
+	// (GET /libraries/{library_id})
+	GetLibrary(ctx context.Context, request GetLibraryRequestObject) (GetLibraryResponseObject, error)
+	// UpdateLibrary Rename a library, or give it another owner.
+	// (PATCH /libraries/{library_id})
+	UpdateLibrary(ctx context.Context, request UpdateLibraryRequestObject) (UpdateLibraryResponseObject, error)
 	// GetMe The signed-in user.
 	// (GET /me)
 	GetMe(ctx context.Context, request GetMeRequestObject) (GetMeResponseObject, error)
+	// GetMyAccess Everything the caller may view and download, as ids.
+	// (GET /me/access)
+	GetMyAccess(ctx context.Context, request GetMyAccessRequestObject) (GetMyAccessResponseObject, error)
 	// ListMyDevices The signed-in user's devices.
 	// (GET /me/devices)
 	ListMyDevices(ctx context.Context, request ListMyDevicesRequestObject) (ListMyDevicesResponseObject, error)
 	// DeleteMyDevice Remove one of the user's devices and end its session.
 	// (DELETE /me/devices/{device_id})
 	DeleteMyDevice(ctx context.Context, request DeleteMyDeviceRequestObject) (DeleteMyDeviceResponseObject, error)
+	// ListSharedWithMe Live shares to the caller or to everyone, from other owners.
+	// (GET /me/shared-with-me)
+	ListSharedWithMe(ctx context.Context, request ListSharedWithMeRequestObject) (ListSharedWithMeResponseObject, error)
+	// ListKeptObjects Which of the caller's offline copies it may still keep.
+	// (POST /objects/kept)
+	ListKeptObjects(ctx context.Context, request ListKeptObjectsRequestObject) (ListKeptObjectsResponseObject, error)
+	// GetPublication The state of a publication of a native original.
+	// (GET /publications/{publication_id})
+	GetPublication(ctx context.Context, request GetPublicationRequestObject) (GetPublicationResponseObject, error)
 	// CreateSearchPass A search pass for searching a service on the edge.
 	// (POST /search-passes)
 	CreateSearchPass(ctx context.Context, request CreateSearchPassRequestObject) (CreateSearchPassResponseObject, error)
@@ -14964,6 +21583,27 @@ type StrictServerInterface interface {
 	// ClaimSetup Redeem the one-time setup code to become the first admin.
 	// (POST /setup/claim)
 	ClaimSetup(ctx context.Context, request ClaimSetupRequestObject) (ClaimSetupResponseObject, error)
+	// ListShareRecipients Users a library owner may share with.
+	// (GET /share-recipients)
+	ListShareRecipients(ctx context.Context, request ListShareRecipientsRequestObject) (ListShareRecipientsResponseObject, error)
+	// ListShares Shares on the caller's libraries (an admin's, on every library).
+	// (GET /shares)
+	ListShares(ctx context.Context, request ListSharesRequestObject) (ListSharesResponseObject, error)
+	// CreateShare Share a library, or a title in it, with a user or everyone.
+	// (POST /shares)
+	CreateShare(ctx context.Context, request CreateShareRequestObject) (CreateShareResponseObject, error)
+	// RevokeShare Revoke a share.
+	// (DELETE /shares/{share_id})
+	RevokeShare(ctx context.Context, request RevokeShareRequestObject) (RevokeShareResponseObject, error)
+	// GetShare One share, to the library's owner, an admin or its grantee.
+	// (GET /shares/{share_id})
+	GetShare(ctx context.Context, request GetShareRequestObject) (GetShareResponseObject, error)
+	// UpdateShare Change a share's action or expiry.
+	// (PATCH /shares/{share_id})
+	UpdateShare(ctx context.Context, request UpdateShareRequestObject) (UpdateShareResponseObject, error)
+	// GetCoreStream The plaintext of a native original, by ticket.
+	// (GET /streams/{ticket})
+	GetCoreStream(ctx context.Context, request GetCoreStreamRequestObject) (GetCoreStreamResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -15871,6 +22511,148 @@ func (sh *strictHandler) SignOut(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// ListLibraries operation middleware
+func (sh *strictHandler) ListLibraries(w http.ResponseWriter, r *http.Request, params ListLibrariesParams) {
+	var request ListLibrariesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListLibraries(ctx, request.(ListLibrariesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListLibraries")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListLibrariesResponseObject); ok {
+		if err := validResponse.VisitListLibrariesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateLibrary operation middleware
+func (sh *strictHandler) CreateLibrary(w http.ResponseWriter, r *http.Request) {
+	var request CreateLibraryRequestObject
+
+	var body CreateLibraryJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateLibrary(ctx, request.(CreateLibraryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateLibrary")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateLibraryResponseObject); ok {
+		if err := validResponse.VisitCreateLibraryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteLibrary operation middleware
+func (sh *strictHandler) DeleteLibrary(w http.ResponseWriter, r *http.Request, libraryID LibraryIDPath) {
+	var request DeleteLibraryRequestObject
+
+	request.LibraryID = libraryID
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteLibrary(ctx, request.(DeleteLibraryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteLibrary")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteLibraryResponseObject); ok {
+		if err := validResponse.VisitDeleteLibraryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetLibrary operation middleware
+func (sh *strictHandler) GetLibrary(w http.ResponseWriter, r *http.Request, libraryID LibraryIDPath) {
+	var request GetLibraryRequestObject
+
+	request.LibraryID = libraryID
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetLibrary(ctx, request.(GetLibraryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetLibrary")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetLibraryResponseObject); ok {
+		if err := validResponse.VisitGetLibraryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateLibrary operation middleware
+func (sh *strictHandler) UpdateLibrary(w http.ResponseWriter, r *http.Request, libraryID LibraryIDPath) {
+	var request UpdateLibraryRequestObject
+
+	request.LibraryID = libraryID
+
+	var body UpdateLibraryJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateLibrary(ctx, request.(UpdateLibraryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateLibrary")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateLibraryResponseObject); ok {
+		if err := validResponse.VisitUpdateLibraryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetMe operation middleware
 func (sh *strictHandler) GetMe(w http.ResponseWriter, r *http.Request) {
 	var request GetMeRequestObject
@@ -15888,6 +22670,30 @@ func (sh *strictHandler) GetMe(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetMeResponseObject); ok {
 		if err := validResponse.VisitGetMeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetMyAccess operation middleware
+func (sh *strictHandler) GetMyAccess(w http.ResponseWriter, r *http.Request) {
+	var request GetMyAccessRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetMyAccess(ctx, request.(GetMyAccessRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetMyAccess")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetMyAccessResponseObject); ok {
+		if err := validResponse.VisitGetMyAccessResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -15940,6 +22746,89 @@ func (sh *strictHandler) DeleteMyDevice(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DeleteMyDeviceResponseObject); ok {
 		if err := validResponse.VisitDeleteMyDeviceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListSharedWithMe operation middleware
+func (sh *strictHandler) ListSharedWithMe(w http.ResponseWriter, r *http.Request, params ListSharedWithMeParams) {
+	var request ListSharedWithMeRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListSharedWithMe(ctx, request.(ListSharedWithMeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListSharedWithMe")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListSharedWithMeResponseObject); ok {
+		if err := validResponse.VisitListSharedWithMeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListKeptObjects operation middleware
+func (sh *strictHandler) ListKeptObjects(w http.ResponseWriter, r *http.Request) {
+	var request ListKeptObjectsRequestObject
+
+	var body ListKeptObjectsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListKeptObjects(ctx, request.(ListKeptObjectsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListKeptObjects")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListKeptObjectsResponseObject); ok {
+		if err := validResponse.VisitListKeptObjectsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPublication operation middleware
+func (sh *strictHandler) GetPublication(w http.ResponseWriter, r *http.Request, publicationID PublicationIDPath) {
+	var request GetPublicationRequestObject
+
+	request.PublicationID = publicationID
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetPublication(ctx, request.(GetPublicationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPublication")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPublicationResponseObject); ok {
+		if err := validResponse.VisitGetPublicationResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -16026,6 +22915,201 @@ func (sh *strictHandler) ClaimSetup(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ClaimSetupResponseObject); ok {
 		if err := validResponse.VisitClaimSetupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListShareRecipients operation middleware
+func (sh *strictHandler) ListShareRecipients(w http.ResponseWriter, r *http.Request, params ListShareRecipientsParams) {
+	var request ListShareRecipientsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListShareRecipients(ctx, request.(ListShareRecipientsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListShareRecipients")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListShareRecipientsResponseObject); ok {
+		if err := validResponse.VisitListShareRecipientsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListShares operation middleware
+func (sh *strictHandler) ListShares(w http.ResponseWriter, r *http.Request, params ListSharesParams) {
+	var request ListSharesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListShares(ctx, request.(ListSharesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListShares")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListSharesResponseObject); ok {
+		if err := validResponse.VisitListSharesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateShare operation middleware
+func (sh *strictHandler) CreateShare(w http.ResponseWriter, r *http.Request) {
+	var request CreateShareRequestObject
+
+	var body CreateShareJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateShare(ctx, request.(CreateShareRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateShare")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateShareResponseObject); ok {
+		if err := validResponse.VisitCreateShareResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RevokeShare operation middleware
+func (sh *strictHandler) RevokeShare(w http.ResponseWriter, r *http.Request, shareID ShareIDPath) {
+	var request RevokeShareRequestObject
+
+	request.ShareID = shareID
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RevokeShare(ctx, request.(RevokeShareRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RevokeShare")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RevokeShareResponseObject); ok {
+		if err := validResponse.VisitRevokeShareResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetShare operation middleware
+func (sh *strictHandler) GetShare(w http.ResponseWriter, r *http.Request, shareID ShareIDPath) {
+	var request GetShareRequestObject
+
+	request.ShareID = shareID
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetShare(ctx, request.(GetShareRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetShare")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetShareResponseObject); ok {
+		if err := validResponse.VisitGetShareResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateShare operation middleware
+func (sh *strictHandler) UpdateShare(w http.ResponseWriter, r *http.Request, shareID ShareIDPath) {
+	var request UpdateShareRequestObject
+
+	request.ShareID = shareID
+
+	var body UpdateShareJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateShare(ctx, request.(UpdateShareRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateShare")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateShareResponseObject); ok {
+		if err := validResponse.VisitUpdateShareResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetCoreStream operation middleware
+func (sh *strictHandler) GetCoreStream(w http.ResponseWriter, r *http.Request, ticket string, params GetCoreStreamParams) {
+	var request GetCoreStreamRequestObject
+
+	request.Ticket = ticket
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetCoreStream(ctx, request.(GetCoreStreamRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetCoreStream")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetCoreStreamResponseObject); ok {
+		if err := validResponse.VisitGetCoreStreamResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

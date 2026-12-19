@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -34,13 +35,14 @@ type Harness struct {
 	// are the edge's data directory, hot cache and cold store.
 	CoreDir, OriginDir, MediaDir string
 	EdgeDir, HotDir, ColdDir     string
+	edgeHome                     string
 
-	coreAddr, edgeAddr string // the processes' plain listeners
-	fronts             *fronts
-	mail               *mailtest.Server
-	coreEnv            []string
-	codeFile           string
-	coreDSN            string // the core's Postgres schema, "" on SQLite
+	coreAt, edgeAt *backend // the processes' plain listeners
+	fronts         *fronts
+	mail           *mailtest.Server
+	coreEnv        []string
+	codeFile       string
+	coreDSN        string // the core's Postgres schema, "" on SQLite
 
 	mu   sync.Mutex
 	core *Proc
@@ -66,7 +68,14 @@ func New(t *testing.T) *Harness {
 	if testing.Short() {
 		t.Skip("-short: the edge harness starts real processes")
 	}
-	h := &Harness{t: t, dir: t.TempDir()}
+	// Under runDir rather than t.TempDir, so a run killed by -timeout
+	// leaves it where the next run's stale-run sweep finds it.
+	dir, err := os.MkdirTemp(runDir, "harness-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	h := &Harness{t: t, dir: dir}
 	sub := func(p ...string) string {
 		d := filepath.Join(append([]string{h.dir}, p...)...)
 		if err := os.MkdirAll(d, 0o700); err != nil {
@@ -76,12 +85,15 @@ func New(t *testing.T) *Harness {
 	}
 	h.CoreDir, h.OriginDir, h.MediaDir = sub("core", "data"), sub("core", "origin"), sub("core", "media")
 	h.EdgeDir, h.ColdDir = sub("edge", "data"), sub("edge", "cold")
+	// The edge's HOME is its own empty directory, apart from the core's
+	// keys and secrets, so the edge machine's disk is only what it wrote.
+	h.edgeHome = sub("edge", "home")
 	// The hot cache refuses a directory holding anything not its own.
 	h.HotDir = filepath.Join(h.dir, "edge", "hot")
 	keys, secrets := sub("keys"), sub("secrets")
-	h.coreAddr, h.edgeAddr = freeAddr(t), freeAddr(t)
+	h.coreAt, h.edgeAt = &backend{addr: freeAddr(t)}, &backend{addr: freeAddr(t)}
 	h.pki = newPKI(t)
-	h.fronts = startFronts(t, h.pki, h.coreAddr, h.edgeAddr)
+	h.fronts = startFronts(t, h.pki, h.coreAt, h.edgeAt)
 
 	smtpPass := "smtp-" + randHex(12)
 	m, err := mailtest.New(mailtest.Options{Username: "mediavault", Password: smtpPass})
@@ -100,7 +112,6 @@ func New(t *testing.T) *Harness {
 
 	h.coreEnv = append(baseEnv(h.dir),
 		"MEDIAVAULT_DATA_DIR="+h.CoreDir,
-		"MEDIAVAULT_LISTEN="+h.coreAddr,
 		"MEDIAVAULT_PUBLIC_URL=https://"+coreName,
 		// The front doors forward from loopback.
 		"MEDIAVAULT_TRUSTED_PROXIES=127.0.0.1/32",
@@ -189,14 +200,7 @@ func (h *Harness) EdgeLog() string { h.mu.Lock(); defer h.mu.Unlock(); return h.
 // StartCore starts the core and waits until it answers.
 func (h *Harness) StartCore() {
 	h.t.Helper()
-	p, err := startProc("core", h.coreEnv, "serve")
-	if err != nil {
-		h.t.Fatal(err)
-	}
-	h.mu.Lock()
-	h.core = p
-	h.mu.Unlock()
-	waitReady(h.t, p, "http://"+h.coreAddr+"/core/v1/server")
+	h.startListening(&h.core, h.coreAt, h.coreEnv, "/core/v1/server", "serve")
 }
 
 // StopCore stops the core with SIGTERM.
@@ -211,7 +215,7 @@ func (h *Harness) StartEdge() {
 		h.t.Fatal(err)
 	}
 	// Only the edge's own settings: it refuses any other.
-	env := append(baseEnv(h.dir),
+	env := append(baseEnv(h.edgeHome),
 		"MEDIAVAULT_EDGE_CORE_URL=https://"+coreName,
 		// The core's real address: its front door's main bind.
 		"MEDIAVAULT_EDGE_CORE_ADDR="+h.fronts.mainBind.Addr().String(),
@@ -222,17 +226,64 @@ func (h *Harness) StartEdge() {
 		"MEDIAVAULT_EDGE_HOT_MAX_BYTES=67108864",
 		"MEDIAVAULT_STORE=fs",
 		"MEDIAVAULT_STORE_DIR="+h.ColdDir,
-		"MEDIAVAULT_LISTEN="+h.edgeAddr,
 		"MEDIAVAULT_TRUSTED_PROXIES=127.0.0.1/32",
 	)
-	p, err := startProc("edge", env, "edge")
-	if err != nil {
-		h.t.Fatal(err)
+	h.startListening(&h.edge, h.edgeAt, env, "/healthz", "edge")
+}
+
+// bindAttempts bounds the starts of one process that lose their port.
+const bindAttempts = 5
+
+// startListening starts the binary with args on at's address and waits
+// until it answers path. The binaries take only an address to listen on,
+// not a listener, so a port is found free and then handed over, and
+// another process (a parallel harness's child) can bind it in between.
+// That start exits on the bind; it is retried on a fresh port, which the
+// front doors follow, at most bindAttempts times. Any other failure ends
+// the test.
+func (h *Harness) startListening(pp **Proc, at *backend, env []string, path string, args ...string) {
+	h.t.Helper()
+	name := args[0]
+	for attempt := 1; ; attempt++ {
+		addr := at.get()
+		p, err := startProc(name, append(slices.Clip(env), "MEDIAVAULT_LISTEN="+addr), args...)
+		if err != nil {
+			h.t.Fatal(err)
+		}
+		h.mu.Lock()
+		*pp = p
+		h.mu.Unlock()
+		if waitReady(h.t, p, addr, path) {
+			return
+		}
+		if attempt == bindAttempts {
+			h.t.Fatalf("%s lost its port %d times:\n%s", name, attempt, p.Log())
+		}
+		h.mu.Lock()
+		h.logs = append(h.logs, fmt.Sprintf("%s (lost its port %s):\n%s", name, addr, p.Log()))
+		*pp = nil
+		h.mu.Unlock()
+		at.set(freeAddr(h.t))
 	}
-	h.mu.Lock()
-	h.edge = p
-	h.mu.Unlock()
-	waitReady(h.t, p, "http://"+h.edgeAddr+"/healthz")
+}
+
+// backend is the address a front door forwards to; it moves when a
+// process is started again on a fresh port.
+type backend struct {
+	mu   sync.Mutex
+	addr string
+}
+
+func (b *backend) get() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.addr
+}
+
+func (b *backend) set(addr string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.addr = addr
 }
 
 // StopEdge stops the edge with SIGTERM.

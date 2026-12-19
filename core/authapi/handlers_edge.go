@@ -8,7 +8,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
 )
 
-// errNotImplemented answers the edge operations core.yaml specifies ahead
+// errNotImplemented answers the operations core.yaml specifies ahead
 // of their handlers. The host has already checked the caller's class
 // (signed in, or admin) before any of these runs, so an unbuilt route
 // is no wider open than a built one.

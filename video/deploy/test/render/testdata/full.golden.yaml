@@ -238,8 +238,7 @@ data:
   MEDIAVAULT_OIDC_ADMIN_GROUP: "media-admins"
   MEDIAVAULT_OIDC_GROUPS_CLAIM: "roles"
   MEDIAVAULT_OIDC_AUTO_PROVISION: "false"
-  MEDIAVAULT_URL_SIGNING_KEY_FILE: "/run/secrets/mediavault/url-signing/url-signing-key"
-  MEDIAVAULT_AUTH_KEY_FILE: "/run/secrets/mediavault/auth/auth-key"
+  MEDIAVAULT_KEY_FILE: "/run/secrets/mediavault/keys/key-file"
   MEDIAVAULT_SMTP_ADDR: "smtp.example.com:465"
   MEDIAVAULT_SMTP_FROM: "MediaVault <media@example.com>"
   MEDIAVAULT_SMTP_USERNAME: "media@example.com"
@@ -594,7 +593,7 @@ spec:
         team: media
         tier: app
       annotations:
-        checksum/config: 3aedc67bef5dcda1ce63d595a927766b7965efb5ad73a4ef1dc55f774489452f
+        checksum/config: e81d62b9fd9da266e2a627ecf8bab8422ab444d9c780222901e383e65b750d77
         mediavault/rollout-token: "2026-12-13"
         example.com/owner: media
     spec:
@@ -687,11 +686,8 @@ spec:
             - name: oidc-client-secret
               mountPath: /run/secrets/mediavault/oidc
               readOnly: true
-            - name: url-signing-key
-              mountPath: /run/secrets/mediavault/url-signing
-              readOnly: true
-            - name: auth-key
-              mountPath: /run/secrets/mediavault/auth
+            - name: key-file
+              mountPath: /run/secrets/mediavault/keys
               readOnly: true
             - name: smtp-password
               mountPath: /run/secrets/mediavault/smtp
@@ -773,20 +769,13 @@ spec:
             items:
               - key: "secret"
                 path: oidc-client-secret
-        - name: url-signing-key
+        - name: key-file
           secret:
-            secretName: "mediavault-url-key"
+            secretName: "mediavault-keys"
             defaultMode: 0440
             items:
-              - key: "key"
-                path: url-signing-key
-        - name: auth-key
-          secret:
-            secretName: "mediavault-auth-key"
-            defaultMode: 0440
-            items:
-              - key: "key"
-                path: auth-key
+              - key: "keys"
+                path: key-file
         - name: smtp-password
           secret:
             secretName: "mediavault-smtp"
@@ -954,7 +943,7 @@ spec:
         - name: scratch
           emptyDir:
             medium: "Memory"
-            sizeLimit: "10Gi"
+            sizeLimit: "10752Mi"
         - name: tmp
           emptyDir:
             sizeLimit: 256Mi

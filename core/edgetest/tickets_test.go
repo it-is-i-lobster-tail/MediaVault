@@ -42,7 +42,7 @@ func (h *Harness) mintHandler() http.Handler {
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	acc := access.New(d, nil)
+	acc := access.New(d, nil, nil)
 	svc, err := edgecore.New(edgecore.Deps{
 		DB: d, Keys: kr, Access: acc, Rights: acc, Sessions: au,
 		Catalog: blobs.New(d, nil, nil), PublicURL: "https://" + coreName,
@@ -138,9 +138,9 @@ func TestObjectTicketThroughTheEdge(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	backend := httptest.NewServer(h.mintHandler())
-	t.Cleanup(backend.Close)
-	addr := strings.TrimPrefix(backend.URL, "http://")
+	mint := httptest.NewServer(h.mintHandler())
+	t.Cleanup(mint.Close)
+	addr := &backend{addr: strings.TrimPrefix(mint.URL, "http://")}
 	throughEdge, direct := httptest.NewServer(forwarder(addr, true)), httptest.NewServer(forwarder(addr, false))
 	t.Cleanup(throughEdge.Close)
 	t.Cleanup(direct.Close)

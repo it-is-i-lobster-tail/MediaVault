@@ -129,7 +129,7 @@ func (k *checker) playOnce(d *apigen.ItemDetail, prof string, prefer apigen.Play
 	}
 	caps, _ := capabilities(prof)
 	req := apigen.PlaySessionRequest{ItemID: d.ID, Capabilities: caps, Prefer: &prefer}
-	r, err := k.cl.CreatePlaySessionWithResponse(k.ctx, req)
+	r, err := k.cl.CreatePlaySessionWithResponse(k.ctx, nil, req)
 	if err == nil && r.JSON201 != nil {
 		r, err = replaceGoneGPU(k.cmdCtx, k.cl, req, r, func(s string) { k.note("%s: %s", name, s) })
 	}
@@ -1323,7 +1323,7 @@ func checkProgress(k *checker, args []string) error {
 	// Play on this device; the peer sees it start.
 	mark := log.mark()
 	prefer := apigen.PlaybackPreferenceAuto
-	r, err := k.cl.CreatePlaySessionWithResponse(k.ctx, apigen.PlaySessionRequest{ItemID: d.ID, Capabilities: caps, Prefer: &prefer})
+	r, err := k.cl.CreatePlaySessionWithResponse(k.ctx, nil, apigen.PlaySessionRequest{ItemID: d.ID, Capabilities: caps, Prefer: &prefer})
 	if err := check(r, err); err != nil {
 		k.fail("%s: create play session: %v", name, err)
 		return nil

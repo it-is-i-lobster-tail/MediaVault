@@ -130,7 +130,7 @@ func (n *node) pullInventory(ctx context.Context) (pending bool, err error) {
 	cur, newTag, err := n.readInventory(ctx, tag)
 	if err != nil {
 		if !errors.Is(err, errRevoked) && ctx.Err() == nil {
-			n.fail("inventory_unavailable")
+			n.fail(codeInventoryUnavailable)
 		}
 		return false, err
 	}
@@ -236,7 +236,7 @@ func (n *node) withdraw(ctx context.Context, cur, prev map[invKey]invEntry) (pen
 	}
 	if err := n.tiers.hot.SetPins(ctx, pins); err != nil {
 		n.log.Warn("the hot cache could not evict all it should", "err", err)
-		n.fail("hot_evict_failed")
+		n.fail(codeHotEvictFailed)
 	}
 	gone := func(k invKey) bool {
 		if _, ok := cur[k]; ok {
@@ -273,7 +273,7 @@ func (n *node) withdraw(ctx context.Context, cur, prev map[invKey]invEntry) (pen
 	}
 	if failed > 0 {
 		n.log.Warn("withdrawn objects could not be removed; retrying", "count", failed)
-		n.fail("remove_failed")
+		n.fail(codeRemoveFailed)
 		pending = true
 	}
 	return pending
@@ -331,14 +331,14 @@ send:
 	wg.Wait()
 
 	var revoked bool
-	codes := map[string]int{}
+	codes := map[errorCode]int{}
 	n.imu.Lock()
 	if n.inv.failed == nil {
 		n.inv.failed = map[invKey]bool{}
 	}
 	for _, k := range noRoom {
 		n.inv.failed[k] = true
-		codes["object_no_room"]++
+		codes[codeObjectNoRoom]++
 	}
 	for k, err := range results {
 		switch {
@@ -366,23 +366,23 @@ send:
 		n.log.Info("inventory objects fetched", "count", fetched)
 		n.reportSoon()
 	}
-	for _, code := range slices.Sorted(maps.Keys(codes)) {
-		n.log.Warn("inventory objects not held", "reason", code, "count", codes[code])
+	for _, code := range slices.SortedFunc(maps.Keys(codes), func(a, b errorCode) int { return cmp.Compare(a.s, b.s) }) {
+		n.log.Warn("inventory objects not held", "reason", code.s, "count", codes[code])
 		n.fail(code)
 	}
 	return nil
 }
 
-func fetchCode(err error) string {
+func fetchCode(err error) errorCode {
 	switch {
 	case errors.Is(err, ErrNoRoom):
-		return "object_no_room"
+		return codeObjectNoRoom
 	case errors.Is(err, errNotListed), errors.Is(err, objectstore.ErrDigestMismatch):
-		return "object_not_verified"
+		return codeObjectNotVerified
 	case errors.Is(err, errWithdrawn):
-		return "object_withdrawn"
+		return codeObjectWithdrawn
 	}
-	return "object_fetch_failed"
+	return codeObjectFetchFailed
 }
 
 func (n *node) holds(k invKey) bool {
@@ -461,8 +461,8 @@ func urlless(err error) error {
 	return err
 }
 
-// placementCount is one placement's part of the inventory. The report
-// carries the counts; the bytes are there for its byte members.
+// placementCount is one placement's part of the inventory, as the report
+// carries it.
 type placementCount struct {
 	desired, held, failed   int64
 	desiredBytes, heldBytes int64
@@ -501,7 +501,7 @@ func (n *node) placementReports(p edge.Policy) []edgegen.EdgePlacementReport {
 	out := make([]edgegen.EdgePlacementReport, 0, len(p.Placements))
 	for _, pl := range p.Placements {
 		c := counts[pl.ID]
-		out = append(out, edgegen.EdgePlacementReport{ID: pl.ID, Desired: c.desired, Held: c.held, Failed: c.failed})
+		out = append(out, edgegen.EdgePlacementReport{ID: pl.ID, Desired: c.desired, Held: c.held, Failed: c.failed, DesiredBytes: c.desiredBytes, HeldBytes: c.heldBytes})
 	}
 	return out
 }

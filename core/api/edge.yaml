@@ -166,7 +166,7 @@ paths:
               description: '`"<policy revision>.<access revision>"`.'
               schema:
                 type: string
-            X-MediaVault-Core-Time:
+            MediaVault-Core-Time:
               description: The core's clock when it answered (after any `wait_ms`), unix milliseconds.
               schema:
                 type: integer
@@ -182,7 +182,7 @@ paths:
               description: '`"<policy revision>.<access revision>"`.'
               schema:
                 type: string
-            X-MediaVault-Core-Time:
+            MediaVault-Core-Time:
               description: The core's clock when it answered (after any `wait_ms`), unix milliseconds.
               schema:
                 type: integer
@@ -820,13 +820,17 @@ components:
         applied_revision:
           type: integer
           format: int64
-          description: The policy revision the edge applies.
+          description: |
+            The last policy revision the edge has finished acting on: its
+            limits set, evictions and a purge done (the hot tier emptied of
+            every unpinned object). A revision in effect whose work failed
+            is not reported until a retry finishes it.
         clock_offset_ms:
           type: integer
           format: int64
           description: |
             The edge's clock minus the core's, in milliseconds, measured at
-            the last policy answer (`X-MediaVault-Core-Time`); absent until
+            the last policy answer (`MediaVault-Core-Time`); absent until
             the edge has had one. Positive: the edge is ahead.
         version:
           type: string
@@ -893,7 +897,7 @@ components:
 
     EdgePlacementReport:
       type: object
-      required: [id, desired, held, failed]
+      required: [id, desired, held, failed, desired_bytes, held_bytes]
       properties:
         id:
           type: string
@@ -911,13 +915,31 @@ components:
           type: integer
           format: int64
           description: Objects of it whose last fetch failed.
+        desired_bytes:
+          type: integer
+          format: int64
+          description: The ciphertext bytes of the objects the placement asks for.
+        held_bytes:
+          type: integer
+          format: int64
+          description: The ciphertext bytes of those the edge holds, verified.
 
     EdgeIndexReport:
       type: object
-      required: [index, documents, applied_seq, lag, queries]
+      description: One search index the edge holds or is building; an edge with no index lists none.
+      required: [index, state, documents, applied_seq, lag, queries]
       properties:
         index:
           $ref: '#/components/schemas/EdgeService'
+        state:
+          $ref: '#/components/schemas/EdgeIndexState'
+        built_at:
+          type: integer
+          format: int64
+          nullable: true
+          description: |
+            When the index the edge now serves was built from its snapshot,
+            unix milliseconds; null while it serves none.
         documents:
           type: integer
           format: int64
@@ -933,6 +955,15 @@ components:
           format: int64
           description: Searches answered since the last report.
 
+    EdgeIndexState:
+      type: string
+      description: |
+        `building` (a snapshot is being read; an index built before keeps
+        serving until it is done), `ready` (serving and following the
+        changes) or `failed` (the last build failed; also reported in
+        `errors` as `index_build_failed`).
+      enum: [building, ready, failed]
+
     EdgeErrorReport:
       type: object
       required: [at, code]
@@ -942,8 +973,23 @@ components:
           format: int64
         code:
           type: string
-          description: A stable error code. Never a title, file name, path, URL or query.
           maxLength: 64
+          description: |
+            One of a closed list; nothing else (no message, no object id:
+            either could carry a title, name or path):
+            - `policy_unavailable`: a policy poll failed or the core answered an error.
+            - `policy_invalid`: the core's policy did not validate; the last one stays.
+            - `policy_not_saved`: the policy could not be written to the edge's disk.
+            - `hot_evict_failed`: the hot cache could not delete what it should (a purge included).
+            - `state_not_saved`: the edge's state file could not be written.
+            - `report_failed`: an earlier report did not reach the core.
+            - `index_build_failed`: a search index could not be built from its snapshot.
+            - `inventory_unavailable`: an inventory pull failed or the core answered an error.
+            - `remove_failed`: a withdrawn object could not be deleted; the next pull tries again.
+            - `object_no_room`: a listed object does not fit its tier's byte limit.
+            - `object_not_verified`: a fetched object did not have its listed size or digest; nothing of it is kept.
+            - `object_withdrawn`: a listed object left the inventory before it was fetched.
+            - `object_fetch_failed`: a listed object could not be fetched.
 
     # -------------------------------------------------------------- search
     SearchDocument:
@@ -1063,7 +1109,10 @@ components:
           type: integer
           format: int64
           minimum: 0
-          description: An admin's purge raises it; the edge then drops every hot object no hot placement pins.
+          description: |
+            An admin's purge raises it. Whenever it differs from the last
+            one the edge applied (lower too, since a PUT may set it back),
+            the edge drops every hot object no hot placement pins.
 
     EdgeServices:
       type: object

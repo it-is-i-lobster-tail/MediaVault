@@ -276,7 +276,7 @@ func TestInventoryFetchesAndVerifies(t *testing.T) {
 	n.sy.policy.Placements = []edge.Placement{{ID: pl, Service: edge.Video, Scope: edge.ScopeLibrary, RefID: newID(t), Tier: edge.TierHot, Objects: edge.ObjectsOriginals}}
 	n.pmu.Unlock()
 	r := n.reportBody()
-	if len(r.Placements) != 1 || r.Placements[0] != (edgegen.EdgePlacementReport{ID: pl, Desired: 4, Held: 2, Failed: 2}) {
+	if len(r.Placements) != 1 || r.Placements[0] != (edgegen.EdgePlacementReport{ID: pl, Desired: 4, Held: 2, Failed: 2, DesiredBytes: 7001, HeldBytes: 5000}) {
 		t.Fatalf("placements %+v", r.Placements)
 	}
 
@@ -293,7 +293,7 @@ func TestInventoryFetchesAndVerifies(t *testing.T) {
 	if got := holding(n); len(got) != 5 || f.fetches.Load()-before != 2 {
 		t.Fatalf("holding %v after %d fetches", got, f.fetches.Load()-before)
 	}
-	if r := n.reportBody(); r.Placements[0] != (edgegen.EdgePlacementReport{ID: pl, Desired: 4, Held: 4}) {
+	if r := n.reportBody(); r.Placements[0] != (edgegen.EdgePlacementReport{ID: pl, Desired: 4, Held: 4, DesiredBytes: 7000, HeldBytes: 7000}) {
 		t.Fatalf("placements %+v", r.Placements)
 	}
 }

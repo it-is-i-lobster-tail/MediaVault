@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
+	"github.com/it-is-i-lobster-tail/mediavault/core/httprange"
 	"io"
 	"net/http"
 	"os"
@@ -52,12 +53,12 @@ func signedNotFound(w http.ResponseWriter) {
 	httpapi.WriteProblem(w, "", errNotFound)
 }
 
-// signedRangeNotSatisfiable answers a range past the end of a segment
-// (416, its Content-Range already set), as http.ServeContent does for
-// direct play.
-func signedRangeNotSatisfiable(w http.ResponseWriter) {
+// signedBareStatus answers a range past the end of a segment (416, its
+// Content-Range already set) or a failed If-Match with no body, as
+// http.ServeContent does for direct play.
+func signedBareStatus(w http.ResponseWriter, status int) {
 	w.Header().Set("Content-Length", "0")
-	w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+	w.WriteHeader(status)
 }
 
 // DirectPlayOptions tunes direct-play responses; zero values are the
@@ -255,41 +256,18 @@ func (s *Server) serveRendition(w http.ResponseWriter, r *http.Request, sess pla
 		h := w.Header()
 		h.Set("Content-Type", mediaType(rendition))
 		h.Set("Cache-Control", cacheMedia)
-		status, start, length := http.StatusOK, int64(0), size
 		if etag := worker.ETagOf(body); etag != "" && size >= 0 {
-			h.Set("ETag", etag)
-			h.Set("Accept-Ranges", "bytes")
-			var ok bool
-			if start, length, ok = segmentRange(r, etag, size); !ok {
-				h.Set("Content-Range", "bytes */"+strconv.FormatInt(size, 10))
-				signedRangeNotSatisfiable(w)
-				return
-			}
-			if length != size {
-				status = http.StatusPartialContent
-				h.Set("Content-Range", "bytes "+strconv.FormatInt(start, 10)+"-"+strconv.FormatInt(start+length-1, 10)+"/"+strconv.FormatInt(size, 10))
-			}
+			s.serveTaggedSegment(w, r, body, size, etag)
+			return
 		}
-		if length >= 0 {
-			h.Set("Content-Length", strconv.FormatInt(length, 10))
+		if size >= 0 {
+			h.Set("Content-Length", strconv.FormatInt(size, 10))
 		}
-		w.WriteHeader(status)
+		w.WriteHeader(http.StatusOK)
 		if r.Method == http.MethodHead {
 			return
 		}
-		if start > 0 {
-			// The worker sends the whole segment; the bytes before the
-			// range are skipped here.
-			_, err = io.CopyN(io.Discard, body, start)
-		}
-		if err == nil {
-			if length >= 0 {
-				_, err = io.CopyN(w, body, length)
-			} else {
-				_, err = io.Copy(w, body)
-			}
-		}
-		if err != nil && ctx.Err() == nil {
+		if _, err = io.Copy(w, body); err != nil && ctx.Err() == nil {
 			s.log.WarnContext(ctx, "api: send segment", "request_id", httpapi.RequestID(ctx), "err", err)
 		}
 	default:
@@ -297,64 +275,39 @@ func (s *Server) serveRendition(w http.ResponseWriter, r *http.Request, sess pla
 	}
 }
 
-// segmentRange is the part of a tagged segment (a download job's, whose
-// worker sends a strong ETag) a request asks for: the whole segment unless
-// it carries both a single byte range and an If-Range naming exactly this
-// segment's tag. A Range without If-Range is answered with the whole
-// segment (a server may ignore Range): an encoded segment is made again
-// after an eviction or a worker restart, and x265 does not repeat itself
-// byte for byte, so a resumed fetch must prove it holds the same encode
-// before it gets a part of it, and anything else starts over with a 200.
-// ok is false for a range that starts past the end (416).
-func segmentRange(r *http.Request, etag string, size int64) (start, length int64, ok bool) {
-	rng, ir := r.Header.Get("Range"), r.Header.Get("If-Range")
-	if rng == "" || ir != etag {
-		return 0, size, true
-	}
-	spec, found := strings.CutPrefix(rng, "bytes=")
-	if !found || strings.Contains(spec, ",") {
-		return 0, size, true
-	}
-	first, last, found := strings.Cut(strings.TrimSpace(spec), "-")
-	if !found {
-		return 0, size, true
-	}
-	parse := func(v string) (int64, bool) {
-		if v == "" || len(v) > 19 {
-			return 0, false
+// serveTaggedSegment serves a segment the worker sent with a strong ETag
+// (a download job's). A Range is honoured only with an If-Range naming
+// exactly this tag: an encoded segment is made again after an eviction or
+// a worker restart, and x265 does not repeat itself byte for byte, so a
+// resumed fetch must prove it holds the same encode before it gets a part
+// of it, and anything else (no If-Range, several or malformed ranges)
+// starts over with the whole segment.
+func (s *Server) serveTaggedSegment(w http.ResponseWriter, r *http.Request, body io.Reader, size int64, etag string) {
+	ctx := r.Context()
+	err := httprange.ServeRange(w, r, size, etag, httprange.RangeOptions{IfRangeRequired: true, IgnoreBadRange: true}, func(br httprange.ByteRange) (io.ReadCloser, error) {
+		// The worker sends the whole segment; the bytes before the range
+		// are skipped here.
+		if _, err := io.CopyN(io.Discard, body, br.Start); err != nil {
+			return nil, err
 		}
-		n, err := strconv.ParseInt(v, 10, 64)
-		return n, err == nil && n >= 0
-	}
+		return io.NopCloser(body), nil
+	})
 	switch {
-	case first == "":
-		// The last n bytes.
-		n, good := parse(last)
-		if !good {
-			return 0, size, true
+	case err == nil:
+	case errors.Is(err, httprange.ErrRangeUnsatisfiable):
+		signedBareStatus(w, http.StatusRequestedRangeNotSatisfiable)
+	case errors.Is(err, httprange.ErrPreconditionFailed):
+		signedBareStatus(w, http.StatusPreconditionFailed)
+	case errors.Is(err, httprange.ErrIncomplete):
+		if ctx.Err() != nil {
+			return // the client left
 		}
-		if n == 0 {
-			return 0, 0, false
-		}
-		n = min(n, size)
-		return size - n, n, true
+		s.log.WarnContext(ctx, "api: send segment", "request_id", httpapi.RequestID(ctx), "err", err)
+		// A truncated segment must not end as a clean 200 or 206.
+		panic(http.ErrAbortHandler)
 	default:
-		a, good := parse(first)
-		if !good {
-			return 0, size, true
-		}
-		if a >= size {
-			return 0, 0, false
-		}
-		b := size - 1
-		if last != "" {
-			e, good := parse(last)
-			if !good || e < a {
-				return 0, size, true
-			}
-			b = min(e, size-1)
-		}
-		return a, b - a + 1, true
+		// The worker's body failed before the status line.
+		s.signedFail(w, r, err)
 	}
 }
 

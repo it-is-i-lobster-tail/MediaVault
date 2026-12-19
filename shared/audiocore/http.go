@@ -27,6 +27,13 @@ func (p Problem) Error() string { return p.Code }
 var ErrNotFound = Problem{404, "not_found"}
 var ErrInvalid = Problem{400, "invalid_request"}
 
+// ErrNotImplemented answers an operation audio.yaml specifies ahead of its
+// handler; the router has checked the caller's access before it runs.
+var ErrNotImplemented = Problem{501, "not_implemented"}
+
+// NotBuilt is the handler of every such operation.
+func NotBuilt(http.ResponseWriter, *http.Request, Principal) error { return ErrNotImplemented }
+
 func JSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)

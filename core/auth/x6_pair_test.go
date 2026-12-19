@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 )
 
 var x6tv = auth.DeviceParams{Name: "Living room", Platform: "tvos", AppVersion: "1.0"}
@@ -192,16 +193,27 @@ func TestX6PairDeviceDetailsHostileText(t *testing.T) {
 
 func TestX6PairSurvivesRestart(t *testing.T) {
 	ctx := context.Background()
-	key := []byte(strings.Repeat("k", 32))
-	e := newSigninEnv(t, func(c *auth.Config) { c.HMACKey = key })
+	file := vault.GenerateKeyFile()
+	e := newSigninEnv(t, func(c *auth.Config) { c.HMACKey = authCodeKey(t, file) })
 	e.user(t, "a@example.com")
 	pa := e.principal(t, e.emailSignIn(t, "a@example.com", "phone"))
 	st, _ := e.s.PairStart(ctx, x6tv, "192.0.2.7")
-	// A fresh Service over the same data with the same key finds it. The
-	// auth package offers no way to reopen the same in-memory database from
-	// here, so the same Service stands in for a restart's state loading:
+	reopen := func(f []byte) *auth.Service {
+		cfg := auth.DefaultConfig()
+		cfg.HMACKey = authCodeKey(t, f)
+		s, err := auth.New(e.d, cfg, e.c.now, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	// Another key file (another server line) does not know the code; a
+	// fresh Service over the same data with the same key file finds it:
 	// nothing about a pairing is in process memory.
-	if _, err := e.s.PairLookup(ctx, pa, st.UserCode, "192.0.2.1"); err != nil {
+	if _, err := reopen(vault.GenerateKeyFile()).PairLookup(ctx, pa, st.UserCode, "192.0.2.1"); err == nil {
+		t.Fatal("pairing code verified under another server secret")
+	}
+	if _, err := reopen(file).PairLookup(ctx, pa, st.UserCode, "192.0.2.1"); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -89,6 +89,7 @@ mkdir -p "$D/data" "$D/scratch"
 MEDIAVAULT_MEDIA_ROOTS="fx=$D/fixtures" \
 MEDIAVAULT_MEDIA_LISTEN=127.0.0.1:8081 \
 MEDIAVAULT_MEDIA_SCRATCH="$D/scratch" \
+MEDIAVAULT_MEDIA_SCRATCH_ON_DISK=allow \
   ./bin/mediavault-media &
 
 MEDIAVAULT_DATA_DIR="$D/data" \
@@ -413,22 +414,21 @@ and the chart's own checks fail the render with a message naming the value):
 | `server.image`, `worker.image` | `ghcr.io/it-is-i-lobster-tail/mediavault` and `.../mediavault-media`, tag = appVersion | `repository`, `tag`, `digest` (`sha256:...`; used instead of the tag when set), `pullPolicy`. `imagePullSecrets` applies to both. |
 | `server.publicURL` | none | `MEDIAVAULT_PUBLIC_URL`; required with an issuer. Passkeys need it with https and a host name (an IP address renders, but the server then turns passkeys off). |
 | `server.oidc.*` | none | `issuer`, `clientID`, `clientSecret.existingSecret`/`key`, `scopes`, `redirects`, `adminGroup`, `groupsClaim`, `autoProvision`. |
-| `server.urlSigningKey.existingSecret` | none | URL-signing key from a Secret; empty = generated into the data directory (and backed up). |
-| `server.authKey.existingSecret` | none | `MEDIAVAULT_AUTH_KEY_FILE` from a Secret (at least 32 bytes); empty = generated into the data directory (losing it voids only codes at most 10 minutes old). |
+| `server.keyFile.existingSecret` | none (required) | The key file (`MEDIAVAULT_KEY_FILE`, made by `mediavault keys init`) from a Secret; every server secret is derived from it. |
 | `server.caBundle.configMap` | none | Extra CA certificates (PEM) for outbound TLS, e.g. a private issuer's or the database's. |
 | `server.hostAliases` | none | Extra `/etc/hosts` entries (`ip`, `hostnames`) for the server, for an issuer or database the cluster's DNS does not know. |
 | `server.smtp.*` | none | Email sign-in: `addr` (`host:port`), `from` (required with `addr`), `username` with `password.existingSecret`/`key`, `tls` (`starttls` or `tls`), `caBundle.configMap`/`key` (CAs that replace the system roots for the relay), as the `MEDIAVAULT_SMTP_*` variables. With the server's network policy on, `networkPolicy.smtp.cidrs` (holding the relay's port in `.ports`) or `extraEgress` is required. |
 | `server.appleAppIds` | `[]` | `MEDIAVAULT_APPLE_APP_IDS` (`TEAMID.bundle.id`). When set and `ingress.path` is not `/`, the Ingress also routes `/.well-known/apple-app-site-association` (Exact) to the server. |
 | `server.watch.*`, `server.scanInterval`, `server.scanMissingGrace` | server defaults | `mode` (`auto`, `poll`, `off`), `pollInterval` (at least `1s`), `quiet` (`0` to `1h`), `maxDirs` (0 to 10000000), `scanInterval` (`0` or at least `1m`), `scanMissingGrace` (`0` to `720h`): the `MEDIAVAULT_VIDEO_WATCH*`, `MEDIAVAULT_VIDEO_SCAN_INTERVAL` and `MEDIAVAULT_VIDEO_SCAN_MISSING_GRACE` variables. inotify does not see changes other NFS clients make (only `auto`'s slow poll, every 10 x `pollInterval`, does): use `poll` for NFS roots changed elsewhere. inotify watches count against the node's `fs.inotify` limits. |
-| `server.downloads.*` | server defaults | Offline downloads: `enabled`, `levels` (a list of `highest`, `high`, `medium`, `low`), `lossyHDR`, `maxPerDevice` (1 to 10000), `lifetime` (`1h` to `8760h`): the `MEDIAVAULT_VIDEO_DOWNLOADS*` variables. `worker.config.maxDownloadJobs` is `MEDIAVAULT_MEDIA_DOWNLOAD_MAX_JOBS`; `worker.config.maxDownloadEncodes`, `downloadX265Preset`, `downloadCRFHigh`/`Medium`/`Low`, `downloadMaxRateHigh`/`Medium`/`Low` and `downloadCacheBytes` are the `MEDIAVAULT_MEDIA_DOWNLOAD_*` encode variables (the cache counts toward the worker's scratch `sizeLimit`). |
+| `server.downloads.*` | server defaults | Offline downloads: `enabled`, `levels` (a list of `highest`, `high`, `medium`, `low`), `lossyHDR`, `maxPerDevice` (1 to 10000), `lifetime` (`1h` to `8760h`): the `MEDIAVAULT_VIDEO_DOWNLOADS*` variables. `worker.config.maxDownloadJobs` is `MEDIAVAULT_MEDIA_DOWNLOAD_MAX_JOBS`; `worker.config.maxDownloadEncodes`, `downloadX265Preset`, `downloadCRFHigh`/`Medium`/`Low`, `downloadMaxRateHigh`/`Medium`/`Low` and `downloadCacheBytes` are the `MEDIAVAULT_MEDIA_DOWNLOAD_*` encode variables (the cache is held beside the HLS total and counts toward the worker's scratch `sizeLimit`). |
 | `server.trustedProxies` | `[]` | `MEDIAVAULT_TRUSTED_PROXIES`, e.g. the ingress controller's pod CIDR: addresses or CIDRs, at least /8 (IPv4) or /16 (IPv6), as the server requires. Required with `ingress.enabled`: behind an ingress without it every client looks like the controller, so per-IP limits become server-wide. |
 | `server.allowUntrustedProxy` | false | `true` accepts an Ingress without `server.trustedProxies`, with that consequence. |
 | `server.goMemLimit`, `server.resources` | `2Gi`; 1Gi/8Gi | `GOMEMLIMIT` for the server is `goMemLimit`, its heap ceiling, not a share of the memory limit: the limit also holds the page cache of the files the server reads (artwork). It may not exceed `limits.memory`; empty derives it as 90% of the limit. |
-| `worker.resources` | 512Mi/4Gi and 4 CPUs | `GOMEMLIMIT` is set to 90% of the memory limit. The worker's job slots default to half its CPU limit. |
-| `worker.scratch.*` | 20Gi emptyDir | `sizeLimit`, `medium` (`Memory` counts against the memory limit), or `existingClaim` to put the scratch on a claim of yours (fast storage) instead of the node's disk. |
+| `worker.resources` | 512Mi/7Gi and 4 CPUs | `limits.memory` is required: the memory scratch counts against it (the scratch plus about 4Gi for ffmpeg). `GOMEMLIMIT` is set to 90% of the memory limit. The worker's job slots default to half its CPU limit. |
+| `worker.scratch.sizeLimit` | 3Gi | The scratch is always a memory emptyDir (the worker refuses anything but a tmpfs). It must hold `hlsTotalScratchBytes` plus `downloadCacheBytes` plus 512Mi for segments being written, and may not exceed `worker.resources.limits.memory`. |
 | `frontdoor.*` | off | The strict TLS front door (`core/frontdoor`) as a second container of the server's pod, with its own Service (`service.type` LoadBalancer, `port` 443, `nodePort` chosen by the cluster unless set, `externalTrafficPolicy` Local): `enabled`, `image`, `tls.existingSecret`/`key` (the PEM bundle: ECDSA P-256 leaf, chain, key; required), `allowFrom` (who the network policy lets in; everyone), `resources`. The server then trusts the pod's loopback as its proxy. |
 | `worker.replicas` | 1 | Extra replicas are warm standbys (an HLS job lives in one worker process; the Service uses ClientIP affinity). With a GPU each replica holds its own GPUs, so more than one needs `worker.gpu.allowMultipleReplicas=true`. |
-| `worker.config.*` | worker defaults | The `MEDIAVAULT_MEDIA_*` settings, with the worker's own ranges; the HLS scratch caps default to 80% of `worker.scratch.sizeLimit` (20Gi emptyDir; with `medium: Memory` it may not exceed the memory limit). |
+| `worker.config.*` | worker defaults | The `MEDIAVAULT_MEDIA_*` settings, with the worker's own ranges; the HLS total defaults to 2Gi, or less to leave the download cache and 512Mi of `worker.scratch.sizeLimit`; the per-job cap to 512Mi; the cache may not exceed the total. |
 | `worker.gpu.*` | disabled | See [GPU](#gpu). |
 | `media.roots` | required | Named roots, each exactly one of `existingClaim`, `nfs: {server, path}` or `hostPath: {path}` (optional `subPath`), mounted read-only into both pods at `media.mountBase/<name>` (`/media`; never over the chart's own mounts or system directories). For nfs and hostPath the chart creates a static PersistentVolume and a claim bound to it, because restricted pods may mount only claims; that needs cluster-scoped rights at install. Generated claim names get a short hash of the root name when it had to be changed or shortened. |
 | `media.allowHostPath` | false | Required for hostPath roots; see below. |
@@ -547,12 +547,15 @@ reaches (on the same Mac, listen on `127.0.0.1`).
 ### Backups
 
 Back up Postgres your usual way; MediaVault has no backup command.
-Losing the URL-signing key (`url-signing.key` in the data directory, or
-the Secret named by `server.urlSigningKey`) stops outstanding play and
-download URLs working. Artwork and subtitle caches need no backup; a scan rebuilds them.
-Nor does the auth key (`auth.key`, the HMAC key of email and pairing
-codes): those codes live at most 10 minutes, so a server without it
-generates a new one and only codes still in flight stop working.
+Back up the key file (`MEDIAVAULT_KEY_FILE`, the Secret named by
+`server.keyFile`) apart from the data: its root keys wrap the library
+keys. Every server secret is derived from its server line: the HMAC
+key of email and pairing codes, the key that signs play and download
+URLs and the key of sync cursors. A key file with another server line
+voids every outstanding code (they live at most 10 minutes), play and
+download URL and sync cursor; clients sign in, start playback, create
+download grants or sync again. Artwork and subtitle caches need no
+backup; a scan rebuilds them.
 
 ### Upgrades
 
@@ -606,7 +609,7 @@ and starting Calico. Each smoke prints the schema version the server reports, an
 script says whether the upgrade migrated the database (against `main`
 today: from schema 2 to 3, the sign-in tables) or ran no migration; every
 earlier level's upgrade is also covered by `internal/db`'s tests. The
-values set the auth key from a Secret, an SMTP relay (never contacted:
+values set the key file from a Secret, an SMTP relay (never contacted:
 email sign-in is not part of the cluster smoke), inotify watching with a
 short quiet period and no scheduled scans; after the second smoke the
 script checks the watcher started with those settings on both libraries
@@ -626,7 +629,7 @@ the file named by its `_FILE` variable.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `MEDIAVAULT_DATA_DIR` | required | Absolute path of the data directory: `mediavault.db` (with SQLite), `artwork/`, the subtitle cache and generated keys. |
+| `MEDIAVAULT_DATA_DIR` | required | Absolute path of the data directory: `mediavault.db` (with SQLite), `artwork/` and the subtitle cache. |
 | `MEDIAVAULT_DATABASE` | `sqlite` | `sqlite` (the file in the data directory) or `postgres` (PostgreSQL 18). |
 | `MEDIAVAULT_POSTGRES_URL_FILE` | none | Required with `postgres`, refused otherwise: a file holding the connection string (`postgres://user:password@host:5432/db?sslmode=verify-full`, or `key=value` form). The tables go into its `search_path`'s first schema (default `public`), created and migrated at start-up. Setting `MEDIAVAULT_POSTGRES_URL` itself is an error. |
 | `MEDIAVAULT_POSTGRES_PQC` | `prefer` | Post-quantum TLS to Postgres. The server always offers the hybrid ML-KEM key exchanges first (X25519MLKEM768, then SecP256r1MLKEM768 and SecP384r1MLKEM1024, then classical groups) and logs at start-up which one the database agreed. The database agrees a hybrid one when its `ssl_groups` lists it, e.g. `ssl_groups = 'X25519MLKEM768:X25519:prime256v1'` (Postgres 18 built with OpenSSL 3.5 or later; Postgres 18's default `X25519:prime256v1` is classical only). `prefer` connects either way and warns when the link is not post-quantum; `require` refuses every connection that did not agree a hybrid exchange, plain text included (pair it with `sslmode=verify-full`). Refused with SQLite. |
@@ -643,7 +646,7 @@ the file named by its `_FILE` variable.
 | `MEDIAVAULT_OIDC_ADMIN_GROUP` | none | When set, an OIDC user's admin status is what their last OIDC sign-in's groups claim said (never demoting the last admin). The group `name` also matches Keycloak's full path `/name`. Group names match exactly (no trimming). An ID token without the groups claim, or with it `null`, changes nothing, and the server warns (at most once an hour) to check `MEDIAVAULT_OIDC_GROUPS_CLAIM`: Keycloak adds the claim only with a group membership mapper set to add it to the ID token. A group change or a user disabled at the issuer takes effect at their next OIDC sign-in; until then their passkeys and paired devices keep working. To cut access at once, disable the user in MediaVault (`admin user update ID --disabled`), which ends their sessions and refuses every sign-in method. |
 | `MEDIAVAULT_OIDC_GROUPS_CLAIM` | `groups` | ID token claim holding the groups. |
 | `MEDIAVAULT_OIDC_AUTO_PROVISION` | `true` | Create a user (with no library access) on first sign-in. |
-| `MEDIAVAULT_URL_SIGNING_KEY_FILE` | none | File holding the key that signs media URLs (`/api/v1/play/...`, signed once when the play session is created and valid until its 24 hour cap). It is read as text and trimmed of surrounding whitespace, so it must be a text key such as base64 or hex of at least 32 random bytes (`openssl rand -base64 48 > key`), never raw binary; at least 32 bytes after trimming. Unset: a key is generated once and kept at `<data dir>/url-signing.key`; an existing file there that is empty, short or over 64 KiB stops start-up. Setting `MEDIAVAULT_URL_SIGNING_KEY` itself is an error. |
+| `MEDIAVAULT_KEY_FILE` | none (required by `serve`) | The key file `mediavault keys init --out PATH` writes, outside the data directory and every media root, mode 0640 or tighter. Every server secret is derived from its server line: the HMAC key of email and pairing codes, the key that signs play and download URLs, and the key of sync cursors; its root keys wrap the library keys. Another server line voids outstanding codes, URLs and cursors. |
 | `MEDIAVAULT_TRUSTED_PROXIES` | none | Addresses or CIDR prefixes (at least /8 IPv4, /16 IPv6) whose `X-Forwarded-For` is honoured. |
 | `MEDIAVAULT_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. |
 | `MEDIAVAULT_LOG_FORMAT` | `json` | `json` or `text`. |
@@ -659,7 +662,6 @@ Sign-in besides OIDC:
 | `MEDIAVAULT_SMTP_PASSWORD_FILE` | none | File holding the SMTP password. Setting `MEDIAVAULT_SMTP_PASSWORD` itself is an error. |
 | `MEDIAVAULT_SMTP_TLS` | `starttls` | `starttls` (refused if the relay does not offer it) or `tls` (implicit, port 465). Plain text is not offered; the certificate is always verified. |
 | `MEDIAVAULT_SMTP_CA_FILE` | system roots | Absolute path of a PEM file of CA certificates that verify the relay instead of the system roots (a private relay). |
-| `MEDIAVAULT_AUTH_KEY_FILE` | generated | File holding the key (at least 32 bytes) of the HMACs under which email and pairing codes are stored. Unset: generated once into `<data dir>/auth.key` (0600); a lost key only voids codes at most 10 minutes old. Setting `MEDIAVAULT_AUTH_KEY` itself is an error. |
 | `MEDIAVAULT_APPLE_APP_IDS` | none | Comma list of `TEAMID.bundle.id` served at `/.well-known/apple-app-site-association` as `webcredentials` apps. |
 
 Watching and scheduled scans:
@@ -683,9 +685,9 @@ Offline downloads (see [docs/downloads.md](docs/downloads.md)):
 | `MEDIAVAULT_VIDEO_DOWNLOADS_MAX_PER_DEVICE` | `200` | Live grants (`preparing` or `ready`) one device may hold, 1 to 10000. |
 | `MEDIAVAULT_VIDEO_DOWNLOADS_LIFETIME` | `720h` | A grant's life from its creation or last renewal, `1h` to `8760h`. Ended grants are listed for 7 days, then forgotten. |
 
-A grant's URLs are signed with the URL-signing key: replacing
-`MEDIAVAULT_URL_SIGNING_KEY_FILE` (or the generated key) breaks every
-download in progress, and the devices must create new grants.
+A grant's URLs are signed with the key file's URL-signing key: a key
+file with another server line breaks every download in progress, and
+the devices must create new grants.
 
 inotify does not see changes that another machine makes on an NFS server.
 For media on NFS keep `auto` (whose slow poll catches them, late) or use
@@ -705,18 +707,19 @@ twice.
 | --- | --- | --- |
 | `MEDIAVAULT_MEDIA_ROOTS` | required | Same format and names as the server's. |
 | `MEDIAVAULT_MEDIA_LISTEN` | `:8081` | `host:port` to listen on. Keep it on an internal network. |
-| `MEDIAVAULT_MEDIA_SCRATCH` | the system temp dir | The worker works in its own subdirectory `mediavault-media` of this directory (created 0700, emptied at start-up); nothing else in it is touched. |
+| `MEDIAVAULT_MEDIA_SCRATCH` | the system temp dir | The worker works in its own subdirectory `mediavault-media` of this directory (created 0700, emptied at start-up); nothing else in it is touched. It must be a tmpfs (plaintext media never goes to a disk): the worker refuses to start on anything else. Size it at `MEDIAVAULT_MEDIA_HLS_TOTAL_SCRATCH_BYTES` plus `MEDIAVAULT_MEDIA_DOWNLOAD_CACHE_BYTES` plus 512 MiB for segments being written and the segments an encoded download always keeps (3 GiB with the defaults); it counts against the worker's memory limit. The worker reads the size of the file system it is on and refuses to start when those caps plus the 512 MiB do not fit. |
+| `MEDIAVAULT_MEDIA_SCRATCH_ON_DISK` | unset | `allow` lets the worker start on a scratch directory that is not a tmpfs, with a warning: tests, development and macOS only; no shipped deployment sets it. |
 | `MEDIAVAULT_MEDIA_MAX_CONCURRENT` | half the CPUs, at least 1 | Simultaneous ffmpeg/ffprobe jobs. |
 | `MEDIAVAULT_MEDIA_MAX_INTERACTIVE` | `4` | A separate pool of job slots for work a player waits on (HLS job start-up, subtitle conversion and keyframe indexing for a play session), 1 to 64, so a library scan cannot starve playback. |
 | `MEDIAVAULT_MEDIA_MAX_HLS_JOBS` | `12` | HLS jobs (one per playing rendition) that may exist at once, 1 to 1024. A play session that already holds a job may go a few jobs over it, so it is not refused its audio. |
 | `MEDIAVAULT_MEDIA_DOWNLOAD_MAX_JOBS` | `6` | HLS jobs that serve download grants, 1 to 1024, counted apart from play sessions' `MEDIAVAULT_MEDIA_MAX_HLS_JOBS` so downloads cannot take a player's jobs. A grant may go a few jobs over it for its other renditions. An idle download job is closed after 5 minutes. |
 | `MEDIAVAULT_MEDIA_DOWNLOAD_MAX_ENCODES` | `1` | Encodes of downloads' encoded levels (`high`, `medium`, `low`; HEVC with libx265) that run at once, 1 to 16, a pool of their own beside the transcode pools; they run at a lower CPU priority (nice 10) so live playback wins. A request that finds the pool full waits its turn. |
-| `MEDIAVAULT_MEDIA_DOWNLOAD_CACHE_BYTES` | `0` | Encode-ahead cache for downloads, in the scratch directory: 0 encodes only while a device fetches (5 segments ahead), else at least 64 MiB, which the worker fills while devices are away. |
+| `MEDIAVAULT_MEDIA_DOWNLOAD_CACHE_BYTES` | `0` | Encode-ahead cache for downloads, in the scratch directory: 0 encodes only while a device fetches (5 segments ahead), else at least 64 MiB and at most `MEDIAVAULT_MEDIA_HLS_TOTAL_SCRATCH_BYTES`, which the worker fills while devices are away. It is held beside that total, not inside it. |
 | `MEDIAVAULT_MEDIA_DOWNLOAD_X265_PRESET` | `fast` | libx265 preset of download encodes (the same names as `MEDIAVAULT_MEDIA_X264_PRESET`). |
 | `MEDIAVAULT_MEDIA_DOWNLOAD_CRF_HIGH`, `_MEDIUM`, `_LOW` | `20`, `19`, `19` | x265 CRF of each encoded level, 1 to 51 (lower is better and larger). |
 | `MEDIAVAULT_MEDIA_DOWNLOAD_MAXRATE_HIGH`, `_MEDIUM`, `_LOW` | `25000000`, `10000000`, `5000000` | Bit-rate ceiling of each encoded level in bits/s, 1000000 to 240000000 (VBV buffer 1.5 s of it). A grant keeps the settings it was made with. |
-| `MEDIAVAULT_MEDIA_HLS_SCRATCH_BYTES` | 4 GiB | Produced segments one HLS job may keep in the scratch directory, at least 64 MiB. |
-| `MEDIAVAULT_MEDIA_HLS_TOTAL_SCRATCH_BYTES` | 16 GiB | Produced segments all HLS jobs together may keep in the scratch directory, at least 64 MiB. |
+| `MEDIAVAULT_MEDIA_HLS_SCRATCH_BYTES` | 512 MiB | Produced segments one HLS job may keep in the scratch directory, at least 64 MiB. |
+| `MEDIAVAULT_MEDIA_HLS_TOTAL_SCRATCH_BYTES` | 2 GiB | Produced segments all HLS jobs together may keep in the scratch directory, at least 64 MiB. |
 | `MEDIAVAULT_MEDIA_X264_PRESET` | `veryfast` | libx264 preset for video transcoding: `ultrafast`, `superfast`, `veryfast`, `faster`, `fast`, `medium`, `slow`, `slower` or `veryslow`. Slower presets give better pictures at the same bit rate for more CPU. |
 | `MEDIAVAULT_MEDIA_MAX_TRANSCODES` | `2` | Transcoding ffmpeg processes that may run at once, 1 to 64. Beyond it a segment request is told to retry (503 `worker_unavailable`), except that a session's own idle transcode makes room for its new variant. |
 | `MEDIAVAULT_MEDIA_HWACCEL` | `auto` | `auto`: use the first GPU encoder whose start-up encode check passes, trying NVIDIA, then VA-API (Linux), then VideoToolbox (macOS). `nvidia`, `vaapi` (Intel or AMD) or `videotoolbox` (Apple silicon): that one, refusing to start without it. `none`: never look. |

@@ -76,13 +76,11 @@ func run(args []string, getenv func(string) string, stderr io.Writer) error {
 	}
 	// The web app is optional too: without its build directory the server
 	// is the APIs alone.
-	var web *webhost.Handler
-	if dir := getenv("MEDIAVAULT_WEB_DIR"); dir != "" {
-		if web, err = webhost.Open(dir); err != nil {
-			return fmt.Errorf("MEDIAVAULT_WEB_DIR: %w", err)
-		}
-		defer web.Close()
+	web, closeWeb, err := openWeb(getenv("MEDIAVAULT_WEB_DIR"))
+	if err != nil {
+		return fmt.Errorf("MEDIAVAULT_WEB_DIR: %w", err)
 	}
+	defer closeWeb()
 	// The origin store: unset, there is none and the edge link serves
 	// no object.
 	store, err := objectstore.LoadSettings(getenv, "")
@@ -108,12 +106,21 @@ func run(args []string, getenv func(string) string, stderr io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("MEDIAVAULT_LISTEN: %w", err)
 	}
-	// A nil *webhost.Handler in the interface would read as a web app.
-	var webH http.Handler
-	if web != nil {
-		webH = web
+	return serve(ctx, ln, vcfg, acfg, web, origin, log)
+}
+
+// openWeb opens the web app's build directory. With none it returns a nil
+// interface: a nil *webhost.Handler inside an http.Handler would read as a
+// web app, and every page path would panic instead of answering 404.
+func openWeb(dir string) (http.Handler, func(), error) {
+	if dir == "" {
+		return nil, func() {}, nil
 	}
-	return serve(ctx, ln, vcfg, acfg, webH, origin, log)
+	h, err := webhost.Open(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	return h, func() { h.Close() }, nil
 }
 
 // serve runs everything on ln until ctx ends or a part fails.
@@ -133,7 +140,11 @@ func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audios
 	var audioH http.Handler
 	audioBg := make(chan struct{})
 	if acfg != nil {
-		if as, err = audioserver.Open(*acfg, vs.DB()); err != nil {
+		c := *acfg
+		if c.SyncCursorKey, err = vcfg.Keyring.SyncCursorKey(); err == nil {
+			as, err = audioserver.Open(c, vs.DB())
+		}
+		if err != nil {
 			stop()
 			vs.Close(context.Background())
 			return fmt.Errorf("MEDIAVAULT_AUDIO_CONFIG: %w", err)
@@ -194,7 +205,7 @@ func edges(vcfg video.Config, origin objectstore.Store, log *slog.Logger) video.
 		return nil
 	}
 	return func(d *sql.DB, sessions edgecore.Sessions) (*edgecore.Service, error) {
-		a := access.New(d, nil)
+		a := access.New(d, nil, nil)
 		// No audit log yet: the core's (MV-221) becomes Audit here.
 		// The catalog gets no library keys and no store, so nothing on
 		// the link can publish or decrypt; the link reads the origin's
@@ -232,9 +243,9 @@ func (l libraryPlacements) CheckPlacement(ctx context.Context, p edge.Placement)
 }
 
 // routes sends /v1/ to the audio API, the rest of the API paths to the
-// HTTP host that serves the core and video APIs (core/httpapi), and, when
-// the web app is on, every other path to its pages, by edge.HandlerOf:
-// the edge gate classifies with the same function. Browser sessions
+// HTTP host that serves the core and video APIs (core/httpapi), and every
+// other path to the web app's pages (a 404 when it is off), by
+// edge.HandlerOf: the edge gate classifies with the same function. Browser sessions
 // (core/websession) apply to all three APIs alike. The audio API is told
 // the client's address as the video API works it out: X-Forwarded-For
 // only from MEDIAVAULT_TRUSTED_PROXIES.
@@ -256,7 +267,9 @@ func routes(videoH, audioH, web http.Handler, trusted []netip.Prefix) http.Handl
 		audioH.ServeHTTP(w, r2)
 	}))
 	if web == nil {
-		return apis
+		// Pages are the web app's paths whether or not it is on, so without
+		// it they are a plain 404, not the APIs' deny-by-default 401.
+		web = http.NotFoundHandler()
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if edge.HandlerOf(r.URL.Path) != edge.HandlerWeb {

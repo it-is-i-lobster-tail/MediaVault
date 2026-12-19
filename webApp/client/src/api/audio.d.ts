@@ -327,6 +327,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/artwork/objects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resolve up to 200 artwork renditions to stored objects
+         * @description Beside `getArtwork`: each `artwork_hash` and size becomes a stored
+         *     object (kind `artwork`). Artwork the caller cannot see, or that
+         *     does not exist, is simply absent from the answer. The answer
+         *     carries content keys: it is sent with `Cache-Control: no-store`.
+         */
+        post: operations["resolveArtworkObjects"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/books": {
         parameters: {
             query?: never;
@@ -385,6 +408,44 @@ export interface paths {
          * @description Unavailable tracks are left out. `totals` sums, per profile, exact bytes of ready representations and estimates of the rest.
          */
         get: operations["listBookRepresentations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tracks/{id}/delivery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["IdPath"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Resolve an audiobook track to where its audio is read
+         * @description Beside `.../audio`. Without `profile`, or with `original`, the
+         *     answer is the original's delivery: a stored object (kind
+         *     `original`). With another profile it is the finished encode as a stored
+         *     object (`kind: object`, object kind `rendition`); an encode that
+         *     is not finished is `409 representation_not_ready` with
+         *     `Retry-After`, and nothing is transcoded live. The answer carries a
+         *     content key: it is sent with `Cache-Control: no-store`.
+         *
+         *     The delivery of an original follows `MediaVault-Deliveries` and is
+         *     never a fallback: a native original with a committed publication
+         *     is an `object`; without one it is a `core_stream` for a client
+         *     that lists it, `422 delivery_not_accepted` for one that does not,
+         *     and `409 delivery_unavailable_here` through the edge, where nothing
+         *     is streamed from the core, unless the item is placed on the edge,
+         *     whose publication may still be in the making (`202
+         *     publication_preparing`). An encode is always an object. Playing
+         *     never starts a publication.
+         */
+        get: operations["getBookTrackDelivery"];
         put?: never;
         post?: never;
         delete?: never;
@@ -548,6 +609,37 @@ export interface paths {
          *     source the encoder cannot read offers `original` only.
          */
         get: operations["listEpisodeRepresentations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/episodes/{id}/delivery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["IdPath"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Resolve a podcast episode to where its audio is read
+         * @description Beside `.../audio`. Without `profile`, or with `original`, the
+         *     answer is the original's delivery: a stored object (kind
+         *     `podcast`). With another profile it is the finished encode as a stored
+         *     object (`kind: object`, object kind `rendition`); an encode that
+         *     is not finished is `409 representation_not_ready` with
+         *     `Retry-After`, and nothing is transcoded live. The answer carries a
+         *     content key: it is sent with `Cache-Control: no-store`.
+         *
+         *     Podcasts are always vault: `MediaVault-Deliveries` is accepted
+         *     here like on every request and changes nothing.
+         */
+        get: operations["getEpisodeDelivery"];
         put?: never;
         post?: never;
         delete?: never;
@@ -842,6 +934,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/music/tracks/{id}/delivery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["IdPath"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Resolve a music track to where its audio is read
+         * @description Beside `.../audio`. Without `profile`, or with `original`, the
+         *     answer is the original's delivery: a stored object (kind
+         *     `original`). With another profile it is the finished encode as a stored
+         *     object (`kind: object`, object kind `rendition`); an encode that
+         *     is not finished is `409 representation_not_ready` with
+         *     `Retry-After`, and nothing is transcoded live. The answer carries a
+         *     content key: it is sent with `Cache-Control: no-store`.
+         *
+         *     The delivery of an original follows `MediaVault-Deliveries` and is
+         *     never a fallback: a native original with a committed publication
+         *     is an `object`; without one it is a `core_stream` for a client
+         *     that lists it, `422 delivery_not_accepted` for one that does not,
+         *     and `409 delivery_unavailable_here` through the edge, where nothing
+         *     is streamed from the core, unless the item is placed on the edge,
+         *     whose publication may still be in the making (`202
+         *     publication_preparing`). An encode is always an object. Playing
+         *     never starts a publication.
+         */
+        get: operations["getMusicTrackDelivery"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/music/tracks/{id}/audio": {
         parameters: {
             query?: never;
@@ -1062,6 +1192,12 @@ export interface paths {
          *     the same download. Transcodes start at once; follow progress with
          *     `GET /me/downloads/{id}` (long poll). Idempotent replay as in the
          *     conventions document: 2xx and most 4xx responses are stored.
+         *
+         *     Offline copies need committed objects: a file of a native original
+         *     without a publication is `preparing` while the core makes one
+         *     (`publication`). When every file of the answer is `preparing` the
+         *     answer is `202` with `Retry-After`; otherwise `201`, with mixed
+         *     entries.
          */
         post: operations["createDownloads"];
         delete?: never;
@@ -1302,24 +1438,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/libraries/{id}/scan": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: components["parameters"]["LibraryIdPath"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/admin/libraries/{id}/unmatched": {
         parameters: {
             query?: never;
@@ -1495,24 +1613,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/podcasts/sources/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: components["schemas"]["LibraryId"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/admin/episodes/{id}/editions": {
         parameters: {
             query?: never;
@@ -1559,10 +1659,136 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * @description The kind of a stored object. The device reader builds the object's
+         *     decryption context from `blob_id` and `kind`: the object does not
+         *     record its kind.
+         * @enum {string}
+         */
+        ObjectKind: "original" | "artwork" | "subtitle" | "sidecar" | "rendition" | "podcast";
+        /**
+         * @description A stored object: its ciphertext at `url` (`getObject`: ranges, a
+         *     strong ETag, no token) and the key that decrypts it on the device.
+         *     The `key` travels only inside TLS that ends at the core (through
+         *     the edge such a request is passed through unread), and only in
+         *     answers marked `Cache-Control: no-store`; keep it out of logs and
+         *     shared caches. A reference meant for offline use is given only to a
+         *     caller with the `download` right; the app then keeps the key in
+         *     the keychain, for this device only.
+         */
+        ObjectRef: {
+            /**
+             * @description Absolute ticket URL, `/o/v1/{ticket}` on the core's own name or
+             *     on an edge's objects name. Opaque and short-lived: ask again
+             *     for a new one.
+             */
+            url: string;
+            /**
+             * @description The object's 32-byte content key, base64url without padding.
+             *     Sent only inside TLS that ends at the core, in an answer marked
+             *     `Cache-Control: no-store`; never logged, never in a URL. A
+             *     member of its own so a later release format can replace it.
+             */
+            key: string;
+            /**
+             * Format: int64
+             * @description Plaintext bytes.
+             */
+            size: number;
+            /**
+             * Format: uuid
+             * @description The object's id, for app caches and the decryption context.
+             */
+            blob_id: string;
+            kind: components["schemas"]["ObjectKind"];
+            /**
+             * Format: int64
+             * @description Unix ms: the earliest expiry of a share behind this right;
+             *     absent when there is none. An offline copy drops its key then.
+             */
+            expires_at?: number;
+        };
+        /**
+         * @description A native original's plaintext, streamed by the core from the
+         *     verified source file (`getCoreStream`). Only for playback in the
+         *     foreground, only on the core's own name and inside TLS that ends
+         *     at the core: never through an edge, never redirected, never cached
+         *     (`Cache-Control: no-store`), and never answered as a fallback for a
+         *     client that did not list `core_stream`.
+         */
+        CoreStream: {
+            /**
+             * @description Absolute URL on the core's own name,
+             *     `/core/v1/streams/{ticket}`. Opaque and short-lived; the ticket
+             *     in it is the credential.
+             */
+            url: string;
+            /** @description Opaque id of the source version; it changes when the file changes. */
+            version: string;
+            /**
+             * Format: int64
+             * @description Plaintext bytes.
+             */
+            size: number;
+            /** @description The strong ETag the URL answers with, quotes included. */
+            etag: string;
+        };
+        /**
+         * @description How an original is delivered: `object`, a stored object
+         *     (`ObjectRef`); `core_stream`, a native original streamed by the
+         *     core (`CoreStream`). A client lists the kinds it can play in the
+         *     `MediaVault-Deliveries` request header.
+         * @enum {string}
+         */
+        MediaDeliveryKind: "object" | "core_stream";
+        /**
+         * @description Where to read an original. `kind` says which one member is present:
+         *     `object` when it is `object`, `core_stream` when it is
+         *     `core_stream`. The server decides, from the item and the request;
+         *     it never answers a kind the client did not list in
+         *     `MediaVault-Deliveries` and never falls back to another one.
+         *     Artwork, subtitles and encodes are plain `ObjectRef`s.
+         */
+        MediaDelivery: {
+            kind: components["schemas"]["MediaDeliveryKind"];
+            object?: components["schemas"]["ObjectRef"];
+            core_stream?: components["schemas"]["CoreStream"];
+        };
+        /**
+         * @description `preparing`: the core is making the encrypted copy; `ready`: it is
+         *     made, ask for the item again; `failed`: see `code`.
+         * @enum {string}
+         */
+        PublicationState: "preparing" | "ready" | "failed";
+        /**
+         * @description An encrypted copy of a native original, made only where one is
+         *     required: for an offline download, or for an item placed on the
+         *     edge and asked for through it; playing never starts one. The body
+         *     of a 202 (`publication_preparing`, with `Retry-After` and
+         *     `Location: /core/v1/publications/{id}`) and the answer of the core
+         *     API's `getPublication`.
+         */
+        PublicationStatus: {
+            /** Format: uuid */
+            id: string;
+            state: components["schemas"]["PublicationState"];
+            /**
+             * Format: int64
+             * @description Present while `preparing`; how long to wait before asking again.
+             */
+            retry_after_ms?: number;
+            /**
+             * @description Present when `failed`: a stable machine code,
+             *     `source_unavailable`, `source_changed`,
+             *     `publication_limit_reached`, `integrity_failed` or
+             *     `publish_failed`.
+             */
+            code?: string;
+        };
+        /**
          * @description Every error code defined by this contract (decode `Problem.code` into this with a fallback)
          * @enum {string}
          */
-        ProblemCode: "invalid_request" | "token_expired" | "auth_unavailable" | "not_found" | "service_unavailable_here" | "request_limit" | "stream_limit" | "transcode_limit" | "internal_error" | "single_range_only" | "range_not_satisfiable" | "stream_ended" | "media_unavailable" | "media_revision_changed" | "precondition_required" | "stale_revision" | "bookmark_limit" | "pin_limit" | "episode_audio_unavailable" | "edition_confirmation_required" | "episode_edition_unavailable" | "idempotency_key_reused" | "idempotency_in_progress" | "creation_deleted" | "cursor_expired" | "profile_unavailable" | "representation_not_ready" | "t_requires_transcode" | "start_out_of_range" | "encode_failed" | "output_verification_failed" | "download_too_large" | "favourite_limit" | "playlist_limit" | "playlist_item_limit" | "playlist_order_mismatch" | "playlist_entry_missing" | "download_limit" | "download_not_ready" | "digest_mismatch" | "link_conflict" | "settings_changed" | "unauthenticated" | "forbidden" | "preparing";
+        ProblemCode: "invalid_request" | "token_expired" | "auth_unavailable" | "not_found" | "service_unavailable_here" | "request_limit" | "stream_limit" | "transcode_limit" | "internal_error" | "single_range_only" | "range_not_satisfiable" | "stream_ended" | "media_unavailable" | "media_revision_changed" | "precondition_required" | "stale_revision" | "bookmark_limit" | "pin_limit" | "episode_audio_unavailable" | "edition_confirmation_required" | "episode_edition_unavailable" | "idempotency_key_reused" | "idempotency_in_progress" | "creation_deleted" | "cursor_expired" | "profile_unavailable" | "representation_not_ready" | "t_requires_transcode" | "start_out_of_range" | "encode_failed" | "output_verification_failed" | "download_too_large" | "favourite_limit" | "playlist_limit" | "playlist_item_limit" | "playlist_order_mismatch" | "playlist_entry_missing" | "download_limit" | "download_not_ready" | "digest_mismatch" | "link_conflict" | "settings_changed" | "unauthenticated" | "forbidden" | "preparing" | "not_implemented" | "delivery_not_accepted" | "delivery_unavailable_here";
         /**
          * @description Server-generated opaque id (32 lowercase hex characters)
          * @example 9f2c4e1a7b3d5f60a1b2c3d4e5f60718
@@ -1664,7 +1890,7 @@ export interface components {
         FavouriteKind: "artist" | "album" | "music_track" | "book" | "episode";
         /** @enum {string} */
         RatingKind: "album" | "music_track" | "book" | "episode";
-        /** @description Error body emitted for every JSON error response */
+        /** @description Error body emitted for every JSON error response; `required`, with `delivery_not_accepted`, names the delivery the original needs */
         Problem: {
             /**
              * @description Stable machine-readable code; see `ProblemCode` and the response's `x-mediavault-error-codes`
@@ -1676,9 +1902,12 @@ export interface components {
              * @example 6f1c2a9e0b3d4c5e8a7f9b1d2c3e4f50
              */
             request_id: string;
+            required?: components["schemas"]["MediaDeliveryKind"];
         };
         Library: {
             id: components["schemas"]["LibraryId"];
+            /** @description The caller may download from the whole library (it owns it or holds a download share) */
+            can_download?: boolean;
         };
         /**
          * @example {
@@ -2125,6 +2354,8 @@ export interface components {
             track_count: number;
             /** @description Available tracks first, in play order (each with `index` and `start_ms`), then unavailable ones; omitted when the book has no tracks */
             tracks?: components["schemas"]["BookTrack"][];
+            /** @description The caller may download this book (a download share on it or its library, or ownership) */
+            can_download?: boolean;
         };
         BookTrack: {
             id: components["schemas"]["OpaqueId"];
@@ -2265,6 +2496,8 @@ export interface components {
             /** @description Show cover for `GET /artwork/{hash}` (fetched by a public-mode collector); null when none */
             artwork_hash: string | null;
             catch_up?: components["schemas"]["Episode"][];
+            /** @description The caller may download this show's episodes (a download share on it or its library, or ownership) */
+            can_download?: boolean;
         };
         EpisodesPage: {
             episodes: components["schemas"]["Episode"][];
@@ -2376,6 +2609,8 @@ export interface components {
             added_at: components["schemas"]["Timestamp"];
             favourite: boolean;
             rating: number | null;
+            /** @description The caller may download this album (a download share on it or its library, or ownership) */
+            can_download?: boolean;
         };
         AlbumReplayGain: {
             gain_db: number | null;
@@ -2560,10 +2795,11 @@ export interface components {
          * @description `queued` accepted, nothing started; `transcoding` at least one file in
          *     progress; `ready` every file ready; `failed` a file failed permanently
          *     and none is in progress; `stale` the source changed or access was lost
-         *     (delete local copies or request again).
+         *     (delete local copies or request again); `preparing` a native
+         *     original's publication is being made (see `DownloadFile.publication`).
          * @enum {string}
          */
-        DownloadState: "queued" | "transcoding" | "ready" | "failed" | "stale";
+        DownloadState: "queued" | "transcoding" | "ready" | "failed" | "stale" | "preparing";
         /** @enum {string} */
         DownloadKind: "music_track" | "album" | "playlist" | "book" | "episode";
         DownloadRequest: {
@@ -2625,6 +2861,13 @@ export interface components {
             updated_at: components["schemas"]["Timestamp"];
             files: components["schemas"]["DownloadFile"][];
         };
+        /**
+         * @description `object`, once the file is ready, is the same file as a stored
+         *     object beside `url` (kind `original`, `rendition` or `podcast`);
+         *     an offline copy needs a committed object. An answer that carries
+         *     one is sent with `Cache-Control: no-store`. `publication` is
+         *     present while the file is `preparing`.
+         */
         DownloadFile: {
             file_id: components["schemas"]["OpaqueId"];
             /** @enum {string} */
@@ -2649,6 +2892,8 @@ export interface components {
             sha256: string | null;
             /** @example /v1/me/downloads/9f2c4e1a7b3d5f60a1b2c3d4e5f60718/files/3b7e9a1c5d2f4e6a8b0c1d2e3f405162 */
             url: string;
+            object?: components["schemas"]["ObjectRef"];
+            publication?: components["schemas"]["PublicationStatus"];
             /** Format: date-time */
             confirmed_at: string | null;
             /**
@@ -2656,6 +2901,23 @@ export interface components {
              * @enum {string|null}
              */
             failure_code: "encode_failed" | "output_verification_failed" | "timeout" | "cancelled" | "cache_full" | "disk_full" | "transcode_queue_full" | "transcode_stopping" | "profile_unavailable" | "item_removed" | "access_revoked" | "media_revision_changed" | "representation_changed" | "episode_audio_unavailable" | null;
+        };
+        ArtworkObjectsRequest: {
+            images: components["schemas"]["ArtworkImage"][];
+        };
+        ArtworkImage: {
+            hash: components["schemas"]["Sha256"];
+            /** @enum {integer} */
+            size: 96 | 300 | 600 | 1200;
+        };
+        ArtworkObjects: {
+            images: components["schemas"]["ArtworkObject"][];
+        };
+        ArtworkObject: {
+            hash: components["schemas"]["Sha256"];
+            /** @enum {integer} */
+            size: 96 | 300 | 600 | 1200;
+            object: components["schemas"]["ObjectRef"];
         };
         DownloadsPage: {
             downloads: components["schemas"]["DownloadSummary"][];
@@ -3254,6 +3516,45 @@ export interface components {
                 "application/json": components["schemas"]["Problem"];
             };
         };
+        /** @description `publication_preparing`: a publication this answer requires is still being made; ask again after `Retry-After` (or poll `Location`, the core API's `getPublication`) */
+        PublicationPreparing: {
+            headers: {
+                "Retry-After": components["headers"]["RetryAfter"];
+                Location: components["headers"]["Location"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["PublicationStatus"];
+            };
+        };
+        /** @description The media is not available now (`media_unavailable`), for a native original also while its source is missing or native reads are off; retry after `Retry-After` */
+        DeliveryMediaUnavailable: {
+            headers: {
+                "Retry-After": components["headers"]["RetryAfter"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description The original can be delivered only in a way the client did not list in `MediaVault-Deliveries`; `required` names it */
+        DeliveryNotAccepted: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description The operation is specified but not built yet; answered only to a caller who passed the access check */
+        NotImplemented: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Problem"];
+            };
+        };
         /** @description The `Idempotency-Key` was already used for a different request */
         IdempotencyKeyReused: {
             headers: {
@@ -3620,6 +3921,13 @@ export interface components {
          *     `409 idempotency_in_progress`. See docs/api-conventions.md.
          */
         IdempotencyKey: components["schemas"]["Uuid"];
+        /**
+         * @description The deliveries this client can play, comma-separated
+         *     (`object,core_stream`; optional spaces around the commas are
+         *     accepted). Absent means `object` only. An unknown value is 400
+         *     `invalid_request`. Browsers never send it.
+         */
+        Deliveries: components["schemas"]["MediaDeliveryKind"][];
     };
     requestBodies: never;
     headers: {
@@ -3663,6 +3971,8 @@ export interface components {
         RetryAfter: number;
         /** @description Path of the created resource */
         Location: string;
+        /** @description `no-store`: the answer carries a content key */
+        NoStoreCacheControl: string;
         /** @description `private, max-age=31536000, immutable` */
         ImmutableCacheControl: string;
     };
@@ -4288,6 +4598,36 @@ export interface operations {
             500: components["responses"]["InternalError"];
         };
     };
+    resolveArtworkObjects: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArtworkObjectsRequest"];
+            };
+        };
+        responses: {
+            /** @description The renditions found, in request order */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStoreCacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtworkObjects"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthenticated"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+            501: components["responses"]["NotImplemented"];
+        };
+    };
     listBooks: {
         parameters: {
             query?: {
@@ -4380,6 +4720,60 @@ export interface operations {
             };
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
+        };
+    };
+    getBookTrackDelivery: {
+        parameters: {
+            query?: {
+                /** @description Representation to serve; `original` when omitted. Must be one of the item's offered profiles. */
+                profile?: components["parameters"]["Profile"];
+            };
+            header?: {
+                /**
+                 * @description The deliveries this client can play, comma-separated
+                 *     (`object,core_stream`; optional spaces around the commas are
+                 *     accepted). Absent means `object` only. An unknown value is 400
+                 *     `invalid_request`. Browsers never send it.
+                 */
+                "MediaVault-Deliveries"?: components["parameters"]["Deliveries"];
+            };
+            path: {
+                id: components["parameters"]["IdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Where to read the audio */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStoreCacheControl"];
+                    "X-MediaVault-Profile": components["headers"]["ServedProfile"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaDelivery"];
+                };
+            };
+            202: components["responses"]["PublicationPreparing"];
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            /** @description The media changed, the profile is not offered, the encode is not finished (`representation_not_ready`, with `Retry-After`), or a native original without a publication was asked for through the edge (`delivery_unavailable_here`) */
+            409: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            422: components["responses"]["DeliveryNotAccepted"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+            501: components["responses"]["NotImplemented"];
+            503: components["responses"]["DeliveryMediaUnavailable"];
         };
     };
     getTrackAudio: {
@@ -4731,6 +5125,58 @@ export interface operations {
             };
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
+        };
+    };
+    getEpisodeDelivery: {
+        parameters: {
+            query?: {
+                /** @description Representation to serve; `original` when omitted. Must be one of the item's offered profiles. */
+                profile?: components["parameters"]["Profile"];
+            };
+            header?: {
+                /**
+                 * @description The deliveries this client can play, comma-separated
+                 *     (`object,core_stream`; optional spaces around the commas are
+                 *     accepted). Absent means `object` only. An unknown value is 400
+                 *     `invalid_request`. Browsers never send it.
+                 */
+                "MediaVault-Deliveries"?: components["parameters"]["Deliveries"];
+            };
+            path: {
+                id: components["parameters"]["IdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Where to read the audio */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStoreCacheControl"];
+                    "X-MediaVault-Profile": components["headers"]["ServedProfile"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaDelivery"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            /** @description The media changed, the profile is not offered, or the encode is not finished (`representation_not_ready`, with `Retry-After`) */
+            409: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+            501: components["responses"]["NotImplemented"];
+            503: components["responses"]["DeliveryMediaUnavailable"];
         };
     };
     getEpisodeAudio: {
@@ -5499,6 +5945,60 @@ export interface operations {
             500: components["responses"]["InternalError"];
         };
     };
+    getMusicTrackDelivery: {
+        parameters: {
+            query?: {
+                /** @description Representation to serve; `original` when omitted. Must be one of the item's offered profiles. */
+                profile?: components["parameters"]["Profile"];
+            };
+            header?: {
+                /**
+                 * @description The deliveries this client can play, comma-separated
+                 *     (`object,core_stream`; optional spaces around the commas are
+                 *     accepted). Absent means `object` only. An unknown value is 400
+                 *     `invalid_request`. Browsers never send it.
+                 */
+                "MediaVault-Deliveries"?: components["parameters"]["Deliveries"];
+            };
+            path: {
+                id: components["parameters"]["IdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Where to read the audio */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStoreCacheControl"];
+                    "X-MediaVault-Profile": components["headers"]["ServedProfile"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaDelivery"];
+                };
+            };
+            202: components["responses"]["PublicationPreparing"];
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            /** @description The media changed, the profile is not offered, the encode is not finished (`representation_not_ready`, with `Retry-After`), or a native original without a publication was asked for through the edge (`delivery_unavailable_here`) */
+            409: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            422: components["responses"]["DeliveryNotAccepted"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+            501: components["responses"]["NotImplemented"];
+            503: components["responses"]["DeliveryMediaUnavailable"];
+        };
+    };
     getMusicTrackAudio: {
         parameters: {
             query?: {
@@ -6151,6 +6651,16 @@ export interface operations {
             /** @description Created or existing downloads, in request order */
             201: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DownloadsCreated"];
+                };
+            };
+            /** @description Created or existing downloads whose every file waits for a publication (`publication_preparing`); follow them with `getDownload` after `Retry-After` */
+            202: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {

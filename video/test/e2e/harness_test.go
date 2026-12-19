@@ -28,6 +28,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth/oidctest"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/core/mail/mailtest"
+	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 )
 
 // lockedBuf is a bytes.Buffer safe for a child's stdout/stderr copier and a
@@ -203,6 +204,7 @@ type stack struct {
 	dataDir    string
 	cfgDir     string // XDG_CONFIG_HOME of every mediavaultctl
 	secretFile string
+	keyFile    string // MEDIAVAULT_KEY_FILE, outside every data directory
 	bulkDir    string
 	serverPort int
 	workerPort int
@@ -256,6 +258,10 @@ func newStack(t *testing.T) *stack {
 	t.Cleanup(st.issuer.Close)
 	st.secretFile = filepath.Join(st.dir, "oidc-secret")
 	if err := os.WriteFile(st.secretFile, []byte(st.issuer.ClientSecret+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st.keyFile = filepath.Join(st.dir, "keys")
+	if err := os.WriteFile(st.keyFile, vault.GenerateKeyFile(), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	st.serverPort, st.workerPort = freePort(), freePort()
@@ -326,6 +332,7 @@ func (st *stack) stopAll() {
 func (st *stack) serverEnv() []string {
 	env := append(baseEnv(st.dir),
 		"MEDIAVAULT_DATA_DIR="+st.dataDir,
+		"MEDIAVAULT_KEY_FILE="+st.keyFile,
 		fmt.Sprintf("MEDIAVAULT_LISTEN=127.0.0.1:%d", st.serverPort),
 		"MEDIAVAULT_PUBLIC_URL="+st.pub,
 		"MEDIAVAULT_MEDIA_ROOTS=fx="+fxDir+",bulk="+st.bulkDir,
@@ -370,6 +377,8 @@ func (st *stack) workerEnv() []string {
 		fmt.Sprintf("MEDIAVAULT_MEDIA_LISTEN=127.0.0.1:%d", st.workerPort),
 		"MEDIAVAULT_MEDIA_ROOTS=fx="+fxDir+",bulk="+st.bulkDir,
 		"MEDIAVAULT_MEDIA_SCRATCH="+filepath.Join(st.dir, "scratch"),
+		// t.TempDir is rarely a tmpfs.
+		"MEDIAVAULT_MEDIA_SCRATCH_ON_DISK=allow",
 		"MEDIAVAULT_MEDIA_HWACCEL="+hw,
 	), st.workerExtra...)
 }

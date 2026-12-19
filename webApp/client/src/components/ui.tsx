@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ApiError } from '../api/client';
+import type { Paged } from '../hooks';
 
 /** Bidirectional embedding and isolate controls (U+202A–202E, U+2066–2069). */
 const BIDI_CONTROLS = /[\u202A-\u202E\u2066-\u2069]/g;
@@ -100,6 +101,10 @@ const messages: Record<string, string> = {
   email_taken: 'Another user already has that email address.',
   email_oidc_linked: 'A user who signs in through the identity provider cannot have a sign-in email.',
   last_admin: 'This would leave the server without an admin.',
+  revision_mismatch: 'The policy changed since you loaded it.',
+  revision_required: 'The server needs the revision the change applies to. Reload the page and try again.',
+  placement_scope_unsupported: 'This version places whole libraries only.',
+  edge_limit: 'This server already has an edge. This version runs one edge: delete it before adding another.',
   admin_exists: 'An admin already exists; the setup code is no longer needed.',
   invalid_setup_code: 'That setup code is wrong or has expired.',
   invalid_pairing_code: 'That pairing code is unknown, expired or already decided.',
@@ -114,6 +119,7 @@ const messages: Record<string, string> = {
   rate_limited: 'Too many requests. Wait a moment.',
   request_limit: 'Too many requests. Wait a minute.',
   worker_unavailable: 'The media worker cannot be reached.',
+  preparing: 'Search is still getting ready. Try again in a moment.',
 };
 
 export function describe(code: string): string {
@@ -138,23 +144,34 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
 
 /** Copies text with a visible confirmation. */
 export function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
-  const [done, setDone] = useState(false);
+  const [state, setState] = useState<'idle' | 'done' | 'failed'>('idle');
+  const done = state === 'done';
   return (
-    <button
-      type="button"
-      className="secondary"
-      onClick={() => {
-        void navigator.clipboard?.writeText(text).then(
-          () => setDone(true),
-          () => setDone(false),
-        );
-      }}
-    >
-      {done ? 'Copied' : label}
-      <span className="visually-hidden" aria-live="polite">
-        {done ? ' to clipboard' : ''}
-      </span>
-    </button>
+    <>
+      <button
+        type="button"
+        className="secondary"
+        onClick={() => {
+          // Without a clipboard (an insecure origin, a denied permission) the text stays on screen to copy by hand.
+          if (!navigator.clipboard) return setState('failed');
+          navigator.clipboard.writeText(text).then(
+            () => setState('done'),
+            () => setState('failed'),
+          );
+        }}
+      >
+        {done ? 'Copied' : label}
+        <span className="visually-hidden" aria-live="polite">
+          {done ? ' to clipboard' : ''}
+        </span>
+      </button>
+      {state === 'failed' && (
+        <span className="small" role="status">
+          {' '}
+          Could not copy: select it and copy it by hand.
+        </span>
+      )}
+    </>
   );
 }
 
@@ -285,6 +302,36 @@ export function Table({ caption, head, children, empty }: { caption: string; hea
         </tbody>
       </table>
     </div>
+  );
+}
+
+/** The button under a paged list that reads its next page. */
+export function LoadMore({ list }: { list: Pick<Paged<unknown>, 'hasMore' | 'loadingMore' | 'loadMore'> }) {
+  if (!list.hasMore) return null;
+  return (
+    <button type="button" className="secondary" disabled={list.loadingMore} onClick={list.loadMore}>
+      {list.loadingMore ? 'Loading…' : 'Load more'}
+    </button>
+  );
+}
+
+/**
+ * A paged list as a table, in every state: off on this server (with
+ * `what`), loading, failed (with a retry), empty, and more to load.
+ */
+export function ResourceTable<T>({ list, caption, head, empty, what, children }: { list: Paged<T>; caption: string; head: ReactNode[]; empty?: string; what?: string; children: (item: T) => ReactNode }) {
+  if (what && list.notAvailable) return <NotAvailable what={what} />;
+  return (
+    <>
+      <ErrorNote error={list.error} onRetry={list.reload} />
+      {list.loading && !list.items && <Loading />}
+      {list.items && (
+        <Table caption={caption} head={head} empty={empty}>
+          {list.items.map(children)}
+        </Table>
+      )}
+      <LoadMore list={list} />
+    </>
   );
 }
 

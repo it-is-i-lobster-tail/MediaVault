@@ -195,8 +195,7 @@ data:
   MEDIAVAULT_OIDC_ADMIN_GROUP: ""
   MEDIAVAULT_OIDC_GROUPS_CLAIM: ""
   MEDIAVAULT_OIDC_AUTO_PROVISION: ""
-  MEDIAVAULT_URL_SIGNING_KEY_FILE: ""
-  MEDIAVAULT_AUTH_KEY_FILE: ""
+  MEDIAVAULT_KEY_FILE: "/run/secrets/mediavault/keys/key-file"
   MEDIAVAULT_SMTP_ADDR: ""
   MEDIAVAULT_SMTP_FROM: ""
   MEDIAVAULT_SMTP_USERNAME: ""
@@ -244,8 +243,8 @@ data:
   MEDIAVAULT_MEDIA_MAX_INTERACTIVE: ""
   MEDIAVAULT_MEDIA_MAX_HLS_JOBS: ""
   MEDIAVAULT_MEDIA_DOWNLOAD_MAX_JOBS: ""
-  MEDIAVAULT_MEDIA_HLS_SCRATCH_BYTES: "4294967296"
-  MEDIAVAULT_MEDIA_HLS_TOTAL_SCRATCH_BYTES: "17179869184"
+  MEDIAVAULT_MEDIA_HLS_SCRATCH_BYTES: "536870912"
+  MEDIAVAULT_MEDIA_HLS_TOTAL_SCRATCH_BYTES: "2147483648"
   MEDIAVAULT_MEDIA_MAX_TRANSCODES: ""
   MEDIAVAULT_MEDIA_X264_PRESET: ""
   MEDIAVAULT_MEDIA_DOWNLOAD_MAX_ENCODES: ""
@@ -388,7 +387,7 @@ spec:
         app.kubernetes.io/managed-by: "Helm"
         helm.sh/chart: "mediavault-0.1.0"
       annotations:
-        checksum/config: 67ed9953d9c0b58e4506855b864f1a03a8bf10f116ad35dc95f35d6c0a4e7ec9
+        checksum/config: 11a03c66177657c1d71813692c95555ca9fc369155853848914210716c5b3727
     spec:
       serviceAccountName: "cm-mediavault"
       automountServiceAccountToken: false
@@ -464,6 +463,9 @@ spec:
             - name: media-0
               mountPath: "/media/films"
               readOnly: true
+            - name: key-file
+              mountPath: /run/secrets/mediavault/keys
+              readOnly: true
       volumes:
         - name: data
           persistentVolumeClaim:
@@ -475,6 +477,13 @@ spec:
           persistentVolumeClaim:
             claimName: "films"
             readOnly: true
+        - name: key-file
+          secret:
+            secretName: "mediavault-keys"
+            defaultMode: 0440
+            items:
+              - key: "key-file"
+                path: key-file
 ---
 # Source: mediavault/templates/worker-deployment.yaml
 apiVersion: apps/v1
@@ -515,7 +524,7 @@ spec:
         app.kubernetes.io/managed-by: "Helm"
         helm.sh/chart: "mediavault-0.1.0"
       annotations:
-        checksum/config: 725e23bab6665fa21626b543d838a3927382d6741370a169e08d44360c0e71de
+        checksum/config: c45927b3a2d0c25ff17387de2c6e40cfa090d4b3f8ab7459e8e4e4429c138c56
     spec:
       serviceAccountName: "cm-mediavault-media"
       automountServiceAccountToken: false
@@ -545,7 +554,7 @@ spec:
                 name: "cm-mediavault-media"
           env:
             - name: GOMEMLIMIT
-              value: "3865470566"
+              value: "6764573491"
             # Read by the NVIDIA container runtime, not by the worker.
             - name: NVIDIA_DRIVER_CAPABILITIES
               value: "compute,video,utility"
@@ -579,7 +588,7 @@ spec:
           resources:
             limits:
               cpu: "4"
-              memory: 4Gi
+              memory: 7Gi
               nvidia.com/gpu: 1
             requests:
               cpu: 500m
@@ -607,7 +616,8 @@ spec:
       volumes:
         - name: scratch
           emptyDir:
-            sizeLimit: "20Gi"
+            medium: "Memory"
+            sizeLimit: "3Gi"
         - name: tmp
           emptyDir:
             sizeLimit: 256Mi

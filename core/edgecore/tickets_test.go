@@ -44,7 +44,7 @@ func newTixEnv(t *testing.T) *tixEnv {
 	e := &tixEnv{kr: kr, sess: mintSessions{}}
 	var le *linkEnv
 	le = newLinkEnv(t, func(d *Deps) {
-		e.acc = access.New(d.DB, func() time.Time { return le.now })
+		e.acc = access.New(d.DB, nil, func() time.Time { return le.now })
 		d.Keys, d.Catalog, d.Rights, d.Sessions, d.PublicURL = kr, blobs.New(d.DB, nil, nil), e.acc, e.sess, coreOrigin
 	})
 	r := le.enrol(le.addEdge(edgeA))

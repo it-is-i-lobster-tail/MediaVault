@@ -66,6 +66,7 @@ func (m *Module) Register(r *audiocore.Router) {
 	r.Handle("GET", "/shows/{id}/episodes", audiocore.Listener, m.podEpisodes)
 	r.Handle("GET", "/episodes/{id}", audiocore.Listener, m.podEpisodes)
 	r.Handle("GET", "/episodes/{id}/audio", audiocore.Listener, m.podAudio)
+	r.Handle("GET", "/episodes/{id}/delivery", audiocore.Listener, audiocore.NotBuilt)
 	r.Handle("GET", "/me/inbox", audiocore.Listener, m.podEpisodes)
 	r.Handle("GET", "/me/episodes/{id}/progress", audiocore.Listener, m.podGetProgress)
 	r.Handle("PUT", "/me/episodes/{id}/progress", audiocore.Listener, m.app.Idempotent(m.podPutProgress))

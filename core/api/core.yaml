@@ -62,6 +62,13 @@ info:
       audio's `search` with one `scope`) answers 404
       `service_unavailable_here` through the edge unless that service's
       `search` is `core`.
+    - Content keys and core streams. An `ObjectRef`'s `key` is sent only
+      inside TLS that ends at the core, in answers marked
+      `Cache-Control: no-store`. A `CoreStream` (`getCoreStream`) is
+      plaintext from the core's own name, inside TLS that ends at the
+      core, for a client that listed `core_stream` in
+      `MediaVault-Deliveries`: never through an edge, never as a
+      redirect, never as a fallback for a client that did not list it.
     - Operations tagged `edge` are not under `/core/v1`: their paths are
       relative to the origin of a base URL the server hands out (an
       object reference's `url`, `ServiceSearch.url`, `SearchPass.url`),
@@ -91,8 +98,20 @@ tags:
     description: The signed-in user and their devices.
   - name: setup
     description: First-admin setup.
+  - name: libraries
+    description: The libraries of every product, each with one owner.
+  - name: shares
+    description: |
+      Shares of a library, or of a title in it, to a user or to everyone,
+      to view or to download, until an optional expiry. Only a library's
+      owner shares it; nobody reshares.
   - name: search
     description: Search passes for searching on the edge.
+  - name: objects
+    description: |
+      Stored objects and their keys, for every service: which kept
+      offline copies may still be kept, the publications of native
+      originals, and the core's streams of native originals.
   - name: edge
     description: |
       Served on the edge's objects name, at the root of its origin, not
@@ -786,6 +805,368 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  # ------------------------------------------------------------------ libraries and sharing
+  /libraries:
+    get:
+      operationId: listLibraries
+      tags: [libraries]
+      summary: The libraries the caller owns or was given, of every product.
+      description: |
+        A library is listed when the caller owns it or holds a live share on
+        it or on a title in it. An admin passing `all=true` gets every
+        library: its name, kind, owner and mode, never its contents (an
+        admin sees and plays only what it owns or was given).
+      parameters:
+        - name: all
+          in: query
+          description: Every library (admins only; 403 `forbidden` for anyone else).
+          schema:
+            type: boolean
+            default: false
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of libraries, by name.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LibraryPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createLibrary
+      tags: [libraries]
+      summary: Create a library.
+      description: |
+        An admin, or a user an admin allowed to create libraries, creates a
+        library, which starts with no folder (folders are attached by the
+        product's admin routes, or the library takes uploads). An admin may
+        name its owner (default: the admin); anyone else becomes its owner
+        and may not name another (403 `forbidden`).
+
+        `source_mode` is fixed here and never changed. `vault` (the
+        default) keeps everything as encrypted objects; `native` reads the
+        owner's files in place from `native_folder`, which is required for
+        it and refused without it. Native is for `music` libraries only
+        (422 `source_mode_not_allowed` for any other kind, `podcasts`
+        included), is bound by an admin only (403 `native_admin_only`), and
+        is answered 409 `native_disabled` while native creation is off on
+        this server. A bound folder that is unknown, unsuitable, already
+        bound or overlapping a binding is 422 `native_root_unknown`, 422
+        `native_folder_unsuitable`, 409 `folder_already_bound` or 409
+        `folder_overlaps_binding`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LibraryCreate'
+      responses:
+        '201':
+          description: The library.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Library'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
+  /libraries/{library_id}:
+    parameters:
+      - $ref: '#/components/parameters/LibraryIdPath'
+    get:
+      operationId: getLibrary
+      tags: [libraries]
+      summary: One library.
+      description: |
+        Its owner, anyone with a share in it, and admins (name, kind, owner
+        and mode only) see it; for anyone else it is 404.
+      responses:
+        '200':
+          description: The library.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Library'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: updateLibrary
+      tags: [libraries]
+      summary: Rename a library, or give it another owner.
+      description: |
+        The owner or an admin renames it. Only an admin names a new owner
+        (audited; the new owner's own share on it goes, and the former owner
+        keeps nothing). Someone who sees the library but does not own it
+        gets 403 `not_owner`; someone who does not see it, 404. The mode
+        cannot be changed: the body has no `source_mode`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LibraryPatch'
+      responses:
+        '200':
+          description: The library after the change.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Library'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    delete:
+      operationId: deleteLibrary
+      tags: [libraries]
+      summary: Delete a library, its catalog and its shares.
+      description: |
+        The owner or an admin (audited). The source files of an import
+        folder or a native folder are never touched. 403 `not_owner` for
+        someone who sees it without owning it; 404 for anyone else.
+      responses:
+        '204':
+          description: Deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /shares:
+    get:
+      operationId: listShares
+      tags: [shares]
+      summary: Shares on the caller's libraries (an admin's, on every library).
+      parameters:
+        - name: library_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: resource_kind
+          in: query
+          schema:
+            $ref: '#/components/schemas/ShareResourceKind'
+        - name: resource_id
+          in: query
+          schema:
+            type: string
+            maxLength: 128
+        - name: grantee_id
+          in: query
+          description: Shares to this user; shares to everyone are not included.
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of shares, oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SharePage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      operationId: createShare
+      tags: [shares]
+      summary: Share a library, or a title in it, with a user or everyone.
+      description: |
+        Only the library's owner shares it. Someone who sees the resource
+        through a share gets 403 `reshare_not_allowed`; an admin who does
+        not own the library, 403 `not_owner`; anyone else, 404 (as for a
+        resource that does not exist). A title is the top-level thing an
+        app opens (a movie, series, channel, album, book or show), never an
+        episode or a track. One share per resource and grantee: 409
+        `share_exists` while one is live (an expired one is replaced).
+        `download` includes `view`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShareCreate'
+      responses:
+        '201':
+          description: The share.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Share'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /shares/{share_id}:
+    parameters:
+      - $ref: '#/components/parameters/ShareIdPath'
+    get:
+      operationId: getShare
+      tags: [shares]
+      summary: One share, to the library's owner, an admin or its grantee.
+      responses:
+        '200':
+          description: The share.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Share'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: updateShare
+      tags: [shares]
+      summary: Change a share's action or expiry.
+      description: |
+        The library's owner only (403 `not_owner` for its grantee or an
+        admin; 404 for anyone else). `revision` is the share's revision the
+        caller read: a share changed since is 409 `share_conflict`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SharePatch'
+      responses:
+        '200':
+          description: The share after the change.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Share'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    delete:
+      operationId: revokeShare
+      tags: [shares]
+      summary: Revoke a share.
+      description: |
+        The library's owner, or an admin (audited). 403 `not_owner` for its
+        grantee; 404 for anyone else. The grantee's next request no longer
+        sees what it gave.
+      responses:
+        '204':
+          description: Revoked.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /me/shared-with-me:
+    get:
+      operationId: listSharedWithMe
+      tags: [shares]
+      summary: Live shares to the caller or to everyone, from other owners.
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of shares, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SharedWithMePage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /me/access:
+    get:
+      operationId: getMyAccess
+      tags: [shares]
+      summary: Everything the caller may view and download, as ids.
+      description: |
+        The caller's access as of `revision`, valid until `valid_until` (the
+        earliest expiry of a share in it) or until the revision moves.
+      responses:
+        '200':
+          description: The caller's access.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /share-recipients:
+    get:
+      operationId: listShareRecipients
+      tags: [shares]
+      summary: Users a library owner may share with.
+      description: |
+        Enabled users other than the caller, by display name, for picking a
+        grantee. Names are shown only to admins and to callers who own a
+        library: anyone else gets an empty page.
+      parameters:
+        - name: q
+          in: query
+          description: Only names that start with this (case-insensitive).
+          schema:
+            type: string
+            maxLength: 100
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of users.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserRefPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
   # ------------------------------------------------------------------ setup
   /setup/claim:
     post:
@@ -858,6 +1239,159 @@ paths:
           $ref: '#/components/responses/NotFound'
         '501':
           $ref: '#/components/responses/NotImplemented'
+
+  # ------------------------------------------------------------------ objects
+  /objects/kept:
+    post:
+      operationId: listKeptObjects
+      tags: [objects]
+      summary: Which of the caller's offline copies it may still keep.
+      description: |
+        One route for every kind of object and every service. The body
+        lists blob ids the device keeps offline (`ObjectRef.blob_id`); the
+        answer lists those it may still keep: the object is committed and
+        not damaged, and the caller still holds the download right on its
+        library. The app drops the rest, with their keys. An id that is
+        unknown, retired, replaced or in a library the caller cannot see
+        is simply absent, so the answer says nothing about anyone else's
+        objects.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KeptObjectsRequest'
+      responses:
+        '200':
+          description: The ids that may be kept, a subset of the request's.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeptObjects'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+
+  /publications/{publication_id}:
+    get:
+      operationId: getPublication
+      tags: [objects]
+      summary: The state of a publication of a native original.
+      description: |
+        The `Location` of a 202 `publication_preparing`. Answered to a
+        caller who may see the item it publishes; anyone else, and an
+        unknown id, get 404 `not_found`. Once `ready`, the client repeats
+        the request that was answered 202.
+      parameters:
+        - $ref: '#/components/parameters/PublicationIdPath'
+      responses:
+        '200':
+          description: The publication's state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicationStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+
+  /streams/{ticket}:
+    get:
+      operationId: getCoreStream
+      tags: [objects]
+      summary: The plaintext of a native original, by ticket.
+      description: |
+        The URL of a `CoreStream`, which already holds the whole URL. The
+        core reads the native file through its verified source reader and
+        streams its plaintext inside TLS that ends at the core, for
+        foreground playback only. Never answered through an edge, never
+        redirected, never cached: every answer is `Cache-Control:
+        no-store`. No header but `Range`, `If-Range` and `If-None-Match`
+        is read; no token is sent: the ticket names the source version,
+        the sign-in session, the access revision it was made under and an
+        expiry. Each request, before any byte or validator, checks the
+        ticket, the access revision, the session and that the version is
+        still current; a long answer checks them again while it streams
+        and ends when one fails. Every failure (malformed, forged or
+        expired ticket, an older revision, an ended session, a changed or
+        missing file, a request that came through the edge, native reads
+        switched off) is the same 404 with no body; the client resolves
+        the item again.
+      security: []
+      parameters:
+        - name: ticket
+          in: path
+          required: true
+          description: Opaque. Its format is in `core/edge`, under its own label; clients never parse it.
+          schema:
+            type: string
+        - name: Range
+          in: header
+          schema:
+            type: string
+        - name: If-Range
+          in: header
+          schema:
+            type: string
+        - name: If-None-Match
+          in: header
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The whole file.
+          headers:
+            ETag:
+              schema:
+                type: string
+            Accept-Ranges:
+              schema:
+                type: string
+            Cache-Control:
+              schema:
+                type: string
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '206':
+          description: One range of the file.
+          headers:
+            ETag:
+              schema:
+                type: string
+            Accept-Ranges:
+              schema:
+                type: string
+            Cache-Control:
+              schema:
+                type: string
+            Content-Range:
+              schema:
+                type: string
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '304':
+          description: The ETag in `If-None-Match` is still current.
+          headers:
+            ETag:
+              schema:
+                type: string
+            Cache-Control:
+              schema:
+                type: string
+        '404':
+          description: The uniform answer to every failure, with no body.
 
   # ------------------------------------------------------------------ edge
   /o/v1/{ticket}:
@@ -1235,7 +1769,10 @@ paths:
       operationId: purgeEdge
       tags: [admin]
       summary: Drop every unpinned object from the edge's hot cache.
-      description: Raises the policy's `purge_seq` (a new revision); the edge purges on its next poll.
+      description: |
+        Raises the policy's `purge_seq` (a new revision); the edge purges on
+        its next poll. The purge is done once the edge's `applied_revision`
+        is at or past that revision.
       security:
         - adminAuth: []
       responses:
@@ -1351,6 +1888,13 @@ components:
       schema:
         type: string
         format: uuid
+    PublicationIdPath:
+      name: publication_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     PasskeyIdPath:
       name: passkey_id
       in: path
@@ -1371,6 +1915,36 @@ components:
       required: true
       schema:
         $ref: '#/components/schemas/EdgeService'
+    LibraryIdPath:
+      name: library_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ShareIdPath:
+      name: share_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+    Deliveries:
+      name: MediaVault-Deliveries
+      in: header
+      required: false
+      style: simple
+      explode: false
+      description: |
+        The deliveries this client can play, comma-separated
+        (`object,core_stream`; optional spaces around the commas are
+        accepted). Absent means `object` only. An unknown value is 400
+        `invalid_request`. Browsers never send it.
+      schema:
+        type: array
+        items:
+          $ref: '#/components/schemas/MediaDeliveryKind'
 
   responses:
     BadRequest:
@@ -1431,8 +2005,237 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+    UnprocessableEntity:
+      description: The request is well formed but names something this server cannot do.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+
+  examples:
+    DeliveryVaultTrack:
+      summary: A vault track, or a native one with a committed publication
+      value:
+        kind: object
+        object:
+          url: https://home.example/o/v1/TICKET
+          key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          size: 9437184
+          blob_id: 6f0c9c1e-2b1d-4e8a-9a51-0d3f2c7b5e41
+          kind: original
+    DeliveryNativeTrack:
+      summary: A native track without a publication, asked for directly by a client that lists core_stream
+      value:
+        kind: core_stream
+        core_stream:
+          url: https://home.example/core/v1/streams/TICKET
+          version: 3c1f7a2e-5d84-4b0f-8e6a-1b2c3d4e5f60
+          size: 9437184
+          etag: '"sv-3c1f7a2e-5d84-4b0f-8e6a-1b2c3d4e5f60"'
+    DeliveryPodcastEpisode:
+      summary: A managed podcast episode
+      value:
+        kind: object
+        object:
+          url: https://home.example/o/v1/TICKET
+          key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          size: 31457280
+          blob_id: 0b7d4c2a-9e13-4f6b-8a20-5c1d2e3f4a5b
+          kind: podcast
+    DeliveryNotAccepted:
+      summary: An object-only client asks for a native track that has no publication
+      value:
+        type: about:blank
+        title: Delivery not accepted
+        status: 422
+        code: delivery_not_accepted
+        required: core_stream
+        request_id: 6f1c2a9e0b3d4c5e8a7f9b1d2c3e4f50
+    DeliveryUnavailableHere:
+      summary: A native track that has no publication, asked for through the edge
+      value:
+        type: about:blank
+        title: Delivery unavailable here
+        status: 409
+        code: delivery_unavailable_here
+        request_id: 6f1c2a9e0b3d4c5e8a7f9b1d2c3e4f50
 
   schemas:
+    # --------------------------------------------- delivery (shared text)
+    # ObjectKind to PublicationStatus, the Deliveries parameter and the
+    # Delivery* examples are the same text in core/api/core.yaml,
+    # video/api/video.yaml and shared/audiocore/api/audio.yaml (each spec is
+    # generated alone); core/api/shared_schemas_test.go fails on a copy that
+    # differs.
+    ObjectKind:
+      type: string
+      description: |
+        The kind of a stored object. The device reader builds the object's
+        decryption context from `blob_id` and `kind`: the object does not
+        record its kind.
+      enum: [original, artwork, subtitle, sidecar, rendition, podcast]
+
+    ObjectRef:
+      type: object
+      description: |
+        A stored object: its ciphertext at `url` (`getObject`: ranges, a
+        strong ETag, no token) and the key that decrypts it on the device.
+        The `key` travels only inside TLS that ends at the core (through
+        the edge such a request is passed through unread), and only in
+        answers marked `Cache-Control: no-store`; keep it out of logs and
+        shared caches. A reference meant for offline use is given only to a
+        caller with the `download` right; the app then keeps the key in
+        the keychain, for this device only.
+      required: [url, key, size, blob_id, kind]
+      properties:
+        url:
+          type: string
+          description: |
+            Absolute ticket URL, `/o/v1/{ticket}` on the core's own name or
+            on an edge's objects name. Opaque and short-lived: ask again
+            for a new one.
+        key:
+          type: string
+          minLength: 43
+          maxLength: 43
+          description: |
+            The object's 32-byte content key, base64url without padding.
+            Sent only inside TLS that ends at the core, in an answer marked
+            `Cache-Control: no-store`; never logged, never in a URL. A
+            member of its own so a later release format can replace it.
+        size:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Plaintext bytes.
+        blob_id:
+          type: string
+          format: uuid
+          description: The object's id, for app caches and the decryption context.
+        kind:
+          $ref: '#/components/schemas/ObjectKind'
+        expires_at:
+          type: integer
+          format: int64
+          description: |
+            Unix ms: the earliest expiry of a share behind this right;
+            absent when there is none. An offline copy drops its key then.
+
+    CoreStream:
+      type: object
+      description: |
+        A native original's plaintext, streamed by the core from the
+        verified source file (`getCoreStream`). Only for playback in the
+        foreground, only on the core's own name and inside TLS that ends
+        at the core: never through an edge, never redirected, never cached
+        (`Cache-Control: no-store`), and never answered as a fallback for a
+        client that did not list `core_stream`.
+      required: [url, version, size, etag]
+      properties:
+        url:
+          type: string
+          description: |
+            Absolute URL on the core's own name,
+            `/core/v1/streams/{ticket}`. Opaque and short-lived; the ticket
+            in it is the credential.
+        version:
+          type: string
+          description: Opaque id of the source version; it changes when the file changes.
+        size:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Plaintext bytes.
+        etag:
+          type: string
+          description: The strong ETag the URL answers with, quotes included.
+
+    MediaDeliveryKind:
+      type: string
+      description: |
+        How an original is delivered: `object`, a stored object
+        (`ObjectRef`); `core_stream`, a native original streamed by the
+        core (`CoreStream`). A client lists the kinds it can play in the
+        `MediaVault-Deliveries` request header.
+      enum: [object, core_stream]
+
+    MediaDelivery:
+      type: object
+      description: |
+        Where to read an original. `kind` says which one member is present:
+        `object` when it is `object`, `core_stream` when it is
+        `core_stream`. The server decides, from the item and the request;
+        it never answers a kind the client did not list in
+        `MediaVault-Deliveries` and never falls back to another one.
+        Artwork, subtitles and encodes are plain `ObjectRef`s.
+      required: [kind]
+      properties:
+        kind:
+          $ref: '#/components/schemas/MediaDeliveryKind'
+        object:
+          $ref: '#/components/schemas/ObjectRef'
+        core_stream:
+          $ref: '#/components/schemas/CoreStream'
+
+    PublicationState:
+      type: string
+      description: |
+        `preparing`: the core is making the encrypted copy; `ready`: it is
+        made, ask for the item again; `failed`: see `code`.
+      enum: [preparing, ready, failed]
+
+    PublicationStatus:
+      type: object
+      description: |
+        An encrypted copy of a native original, made only where one is
+        required: for an offline download, or for an item placed on the
+        edge and asked for through it; playing never starts one. The body
+        of a 202 (`publication_preparing`, with `Retry-After` and
+        `Location: /core/v1/publications/{id}`) and the answer of the core
+        API's `getPublication`.
+      required: [id, state]
+      properties:
+        id:
+          type: string
+          format: uuid
+        state:
+          $ref: '#/components/schemas/PublicationState'
+        retry_after_ms:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Present while `preparing`; how long to wait before asking again.
+        code:
+          type: string
+          description: |
+            Present when `failed`: a stable machine code,
+            `source_unavailable`, `source_changed`,
+            `publication_limit_reached`, `integrity_failed` or
+            `publish_failed`.
+
+    KeptObjectsRequest:
+      type: object
+      required: [blob_ids]
+      properties:
+        blob_ids:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            type: string
+            format: uuid
+
+    KeptObjects:
+      type: object
+      required: [blob_ids]
+      properties:
+        blob_ids:
+          type: array
+          description: The requested ids that may still be kept; the others are dropped.
+          items:
+            type: string
+            format: uuid
+
     # -------------------------------------------------------------- common
     Problem:
       type: object
@@ -1475,6 +2278,10 @@ components:
               pairing tried to approve a pairing;
               `paired_session_cannot_register`: a session signed in by
               pairing tried to register a passkey.
+              `not_owner`: only the library's owner may do this;
+              `reshare_not_allowed`: a resource seen through a share
+              cannot be shared on; `native_admin_only`: only an admin
+              binds a native folder.
             - 404 `not_found`: no such resource, the caller cannot see it, or
               no such route; `oidc_disabled`: OIDC sign-in is not configured;
               `email_disabled`: email sign-in is not configured;
@@ -1485,11 +2292,23 @@ components:
               it came through, or is never reachable there (admin
               operations through the edge), on any API route of any
               MediaVault API.
+            - 202 `publication_preparing` is not a problem: the answer is
+              a `PublicationStatus` with `Retry-After` and `Location`.
             - 409 `conflict`: the change clashes with current state;
+              `delivery_unavailable_here`: a native original with no
+              publication was asked for through the edge, where it is
+              never streamed (any MediaVault API);
               `admin_exists`: setup was already claimed;
               `passkey_limit`: the account already has 20 passkeys;
               `edge_limit`: an edge that is not revoked already exists
               (one edge in this version).
+              `share_exists`: the resource already has a live share to
+              that grantee; `share_conflict`: the share changed since the
+              revision sent; `owner_has_libraries`: a user who owns a
+              library cannot be deleted (give it another owner first);
+              `native_disabled`: native creation is off on this server;
+              `folder_already_bound`, `folder_overlaps_binding`: the
+              native folder, or one above or below it, is bound already.
             - 412 `revision_mismatch`: `If-Match` does not name the current
               revision.
             - 422 `placement_scope_unsupported`: an edge placement names a
@@ -1498,6 +2317,13 @@ components:
             - 428 `revision_required`: a change that needs `If-Match` came
               without it.
             - 413 `body_too_large`: the request body is over 1 MiB.
+            - 422 `delivery_not_accepted`: the original can be delivered
+              only in a way the client did not list in
+              `MediaVault-Deliveries`; `required` names it (any MediaVault
+              API); `source_mode_not_allowed`: the library's kind cannot
+              have that `source_mode`; `native_root_unknown`: no native
+              root has that name; `native_folder_unsuitable`: the folder
+              is not a directory on a supported local file system.
             - 429 `rate_limited`: see `Retry-After`.
             - 500 `internal_error`: see `request_id` in the server log.
             - 501 `not_implemented`: the operation is specified but not
@@ -1509,6 +2335,8 @@ components:
         request_id:
           type: string
           description: The request's id, also sent as `X-Request-Id`; quote it when reporting a problem.
+        required:
+          $ref: '#/components/schemas/MediaDeliveryKind'
 
     ServerInfo:
       type: object
@@ -1541,6 +2369,17 @@ components:
             $ref: '#/components/schemas/ServiceName'
         search:
           $ref: '#/components/schemas/ServerSearch'
+        core_stream:
+          type: array
+          description: |
+            The services whose native originals this entry point can
+            stream from the core (`core_stream`): native reads are on, the
+            service has native libraries (music first), and the request did
+            not come through the edge. Through the edge it is always empty.
+            Absent means none. Apps use it to say "plays at home only"
+            before trying.
+          items:
+            $ref: '#/components/schemas/ServiceName'
 
     ServiceName:
       type: string
@@ -2125,6 +2964,325 @@ components:
           type: string
           nullable: true
 
+    # -------------------------------------------------------------- libraries and sharing
+    LibraryKind:
+      type: string
+      enum: [movies, shows, youtube, music, audiobooks, podcasts]
+
+    LibrarySourceMode:
+      type: string
+      description: |
+        Where a library's originals live, fixed at create. `vault`: imported
+        or uploaded files, kept as encrypted objects. `native`: the owner's
+        files, read in place from a bound folder and never changed.
+      enum: [vault, native]
+
+    LibraryRole:
+      type: string
+      description: |
+        The caller's relation to a library: `owner`; `viewer` (through a
+        share); `admin` (an admin who neither owns it nor holds a share).
+      enum: [owner, viewer, admin]
+
+    UserRef:
+      type: object
+      required: [id, display_name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        display_name:
+          type: string
+
+    UserRefPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserRef'
+        next_cursor:
+          type: string
+          nullable: true
+
+    NativeFolder:
+      type: object
+      description: A folder of the owner's files, bound to one native library.
+      required: [root, path]
+      properties:
+        root:
+          type: string
+          description: A native root's name, as the server's configuration names it.
+          minLength: 1
+          maxLength: 64
+        path:
+          type: string
+          description: Relative to the root, `/`-separated, without `.` or `..` segments.
+          minLength: 1
+          maxLength: 1024
+
+    Library:
+      type: object
+      required: [id, name, kind, source_mode, owner, my_role, can_download, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        kind:
+          $ref: '#/components/schemas/LibraryKind'
+        source_mode:
+          $ref: '#/components/schemas/LibrarySourceMode'
+        owner:
+          $ref: '#/components/schemas/UserRef'
+        my_role:
+          $ref: '#/components/schemas/LibraryRole'
+        can_download:
+          type: boolean
+          description: The caller may download from the whole library.
+        created_at:
+          type: integer
+          format: int64
+        updated_at:
+          type: integer
+          format: int64
+
+    LibraryPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Library'
+        next_cursor:
+          type: string
+          nullable: true
+
+    LibraryCreate:
+      type: object
+      required: [name, kind]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        kind:
+          $ref: '#/components/schemas/LibraryKind'
+        owner_id:
+          type: string
+          format: uuid
+          description: The owner (admins only); the caller when absent.
+        source_mode:
+          $ref: '#/components/schemas/LibrarySourceMode'
+        native_folder:
+          $ref: '#/components/schemas/NativeFolder'
+
+    LibraryPatch:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        owner_id:
+          type: string
+          format: uuid
+          description: A new owner (admins only).
+
+    ShareResourceKind:
+      type: string
+      enum: [library, title]
+
+    ShareResource:
+      type: object
+      required: [kind, id]
+      properties:
+        kind:
+          $ref: '#/components/schemas/ShareResourceKind'
+        id:
+          type: string
+          description: The library's id, or the title's (its product's id).
+          minLength: 1
+          maxLength: 128
+
+    ShareGranteeKind:
+      type: string
+      enum: [user, everyone]
+
+    ShareGrantee:
+      type: object
+      description: |
+        A user, or everyone on the server (users created later included).
+        `user_id` is present exactly when `kind` is `user`.
+      required: [kind]
+      properties:
+        kind:
+          $ref: '#/components/schemas/ShareGranteeKind'
+        user_id:
+          type: string
+          format: uuid
+
+    ShareAction:
+      type: string
+      description: '`view`: browse, search and play. `download`: that and offline copies.'
+      enum: [view, download]
+
+    Share:
+      type: object
+      required: [id, library_id, resource, grantee, action, expires_at, revision, created_by, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        library_id:
+          type: string
+          format: uuid
+        resource:
+          $ref: '#/components/schemas/ShareResource'
+        grantee:
+          $ref: '#/components/schemas/ShareGrantee'
+        action:
+          $ref: '#/components/schemas/ShareAction'
+        expires_at:
+          type: integer
+          format: int64
+          nullable: true
+          description: When the share ends; null when it does not.
+        revision:
+          type: integer
+          format: int64
+          description: Counts the share's changes; send it back with `updateShare`.
+        created_by:
+          type: string
+          format: uuid
+        created_at:
+          type: integer
+          format: int64
+        updated_at:
+          type: integer
+          format: int64
+
+    SharePage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Share'
+        next_cursor:
+          type: string
+          nullable: true
+
+    ShareCreate:
+      type: object
+      required: [resource, grantee, action]
+      properties:
+        resource:
+          $ref: '#/components/schemas/ShareResource'
+        grantee:
+          $ref: '#/components/schemas/ShareGrantee'
+        action:
+          $ref: '#/components/schemas/ShareAction'
+        expires_at:
+          type: integer
+          format: int64
+          description: When the share ends, in the future; absent for never.
+
+    SharePatch:
+      type: object
+      required: [revision]
+      properties:
+        revision:
+          type: integer
+          format: int64
+        action:
+          $ref: '#/components/schemas/ShareAction'
+        expires_at:
+          type: integer
+          format: int64
+          minimum: 0
+          description: A new end, in the future; 0 makes the share never expire.
+
+    LibraryRef:
+      type: object
+      required: [id, name, kind]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        kind:
+          $ref: '#/components/schemas/LibraryKind'
+
+    SharedWithMeEntry:
+      type: object
+      required: [share_id, resource, library, owner, action, expires_at]
+      properties:
+        share_id:
+          type: string
+          format: uuid
+        resource:
+          $ref: '#/components/schemas/ShareResource'
+        library:
+          $ref: '#/components/schemas/LibraryRef'
+        owner:
+          $ref: '#/components/schemas/UserRef'
+        action:
+          $ref: '#/components/schemas/ShareAction'
+        expires_at:
+          type: integer
+          format: int64
+          nullable: true
+
+    SharedWithMePage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SharedWithMeEntry'
+        next_cursor:
+          type: string
+          nullable: true
+
+    AccessScope:
+      type: object
+      required: [library_ids, title_ids]
+      properties:
+        library_ids:
+          type: array
+          items:
+            type: string
+        title_ids:
+          type: array
+          description: Titles shared alone, outside the libraries listed.
+          items:
+            type: string
+
+    AccessSummary:
+      type: object
+      required: [revision, valid_until, view, download]
+      properties:
+        revision:
+          type: integer
+          format: int64
+          description: The server's access revision this was read at.
+        valid_until:
+          type: integer
+          format: int64
+          nullable: true
+          description: The earliest expiry of a share in it; null when none expires.
+        view:
+          $ref: '#/components/schemas/AccessScope'
+        download:
+          $ref: '#/components/schemas/AccessScope'
+
     # -------------------------------------------------------------- search
     SearchPassRequest:
       type: object
@@ -2248,7 +3406,11 @@ components:
           type: integer
           format: int64
           nullable: true
-          description: The policy revision the edge last reported applying.
+          description: |
+            The last policy revision the edge reported having finished
+            acting on, its purge included. The policy takes effect at the
+            core at once; this follows the edge's work. A purge is done
+            once this is at or past the revision the purge made.
         status:
           $ref: '#/components/schemas/EdgeStatus'
 
@@ -2376,7 +3538,7 @@ components:
 
     EdgePlacementStatus:
       type: object
-      required: [id, desired, held, failed]
+      required: [id, desired, held, failed, desired_bytes, held_bytes]
       properties:
         id:
           type: string
@@ -2390,13 +3552,31 @@ components:
         failed:
           type: integer
           format: int64
+        desired_bytes:
+          type: integer
+          format: int64
+          description: The ciphertext bytes of the objects the placement asks for.
+        held_bytes:
+          type: integer
+          format: int64
+          description: The ciphertext bytes of those the edge holds, verified.
 
     EdgeIndexStatus:
       type: object
-      required: [index, documents, applied_seq, lag, queries]
+      description: One search index the edge reported; none when it holds none.
+      required: [index, state, documents, applied_seq, lag, queries]
       properties:
         index:
           $ref: '#/components/schemas/EdgeService'
+        state:
+          $ref: '#/components/schemas/EdgeIndexState'
+        built_at:
+          type: integer
+          format: int64
+          nullable: true
+          description: |
+            When the index the edge now serves was built from its snapshot,
+            unix milliseconds; null while it serves none.
         documents:
           type: integer
           format: int64
@@ -2412,6 +3592,15 @@ components:
           format: int64
           description: Searches the edge answered in the last report's minute.
 
+    EdgeIndexState:
+      type: string
+      description: |
+        `building` (a snapshot is being read; an index built before keeps
+        serving until it is done), `ready` (serving and following the
+        changes) or `failed` (the last build failed; also reported in
+        `errors` as `index_build_failed`).
+      enum: [building, ready, failed]
+
     EdgeErrorStatus:
       type: object
       required: [at, code]
@@ -2421,6 +3610,23 @@ components:
           format: int64
         code:
           type: string
+          maxLength: 64
+          description: |
+            One of a closed list; nothing else (no message, no object id:
+            either could carry a title, name or path):
+            - `policy_unavailable`: a policy poll failed or the core answered an error.
+            - `policy_invalid`: the core's policy did not validate; the last one stays.
+            - `policy_not_saved`: the policy could not be written to the edge's disk.
+            - `hot_evict_failed`: the hot cache could not delete what it should (a purge included).
+            - `state_not_saved`: the edge's state file could not be written.
+            - `report_failed`: an earlier report did not reach the core.
+            - `index_build_failed`: a search index could not be built from its snapshot.
+            - `inventory_unavailable`: an inventory pull failed or the core answered an error.
+            - `remove_failed`: a withdrawn object could not be deleted; the next pull tries again.
+            - `object_no_room`: a listed object does not fit its tier's byte limit.
+            - `object_not_verified`: a fetched object did not have its listed size or digest; nothing of it is kept.
+            - `object_withdrawn`: a listed object left the inventory before it was fetched.
+            - `object_fetch_failed`: a listed object could not be fetched.
 
     # ---------------------------------------------- edge policy (shared)
     # From here to "end of edge policy" this file and core/api/core.yaml
@@ -2461,7 +3667,10 @@ components:
           type: integer
           format: int64
           minimum: 0
-          description: An admin's purge raises it; the edge then drops every hot object no hot placement pins.
+          description: |
+            An admin's purge raises it. Whenever it differs from the last
+            one the edge applied (lower too, since a PUT may set it back),
+            the edge drops every hot object no hot placement pins.
 
     EdgeServices:
       type: object

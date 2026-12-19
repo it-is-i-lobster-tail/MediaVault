@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 )
@@ -279,7 +280,7 @@ func TestDownloadResolveFailures(t *testing.T) {
 	ctx := context.Background()
 	d := dx.createDL(dx.alice, DownloadRequest{})
 	id, tok := splitDL(t, d.URL)
-	other, _ := NewSigner([]byte(strings.Repeat("k", 32)))
+	other, _ := NewSigner(mustURLKey(vault.GenerateKeyFile()))
 	tampered := []byte(tok)
 	tampered[10] ^= 1
 	for label, c := range map[string][2]string{

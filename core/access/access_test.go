@@ -19,7 +19,30 @@ type fixture struct {
 	ctx   context.Context
 	db    *sql.DB
 	s     *Service
+	keys  *fakeKeys
 	clock atomic.Int64 // unix ms
+}
+
+// fakeKeys stands in for the library key store: it records what it was
+// asked and fails when told to.
+type fakeKeys struct {
+	ensured, put       []string
+	ensureErr, putErr  error
+	sawLibraryInEnsure bool
+}
+
+func (k *fakeKeys) Ensure(ctx context.Context, tx *sql.Tx, id string) error {
+	var n int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM libraries WHERE id = ?`, id).Scan(&n); err == nil && n == 1 {
+		k.sawLibraryInEnsure = true
+	}
+	k.ensured = append(k.ensured, id)
+	return k.ensureErr
+}
+
+func (k *fakeKeys) PutObject(_ context.Context, id string) error {
+	k.put = append(k.put, id)
+	return k.putErr
 }
 
 // newFixture opens a fresh database (Postgres when the tests use it) and
@@ -34,7 +57,8 @@ func newFixture(t *testing.T) *fixture {
 	t.Cleanup(func() { d.Close() })
 	f := &fixture{t: t, ctx: ctx, db: d}
 	f.clock.Store(1_700_000_000_000)
-	f.s = New(d, func() time.Time { return time.UnixMilli(f.clock.Load()) })
+	f.keys = &fakeKeys{}
+	f.s = New(d, f.keys, func() time.Time { return time.UnixMilli(f.clock.Load()) })
 	return f
 }
 

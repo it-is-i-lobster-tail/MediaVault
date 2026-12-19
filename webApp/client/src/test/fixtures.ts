@@ -153,3 +153,29 @@ export const system: Schemas['AdminSystem'] = {
     podcasts: { sources: 6, max_bytes: 2 ** 30 },
   },
 };
+
+export const edge: Core['Edge'] = {
+  id: '66666666-6666-4666-8666-666666666666',
+  name: 'Cabin',
+  object_url: 'https://objects.cabin.example.test',
+  state: 'active',
+  created_at: nowMs - 7 * day * 1000,
+  enrolled_at: nowMs - 6 * day * 1000,
+  last_seen_at: nowMs - 20 * 1000,
+  version: '0.1.0',
+  policy_revision: 4,
+  applied_revision: 4,
+  status: { reported_at: nowMs - 20 * 1000, services: [], placements: [], indexes: [{ index: 'video', state: 'ready', built_at: nowMs - 3600 * 1000, documents: 1500, applied_seq: 90, lag: 0, queries: 3 }], errors: [] },
+};
+
+/** The library the edge policy's placement names, as an admin's listLibraries?all=true gives it. */
+export const placedLibrary: Core['Library'] = { id: '88888888-8888-4888-8888-888888888888', name: 'Home films', kind: 'movies', source_mode: 'vault', owner: { id: adminUser.id, display_name: adminUser.display_name }, my_role: 'owner', can_download: true, created_at: nowMs, updated_at: nowMs };
+
+export const edgePolicy: Core['EdgePolicy'] = {
+  revision: 4,
+  services: { video: { mode: 'serve', on_miss: 'fetch', search: 'edge', index: 'placed', index_seq: 2, artwork: 'placed', hot_max_bytes: 100 * 2 ** 30 }, music: { mode: 'pass' }, web: { mode: 'pass' } },
+  hot: { max_bytes: 500 * 2 ** 30 },
+  cold: { max_bytes: 4e12 },
+  placements: [{ id: '77777777-7777-4777-8777-777777777777', service: 'video', scope: 'library', ref_id: '88888888-8888-4888-8888-888888888888', tier: 'cold', objects: 'all' }],
+  purge_seq: 3,
+};

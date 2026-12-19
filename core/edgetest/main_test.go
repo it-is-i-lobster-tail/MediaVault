@@ -12,22 +12,36 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"testing"
 )
 
-// binPath is the mediavault binary built once for the run.
-var binPath string
+// binPath is the mediavault binary built once for the run, in runDir,
+// which also holds every harness's directories.
+var binPath, runDir string
+
+const (
+	runDirPrefix = "mediavault-edgetest-"
+	// ownerFile in runDir holds the test binary's pid, so a later run can
+	// tell a dead run's directory from a live one's.
+	ownerFile = "owner.pid"
+)
 
 func TestMain(m *testing.M) {
 	flag.Parse()
 	if testing.Short() {
 		os.Exit(m.Run())
 	}
-	tmp, err := os.MkdirTemp("", "mediavault-edgetest-")
+	tmp, err := os.MkdirTemp("", runDirPrefix)
+	if err == nil {
+		err = os.WriteFile(filepath.Join(tmp, ownerFile), []byte(strconv.Itoa(os.Getpid())), 0o600)
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "edgetest:", err)
 		os.Exit(1)
 	}
+	runDir = tmp
+	removeStaleRuns(tmp)
 	code := func() int {
 		binPath = filepath.Join(tmp, "mediavault")
 		wd, _ := os.Getwd() // core/edgetest

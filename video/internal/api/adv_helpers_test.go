@@ -3,6 +3,8 @@ package api_test
 import (
 	"bufio"
 	"bytes"
+	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -20,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth/oidctest"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api"
@@ -37,7 +40,27 @@ type advOpts struct {
 	// logger and now, when set, are the server's.
 	logger *slog.Logger
 	now    func() time.Time
+	// keys, when set, is the library key store.
+	keys access.LibraryKeys
+	// clock, when set, is the access service's clock; wire runs on the
+	// access service before the server is built (title resolvers).
+	clock func() time.Time
+	wire  func(*access.Service)
 }
+
+func (o advOpts) libraryKeys() access.LibraryKeys {
+	if o.keys == nil {
+		return testKeys{}
+	}
+	return o.keys
+}
+
+// testKeys makes no library keys.
+type testKeys struct{}
+
+func (testKeys) Ensure(context.Context, *sql.Tx, string) error { return nil }
+
+func (testKeys) PutObject(context.Context, string) error { return nil }
 
 // newAdvEnv is newEnv with trusted proxies, a worker error and custom roots.
 func newAdvEnv(t *testing.T, o advOpts) *env {
@@ -77,8 +100,12 @@ func newAdvEnv(t *testing.T, o advOpts) *env {
 		lim = noLimits()
 	}
 	e.playbackDeps(roots)
+	e.acc = access.New(f.DB, o.libraryKeys(), o.clock)
+	if o.wire != nil {
+		o.wire(e.acc)
+	}
 	e.srv, err = api.New(api.Deps{
-		Auth: e.auth, Library: f.Store, Scans: e.scans, Worker: o.worker, Playback: e.pb, Events: e.hub,
+		Auth: e.auth, Access: e.acc, Library: f.Store, Scans: e.scans, Worker: o.worker, Playback: e.pb, Events: e.hub,
 		Roots: roots, DataDir: e.dataDir, TrustedProxies: proxies,
 		Version: "test", OIDCEnabled: true, SchemaVersion: 1, Limits: lim, Logger: o.logger, Now: o.now,
 	})

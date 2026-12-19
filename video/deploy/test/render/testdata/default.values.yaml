@@ -3,3 +3,6 @@ media:
   roots:
     - name: films
       existingClaim: films
+server:
+  keyFile:
+    existingSecret: mediavault-keys

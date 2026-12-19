@@ -37,14 +37,14 @@ func TestSecretOtherPrintPaths(t *testing.T) {
 		var b bytes.Buffer
 		l := slog.New(h(&b)).With("with", s).WithGroup("grp")
 		l.Info("m", "any", s, slog.Any("a", s), slog.Group("g", "inner", s), "ptr", &s, "slice", []any{s}, "map", map[string]Secret{"k": s})
-		l.Info("m", "cfg", Server{URLSigningKey: s, OIDC: OIDC{ClientSecret: s}, SignIn: SignIn{AuthKey: s}}, "oidc", OIDC{ClientSecret: s})
+		l.Info("m", "cfg", Server{OIDC: OIDC{ClientSecret: s}, SignIn: SignIn{SMTP: SMTP{Password: s}}}, "oidc", OIDC{ClientSecret: s})
 		noValue(t, "slog "+name, b.String())
 	}
 	err := errors.Join(fmt.Errorf("a %v", s), fmt.Errorf("b %+v %#v %s %q %x", s, s, s, s, s), fmt.Errorf("c %w", errors.New(fmt.Sprint([]any{s}))))
 	noValue(t, "errors.Join", err.Error())
 	noValue(t, "[]any", fmt.Sprintf("%v %+v %#v", []any{s}, []any{&s}, map[any]any{1: s}))
 	noValue(t, "map keyed by Secret", fmt.Sprintf("%v %#v", map[Secret]int{s: 1}, map[Secret]int{s: 1}))
-	j, _ := json.Marshal(map[string]any{"s": s, "p": &s, "c": Server{URLSigningKey: s}})
+	j, _ := json.Marshal(map[string]any{"s": s, "p": &s, "c": Server{OIDC: OIDC{ClientSecret: s}}})
 	noValue(t, "json", string(j))
 	if b, err := json.Marshal(map[Secret]int{s: 1}); err == nil {
 		noValue(t, "json map key", string(b))
@@ -115,17 +115,14 @@ func TestSecretConcurrentReaders(t *testing.T) {
 // and none prints in any shape, through slog groups and With, or in JSON.
 func TestServerRandomSecretsNeverPrinted(t *testing.T) {
 	vals := [][]byte{
-		[]byte("\xc3\x91\xe2\xf0\x9b\x81r7\xd4\xaaZ\x95\xfb\x1e\xb2\x8c"),
 		[]byte("\x9d\xe1\xc7\xf6\x83\xa9\xb5\xd0\x8e\xf2\x91\xc9\xe7\xbb\xa1\xd6"),
-		[]byte("\xf3\xb8\xa4\xcd\x97\xe9\x82\xd1\xb6\xaf\xc5\x93\xea\xf7\x8d\xb9"),
 		[]byte("\xe6\xc2\x9a\xd9\xb4\x87\xf1\xa3\xcb\x92\xe5\xbd\x8f\xd7\xa6\xc4"),
 		[]byte("\xd8\xa7\xf5\xb1\x9c\xe3\xc6\x84\xaa\xdd\x97\xf9\xb3\xc8\xe1\x8a"),
 	}
 	c := Server{
-		URLSigningKey: NewSecret(string(vals[0])),
-		OIDC:          OIDC{ClientSecret: NewSecret(string(vals[1]))},
-		SignIn:        SignIn{AuthKey: NewSecret(string(vals[2])), SMTP: SMTP{Password: NewSecret(string(vals[3]))}},
-		Database:      Database{PostgresURL: NewSecret(string(vals[4]))},
+		OIDC:     OIDC{ClientSecret: NewSecret(string(vals[0]))},
+		SignIn:   SignIn{SMTP: SMTP{Password: NewSecret(string(vals[1]))}},
+		Database: Database{PostgresURL: NewSecret(string(vals[2]))},
 	}
 	secrettest.NeverPrinted(t, "Server", c, vals...)
 	secrettest.NeverPrinted(t, "OIDC", c.OIDC, vals...)

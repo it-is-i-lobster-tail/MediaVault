@@ -39,12 +39,9 @@ server:
     adminGroup: media-admins
     groupsClaim: roles
     autoProvision: "false"
-  urlSigningKey:
-    existingSecret: mediavault-url-key
-    key: key
-  authKey:
-    existingSecret: mediavault-auth-key
-    key: key
+  keyFile:
+    existingSecret: mediavault-keys
+    key: keys
   caBundle:
     configMap: corp-ca
     key: root.pem
@@ -105,11 +102,10 @@ worker:
     downloadX265Preset: slow
     downloadCRFLow: 21
     downloadMaxRateHigh: 30000000
-    # With hlsTotalScratchBytes, all of scratch.sizeLimit.
+    # Beside hlsTotalScratchBytes: with 512Mi in flight, scratch.sizeLimit.
     downloadCacheBytes: 2Gi
   scratch:
-    sizeLimit: 10Gi
-    medium: Memory
+    sizeLimit: 10752Mi
   gpu:
     enabled: true
     count: 2

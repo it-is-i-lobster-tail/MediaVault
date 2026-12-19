@@ -915,7 +915,7 @@ func TestLibraryFolderValidation(t *testing.T) {
 	if _, _, err := s.UpdateLibrary(ctx, "nope", "x", one("q", "q")); !errors.Is(err, library.ErrNotFound) {
 		t.Errorf("update unknown err = %v", err)
 	}
-	if _, err := s.DeleteLibrary(ctx, "nope"); !errors.Is(err, library.ErrNotFound) {
+	if _, err := s.DeleteLibraryForTest(ctx, "nope"); !errors.Is(err, library.ErrNotFound) {
 		t.Errorf("delete unknown err = %v", err)
 	}
 }
@@ -1014,7 +1014,7 @@ func TestDeleteLibraryCascadesEverything(t *testing.T) {
 	if beforeB["items"] == 0 || beforeB["user_data"] == 0 || beforeB["subtitles"] == 0 || beforeB["artwork"] == 0 || beforeB["scan_entries"] == 0 || beforeB["access"] == 0 {
 		t.Fatalf("world too thin: %v", beforeB)
 	}
-	art, err := w.S.DeleteLibrary(ctx, w.B.Lib.ID)
+	art, err := w.S.DeleteLibraryForTest(ctx, w.B.Lib.ID)
 	xMust(t, err)
 	// The library's item artwork, plus the photo of B's only person, who is
 	// garbage collected with the library (the shared person stays for A).
@@ -1056,7 +1056,7 @@ func TestDeleteLibraryCascadesEverything(t *testing.T) {
 			t.Errorf("B's genre visible: %v", g)
 		}
 	}
-	if _, err := w.S.DeleteLibrary(ctx, w.B.Lib.ID); !errors.Is(err, library.ErrNotFound) {
+	if _, err := w.S.DeleteLibraryForTest(ctx, w.B.Lib.ID); !errors.Is(err, library.ErrNotFound) {
 		t.Errorf("second delete err = %v", err)
 	}
 }

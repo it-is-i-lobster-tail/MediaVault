@@ -464,13 +464,13 @@ func TestAdvTransferEdges(t *testing.T) {
 			t.Errorf("%s moved the revision", name)
 		}
 	}
-	if n := f.count(`SELECT COUNT(*) FROM audit`); n != 0 {
+	if n := f.count(`SELECT COUNT(*) FROM audit WHERE operation = 'transfer-library'`); n != 0 {
 		t.Errorf("%d audit rows from refused transfers", n)
 	}
 	if err := f.s.TransferLibrary(f.ctx, admin, lib, owner); err != nil { // same owner: no-op
 		t.Errorf("same-owner transfer: %v", err)
 	}
-	if n := f.count(`SELECT COUNT(*) FROM audit`); n != 0 {
+	if n := f.count(`SELECT COUNT(*) FROM audit WHERE operation = 'transfer-library'`); n != 0 {
 		t.Errorf("a no-op transfer wrote %d audit rows", n)
 	}
 	var seen Change
@@ -495,7 +495,7 @@ func TestAdvTransferEdges(t *testing.T) {
 	f.share(Actor{UserID: nu}, ShareInput{Kind: KindLibrary, ResourceID: lib, GranteeID: owner, Action: View})
 
 	// Audit rows: who, what, target id; no name, title or email anywhere.
-	rows, err := f.db.QueryContext(f.ctx, `SELECT actor, operation, target FROM audit`)
+	rows, err := f.db.QueryContext(f.ctx, `SELECT actor, operation, target FROM audit WHERE operation <> 'create-share'`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -516,29 +516,30 @@ func TestAdvTransferEdges(t *testing.T) {
 	}
 }
 
-// TestAdvAdminRevokeAudited: an admin's revoke of someone's share is
-// audited (who, what, share id), an owner's own revoke is not, and a
-// stranger or the grantee cannot revoke.
-func TestAdvAdminRevokeAudited(t *testing.T) {
+// TestAdvRevokeAudited: every revoke, an admin's of someone's share or an
+// owner's own, is audited (who, what, share id), and a stranger or the
+// grantee cannot revoke.
+func TestAdvRevokeAudited(t *testing.T) {
 	f := newFixture(t)
 	owner, u, stranger := f.user("owner"), f.user("u"), f.user("stranger")
 	admin := Actor{UserID: f.user("admin"), IsAdmin: true}
 	lib := f.library(owner, "movies")
 	s1 := f.share(Actor{UserID: owner}, ShareInput{Kind: KindLibrary, ResourceID: lib, GranteeID: u, Action: View})
+	revokes := `SELECT COUNT(*) FROM audit WHERE operation = 'revoke-share'`
 	if err := f.s.Revoke(f.ctx, Actor{UserID: stranger}, s1.ID); !errors.Is(err, ErrNotFound) {
 		t.Errorf("stranger revoke: %v", err)
 	}
 	if err := f.s.Revoke(f.ctx, Actor{UserID: u}, s1.ID); !errors.Is(err, ErrNotOwner) {
 		t.Errorf("grantee revoke: %v", err)
 	}
-	if f.count(`SELECT COUNT(*) FROM audit`) != 0 || f.count(`SELECT COUNT(*) FROM shares`) != 1 {
+	if f.count(revokes) != 0 || f.count(`SELECT COUNT(*) FROM shares`) != 1 {
 		t.Fatal("a refused revoke changed something")
 	}
 	if err := f.s.Revoke(f.ctx, admin, s1.ID); err != nil {
 		t.Fatal(err)
 	}
 	var a, op, tg string
-	if err := f.db.QueryRowContext(f.ctx, `SELECT actor, operation, target FROM audit`).Scan(&a, &op, &tg); err != nil {
+	if err := f.db.QueryRowContext(f.ctx, `SELECT actor, operation, target FROM audit WHERE operation = 'revoke-share'`).Scan(&a, &op, &tg); err != nil {
 		t.Fatal(err)
 	}
 	if a != admin.UserID || op != "revoke-share" || tg != s1.ID {
@@ -548,10 +549,9 @@ func TestAdvAdminRevokeAudited(t *testing.T) {
 	if err := f.s.Revoke(f.ctx, Actor{UserID: owner}, s2.ID); err != nil {
 		t.Fatal(err)
 	}
-	if f.count(`SELECT COUNT(*) FROM audit`) != 1 {
-		t.Error("an owner's own revoke was audited as an admin act")
+	if f.count(revokes) != 2 {
+		t.Error("an owner's own revoke was not audited")
 	}
-	// An admin who is also the owner is the owner: not audited either.
 }
 
 // TestAdvOrphanTitleShare: a title whose item row is deleted leaves its

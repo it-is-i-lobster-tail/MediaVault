@@ -126,16 +126,9 @@ spec:
 {{- end -}}
 {{- define "mediavault.workerVolumes" -}}
 - name: scratch
-  {{- if .Values.worker.scratch.existingClaim }}
-  persistentVolumeClaim:
-    claimName: {{ .Values.worker.scratch.existingClaim | toString | quote }}
-  {{- else }}
   emptyDir:
-    {{- with .Values.worker.scratch.medium }}
-    medium: {{ . | quote }}
-    {{- end }}
+    medium: "Memory"
     sizeLimit: {{ toString .Values.worker.scratch.sizeLimit | quote }}
-  {{- end }}
 - name: tmp
   emptyDir:
     sizeLimit: 256Mi

@@ -39,6 +39,7 @@ func (m *Module) Register(r *audiocore.Router) {
 	r.Handle("GET", "/music/tracks", audiocore.Listener, m.tracks, audiocore.QueryLimit(4096)) // ids= takes 100 ids
 	r.Handle("GET", "/music/tracks/{id}", audiocore.Listener, m.track)
 	r.Handle("GET", "/music/tracks/{id}/audio", audiocore.Listener, m.audio)
+	r.Handle("GET", "/music/tracks/{id}/delivery", audiocore.Listener, audiocore.NotBuilt)
 	r.Handle("GET", "/me/playlists", audiocore.Listener, m.playlists)
 	// Bodies sized to the documented maxima: 5000 playlist entries, 500
 	// ids per add or remove, 1000 queue entries (36 bytes per id in JSON),

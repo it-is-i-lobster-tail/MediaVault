@@ -152,6 +152,59 @@ func TestViaEdgeRateLimitKeysOnTheClient(t *testing.T) {
 	}
 }
 
+// The mark only narrows: through the edge every route class answers as it
+// does without it. Admin routes are not yet refused for edge requests
+// (a later item), so this pins today's behaviour, not that refusal.
+func TestViaEdgeChangesNoRouteClassAnswer(t *testing.T) {
+	var logs bytes.Buffer
+	h, err := New(Options{
+		Auth:           noAuth{},
+		TrustedProxies: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/24")},
+		ProxyVariable:  "MEDIAVAULT_TRUSTED_PROXIES",
+		Logger:         slog.New(slog.NewTextHandler(&logs, nil)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ok := func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) }
+	for pat, class := range map[string]Class{
+		"GET /pub": ClassPublic, "GET /usr": ClassUser, "GET /adm": ClassAdmin,
+		"GET /sig": ClassSigned, "GET /edg": ClassEdge,
+	} {
+		if err := h.Handle(pat, class, ok); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hd := h.Handler()
+	for _, path := range []string{"/pub", "/usr", "/adm", "/sig", "/edg", "/missing"} {
+		var codes []int
+		for _, header := range []map[string][]string{
+			nil,
+			{"X-MediaVault-Via": {"edge"}},
+			{"X-MediaVault-Via": {"edge", "edge"}, "X-Forwarded-For": {"198.51.100.7"}},
+		} {
+			code, _ := probe2(hd, path, frontDoor, header)
+			codes = append(codes, code)
+		}
+		if codes[0] != codes[1] || codes[0] != codes[2] {
+			t.Errorf("%s: answers differ with the mark: %v", path, codes)
+		}
+	}
+}
+
+func probe2(hd http.Handler, path, peer string, header map[string][]string) (int, string) {
+	r := httptest.NewRequest("GET", path, nil)
+	r.RemoteAddr = peer
+	for k, vs := range header {
+		for _, v := range vs {
+			r.Header.Add(k, v)
+		}
+	}
+	w := httptest.NewRecorder()
+	hd.ServeHTTP(w, r)
+	return w.Code, w.Body.String()
+}
+
 // The access log line says whether the request came through the edge.
 func TestAccessLogNamesTheEntryPoint(t *testing.T) {
 	var logs bytes.Buffer

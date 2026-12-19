@@ -41,7 +41,7 @@ func cmdPlay(c *cmdCtx, args []string) error {
 	if err != nil {
 		return err
 	}
-	r, err := cl.CreatePlaySessionWithResponse(c.ctx, req)
+	r, err := cl.CreatePlaySessionWithResponse(c.ctx, nil, req)
 	if err := check(r, err); err != nil {
 		return err
 	}

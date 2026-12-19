@@ -27,7 +27,7 @@ func TestLibraryPlacements(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lp := libraryPlacements{access.New(d, nil)}
+	lp := libraryPlacements{access.New(d, nil, nil)}
 	for _, c := range []struct {
 		p  edge.Placement
 		ok bool

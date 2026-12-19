@@ -83,7 +83,7 @@ func TestPolicyLongPoll(t *testing.T) {
 	p := e.policyOf(a)
 	coreTime := strconv.FormatInt(e.now.UnixMilli(), 10)
 	if a.header.Get("ETag") != `"0.7"` || p.AccessRevision != 7 || p.CoreTime != e.now.UnixMilli() ||
-		a.header.Get("X-MediaVault-Core-Time") != coreTime || p.Policy.Available(edge.Video) {
+		a.header.Get("MediaVault-Core-Time") != coreTime || p.Policy.Available(edge.Video) {
 		t.Fatalf("first answer: %v %+v", a.header, p)
 	}
 	if got := e.poll(r.Credential, `"9.7"`, 0); got.status != 200 {
@@ -92,7 +92,7 @@ func TestPolicyLongPoll(t *testing.T) {
 
 	start := time.Now()
 	nm := e.poll(r.Credential, `"0.7"`, 300)
-	if nm.status != 304 || time.Since(start) < 300*time.Millisecond || nm.header.Get("X-MediaVault-Core-Time") != coreTime || nm.header.Get("ETag") != `"0.7"` {
+	if nm.status != 304 || time.Since(start) < 300*time.Millisecond || nm.header.Get("MediaVault-Core-Time") != coreTime || nm.header.Get("ETag") != `"0.7"` {
 		t.Fatalf("unchanged: %d after %v, %v", nm.status, time.Since(start), nm.header)
 	}
 
@@ -149,7 +149,7 @@ func accessEnv(t *testing.T) (*linkEnv, *access.Service) {
 	t.Helper()
 	var a *access.Service
 	e := newLinkEnv(t, func(d *Deps) {
-		a = access.New(d.DB, nil)
+		a = access.New(d.DB, nil, nil)
 		d.Access = a
 	})
 	a.OnChange(func(context.Context, access.Change) { e.svc.AccessChanged() })
@@ -266,7 +266,7 @@ func TestReportStoredAndShown(t *testing.T) {
 	big := validReport()
 	ps := make([]any, edge.MaxPlacements)
 	for i := range ps {
-		ps[i] = map[string]any{"id": edgeA, "desired": 1, "held": 1, "failed": 1}
+		ps[i] = map[string]any{"id": edgeA, "desired": 1, "held": 1, "failed": 1, "desired_bytes": 1, "held_bytes": 1}
 	}
 	big["placements"] = ps
 	errs := make([]any, 20)
@@ -378,5 +378,116 @@ func TestEndWaits(t *testing.T) {
 	start := time.Now()
 	if a := e.poll(r.Credential, `"0.7"`, 30000); a.status != 304 || time.Since(start) > time.Second {
 		t.Fatalf("a later poll: %d after %v", a.status, time.Since(start))
+	}
+}
+
+// TestReportNeedsItsRequiredMembers: the spec requires applied_revision,
+// version, tiers, placements, indexes and errors; a body without them
+// (null, {}), or one not sent as application/json, is refused and does
+// not replace the stored report. The session check likewise needs its
+// session_ids and JSON.
+func TestReportNeedsItsRequiredMembers(t *testing.T) {
+	e := newLinkEnv(t)
+	ed, code := e.createEdge()
+	r := e.enrol(code)
+	e.do("POST", "/edge/v1/report", r.Credential, validReport())
+	good, _ := json.Marshal(validReport())
+	send := func(path, ctype, body string) int {
+		req, _ := http.NewRequest("POST", e.ts.URL+path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+r.Credential)
+		if ctype != "" {
+			req.Header.Set("Content-Type", ctype)
+		}
+		resp, err := e.ts.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	for _, c := range [][2]string{
+		{"application/json", `null`}, {"application/json", `{}`}, {"application/json", `{"version":"x"}`},
+		{"text/plain", string(good)}, {"", string(good)}, {"application/jsonx", string(good)},
+	} {
+		status := send("/edge/v1/report", c[0], c[1])
+		got, _ := e.svc.GetEdge(context.Background(), coregen.GetEdgeRequestObject{EdgeID: ed.ID})
+		g := coregen.Edge(got.(coregen.GetEdge200JSONResponse))
+		if status != 400 || g.Status == nil || len(g.Status.Errors) != 1 {
+			t.Errorf("%q %s: %d, stored %+v", c[0], c[1], status, g.Status)
+		}
+	}
+	if s := send("/edge/v1/report", "application/json; charset=utf-8", string(good)); s != 200 {
+		t.Errorf("JSON with a charset: %d", s)
+	}
+	for _, c := range [][2]string{
+		{"application/json", `{"session_ids":null}`}, {"application/json", `{}`}, {"text/plain", `{"session_ids":[]}`},
+	} {
+		if s := send("/edge/v1/sessions/check", c[0], c[1]); s != 400 {
+			t.Errorf("session check %q %s: %d", c[0], c[1], s)
+		}
+	}
+}
+
+// TestWaitingPollsAreCapped: an edge has at most maxWaitingPolls polls
+// waiting; one more that would wait is 429 with Retry-After, one that
+// need not wait (a changed tag, wait 0) still answers, and a freed slot
+// is taken again.
+func TestWaitingPollsAreCapped(t *testing.T) {
+	e := newLinkEnv(t)
+	r := e.enrol(e.addEdge(edgeA))
+	var waits []func() (answer, time.Duration)
+	for range maxWaitingPolls {
+		waits = append(waits, e.pollAsync(r.Credential, `"0.7"`))
+	}
+	time.Sleep(300 * time.Millisecond)
+	a := e.poll(r.Credential, `"0.7"`, 30000)
+	e.problem(a, 429, "rate_limited")
+	if a.header.Get("Retry-After") == "" {
+		t.Error("429 without Retry-After")
+	}
+	if a := e.poll(r.Credential, "", 30000); a.status != 200 {
+		t.Errorf("a poll that need not wait: %d", a.status)
+	}
+	if a := e.poll(r.Credential, `"0.7"`, 0); a.status != 304 {
+		t.Errorf("wait 0: %d", a.status)
+	}
+	e.svc.EndWaits()
+	for _, w := range waits {
+		if a, _ := w(); a.status != 304 {
+			t.Errorf("a capped waiter: %d", a.status)
+		}
+	}
+	e.svc.ending.Store(false)
+	done := e.pollAsync(r.Credential, `"0.7"`)
+	time.Sleep(200 * time.Millisecond)
+	e.svc.EndWaits()
+	if a, _ := done(); a.status != 304 {
+		t.Errorf("after the slots were freed: %d", a.status)
+	}
+}
+
+// TestReportErrorsAreCodesOnly: an error entry with anything beside at
+// and code is refused whole, and what the admin API serves of errors is
+// at and code alone.
+func TestReportErrorsAreCodesOnly(t *testing.T) {
+	e := newLinkEnv(t)
+	ed, code := e.createEdge()
+	r := e.enrol(code)
+	m := validReport()
+	m["errors"] = []any{map[string]any{"at": 1, "code": "policy_invalid", "message": "Film Title.mkv"}}
+	e.problem(e.do("POST", "/edge/v1/report", r.Credential, m), 400, "invalid_request")
+	m["errors"] = []any{map[string]any{"at": 1, "code": "policy_invalid", "object_id": edgeA}}
+	e.problem(e.do("POST", "/edge/v1/report", r.Credential, m), 400, "invalid_request")
+	if a := e.do("POST", "/edge/v1/report", r.Credential, validReport()); a.status != 200 {
+		t.Fatalf("report: %d %s", a.status, a.body)
+	}
+	got, err := e.svc.GetEdge(context.Background(), coregen.GetEdgeRequestObject{EdgeID: ed.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(coregen.Edge(got.(coregen.GetEdge200JSONResponse)).Status.Errors)
+	var errs []map[string]any
+	if json.Unmarshal(b, &errs) != nil || len(errs) != 1 || len(errs[0]) != 2 || errs[0]["code"] == nil || errs[0]["at"] == nil {
+		t.Fatalf("served errors %s", b)
 	}
 }

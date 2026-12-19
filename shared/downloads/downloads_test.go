@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/httprange"
 	"github.com/it-is-i-lobster-tail/mediavault/media/audiotranscode"
 	"github.com/it-is-i-lobster-tail/mediavault/media/audiotranscode/transcodetest"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
@@ -114,7 +115,7 @@ func TestRepresentationsAndProfileStreaming(t *testing.T) {
 	f.problem(f.as("GET", "/v1/tracks/"+tracks[1]+"/audio?profile=64", "", nil), 409, "profile_unavailable")
 	f.problem(f.as("GET", audio+"?profile=64", "", map[string]string{"Range": "bytes=0-1,4-5"}), 416, "single_range_only")
 	// Original still goes through the module path unchanged.
-	if w := f.as("GET", audio+"?profile=original", "", nil); w.Code != 200 || w.Header().Get("ETag") != audiocore.RevETag(got.Tracks[0].MediaRevision) ||
+	if w := f.as("GET", audio+"?profile=original", "", nil); w.Code != 200 || w.Header().Get("ETag") != httprange.ETag(got.Tracks[0].MediaRevision) ||
 		w.Header().Get(audiotranscode.HeaderState) != "" && w.Header().Get(audiotranscode.HeaderState) != "cached" {
 		t.Fatalf("original %d %v", w.Code, w.Header())
 	}
@@ -154,12 +155,12 @@ func TestRepresentationsAndProfileStreaming(t *testing.T) {
 	}
 	ent, _ := f.cached(src, tracks[0], "32")
 	w = f.mustStatus(f.as("GET", audio+"?profile=32", "", nil), 200)
-	if h := w.Header(); h.Get("ETag") != audiocore.RevETag(ent.SHA256) || h.Get("Accept-Ranges") != "bytes" || h.Get(audiotranscode.HeaderState) != "cached" ||
+	if h := w.Header(); h.Get("ETag") != httprange.ETag(ent.SHA256) || h.Get("Accept-Ranges") != "bytes" || h.Get(audiotranscode.HeaderState) != "cached" ||
 		h.Get("Content-Length") != "4096" || h.Get("Content-Type") != ent.MIME {
 		t.Fatalf("cached headers %v", h)
 	}
 	body := w.Body.Bytes()
-	w = f.mustStatus(f.as("GET", audio+"?profile=32", "", map[string]string{"Range": "bytes=100-199", "If-Range": audiocore.RevETag(ent.SHA256)}), 206)
+	w = f.mustStatus(f.as("GET", audio+"?profile=32", "", map[string]string{"Range": "bytes=100-199", "If-Range": httprange.ETag(ent.SHA256)}), 206)
 	if !bytes.Equal(w.Body.Bytes(), body[100:200]) {
 		t.Fatal("range slice differs")
 	}
@@ -476,12 +477,12 @@ func TestDownloadLifecycle(t *testing.T) {
 	}
 	sha := str(got.Files[0].SHA256)
 	full := f.mustStatus(f.as("GET", file0, "", nil), 200)
-	if full.Header().Get("ETag") != audiocore.RevETag(sha) || full.Header().Get("Content-Length") != "50000" || full.Header().Get(audiotranscode.HeaderState) != "cached" ||
+	if full.Header().Get("ETag") != httprange.ETag(sha) || full.Header().Get("Content-Length") != "50000" || full.Header().Get(audiotranscode.HeaderState) != "cached" ||
 		full.Header().Get(audiotranscode.HeaderProfile) != "64" {
 		t.Fatalf("file headers %v", full.Header())
 	}
 	part1 := f.mustStatus(f.as("GET", file0, "", map[string]string{"Range": "bytes=0-12344"}), 206).Body.Bytes()
-	part2 := f.mustStatus(f.as("GET", file0, "", map[string]string{"Range": "bytes=12345-", "If-Range": audiocore.RevETag(sha)}), 206).Body.Bytes()
+	part2 := f.mustStatus(f.as("GET", file0, "", map[string]string{"Range": "bytes=12345-", "If-Range": httprange.ETag(sha)}), 206).Body.Bytes()
 	sum := sha256.Sum256(append(append([]byte{}, part1...), part2...))
 	if hex.EncodeToString(sum[:]) != sha {
 		t.Fatal("resumed download does not match the recorded digest")

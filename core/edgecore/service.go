@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"mime"
 	"net/http"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -135,6 +137,9 @@ type Service struct {
 	waiters wakeup      // the waiting policy polls
 	entries entryCache  // the active edge, for requests through it
 	ending  atomic.Bool // EndWaits was called
+
+	pollMu  sync.Mutex
+	polling map[string]int // waiting policy polls per edge
 }
 
 // New builds the service.
@@ -151,7 +156,7 @@ func New(d Deps) (*Service, error) {
 	if d.EnrolLimit == nil {
 		d.EnrolLimit = DefaultEnrolLimit(d.Now)
 	}
-	return &Service{db: d.DB, q: edgedb.New(d.DB), keys: d.Keys, access: d.Access, sess: d.Sessions, places: d.Placements, blobs: d.Catalog, objects: d.Objects, rights: d.Rights, publicURL: d.PublicURL, audit: d.Audit, limit: d.EnrolLimit, now: d.Now, log: d.Logger}, nil
+	return &Service{db: d.DB, q: edgedb.New(d.DB), keys: d.Keys, access: d.Access, sess: d.Sessions, polling: map[string]int{}, places: d.Placements, blobs: d.Catalog, objects: d.Objects, rights: d.Rights, publicURL: d.PublicURL, audit: d.Audit, limit: d.EnrolLimit, now: d.Now, log: d.Logger}, nil
 }
 
 // Scope is the route class the generated link wrapper marked on ctx.
@@ -165,7 +170,7 @@ func Scope(ctx context.Context) httpapi.Class {
 // Mount puts the link on h under BaseURL. The host must have been built
 // with this service as its EdgeAuth.
 func (s *Service) Mount(h *httpapi.Host) error {
-	strict := edgegen.NewStrictHandlerWithOptions(link{s}, []edgegen.StrictMiddlewareFunc{httpapi.StrictBody(nil)}, edgegen.StrictHTTPServerOptions{
+	strict := edgegen.NewStrictHandlerWithOptions(link{s}, []edgegen.StrictMiddlewareFunc{httpapi.StrictBody(bodyOps), jsonBodies}, edgegen.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  h.BodyError,
 		ResponseErrorHandlerFunc: h.WriteError,
 	})
@@ -197,6 +202,25 @@ func (s *Service) Mount(h *httpapi.Host) error {
 		}
 	}
 	return nil
+}
+
+// bodyOps are the link's operations that take a body: it must be JSON,
+// with every member the spec requires, since a missing array or count
+// would otherwise read as an empty one and replace a stored report.
+var bodyOps = map[string]bool{"EnrolEdge": true, "PostEdgeReport": true, "CheckEdgeSessions": true}
+
+// jsonBodies refuses a body of those operations sent as anything but
+// application/json.
+func jsonBodies(f httpapi.StrictHandlerFunc, operationID string) httpapi.StrictHandlerFunc {
+	if !bodyOps[operationID] {
+		return f
+	}
+	return func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
+			return nil, httpapi.BadRequest("Content-Type must be application/json")
+		}
+		return f(ctx, w, r, request)
+	}
 }
 
 // Problems of the link. Every refusal of a code is the one 401, so a

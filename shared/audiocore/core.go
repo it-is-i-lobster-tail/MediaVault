@@ -7,10 +7,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,6 +18,7 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edge"
+	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 )
 
 func Decode(r io.Reader, v any, limit int64) error {
@@ -78,7 +79,7 @@ type App struct {
 	scanMu        sync.Mutex
 	scanFailure   map[string]string
 	routes        atomic.Pointer[[]string]
-	syncKey       []byte        // authenticates /v1/sync cursors (server_keys "sync_cursor")
+	syncKey       vault.Key     // authenticates /v1/sync cursors: Config.SyncCursorKey, copied
 	searchFeeds   []*searchFeed // registered in Open, read-only after it
 	searchStarted bool
 }
@@ -94,8 +95,8 @@ func Open(c Config, d *sql.DB, mods ...Module) (*App, error) {
 	a := &App{C: c, Log: slog.Default(), Metrics: NewMetrics(), db: d, lock: l, modules: mods, active: map[string]map[uint64]context.CancelFunc{}, scanFailure: map[string]string{}}
 	fail := func(e error) (*App, error) { a.Close(); return nil, e }
 	ctx := context.Background()
-	if a.syncKey, e = a.serverKey(ctx, "sync_cursor"); e != nil {
-		return fail(e)
+	if a.syncKey, e = c.SyncCursorKey.Clone(); e != nil {
+		return fail(fmt.Errorf("sync cursor key: %w", e))
 	}
 	if e = a.Write(ctx, func(tx *sql.Tx) error {
 		for lib := range c.Libraries {
@@ -116,29 +117,6 @@ func Open(c Config, d *sql.DB, mods ...Module) (*App, error) {
 		return fail(e)
 	}
 	return a, nil
-}
-
-// serverKey returns the persisted 32-byte key name, generating it on first
-// use. It lives in the database, so backups and restores keep it.
-func (a *App) serverKey(ctx context.Context, name string) ([]byte, error) {
-	k := make([]byte, 32)
-	if _, e := rand.Read(k); e != nil {
-		return nil, e
-	}
-	var key []byte
-	e := a.Write(ctx, func(tx *sql.Tx) error {
-		if _, e := tx.ExecContext(ctx, "INSERT INTO server_keys(name,key,created_ns) VALUES(?,?,?) ON CONFLICT DO NOTHING", name, k, time.Now().UnixNano()); e != nil {
-			return e
-		}
-		return tx.QueryRowContext(ctx, "SELECT key FROM server_keys WHERE name=?", name).Scan(&key)
-	})
-	if e != nil {
-		return nil, e
-	}
-	if len(key) != 32 {
-		return nil, errors.New("server key " + name + " is malformed")
-	}
-	return key, nil
 }
 
 // Close stops the search feeders and closes their indexes, closes the
@@ -289,9 +267,6 @@ func (a *App) ApproveRemoval(ctx context.Context, library, digest string) error 
 		return Audit(ctx, tx, NewID(), "offline", "approve-removal", library+":"+digest)
 	})
 }
-
-// RevETag quotes a revision or digest as a strong entity tag.
-func RevETag(v string) string { return strconv.Quote(v) }
 
 func (a *App) Healthy(ctx context.Context) bool {
 	var i int

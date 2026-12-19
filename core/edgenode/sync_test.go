@@ -172,7 +172,7 @@ func TestInvalidPolicyNotApplied(t *testing.T) {
 		switch r.URL.Path {
 		case "/edge/v1/policy":
 			polls.Add(1)
-			w.Header().Set("X-MediaVault-Core-Time", ahead)
+			w.Header().Set("MediaVault-Core-Time", ahead)
 			w.Header().Set("ETag", `"5.1"`)
 			if r.Header.Get("If-None-Match") == `"5.1"` {
 				time.Sleep(50 * time.Millisecond)
@@ -193,7 +193,7 @@ func TestInvalidPolicyNotApplied(t *testing.T) {
 		return false
 	})
 	stop, _ := run(t, n.syncPolicy)
-	waitFor(t, 2*time.Second, "polls after the invalid one", func() bool { return polls.Load() >= 3 })
+	waitFor(t, 4*time.Second, "polls after the invalid one", func() bool { return polls.Load() >= 3 })
 	stop()
 	if p := n.applied(); p.Revision != 0 || p.Available(edge.Video) {
 		t.Fatalf("an invalid policy was applied: %+v", p)
@@ -294,5 +294,30 @@ func TestRefusedCredentialStopsSync(t *testing.T) {
 	}
 	if cred := readDisk(t, d).Credential; strings.Contains(logs.String(), cred) {
 		t.Fatal("the credential is in the log")
+	}
+}
+
+// TestInstantAnswersDoNotSpinTheEdge: a core (or proxy) that answers a
+// poll at once with 304, as the core does at shutdown, must not make the
+// edge ask hundreds of times a second.
+func TestInstantAnswersDoNotSpinTheEdge(t *testing.T) {
+	core := newTestCore(t, tls.X25519MLKEM768)
+	d := newEdgeDirs(t, core.code(t))
+	n := mustStart(t, d.environ(core), &logBuffer{})
+	var polls atomic.Int32
+	core.setHook(func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path == "/edge/v1/policy" {
+			polls.Add(1)
+			w.Header().Set("ETag", `"0.1"`)
+			w.WriteHeader(http.StatusNotModified)
+			return true
+		}
+		return false
+	})
+	stop, _ := run(t, n.syncPolicy)
+	time.Sleep(time.Second)
+	stop()
+	if got := polls.Load(); got > 20 {
+		t.Fatalf("%d polls in a second against a core that answers at once", got)
 	}
 }

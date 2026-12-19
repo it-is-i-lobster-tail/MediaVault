@@ -50,7 +50,7 @@ func newRealRig(t *testing.T) *realRig {
 	os.MkdirAll(root, 0o755)
 	os.MkdirAll(scratch, 0o755)
 	s, err := mediaworker.New(context.Background(), mediaworker.Config{
-		Roots: map[string]string{"r": root}, ScratchDir: scratch,
+		Roots: map[string]string{"r": root}, ScratchDir: scratch, ScratchOnDisk: true,
 		MaxTranscodes: 4, MaxHLSJobs: 64, X264Preset: "ultrafast",
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})

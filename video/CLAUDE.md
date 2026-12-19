@@ -93,8 +93,11 @@ Build tools are `tool` lines in go.mod and run as `go tool sqlc`,
   a Postgres migration.
 - There is one query set, written in SQLite's dialect for sqlc. On Postgres
   the connector in `core/db/postgres.go` rewrites only spelling (`?`,
-  `?NNN`, `@name` to `$N`; `INTEGER` to `BIGINT`; `BLOB` to `BYTEA`;
-  `x'..'` blob literals; `json_each` to `cm_json_each`) and maps booleans
+  `?NNN`, `@name` to `$N`; the types `INTEGER` to `BIGINT` and `BLOB`
+  to `BYTEA`, only where they are types: in a `CAST`, a column's type in
+  `CREATE TABLE` (`ALTER TABLE` is left alone: nothing uses it), so a column or alias named
+  `integer` or `blob` stays; `x'..'` blob literals; `json_each` to
+  `cm_json_each`; each statement's rewrite is cached, bounded) and maps booleans
   in results to 0/1; parameters are numbered as SQLite numbers them (a
   plain `?` after `?1` is argument 2) and a pointer argument is its value
   or NULL. Write queries both databases read the same way:
@@ -143,7 +146,20 @@ Build tools are `tool` lines in go.mod and run as `go tool sqlc`,
   file agree. On Postgres the gate stays, and each write Tx also takes a
   transaction-level advisory lock (`pg_advisory_xact_lock`, keyed by the
   schema) with a 5 s `lock_timeout`, so writers in other processes (a
-  second server, an admin subcommand) take turns as well.
+  second server, an admin subcommand) take turns as well; the
+  timeout and the lock are one round trip, and a lock not had in time is
+  `db.ErrWriterLockTimeout`. Postgres connections live at most 30 min
+  and the server ends a session idle in a transaction for 60 s
+  (`idle_in_transaction_session_timeout`); there is no
+  `statement_timeout` (a context deadline bounds a query). The pool
+  pings a connection before reuse when it has been idle over a second or
+  the server has sent it something unasked (a socket peek), so after a
+  restart dead connections are dropped, not handed out. A migration step
+  that waits out the lock timeout (a reader of the previous release)
+  fails, says so, and applies at the next start. The failure-path tests
+  are in `core/db/pgfail_test.go`; the restart one needs a Postgres
+  container of its own (`MEDIAVAULT_TEST_POSTGRES_RESTART_URL`,
+  `MEDIAVAULT_TEST_POSTGRES_RESTART_CONTAINER`).
 
 ### API
 - `api/video.yaml` (OpenAPI 3.0) is the source of truth, written before the
@@ -344,8 +360,8 @@ address, the code's HMAC, the tries and the expiry; verify needs
 in constant time), and nothing depends on the client's IP. Consumed in the
 transaction that creates the session, dead after 5 wrong tries on its row;
 a used or dead row stays 24 h as a tombstone (counted by the ceilings).
-Codes are stored only as HMAC-SHA256 under the auth key
-(`MEDIAVAULT_AUTH_KEY_FILE`, else `<data dir>/auth.key`, 0600, generated once)
+Codes are stored only as HMAC-SHA256 under the auth-code key (derived
+from the key file's server line, `MEDIAVAULT_KEY_FILE`, which serve requires)
 because 8 digits fall to an offline search of a plain hash. A start does the
 same work for an unknown address (a row with a random HMAC, a stand-in of
 equal cost for the message, no mail) and answers the same 202 with an
@@ -530,8 +546,7 @@ with the token in the path (HLS relative URIs drop queries): expiry plus an
 HMAC-SHA256 over the session id and expiry, signed once at creation with
 expiry created_at + 24 h (the session's cap), never refreshed. They are
 paths: a client behind a path prefix appends them to its own base URL. The
-key is `MEDIAVAULT_URL_SIGNING_KEY_FILE` or one generated into
-`<data dir>/url-signing.key`. These routes are registered by hand with the
+key is the key file's URL-signing key, derived from its server line. These routes are registered by hand with the
 route class `Signed`: no Authorization header is read, and every failure to
 resolve a URL (bad signature, expired, ended or revoked session) is the same
 404 body. Once a URL is verified, a worker that is down, busy or breaks the
@@ -914,7 +929,7 @@ takes only the server and has no egress rule at all, not even DNS);
 configured peers; egress to the worker, DNS and the issuer/SMTP CIDRs or
 `extraEgress`). Secrets come only from existing Secrets as `_FILE` mounts,
 read at start (`rolloutToken` restarts pods). The sign-in and watch values
-(`server.smtp`, `server.authKey`, `server.appleAppIds`, `server.watch`,
+(`server.smtp`, `server.keyFile`, `server.appleAppIds`, `server.watch`,
 `server.scanInterval`, `server.scanMissingGrace`) carry the server's
 ranges; a relay with the server's
 policy on needs `networkPolicy.smtp.cidrs` holding its port (or

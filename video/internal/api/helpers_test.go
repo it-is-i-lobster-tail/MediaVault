@@ -90,6 +90,8 @@ type env struct {
 	pb    *playback.Service
 	pw    *playbacktest.FakeWorker
 	hub   *events.Hub
+	// acc is the access service of servers built by newAdvEnv.
+	acc *access.Service
 	// prepareWait is envOpts.prepareWait.
 	prepareWait time.Duration
 	// mail records the sign-in codes the server would send.
@@ -102,7 +104,21 @@ type env struct {
 }
 
 // testSigningKey signs the test servers' media URLs.
-var testSigningKey = []byte("test-signing-key-test-signing-key")
+var testSigningKey = urlSigningKey(vault.GenerateKeyFile())
+
+// urlSigningKey is the URL-signing key of a key file, as the server
+// derives it.
+func urlSigningKey(file []byte) vault.Key {
+	kr, err := vault.ParseKeyFile(file)
+	if err != nil {
+		panic(err)
+	}
+	k, err := kr.URLSigningKey()
+	if err != nil {
+		panic(err)
+	}
+	return k
+}
 
 // playbackDeps builds the playback service (over an in-process fake media
 // worker) and event hub of a test server.
@@ -198,12 +214,12 @@ func newEnv(t *testing.T, o envOpts) *env {
 	e.pw.KeyframesGate = o.keyframesGate
 	// The edge link rides on the same host, so the access matrix walks
 	// its routes too.
-	edges, err := edgecore.New(edgecore.Deps{DB: f.DB, Keys: testTicketKeys{}, Access: access.New(f.DB, nil)})
+	edges, err := edgecore.New(edgecore.Deps{DB: f.DB, Keys: testTicketKeys{}, Access: access.New(f.DB, testKeys{}, nil)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	e.srv, err = api.New(api.Deps{
-		Edges: edges, Auth: e.auth, Library: f.Store, Scans: e.scans, Worker: fakeWorker{}, Playback: e.pb, Events: e.hub,
+		Edges: edges, Auth: e.auth, Access: access.New(f.DB, testKeys{}, nil), Library: f.Store, Scans: e.scans, Worker: fakeWorker{}, Playback: e.pb, Events: e.hub,
 		Roots: roots, DataDir: e.dataDir,
 		Version: "test", OIDCEnabled: true, SchemaVersion: 1, Limits: o.limits, DirectPlay: o.directPlay,
 		AppleAppIDs: o.appleAppIDs, DownloadHold: o.downloadHold,

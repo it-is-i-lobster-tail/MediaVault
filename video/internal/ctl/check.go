@@ -1,7 +1,7 @@
 package ctl
 
 import (
-	"bytes"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"net/http"
@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api/apigen"
 )
 
@@ -27,7 +28,7 @@ func registerFlow(name, help string, run func(k *checker, args []string) error) 
 
 func init() {
 	registerFlow("browse", "page, detail, artwork, filter and search over every visible library", checkBrowse)
-	registerFlow("access", "non-admin gets 403 on /admin, anonymous gets 401 on every non-public route", checkAccess)
+	registerFlow("access", "non-admin gets 403 on /admin, anonymous gets 401 on every non-public route, 200 on public GETs and the uniform 404 on ticket routes; a library or share the user cannot see is 404 and its own are 200", checkAccess)
 }
 
 // checker collects PASS/FAIL results of a flow.
@@ -407,6 +408,24 @@ func (k *checker) checkFilters(n int) {
 
 var pathParam = regexp.MustCompile(`\{([a-z_]+)\}`)
 
+// fakeTicket has a ticket's shape (core/edge: 82 bytes, unpadded base64url;
+// version 1, the music service, the core's audience) with zero ids and
+// MACs, so a ticket route gets past its parser and refuses the MACs. Built
+// here because mediavaultctl talks only to the public API.
+var fakeTicket = func() string {
+	b := make([]byte, 82)
+	b[0], b[1] = 1, 2
+	return base64.RawURLEncoding.EncodeToString(b)
+}()
+
+// ticketRoute reports whether an operation is authorised by a ticket in its
+// path rather than a token: every failure there is one uniform 404.
+func ticketRoute(op operation) bool { return strings.Contains(op.path, "{ticket}") }
+
+// placeholderID stands for every id in a path: a well-formed id that names
+// nothing, so an answer past the access check is the not-found one.
+const placeholderID = "00000000-0000-4000-8000-000000000000"
+
 // opRequest builds a request for an operation with placeholder parameters.
 func opRequest(k *checker, op operation) (*http.Request, error) {
 	path := pathParam.ReplaceAllStringFunc(op.path, func(m string) string {
@@ -417,8 +436,10 @@ func opRequest(k *checker, op operation) (*http.Request, error) {
 			return "small"
 		case "{service}":
 			return "video"
+		case "{ticket}":
+			return fakeTicket
 		}
-		return "00000000-0000-4000-8000-000000000000"
+		return placeholderID
 	})
 	op.path = path
 	u := op.url(k.sess.base)
@@ -427,7 +448,11 @@ func opRequest(k *checker, op operation) (*http.Request, error) {
 	}
 	var body io.Reader
 	if op.body {
-		body = bytes.NewReader([]byte("{}"))
+		p := op.payload
+		if p == "" {
+			p = "{}"
+		}
+		body = strings.NewReader(p)
 	}
 	req, err := http.NewRequestWithContext(k.ctx, op.method, u, body)
 	if err != nil {
@@ -463,6 +488,113 @@ func (k *checker) expect(op operation, who string, doer apigen.HttpRequestDoer, 
 	}
 }
 
+// expectUniform404 checks a ticket route's answer to a made-up ticket: the
+// spec promises one 404 with no body (so no problem document and no
+// Content-Type) for every failure, which never says why.
+func (k *checker) expectUniform404(op operation, who string, doer apigen.HttpRequestDoer) {
+	req, err := opRequest(k, op)
+	if err != nil {
+		k.fail("%s %s: %v", who, op.id, err)
+		return
+	}
+	resp, err := doer.Do(req)
+	if err != nil {
+		k.fail("%s %s %s %s: %v", who, op.id, op.method, op.path, err)
+		return
+	}
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
+	resp.Body.Close()
+	switch ct := resp.Header.Get("Content-Type"); {
+	case resp.StatusCode != http.StatusNotFound:
+		k.fail("%s %s %s %s: got %d, want the uniform 404", who, op.id, op.method, op.path, resp.StatusCode)
+	case len(body) != 0 || ct != "":
+		k.fail("%s %s %s %s: 404 with %d body bytes and Content-Type %q, want no body", who, op.id, op.method, op.path, len(body), ct)
+	default:
+		k.pass("%s %s %s %s: uniform 404", who, op.id, op.method, op.path)
+	}
+}
+
+// sharingChecks are the core API's library and share routes as a signed-in
+// user who is not an admin meets them with placeholder ids. A library or a
+// share the caller cannot see answers 404 like one that does not exist,
+// never 403, so no answer confirms that someone else's exists. The bodies
+// are valid, so what answers is the access rule and not the body's checks.
+var sharingChecks = []struct {
+	id, query, payload string
+	want               int
+}{
+	{id: "listLibraries", want: http.StatusOK},
+	// Every library, metadata only, is for admins.
+	{id: "listLibraries", query: "all=true", want: http.StatusForbidden},
+	// Only an admin names another owner; refused whether or not the
+	// caller may create libraries, so nothing is created.
+	{id: "createLibrary", payload: `{"name":"mediavaultctl check","kind":"movies","owner_id":"` + placeholderID + `"}`, want: http.StatusForbidden},
+	{id: "getLibrary", want: http.StatusNotFound},
+	{id: "updateLibrary", payload: `{"name":"mediavaultctl check"}`, want: http.StatusNotFound},
+	{id: "deleteLibrary", want: http.StatusNotFound},
+	{id: "listShares", want: http.StatusOK},
+	{id: "createShare", payload: `{"resource":{"kind":"library","id":"` + placeholderID + `"},"grantee":{"kind":"everyone"},"action":"view"}`, want: http.StatusNotFound},
+	{id: "getShare", want: http.StatusNotFound},
+	{id: "updateShare", payload: `{"revision":1}`, want: http.StatusNotFound},
+	{id: "revokeShare", want: http.StatusNotFound},
+	{id: "listSharedWithMe", want: http.StatusOK},
+	{id: "getMyAccess", want: http.StatusOK},
+	{id: "listShareRecipients", want: http.StatusOK},
+}
+
+func coreOperation(id string) (operation, bool) {
+	for _, op := range operations {
+		if op.base == coreBase && op.id == id {
+			return op, true
+		}
+	}
+	return operation{}, false
+}
+
+// checkSharing walks sharingChecks, then reads by id what the caller's own
+// lists show it: its libraries, the shares on them and the shares it holds
+// are each 200, so an owner or grantee is never refused its own.
+func (k *checker) checkSharing(ccl *coregen.ClientWithResponses) {
+	for _, c := range sharingChecks {
+		op, ok := coreOperation(c.id)
+		if !ok {
+			k.fail("sharing check %s: no such core operation", c.id)
+			continue
+		}
+		op.query, op.payload = c.query, c.payload
+		k.expect(op, "user", k.sess, c.want)
+	}
+	byID := func(id, path string) {
+		op, _ := coreOperation(id)
+		op.path = path
+		k.expect(op, "user", k.sess, http.StatusOK)
+	}
+	libs, err := ccl.ListLibrariesWithResponse(k.ctx, &coregen.ListLibrariesParams{})
+	if err := check(libs, err); err != nil {
+		k.fail("user's libraries: %v", err)
+	} else {
+		for _, l := range sample(libs.JSON200.Items, 3) {
+			byID("getLibrary", "/libraries/"+l.ID)
+		}
+	}
+	own, err := ccl.ListSharesWithResponse(k.ctx, &coregen.ListSharesParams{})
+	if err := check(own, err); err != nil {
+		k.fail("shares on the user's libraries: %v", err)
+	} else {
+		for _, sh := range sample(own.JSON200.Items, 3) {
+			byID("getShare", "/shares/"+sh.ID)
+		}
+	}
+	held, err := ccl.ListSharedWithMeWithResponse(k.ctx, &coregen.ListSharedWithMeParams{})
+	if err := check(held, err); err != nil {
+		k.fail("shares to the user: %v", err)
+	} else {
+		for _, e := range sample(held.JSON200.Items, 3) {
+			byID("getShare", "/shares/"+e.ShareID)
+		}
+	}
+}
+
 func checkAccess(k *checker, args []string) error {
 	if _, err := parse(k.flags("check access"), args, 0, 0); err != nil {
 		return err
@@ -489,11 +621,14 @@ func checkAccess(k *checker, args []string) error {
 		case classUser:
 			k.expect(op, "anonymous", anon, http.StatusUnauthorized)
 		case classPublic:
-			if op.method == "GET" && op.id != "oidcCallback" {
+			if ticketRoute(op) {
+				k.expectUniform404(op, "anonymous", anon)
+			} else if op.method == "GET" && op.id != "oidcCallback" {
 				k.expect(op, "anonymous", anon, http.StatusOK)
 			}
 		}
 	}
+	k.checkSharing(ccl)
 	// Signed media routes (play sessions' and download grants') are not
 	// operations of the spec: a made-up signature is the same 404 for
 	// every resource, without a token.

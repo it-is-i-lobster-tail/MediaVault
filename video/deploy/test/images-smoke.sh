@@ -37,7 +37,7 @@ cleanup() {
 	fi
 	docker rm -f "$P-server" "$P-worker" "$P-driver" "$P-ctl" >/dev/null 2>&1 || true
 	docker network rm "$NET" >/dev/null 2>&1 || true
-	docker volume rm "$P-media" "$P-data" "$P-shared" >/dev/null 2>&1 || true
+	docker volume rm "$P-media" "$P-data" "$P-shared" "$P-diskscratch" "$P-keys" >/dev/null 2>&1 || true
 	docker rmi "$TOOLS" >/dev/null 2>&1 || true
 	echo "images-smoke: exit $rc after ${SECONDS}s"
 	exit $rc
@@ -71,9 +71,9 @@ docker build -q --load -f deploy/test/images-smoke.Dockerfile -t "$TOOLS" .. >/d
 
 step "network and volumes"
 docker network create --internal "$NET" >/dev/null
-for v in media data shared; do docker volume create "$P-$v" >/dev/null; done
-docker run --rm --user 0 --network none -v "$P-media:/m" -v "$P-data:/d" -v "$P-shared:/s" "$TOOLS" \
-	sh -c 'chown 65532:65532 /m /d /s && chmod 0700 /d'
+for v in media data shared keys; do docker volume create "$P-$v" >/dev/null; done
+docker run --rm --user 0 --network none -v "$P-media:/m" -v "$P-data:/d" -v "$P-shared:/s" -v "$P-keys:/k" "$TOOLS" \
+	sh -c 'chown 65532:65532 /m /d /s /k && chmod 0700 /d /k'
 
 step "fixtures"
 docker run --rm --user 65532:65532 --network none -v "$P-media:/m" "$TOOLS" \
@@ -86,11 +86,39 @@ fi
 
 harden=(--read-only --cap-drop ALL --security-opt no-new-privileges --user 65532:65532 --pids-limit 512)
 
+step "worker: refuses a scratch on a disk"
+# A named volume lives on Docker's data root, a disk. Root in the
+# container only so the empty volume is writable; the refusal does not
+# depend on the user.
+out=$(docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 0:0 \
+	-v "$P-media:/media/fx:ro" -v "$P-diskscratch:/scratch" \
+	-e MEDIAVAULT_MEDIA_ROOTS=fx=/media/fx -e MEDIAVAULT_MEDIA_SCRATCH=/scratch \
+	"$WORKER_IMAGE" 2>&1) && { echo "worker started on a disk scratch: $out"; exit 1; }
+docker volume rm "$P-diskscratch" >/dev/null 2>&1 || true
+grep -qx 'mediavault-media: MEDIAVAULT_MEDIA_SCRATCH: not a tmpfs;.*MEDIAVAULT_MEDIA_SCRATCH_ON_DISK=allow.*' <<<"$out" && [ "$(wc -l <<<"$out")" -eq 1 ] ||
+	{ echo "want one line naming MEDIAVAULT_MEDIA_SCRATCH, got: $out"; exit 1; }
+
+# The scratch must hold the HLS total, the download cache and 512 MiB of
+# segments being written. The smoke plays short fixtures one at a time, so
+# a 1g tmpfs with the HLS total lowered to 512 MiB (no cache) is enough and
+# keeps the test machine small; the default caps need 2.5 GiB.
+scratch_caps=(-e MEDIAVAULT_MEDIA_HLS_TOTAL_SCRATCH_BYTES=536870912)
+
+step "worker: refuses a scratch smaller than its caps"
+out=$(docker run --rm --network none "${harden[@]}" --tmpfs /tmp:size=1g,mode=1777 \
+	-v "$P-media:/media/fx:ro" \
+	-e MEDIAVAULT_MEDIA_ROOTS=fx=/media/fx -e MEDIAVAULT_MEDIA_SCRATCH=/tmp \
+	"$WORKER_IMAGE" 2>&1) && { echo "worker started on a scratch smaller than its caps: $out"; exit 1; }
+grep -qx 'mediavault-media: MEDIAVAULT_MEDIA_SCRATCH: too small for .*' <<<"$out" && [ "$(wc -l <<<"$out")" -eq 1 ] ||
+	{ echo "want one line naming MEDIAVAULT_MEDIA_SCRATCH, got: $out"; exit 1; }
+
 step "worker: start-up check"
+# The scratch is the container's /tmp, a tmpfs: the worker starts without
+# the override.
 docker run -d --name "$P-worker" --network "$NET" "${harden[@]}" \
 	--tmpfs /tmp:size=1g,mode=1777 \
 	-v "$P-media:/media/fx:ro" \
-	-e MEDIAVAULT_MEDIA_ROOTS=fx=/media/fx -e MEDIAVAULT_MEDIA_SCRATCH=/tmp \
+	-e MEDIAVAULT_MEDIA_ROOTS=fx=/media/fx -e MEDIAVAULT_MEDIA_SCRATCH=/tmp "${scratch_caps[@]}" \
 	"$WORKER_IMAGE" >/dev/null
 for _ in $(seq 60); do
 	if docker logs "$P-worker" 2>&1 | grep -q '"mediavault-media starting"'; then break; fi
@@ -120,7 +148,15 @@ for _ in $(seq 60); do
 done
 [ -n "$ISSUER" ] || { echo "driver wrote no issuer URL"; exit 1; }
 
+step "server: mediavault keys init"
+# On a volume apart from the data (keys init refuses a place inside it),
+# mounted read-only into every server container.
+docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 65532:65532 \
+	-v "$P-keys:/keys" "$SERVER_IMAGE" keys init --out /keys/key-file >/dev/null
+docker run --rm --user 0 --network none -v "$P-keys:/k" "$TOOLS" chmod 0400 /k/key-file
+
 server_env=(
+	-e MEDIAVAULT_KEY_FILE=/keys/key-file
 	-e MEDIAVAULT_DATA_DIR=/data
 	-e MEDIAVAULT_LISTEN=127.0.0.1:8080
 	-e MEDIAVAULT_PUBLIC_URL=http://127.0.0.1:8080
@@ -130,7 +166,7 @@ server_env=(
 	-e MEDIAVAULT_OIDC_CLIENT_ID=mediavault
 	-e MEDIAVAULT_OIDC_CLIENT_SECRET_FILE=/shared/oidc-secret
 )
-server_mounts=(--tmpfs /tmp:size=64m,mode=1777 -v "$P-data:/data" -v "$P-media:/media/fx:ro" -v "$P-shared:/shared:ro")
+server_mounts=(--tmpfs /tmp:size=64m,mode=1777 -v "$P-data:/data" -v "$P-media:/media/fx:ro" -v "$P-shared:/shared:ro" -v "$P-keys:/keys:ro")
 
 step "server: mediavault user create (admin)"
 docker run --rm --network "container:$P-driver" "${harden[@]}" "${server_mounts[@]}" "${server_env[@]}" \

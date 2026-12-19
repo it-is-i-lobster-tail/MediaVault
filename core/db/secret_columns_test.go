@@ -35,14 +35,6 @@ var notSecretColumns = map[string]string{
 	"passkeys.public_key": "a passkey's public COSE key",
 }
 
-// rawKeyColumns still hold a raw key. Architecture section 3 deletes
-// server_keys (its keys come from the key file's server secret); the
-// audio core still reads it. The test fails once the column is gone, so
-// the entry cannot outlive it.
-var rawKeyColumns = map[string]bool{
-	"server_keys.key": true,
-}
-
 // TestNoSecretColumns: no byte column keeps a key or a secret in the
 // clear. A column named for one must be a wrap of the fixed size.
 func TestNoSecretColumns(t *testing.T) {
@@ -76,17 +68,12 @@ func TestNoSecretColumns(t *testing.T) {
 		t.Fatal(err)
 	}
 	sort.Strings(cols)
-	seenRaw := map[string]bool{}
 	for _, c := range cols {
 		_, col, _ := strings.Cut(c, ".")
 		if !secretName(col) {
 			continue
 		}
 		if _, ok := notSecretColumns[c]; ok {
-			continue
-		}
-		if rawKeyColumns[c] {
-			seenRaw[c] = true
 			continue
 		}
 		size, ok := wrappedColumns[c]
@@ -106,11 +93,6 @@ func TestNoSecretColumns(t *testing.T) {
 			if !strings.Contains(def, check) {
 				t.Errorf("%s: %s lacks %q", dir, c, check)
 			}
-		}
-	}
-	for c := range rawKeyColumns {
-		if !seenRaw[c] {
-			t.Errorf("%s is gone: drop it from rawKeyColumns", c)
 		}
 	}
 }

@@ -514,6 +514,10 @@ ul.plain {
   border-color: var(--bad);
   background: var(--bad-bg);
 }
+/* A row the edge reports failures for; its badge says so for those who cannot see the colour. */
+tr.row-failed {
+  background: var(--bad-bg);
+}
 .notice-info {
   border-color: var(--info);
   background: var(--info-bg);
@@ -528,6 +532,10 @@ ul.plain {
 .field label {
   font-weight: 600;
   font-size: var(--text-sub);
+}
+.field-error {
+  display: block;
+  color: var(--bad);
 }
 .hint {
   margin: 0;
@@ -582,7 +590,8 @@ textarea {
   width: 100%;
   resize: vertical;
 }
-input[aria-invalid='true'] {
+input[aria-invalid='true'],
+select[aria-invalid='true'] {
   border-color: var(--bad);
 }
 input[type='checkbox'] {
@@ -732,4 +741,47 @@ summary {
   width: 100%;
   max-height: 70vh;
   background: #000;
+}
+
+/* Artwork: a fixed box, so a list does not jump as pictures arrive. */
+.art {
+  display: block;
+  flex: none;
+  object-fit: cover;
+  border-radius: 4px;
+  background: var(--surface-2);
+}
+.art-thumb {
+  width: 48px;
+  height: 48px;
+}
+.art-cover {
+  width: min(240px, 100%);
+  aspect-ratio: 1;
+  height: auto;
+}
+.titled {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.item-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  align-items: flex-start;
+  margin-bottom: var(--space-4);
+}
+.hits {
+  display: grid;
+  gap: var(--space-2);
+  list-style: none;
+  padding: 0;
+}
+.inline-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  list-style: none;
+  padding: 0;
 }

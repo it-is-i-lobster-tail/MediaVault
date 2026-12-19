@@ -1,0 +1,43 @@
+name: web-e2e
+
+# No path filters: the browser tests drive the web app against a server
+# built from the checkout, so a change anywhere in the server (sign-in,
+# cookies, routes, the audio or video side it builds with) can break them.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  web-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Go version from go.mod
+        # The go.mod minor version at its latest patch release, as video.yml.
+        id: go
+        run: echo "version=$(sed -nE 's/^go ([0-9]+\.[0-9]+).*/\1/p' go.mod).x" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ steps.go.outputs.version }}
+          check-latest: true
+      # The runner image's own Node, as web.yml: no action to pin for it.
+      - run: node --version
+      - run: npm ci --ignore-scripts
+        working-directory: webApp/client
+      - name: Chromium for the pinned Playwright
+        # Playwright has no install script (so --ignore-scripts above costs
+        # nothing); this fetches the browser its package.json version names.
+        run: npx playwright install --with-deps chromium
+        working-directory: webApp/client
+      - name: Browser tests
+        # Nothing is uploaded: traces, screenshots, reports and the server's
+        # log can hold page text and addresses. The list reporter names each
+        # test and its error here; the run's files are removed at its end.
+        run: npm --prefix webApp/client run e2e

@@ -16,6 +16,7 @@ type operation struct {
 	id, method, path, class string
 	body                    bool   // has a JSON request body
 	query                   string // query needed to get past parameter binding
+	payload                 string // the JSON body to send ("{}" when empty)
 	// base is the API's path ("" is the video API's /api/v1).
 	base string
 }
@@ -54,7 +55,23 @@ var coreOperations = []operation{
 	{id: "listMyDevices", method: "GET", path: "/me/devices", class: classUser},
 	{id: "deleteMyDevice", method: "DELETE", path: "/me/devices/{device_id}", class: classUser},
 	{id: "claimSetup", method: "POST", path: "/setup/claim", class: classUser, body: true},
+	{id: "listLibraries", method: "GET", path: "/libraries", class: classUser},
+	{id: "createLibrary", method: "POST", path: "/libraries", class: classUser, body: true},
+	{id: "getLibrary", method: "GET", path: "/libraries/{library_id}", class: classUser},
+	{id: "updateLibrary", method: "PATCH", path: "/libraries/{library_id}", class: classUser, body: true},
+	{id: "deleteLibrary", method: "DELETE", path: "/libraries/{library_id}", class: classUser},
+	{id: "listShares", method: "GET", path: "/shares", class: classUser},
+	{id: "createShare", method: "POST", path: "/shares", class: classUser, body: true},
+	{id: "getShare", method: "GET", path: "/shares/{share_id}", class: classUser},
+	{id: "updateShare", method: "PATCH", path: "/shares/{share_id}", class: classUser, body: true},
+	{id: "revokeShare", method: "DELETE", path: "/shares/{share_id}", class: classUser},
+	{id: "listSharedWithMe", method: "GET", path: "/me/shared-with-me", class: classUser},
+	{id: "getMyAccess", method: "GET", path: "/me/access", class: classUser},
+	{id: "listShareRecipients", method: "GET", path: "/share-recipients", class: classUser},
 	{id: "createSearchPass", method: "POST", path: "/search-passes", class: classUser, body: true},
+	{id: "listKeptObjects", method: "POST", path: "/objects/kept", class: classUser, body: true},
+	{id: "getPublication", method: "GET", path: "/publications/{publication_id}", class: classUser},
+	{id: "getCoreStream", method: "GET", path: "/streams/{ticket}", class: classPublic},
 	{id: "listEdges", method: "GET", path: "/admin/edges", class: classAdmin},
 	{id: "createEdge", method: "POST", path: "/admin/edges", class: classAdmin, body: true},
 	{id: "getEdge", method: "GET", path: "/admin/edges/{edge_id}", class: classAdmin},
@@ -101,6 +118,7 @@ var videoOperations = []operation{
 	{id: "listStudios", method: "GET", path: "/studios", class: classUser},
 	{id: "search", method: "GET", path: "/search", class: classUser, query: "q=mediavaultctl"},
 	{id: "getArtwork", method: "GET", path: "/artwork/{artwork_id}/{size}", class: classUser},
+	{id: "resolveArtworkObjects", method: "POST", path: "/artwork/objects", class: classUser, body: true},
 	{id: "setItemProgress", method: "PUT", path: "/items/{item_id}/progress", class: classUser, body: true},
 	{id: "createPlaySession", method: "POST", path: "/playback/sessions", class: classUser, body: true},
 	{id: "listPlaySessions", method: "GET", path: "/playback/sessions", class: classUser},

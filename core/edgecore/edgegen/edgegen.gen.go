@@ -64,6 +64,27 @@ func (e EdgeIndexScope) Valid() bool {
 	}
 }
 
+// Defines values for EdgeIndexState.
+const (
+	EdgeIndexStateBuilding EdgeIndexState = "building"
+	EdgeIndexStateFailed   EdgeIndexState = "failed"
+	EdgeIndexStateReady    EdgeIndexState = "ready"
+)
+
+// Valid indicates whether the value is a known member of the EdgeIndexState enum.
+func (e EdgeIndexState) Valid() bool {
+	switch e {
+	case EdgeIndexStateBuilding:
+		return true
+	case EdgeIndexStateFailed:
+		return true
+	case EdgeIndexStateReady:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for EdgeMode.
 const (
 	EdgeModeOff   EdgeMode = "off"
@@ -275,14 +296,32 @@ type EdgeArtwork string
 type EdgeErrorReport struct {
 	At int64 `json:"at"`
 
-	// Code A stable error code. Never a title, file name, path, URL or query.
+	// Code One of a closed list; nothing else (no message, no object id:
+	// either could carry a title, name or path):
+	// - `policy_unavailable`: a policy poll failed or the core answered an error.
+	// - `policy_invalid`: the core's policy did not validate; the last one stays.
+	// - `policy_not_saved`: the policy could not be written to the edge's disk.
+	// - `hot_evict_failed`: the hot cache could not delete what it should (a purge included).
+	// - `state_not_saved`: the edge's state file could not be written.
+	// - `report_failed`: an earlier report did not reach the core.
+	// - `index_build_failed`: a search index could not be built from its snapshot.
+	// - `inventory_unavailable`: an inventory pull failed or the core answered an error.
+	// - `remove_failed`: a withdrawn object could not be deleted; the next pull tries again.
+	// - `object_no_room`: a listed object does not fit its tier's byte limit.
+	// - `object_not_verified`: a fetched object did not have its listed size or digest; nothing of it is kept.
+	// - `object_withdrawn`: a listed object left the inventory before it was fetched.
+	// - `object_fetch_failed`: a listed object could not be fetched.
 	Code string `json:"code"`
 }
 
-// EdgeIndexReport defines model for EdgeIndexReport.
+// EdgeIndexReport One search index the edge holds or is building; an edge with no index lists none.
 type EdgeIndexReport struct {
 	AppliedSeq int64 `json:"applied_seq"`
-	Documents  int64 `json:"documents"`
+
+	// BuiltAt When the index the edge now serves was built from its snapshot,
+	// unix milliseconds; null while it serves none.
+	BuiltAt   *int64 `json:"built_at"`
+	Documents int64  `json:"documents"`
 
 	// Index A service that has objects and a search index.
 	Index EdgeService `json:"index"`
@@ -292,11 +331,23 @@ type EdgeIndexReport struct {
 
 	// Queries Searches answered since the last report.
 	Queries int64 `json:"queries"`
+
+	// State `building` (a snapshot is being read; an index built before keeps
+	// serving until it is done), `ready` (serving and following the
+	// changes) or `failed` (the last build failed; also reported in
+	// `errors` as `index_build_failed`).
+	State EdgeIndexState `json:"state"`
 }
 
 // EdgeIndexScope With `search: edge`, the libraries the edge indexes: `all` (the
 // default) or `placed` (libraries with a placement).
 type EdgeIndexScope string
+
+// EdgeIndexState `building` (a snapshot is being read; an index built before keeps
+// serving until it is done), `ready` (serving and following the
+// changes) or `failed` (the last build failed; also reported in
+// `errors` as `index_build_failed`).
+type EdgeIndexState string
 
 // EdgeMode `off`: the core refuses the service's requests that came through the
 // edge (404 `service_unavailable_here` on API routes, the uniform 404
@@ -337,11 +388,17 @@ type EdgePlacementReport struct {
 	// Desired Objects the placement asks for.
 	Desired int64 `json:"desired"`
 
+	// DesiredBytes The ciphertext bytes of the objects the placement asks for.
+	DesiredBytes int64 `json:"desired_bytes"`
+
 	// Failed Objects of it whose last fetch failed.
 	Failed int64 `json:"failed"`
 
 	// Held Objects of it the edge holds, verified.
 	Held int64 `json:"held"`
+
+	// HeldBytes The ciphertext bytes of those the edge holds, verified.
+	HeldBytes int64 `json:"held_bytes"`
 
 	// ID The placement's id.
 	ID string `json:"id"`
@@ -361,7 +418,9 @@ type EdgePolicy struct {
 	Hot        EdgeTierLimit   `json:"hot"`
 	Placements []EdgePlacement `json:"placements"`
 
-	// PurgeSeq An admin's purge raises it; the edge then drops every hot object no hot placement pins.
+	// PurgeSeq An admin's purge raises it. Whenever it differs from the last
+	// one the edge applied (lower too, since a PUT may set it back),
+	// the edge drops every hot object no hot placement pins.
 	PurgeSeq int64 `json:"purge_seq"`
 
 	// Revision Goes up by one on every change.
@@ -395,11 +454,14 @@ type EdgePolicyState struct {
 
 // EdgeReport defines model for EdgeReport.
 type EdgeReport struct {
-	// AppliedRevision The policy revision the edge applies.
+	// AppliedRevision The last policy revision the edge has finished acting on: its
+	// limits set, evictions and a purge done (the hot tier emptied of
+	// every unpinned object). A revision in effect whose work failed
+	// is not reported until a retry finishes it.
 	AppliedRevision int64 `json:"applied_revision"`
 
 	// ClockOffsetMs The edge's clock minus the core's, in milliseconds, measured at
-	// the last policy answer (`X-MediaVault-Core-Time`); absent until
+	// the last policy answer (`MediaVault-Core-Time`); absent until
 	// the edge has had one. Positive: the edge is ahead.
 	ClockOffsetMs *int64 `json:"clock_offset_ms,omitempty"`
 
@@ -2510,14 +2572,14 @@ func (r FetchEdgeMissResponse) ContentType() string {
 
 // GetEdgePolicyResponse200Headers the declared response headers of an HTTP 200 response for GetEdgePolicy
 type GetEdgePolicyResponse200Headers struct {
-	ETag                *string
-	XMediaVaultCoreTime *int64
+	ETag               *string
+	MediaVaultCoreTime *int64
 }
 
 // GetEdgePolicyResponse304Headers the declared response headers of an HTTP 304 response for GetEdgePolicy
 type GetEdgePolicyResponse304Headers struct {
-	ETag                *string
-	XMediaVaultCoreTime *int64
+	ETag               *string
+	MediaVaultCoreTime *int64
 }
 
 type GetEdgePolicyResponse struct {
@@ -3533,12 +3595,12 @@ func ParseGetEdgePolicyResponse(rsp *http.Response) (*GetEdgePolicyResponse, err
 			}
 			headers.ETag = &value
 		}
-		if values := rsp.Header.Values("X-MediaVault-Core-Time"); len(values) > 0 {
+		if values := rsp.Header.Values("MediaVault-Core-Time"); len(values) > 0 {
 			var value int64
-			if err := runtime.BindStyledParameterWithOptions("simple", "X-MediaVault-Core-Time", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int64"}); err != nil {
+			if err := runtime.BindStyledParameterWithOptions("simple", "MediaVault-Core-Time", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int64"}); err != nil {
 				return nil, err
 			}
-			headers.XMediaVaultCoreTime = &value
+			headers.MediaVaultCoreTime = &value
 		}
 		response.Headers200 = &headers
 	case rsp.StatusCode == 304:
@@ -3550,12 +3612,12 @@ func ParseGetEdgePolicyResponse(rsp *http.Response) (*GetEdgePolicyResponse, err
 			}
 			headers.ETag = &value
 		}
-		if values := rsp.Header.Values("X-MediaVault-Core-Time"); len(values) > 0 {
+		if values := rsp.Header.Values("MediaVault-Core-Time"); len(values) > 0 {
 			var value int64
-			if err := runtime.BindStyledParameterWithOptions("simple", "X-MediaVault-Core-Time", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int64"}); err != nil {
+			if err := runtime.BindStyledParameterWithOptions("simple", "MediaVault-Core-Time", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int64"}); err != nil {
 				return nil, err
 			}
-			headers.XMediaVaultCoreTime = &value
+			headers.MediaVaultCoreTime = &value
 		}
 		response.Headers304 = &headers
 	}
@@ -4988,8 +5050,8 @@ type GetEdgePolicyResponseObject interface {
 }
 
 type GetEdgePolicy200ResponseHeaders struct {
-	ETag                *string
-	XMediaVaultCoreTime *int64
+	ETag               *string
+	MediaVaultCoreTime *int64
 }
 
 type GetEdgePolicy200JSONResponse struct {
@@ -5013,13 +5075,13 @@ func (response GetEdgePolicy200JSONResponse) VisitGetEdgePolicyResponse(w http.R
 			w.Header().Set("ETag", v)
 		}
 	}
-	if response.Headers.XMediaVaultCoreTime != nil {
+	if response.Headers.MediaVaultCoreTime != nil {
 		{
-			v, err := runtime.StyleParamWithOptions("simple", false, "X-MediaVault-Core-Time", *response.Headers.XMediaVaultCoreTime, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int64"})
+			v, err := runtime.StyleParamWithOptions("simple", false, "MediaVault-Core-Time", *response.Headers.MediaVaultCoreTime, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int64"})
 			if err != nil {
-				return fmt.Errorf("error styling response header X-MediaVault-Core-Time: %w", err)
+				return fmt.Errorf("error styling response header MediaVault-Core-Time: %w", err)
 			}
-			w.Header().Set("X-MediaVault-Core-Time", v)
+			w.Header().Set("MediaVault-Core-Time", v)
 		}
 	}
 	w.WriteHeader(200)
@@ -5028,8 +5090,8 @@ func (response GetEdgePolicy200JSONResponse) VisitGetEdgePolicyResponse(w http.R
 }
 
 type GetEdgePolicy304ResponseHeaders struct {
-	ETag                *string
-	XMediaVaultCoreTime *int64
+	ETag               *string
+	MediaVaultCoreTime *int64
 }
 
 type GetEdgePolicy304Response struct {
@@ -5046,13 +5108,13 @@ func (response GetEdgePolicy304Response) VisitGetEdgePolicyResponse(w http.Respo
 			w.Header().Set("ETag", v)
 		}
 	}
-	if response.Headers.XMediaVaultCoreTime != nil {
+	if response.Headers.MediaVaultCoreTime != nil {
 		{
-			v, err := runtime.StyleParamWithOptions("simple", false, "X-MediaVault-Core-Time", *response.Headers.XMediaVaultCoreTime, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int64"})
+			v, err := runtime.StyleParamWithOptions("simple", false, "MediaVault-Core-Time", *response.Headers.MediaVaultCoreTime, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int64"})
 			if err != nil {
-				return fmt.Errorf("error styling response header X-MediaVault-Core-Time: %w", err)
+				return fmt.Errorf("error styling response header MediaVault-Core-Time: %w", err)
 			}
-			w.Header().Set("X-MediaVault-Core-Time", v)
+			w.Header().Set("MediaVault-Core-Time", v)
 		}
 	}
 	w.WriteHeader(304)

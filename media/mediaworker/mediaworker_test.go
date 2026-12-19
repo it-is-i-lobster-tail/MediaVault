@@ -63,7 +63,7 @@ func newWorker(t *testing.T, lib string) *worker.Client {
 	t.Helper()
 	srv, err := mediaworker.New(context.Background(), mediaworker.Config{
 		Roots:      map[string]string{"films": lib},
-		ScratchDir: t.TempDir(),
+		ScratchDir: t.TempDir(), ScratchOnDisk: true,
 	})
 	if err != nil {
 		t.Fatal(err)

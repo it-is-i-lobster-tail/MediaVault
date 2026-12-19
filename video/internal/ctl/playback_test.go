@@ -1198,3 +1198,151 @@ func TestFLACDeliveryAccepted(t *testing.T) {
 		t.Fatalf("parse: %v %+v", err, m)
 	}
 }
+
+// sharingFails are the starts of a failure line of each sharing check.
+func sharingFails() []string {
+	var out []string
+	for _, c := range sharingChecks {
+		out = append(out, "FAIL user "+c.id+" ")
+	}
+	return out
+}
+
+// TestCheckAccessSharingRoutes: check access wants a 404 for a library or a
+// share the user cannot see and a 200 for its own; a 403 that confirms
+// someone else's library exists fails, and so does a body it did not send
+// as valid.
+func TestCheckAccessSharingRoutes(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		unseenLib  int
+		want, deny []string
+	}{
+		{"designed", http.StatusNotFound, []string{
+			"PASS user listLibraries GET /libraries: 200",
+			"PASS user listLibraries GET /libraries: 403",
+			"PASS user createLibrary POST /libraries: 403",
+			"PASS user getLibrary GET /libraries/{library_id}: 404",
+			"PASS user updateLibrary PATCH /libraries/{library_id}: 404",
+			"PASS user deleteLibrary DELETE /libraries/{library_id}: 404",
+			"PASS user listShares GET /shares: 200",
+			"PASS user createShare POST /shares: 404",
+			"PASS user getShare GET /shares/{share_id}: 404",
+			"PASS user updateShare PATCH /shares/{share_id}: 404",
+			"PASS user revokeShare DELETE /shares/{share_id}: 404",
+			"PASS user listSharedWithMe GET /me/shared-with-me: 200",
+			"PASS user getMyAccess GET /me/access: 200",
+			"PASS user listShareRecipients GET /share-recipients: 200",
+			"PASS user getLibrary GET /libraries/lib-own: 200",
+			"PASS user getShare GET /shares/sh-own: 200",
+			"PASS user getShare GET /shares/sh-held: 200",
+			"PASS anonymous getMyAccess GET /me/access: 401",
+		}, sharingFails()},
+		{"forbidden", http.StatusForbidden, []string{
+			"FAIL user getLibrary GET /libraries/{library_id}: got 403, want 404",
+		}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newSignedPlayFake(t)
+			m, a := p.mux, p.authed
+			page := func(items ...any) http.HandlerFunc {
+				return a(func(w http.ResponseWriter, r *http.Request) {
+					if r.URL.Query().Get("all") == "true" {
+						problem(w, 403, "Forbidden", "", "forbidden")
+						return
+					}
+					writeJSON(w, 200, map[string]any{"items": items})
+				})
+			}
+			ownLib := map[string]any{"id": "lib-own", "name": "Mine", "kind": "movies", "source_mode": "vault",
+				"owner": map[string]any{"id": "u", "display_name": "U"}, "my_role": "owner", "can_download": true, "created_at": 1, "updated_at": 1}
+			m.HandleFunc("GET /core/v1/libraries", page(ownLib))
+			m.HandleFunc("GET /core/v1/shares", page(map[string]any{"id": "sh-own"}))
+			m.HandleFunc("GET /core/v1/me/shared-with-me", page(map[string]any{"share_id": "sh-held"}))
+			m.HandleFunc("GET /core/v1/share-recipients", page())
+			m.HandleFunc("GET /core/v1/me/access", a(func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, map[string]any{"revision": 1}) }))
+			byID := func(known string, unseen int, bodyOK func(map[string]any) bool) http.HandlerFunc {
+				return a(func(w http.ResponseWriter, r *http.Request) {
+					if r.Body != nil && r.ContentLength != 0 {
+						var b map[string]any
+						if err := json.NewDecoder(r.Body).Decode(&b); err != nil || !bodyOK(b) {
+							problem(w, 400, "Bad request", "", "bad_request")
+							return
+						}
+					}
+					for _, id := range strings.Fields(known) {
+						if r.PathValue("id") == id {
+							writeJSON(w, 200, map[string]any{"id": id})
+							return
+						}
+					}
+					problem(w, unseen, "Not found", "", "not_found")
+				})
+			}
+			whatever := func(map[string]any) bool { return true }
+			m.HandleFunc("GET /core/v1/libraries/{id}", byID("lib-own", tc.unseenLib, whatever))
+			m.HandleFunc("PATCH /core/v1/libraries/{id}", byID("", 404, func(b map[string]any) bool { return b["name"] != nil }))
+			m.HandleFunc("DELETE /core/v1/libraries/{id}", byID("", 404, whatever))
+			m.HandleFunc("GET /core/v1/shares/{id}", byID("sh-own sh-held", 404, whatever))
+			m.HandleFunc("PATCH /core/v1/shares/{id}", byID("", 404, func(b map[string]any) bool { return b["revision"] != nil }))
+			m.HandleFunc("DELETE /core/v1/shares/{id}", byID("", 404, whatever))
+			m.HandleFunc("POST /core/v1/libraries", byID("", 403, func(b map[string]any) bool { return b["name"] != nil && b["kind"] != nil && b["owner_id"] != nil }))
+			m.HandleFunc("POST /core/v1/shares", byID("", 404, func(b map[string]any) bool { return b["resource"] != nil && b["grantee"] != nil && b["action"] != nil }))
+			r := p.run("check", "access")
+			for _, w := range tc.want {
+				if !strings.Contains(r.stdout, w) {
+					t.Errorf("no %q in:\n%s", w, r.stdout)
+				}
+			}
+			for _, d := range tc.deny {
+				if strings.Contains(r.stdout, d) {
+					t.Errorf("unexpected %q in:\n%s", d, r.stdout)
+				}
+			}
+		})
+	}
+}
+
+// TestCheckAccessTicketRoutes: check access sends a ticket route a made-up
+// ticket of a ticket's shape and wants the uniform 404 with no body; a 200,
+// or a 404 that carries a problem document, fails.
+func TestCheckAccessTicketRoutes(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		answer func(http.ResponseWriter)
+		want   string
+	}{
+		{"uniform", func(w http.ResponseWriter) { w.WriteHeader(http.StatusNotFound) }, "PASS anonymous getCoreStream GET /streams/{ticket}: uniform 404"},
+		{"ok", func(w http.ResponseWriter) { w.WriteHeader(http.StatusOK) }, "FAIL anonymous getCoreStream GET /streams/{ticket}: got 200, want the uniform 404"},
+		{"problem", func(w http.ResponseWriter) {
+			w.Header().Set("Content-Type", "application/problem+json")
+			w.WriteHeader(http.StatusNotFound)
+			w.Write([]byte(`{"code":"not_found"}`))
+		}, "FAIL anonymous getCoreStream GET /streams/{ticket}: 404 with 20 body bytes"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newSignedPlayFake(t)
+			var got []string
+			var mu sync.Mutex
+			p.mux.HandleFunc("GET /core/v1/streams/{ticket}", func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				got = append(got, r.PathValue("ticket"))
+				mu.Unlock()
+				tc.answer(w)
+			})
+			r := p.run("check", "access")
+			if !strings.Contains(r.stdout, tc.want) {
+				t.Errorf("no %q in:\n%s", tc.want, r.stdout)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if len(got) != 1 {
+				t.Fatalf("%d stream requests, want 1", len(got))
+			}
+			b, err := base64.RawURLEncoding.DecodeString(got[0])
+			if err != nil || len(got[0]) != 110 || len(b) != 82 || b[0] != 1 {
+				t.Errorf("ticket %q is not shaped like one (%v)", got[0], err)
+			}
+		})
+	}
+}

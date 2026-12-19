@@ -13,6 +13,7 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
+	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
@@ -59,7 +60,20 @@ type fixture struct {
 	hlsFileID string // Matrix "4K" version: mkv, hevc + ac3 5.1 + aac, subtitles
 }
 
-var testKey = []byte("0123456789abcdef0123456789abcdef")
+var testKey = mustURLKey(vault.GenerateKeyFile())
+
+// mustURLKey is the URL-signing key of a key file, as the server derives it.
+func mustURLKey(file []byte) vault.Key {
+	kr, err := vault.ParseKeyFile(file)
+	if err != nil {
+		panic(err)
+	}
+	k, err := kr.URLSigningKey()
+	if err != nil {
+		panic(err)
+	}
+	return k
+}
 
 func directProbe() worker.ProbeResult {
 	return worker.ProbeResult{

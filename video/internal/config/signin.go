@@ -20,9 +20,6 @@ const (
 	SMTPImplicitTLS = "tls"
 )
 
-// MinAuthKey is the shortest accepted auth key, in bytes.
-const MinAuthKey = 32
-
 // SMTP configures the relay that carries email sign-in codes. Empty Addr
 // disables email sign-in.
 type SMTP struct {
@@ -41,11 +38,7 @@ type SMTP struct {
 
 // SignIn configures the sign-in methods besides OIDC.
 type SignIn struct {
-	// AuthKey keys the HMACs of email codes and pairing codes; it comes
-	// from MEDIAVAULT_AUTH_KEY_FILE. Empty means the server generates one in
-	// the data directory (auth.key).
-	AuthKey Secret
-	SMTP    SMTP
+	SMTP SMTP
 	// AppleAppIDs ("TEAMID.bundle.id") may use this server's passkeys,
 	// listed at /.well-known/apple-app-site-association.
 	AppleAppIDs []string
@@ -58,21 +51,6 @@ var appleAppID = regexp.MustCompile(`^[A-Z0-9]{10}\.[A-Za-z0-9-]+(\.[A-Za-z0-9-]
 
 func loadSignIn(get, getenv func(string) string, add func(error)) SignIn {
 	var s SignIn
-	if getenv("MEDIAVAULT_AUTH_KEY") != "" {
-		add(errf("MEDIAVAULT_AUTH_KEY", "not supported: put the key in a file and set MEDIAVAULT_AUTH_KEY_FILE"))
-	}
-	if f := get("MEDIAVAULT_AUTH_KEY_FILE"); f != "" {
-		sec, err := readSecret(f)
-		switch {
-		case err != nil:
-			add(errf("MEDIAVAULT_AUTH_KEY_FILE", "%v", err))
-		case len(sec) < MinAuthKey:
-			add(errf("MEDIAVAULT_AUTH_KEY_FILE", "the key must be at least %d bytes", MinAuthKey))
-		default:
-			s.AuthKey = NewSecret(sec)
-		}
-	}
-
 	m := &s.SMTP
 	m.Addr = get("MEDIAVAULT_SMTP_ADDR")
 	m.From = get("MEDIAVAULT_SMTP_FROM")
@@ -170,7 +148,6 @@ func (c Server) PasskeyRP() (rpID, origin string, ok bool, reason string) {
 // LogValue prints the sign-in settings; secrets only as set/unset.
 func (s SignIn) LogValue() slog.Value {
 	return slog.GroupValue(
-		slog.Bool("auth_key_set", s.AuthKey.IsSet()),
 		slog.String("smtp_addr", s.SMTP.Addr),
 		slog.String("smtp_from", s.SMTP.From),
 		slog.String("smtp_username", s.SMTP.Username),

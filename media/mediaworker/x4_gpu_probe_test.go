@@ -30,7 +30,7 @@ func x4New(t *testing.T, bin, mode string, mod func(*Config)) (*Server, string, 
 	t.Helper()
 	needTools(t)
 	root := t.TempDir()
-	cfg := Config{Roots: map[string]string{"films": root}, ScratchDir: t.TempDir(), FFmpegPath: bin, HWAccel: mode,
+	cfg := Config{Roots: map[string]string{"films": root}, ScratchDir: t.TempDir(), ScratchOnDisk: true, FFmpegPath: bin, HWAccel: mode,
 		DRIDir: t.TempDir(), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	if mod != nil {
 		mod(&cfg)

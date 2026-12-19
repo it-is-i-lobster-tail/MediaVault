@@ -757,10 +757,19 @@ func TestCloseLeavesNoGoroutine(t *testing.T) {
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
 	}
-	buf := make([]byte, 1<<20)
-	stacks := string(buf[:runtime.Stack(buf, true)])
-	if strings.Contains(stacks, "feed.(*Feeder)") {
-		t.Errorf("a feeder goroutine outlived Close:\n%s", stacks)
+	// Close returns once run's deferred Done has run, which can be a few
+	// instructions before the goroutine is gone, so give it a moment.
+	var stacks string
+	for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		buf := make([]byte, 1<<20)
+		stacks = string(buf[:runtime.Stack(buf, true)])
+		if !strings.Contains(stacks, "feed.(*Feeder)") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Errorf("a feeder goroutine outlived Close:\n%s", stacks)
+			break
+		}
 	}
 	if err := f.CatchUp(context.Background()); err == nil {
 		t.Error("CatchUp after Close succeeded")
