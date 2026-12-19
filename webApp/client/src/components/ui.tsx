@@ -224,7 +224,9 @@ export function Confirm({
       prev?.focus?.();
     };
   }, []);
-  const ok = !phrase || typed === plain(phrase);
+  // A phrase that is all bidi controls would match an empty field.
+  const want = phrase === undefined ? undefined : plain(phrase) || 'delete';
+  const ok = want === undefined || typed === want;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (ok && !busy) onConfirm();
@@ -245,10 +247,10 @@ export function Confirm({
         <h2 id={tid}>{plain(title)}</h2>
         <form onSubmit={submit}>
           <div className="dialog-body">{children}</div>
-          {phrase && (
+          {want !== undefined && (
             <div className="field">
               <label htmlFor={iid}>
-                Type <code>{plain(phrase)}</code> to confirm
+                Type <code>{want}</code> to confirm
               </label>
               <input id={iid} value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} />
             </div>

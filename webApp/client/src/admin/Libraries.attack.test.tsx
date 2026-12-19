@@ -197,7 +197,7 @@ describe('hostile names', () => {
   }
 
 // DEFECT: Confirm unlocks at once when plain(phrase) is empty (ui.tsx:227). it.fails flips to a failure once fixed.
-  it.fails('a name made only of bidi controls does not unlock delete without typing', async () => {
+  it('a name made only of bidi controls does not unlock delete without typing', async () => {
     const name = '\u202E\u202C';
     mockApi({ 'GET /core/v1/libraries': page([lib(1, { name })]) });
     render(<Libraries />);
@@ -370,7 +370,7 @@ describe('list sizes', () => {
   });
 
 // DEFECT: the detail keeps the `created` copy (Libraries.tsx selected), so a rename or transfer is not shown.
-  it.fails('a library created beyond the loaded pages opens, and shows its new name after a rename', async () => {
+  it('a library created beyond the loaded pages opens, and shows its new name after a rename', async () => {
     const all = Array.from({ length: 201 }, (_, i) => lib(i + 1));
     const fresh = lib(999, { name: 'Zzz fresh' });
     let renamed = '';
@@ -413,7 +413,7 @@ describe('list sizes', () => {
 
 describe('revoking shares', () => {
 // DEFECT: a failed revoke never reloads the list, so the vanished share stays listed (Libraries.tsx Shares).
-  it.fails('a share that is already gone (404) shows an error in the dialog and the row can be refreshed away', async () => {
+  it('a share that is already gone (404) shows an error in the dialog and the row can be refreshed away', async () => {
     let live = [fx.userShare];
     const m = mockApi({ 'GET /core/v1/shares': () => page(live), 'DELETE /core/v1/shares/:share_id': () => { live = []; return problem(404, 'not_found'); } });
     render(<Libraries />);

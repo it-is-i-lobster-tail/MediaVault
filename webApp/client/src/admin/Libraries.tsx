@@ -289,7 +289,13 @@ function Shares({ lib }: { lib: Library }) {
   );
   const [revoking, setRevoking] = useState<Share>();
   const revoke = useAction(async (s: Share) => {
-    unwrap(await core.DELETE('/shares/{share_id}', { params: { path: { share_id: s.id } } }));
+    try {
+      unwrap(await core.DELETE('/shares/{share_id}', { params: { path: { share_id: s.id } } }));
+    } catch (e) {
+      // Already gone: the row must not stay on offer.
+      if (e instanceof ApiError && e.status === 404) shares.reload();
+      throw e;
+    }
     setRevoking(undefined);
     shares.reload();
   });
@@ -344,15 +350,15 @@ function Shares({ lib }: { lib: Library }) {
   );
 }
 
-function LibraryDetail({ lib, onChange, onDeleted }: { lib: Library; onChange: () => void; onDeleted: () => void }) {
+function LibraryDetail({ lib, onChange, onDeleted }: { lib: Library; onChange: (l: Library) => void; onDeleted: () => void }) {
   const [name, setName] = useState(lib.name);
   const [owner, setOwner] = useState<UserRef>(lib.owner);
   const [transferring, setTransferring] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const patch = useAction(async (body: Core['LibraryPatch']) => {
-    unwrap(await core.PATCH('/libraries/{library_id}', { params: { path: { library_id: lib.id } }, body }));
+    const l = unwrap(await core.PATCH('/libraries/{library_id}', { params: { path: { library_id: lib.id } }, body }));
     setTransferring(false);
-    onChange();
+    onChange(l);
   });
   const del = useAction(async () => {
     unwrap(await core.DELETE('/libraries/{library_id}', { params: { path: { library_id: lib.id } } }));
@@ -465,7 +471,10 @@ export function Libraries() {
         <LibraryDetail
           key={`${selected.id}:${selected.updated_at}`}
           lib={selected}
-          onChange={libs.reload}
+          onChange={(l) => {
+            if (created?.id === l.id) setCreated(l);
+            libs.reload();
+          }}
           onDeleted={() => {
             setOpen(undefined);
             libs.reload();
