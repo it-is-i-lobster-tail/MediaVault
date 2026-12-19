@@ -37,7 +37,7 @@ type SweepOptions struct {
 	Every      time.Duration // DefaultSweepEvery
 	StrayEvery time.Duration // DefaultStrayEvery
 	Now        func() time.Time
-	Logger     *slog.Logger
+	Logger     *slog.Logger // nil: the Service's
 }
 
 // SweepCounts is what one pass of Sweep did.
@@ -76,7 +76,7 @@ func (s *Service) RunSweep(ctx context.Context, o SweepOptions) {
 	}
 	log := o.Logger
 	if log == nil {
-		log = slog.Default()
+		log = s.log
 	}
 	sweep := func() {
 		c, err := s.Sweep(ctx, o.Now())

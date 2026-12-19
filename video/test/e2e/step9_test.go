@@ -172,12 +172,12 @@ func stepOperatorErrors(t *testing.T, st *stack) {
 				t.Skip("running as root: file modes do not apply")
 			}
 			dir := t.TempDir()
-			r := runBin("mediavault-video", st.opEnv(dir, c.over), 4*time.Second, "serve")
+			r := runBin("mediavault", st.opEnv(dir, c.over), 4*time.Second, "serve")
 			if r.timedOut {
-				t.Fatalf("mediavault-video serve kept running with a bad configuration:\nstderr: %s", tail(r.err, 600))
+				t.Fatalf("mediavault serve kept running with a bad configuration:\nstderr: %s", tail(r.err, 600))
 			}
 			if r.code == 0 {
-				t.Fatalf("mediavault-video serve exited 0 with a bad configuration")
+				t.Fatalf("mediavault serve exited 0 with a bad configuration")
 			}
 			all := r.out + r.err
 			t.Logf("exit %d, %d line(s): %s", r.code, len(lines(r.err)), strings.ReplaceAll(strings.TrimSpace(r.err), "\n", " | "))
@@ -196,14 +196,14 @@ func stepOperatorErrors(t *testing.T, st *stack) {
 	}
 
 	t.Run("configuration error is one line", func(t *testing.T) {
-		r := runBin("mediavault-video", st.opEnv(t.TempDir(), map[string]string{"MEDIAVAULT_DATA_DIR": "-"}), 8*time.Second, "serve")
+		r := runBin("mediavault", st.opEnv(t.TempDir(), map[string]string{"MEDIAVAULT_DATA_DIR": "-"}), 8*time.Second, "serve")
 		if len(lines(r.err)) != 1 {
 			t.Errorf("want one line, got %q", r.err)
 		}
 	})
 
 	t.Run("one bad public URL gives one error", func(t *testing.T) {
-		r := runBin("mediavault-video", st.opEnv(t.TempDir(), with(map[string]string{"MEDIAVAULT_PUBLIC_URL": "http://media.example.com"})), 8*time.Second, "serve")
+		r := runBin("mediavault", st.opEnv(t.TempDir(), with(map[string]string{"MEDIAVAULT_PUBLIC_URL": "http://media.example.com"})), 8*time.Second, "serve")
 		if n := strings.Count(r.err, "MEDIAVAULT_PUBLIC_URL"); n != 1 {
 			t.Errorf("%d reports for one bad variable: %q", n, r.err)
 		}
@@ -261,19 +261,19 @@ func stepOperatorErrors(t *testing.T, st *stack) {
 	})
 
 	t.Run("version and usage", func(t *testing.T) {
-		r := runBin("mediavault-video", baseEnv(tmp), 5*time.Second, "version")
+		r := runBin("mediavault", baseEnv(tmp), 5*time.Second, "version")
 		if r.code != 0 || strings.TrimSpace(r.out) == "" {
 			t.Errorf("version: %+v", r)
 		}
 		t.Logf("version: %s", strings.TrimSpace(r.out))
-		if r := runBin("mediavault-video", baseEnv(tmp), 5*time.Second, "bogus"); r.code != 2 {
+		if r := runBin("mediavault", baseEnv(tmp), 5*time.Second, "bogus"); r.code != 2 {
 			t.Errorf("unknown command: exit %d", r.code)
 		}
-		if r := runBin("mediavault-video", st.opEnv(tmp, nil), 5*time.Second, "user", "create"); r.code != 2 {
+		if r := runBin("mediavault", st.opEnv(tmp, nil), 5*time.Second, "user", "create"); r.code != 2 {
 			t.Errorf("user create without a name: exit %d: %s", r.code, r.err)
 		}
 		for _, args := range [][]string{{"user"}, {"user", "set-admin"}, {"user", "set-admin", "x", "maybe"}, {"user", "set-downloads", "x"}, {"user", "set-downloads", "x", "maybe"}, {"user", "bogus"}, {"serve", "extra"}} {
-			if r := runBin("mediavault-video", st.opEnv(tmp, nil), 5*time.Second, args...); r.code == 0 || stackTraceRE.MatchString(r.err) {
+			if r := runBin("mediavault", st.opEnv(tmp, nil), 5*time.Second, args...); r.code == 0 || stackTraceRE.MatchString(r.err) {
 				t.Errorf("%v: exit %d %s", args, r.code, r.err)
 			}
 		}
@@ -281,22 +281,22 @@ func stepOperatorErrors(t *testing.T, st *stack) {
 
 	t.Run("healthcheck", func(t *testing.T) {
 		env := append(baseEnv(tmp), "MEDIAVAULT_LISTEN="+strings.TrimPrefix(st.base, "http://"))
-		if r := runBin("mediavault-video", env, 6*time.Second, "healthcheck"); r.code != 0 {
+		if r := runBin("mediavault", env, 6*time.Second, "healthcheck"); r.code != 0 {
 			t.Errorf("healthcheck against the running server: %+v", r)
 		}
 		// Through a proxy variable: a local probe must not use it.
 		env2 := append(env, "HTTP_PROXY=http://127.0.0.1:1", "http_proxy=http://127.0.0.1:1")
-		if r := runBin("mediavault-video", env2, 6*time.Second, "healthcheck"); r.code != 0 {
+		if r := runBin("mediavault", env2, 6*time.Second, "healthcheck"); r.code != 0 {
 			t.Errorf("healthcheck with HTTP_PROXY set: %+v", r)
 		}
 		env3 := append(baseEnv(tmp), "MEDIAVAULT_LISTEN="+busy.Addr().String())
-		r := runBin("mediavault-video", env3, 6*time.Second, "healthcheck")
+		r := runBin("mediavault", env3, 6*time.Second, "healthcheck")
 		if r.code == 0 {
 			t.Errorf("healthcheck succeeded against something that is not MediaVault")
 		}
 		t.Logf("healthcheck against a non-MediaVault listener: exit %d %s", r.code, strings.TrimSpace(r.err))
 		env4 := append(baseEnv(tmp), "MEDIAVAULT_LISTEN=127.0.0.1:"+itoa(freePort()))
-		if r := runBin("mediavault-video", env4, 6*time.Second, "healthcheck"); r.code == 0 || stackTraceRE.MatchString(r.err) {
+		if r := runBin("mediavault", env4, 6*time.Second, "healthcheck"); r.code == 0 || stackTraceRE.MatchString(r.err) {
 			t.Errorf("healthcheck with nothing listening: %+v", r)
 		}
 	})
@@ -304,7 +304,7 @@ func stepOperatorErrors(t *testing.T, st *stack) {
 	t.Run("local user commands", func(t *testing.T) {
 		env := st.serverEnv() // the real data dir
 		// While the server is RUNNING.
-		r := runBin("mediavault-video", env, 15*time.Second, "user", "create", "--display-name", "Yan Running")
+		r := runBin("mediavault", env, 15*time.Second, "user", "create", "--display-name", "Yan Running")
 		t.Logf("user create while the server runs: exit %d out=%q err=%q", r.code, strings.TrimSpace(r.out), strings.TrimSpace(r.err))
 		if r.code != 0 {
 			t.Errorf("user create while the server is running: %+v", r)
@@ -321,14 +321,14 @@ func stepOperatorErrors(t *testing.T, st *stack) {
 			found = found || u.ID == yan
 		}
 		if !found {
-			t.Errorf("the running server does not see the user created by `mediavault-video user create`")
+			t.Errorf("the running server does not see the user created by `mediavault user create`")
 		}
-		r = runBin("mediavault-video", env, 15*time.Second, "user", "list")
+		r = runBin("mediavault", env, 15*time.Second, "user", "list")
 		if r.code != 0 || !strings.Contains(r.out, "Yan Running") || !strings.Contains(r.out, "Alice Admin") {
 			t.Errorf("user list while running: %+v", r)
 		}
 		// Promote through the local command; the running server must honour it.
-		r = runBin("mediavault-video", env, 15*time.Second, "user", "set-admin", yan, "true")
+		r = runBin("mediavault", env, 15*time.Second, "user", "set-admin", yan, "true")
 		if r.code != 0 || !strings.Contains(r.out, "admin=true") {
 			t.Errorf("set-admin true: %+v", r)
 		}
@@ -339,12 +339,12 @@ func stepOperatorErrors(t *testing.T, st *stack) {
 		if !u.IsAdmin {
 			t.Errorf("the running server does not see set-admin")
 		}
-		r = runBin("mediavault-video", env, 15*time.Second, "user", "set-admin", yan, "false")
+		r = runBin("mediavault", env, 15*time.Second, "user", "set-admin", yan, "false")
 		if r.code != 0 {
 			t.Errorf("set-admin false: %+v", r)
 		}
 		// The last admin cannot be demoted locally either.
-		r = runBin("mediavault-video", env, 15*time.Second, "user", "set-admin", st.ids["A"], "false")
+		r = runBin("mediavault", env, 15*time.Second, "user", "set-admin", st.ids["A"], "false")
 		if r.code == 0 {
 			t.Errorf("the only admin was demoted: %+v", r)
 		}
@@ -352,13 +352,13 @@ func stepOperatorErrors(t *testing.T, st *stack) {
 		if st.ctl("a", "admin", "status").code != 0 {
 			t.Errorf("A lost admin")
 		}
-		r = runBin("mediavault-video", env, 15*time.Second, "user", "set-admin", "not-a-user", "true")
+		r = runBin("mediavault", env, 15*time.Second, "user", "set-admin", "not-a-user", "true")
 		if r.code == 0 || stackTraceRE.MatchString(r.err) {
 			t.Errorf("set-admin of an unknown id: %+v", r)
 		}
 		// Downloads: a user created with --no-downloads may not download,
 		// and set-downloads changes it for the running server.
-		r = runBin("mediavault-video", env, 15*time.Second, "user", "create", "--display-name", "Zoe NoDl", "--no-downloads")
+		r = runBin("mediavault", env, 15*time.Second, "user", "create", "--display-name", "Zoe NoDl", "--no-downloads")
 		if r.code != 0 {
 			t.Fatalf("user create --no-downloads: %+v", r)
 		}
@@ -370,10 +370,10 @@ func stepOperatorErrors(t *testing.T, st *stack) {
 		if dl.MayDownload {
 			t.Errorf("--no-downloads: the running server sees may_download true")
 		}
-		if r = runBin("mediavault-video", env, 15*time.Second, "user", "list"); !strings.Contains(r.out, "MAY DOWNLOAD") {
+		if r = runBin("mediavault", env, 15*time.Second, "user", "list"); !strings.Contains(r.out, "MAY DOWNLOAD") {
 			t.Errorf("user list has no may-download column: %s", r.out)
 		}
-		r = runBin("mediavault-video", env, 15*time.Second, "user", "set-downloads", zoe, "true")
+		r = runBin("mediavault", env, 15*time.Second, "user", "set-downloads", zoe, "true")
 		if r.code != 0 || !strings.Contains(r.out, "may_download=true") {
 			t.Errorf("set-downloads true: %+v", r)
 		}
@@ -381,7 +381,7 @@ func stepOperatorErrors(t *testing.T, st *stack) {
 		if !dl.MayDownload {
 			t.Errorf("the running server does not see set-downloads")
 		}
-		if r = runBin("mediavault-video", env, 15*time.Second, "user", "set-downloads", "not-a-user", "false"); r.code == 0 || stackTraceRE.MatchString(r.err) {
+		if r = runBin("mediavault", env, 15*time.Second, "user", "set-downloads", "not-a-user", "false"); r.code == 0 || stackTraceRE.MatchString(r.err) {
 			t.Errorf("set-downloads of an unknown id: %+v", r)
 		}
 
@@ -392,29 +392,29 @@ func stepOperatorErrors(t *testing.T, st *stack) {
 		}
 		// A sign-in email and an OIDC subject together are refused (an
 		// OIDC user signs in through the issuer), cleanly.
-		r = runBin("mediavault-video", env, 15*time.Second, "user", "create", "--display-name", "Zed Both", "--email", "zed@example.com", "--oidc-subject", "sub-zed")
+		r = runBin("mediavault", env, 15*time.Second, "user", "create", "--display-name", "Zed Both", "--email", "zed@example.com", "--oidc-subject", "sub-zed")
 		if r.code == 0 || stackTraceRE.MatchString(r.err) || !strings.Contains(r.err, "OIDC identity") {
 			t.Errorf("email with oidc subject: %+v", r)
 		}
-		r = runBin("mediavault-video", env, 15*time.Second, "user", "create", "--display-name", "Zed Mail", "--email", "zed@example.com")
+		r = runBin("mediavault", env, 15*time.Second, "user", "create", "--display-name", "Zed Mail", "--email", "zed@example.com")
 		if r.code != 0 {
 			t.Fatalf("email user create while stopped: %+v", r)
 		}
-		r = runBin("mediavault-video", env, 15*time.Second, "user", "create", "--display-name", "Zed Stopped", "--oidc-subject", "sub-zed")
+		r = runBin("mediavault", env, 15*time.Second, "user", "create", "--display-name", "Zed Stopped", "--oidc-subject", "sub-zed")
 		if r.code != 0 {
 			t.Fatalf("user create while stopped: %+v", r)
 		}
 		zed := strings.TrimSpace(r.out)
-		r = runBin("mediavault-video", env, 15*time.Second, "user", "list")
+		r = runBin("mediavault", env, 15*time.Second, "user", "list")
 		if !strings.Contains(r.out, "Zed Stopped") || !strings.Contains(r.out, "Zed Mail") || !strings.Contains(r.out, "zed@example.com") {
 			t.Errorf("user list while stopped: %+v", r)
 		}
 		// Duplicate subject / email are refused cleanly.
-		r = runBin("mediavault-video", env, 15*time.Second, "user", "create", "--display-name", "Zed Two", "--email", "zed@example.com")
+		r = runBin("mediavault", env, 15*time.Second, "user", "create", "--display-name", "Zed Two", "--email", "zed@example.com")
 		if r.code == 0 || stackTraceRE.MatchString(r.err) {
 			t.Errorf("duplicate email: %+v", r)
 		}
-		r = runBin("mediavault-video", env, 15*time.Second, "user", "create", "--display-name", "Zed Three", "--oidc-subject", "sub-zed")
+		r = runBin("mediavault", env, 15*time.Second, "user", "create", "--display-name", "Zed Three", "--oidc-subject", "sub-zed")
 		if r.code == 0 || stackTraceRE.MatchString(r.err) {
 			t.Errorf("duplicate subject: %+v", r)
 		}

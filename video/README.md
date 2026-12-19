@@ -66,8 +66,8 @@ a real mailbox (the tests use a fake relay), passkeys from an Apple device
 
 | Binary | Role |
 | --- | --- |
-| `mediavault-video` | The server: database, users, libraries, metadata, the API. `mediavault-video serve` (the default), plus local commands that work on the database directly: `user create` (`--email`, `--admin`, `--oidc-subject`), `user list`, `user set-admin`, `user set-downloads` (and `user create --no-downloads`), `version`, `healthcheck`. |
-| `mediavault-media` | The media worker. The only process that runs ffprobe/ffmpeg. No database, no secrets, no outbound network; it answers `mediavault-video` over HTTP. |
+| `mediavault` | The server (`../core/cmd/mediavault`): database, users, libraries, metadata, the API. `mediavault serve` (the default), plus local commands that work on the database directly: `user create` (`--email`, `--admin`, `--oidc-subject`), `user list`, `user set-admin`, `user set-downloads` (and `user create --no-downloads`), `version`, `healthcheck`. |
+| `mediavault-media` | The media worker. The only process that runs ffprobe/ffmpeg. No database, no secrets, no outbound network; it answers `mediavault` over HTTP. |
 | `mediavaultctl` | The CLI: sign-in, browsing, admin commands and scripted checks. Talks only to the public API. |
 
 `make build` builds all three into `bin/` with `CGO_ENABLED=0 -trimpath
@@ -96,10 +96,10 @@ MEDIAVAULT_DATA_DIR="$D/data" \
 MEDIAVAULT_MEDIA_ROOTS="fx=$D/fixtures" \
 MEDIAVAULT_LISTEN=127.0.0.1:8080 \
 MEDIAVAULT_LOG_FORMAT=text \
-  ./bin/mediavault-video serve &
+  ./bin/mediavault serve &
 
 ./bin/mediavaultctl --server http://127.0.0.1:8080 server
-MEDIAVAULT_LISTEN=127.0.0.1:8080 ./bin/mediavault-video healthcheck
+MEDIAVAULT_LISTEN=127.0.0.1:8080 ./bin/mediavault healthcheck
 ```
 
 `mediavaultctl server` prints the server name, version, which sign-in methods
@@ -127,7 +127,7 @@ create the first admin in the database, then sign in with the code the
 message brings:
 
 ```sh
-MEDIAVAULT_DATA_DIR="$D/data" ./bin/mediavault-video user create --admin --email you@example.com
+MEDIAVAULT_DATA_DIR="$D/data" ./bin/mediavault user create --admin --email you@example.com
 mediavaultctl --server http://127.0.0.1:8080 login --email you@example.com
 # If you@example.com has an account on ..., a code of 8 digits, valid for 10m0s, is on its way.
 # Request id: Q2... (to enter the code later: login --email you@example.com --request-id Q2... --code N)
@@ -237,7 +237,7 @@ The CLI's own redirect is MediaVault's, not the issuer's: `mediavaultctl login`
 listens on `http://127.0.0.1:<any port>/callback`, which the default
 `MEDIAVAULT_OIDC_REDIRECTS` (`http://127.0.0.1/callback`, any port) allows. While
 no admin exists the server logs a one-time setup code; after `mediavaultctl
-login`, run `mediavaultctl setup claim CODE`. Alternatively `mediavault-video user create
+login`, run `mediavaultctl setup claim CODE`. Alternatively `mediavault user create
 --display-name NAME --admin --oidc-subject SUB` creates an admin directly in
 the database (it needs `MEDIAVAULT_DATA_DIR` and `MEDIAVAULT_OIDC_ISSUER` set).
 
@@ -626,7 +626,7 @@ go test ./deploy/...                      # render goldens (needs the tooling im
 Environment variables only. A secret is never read from a variable, only from
 the file named by its `_FILE` variable.
 
-### `mediavault-video`
+### `mediavault`
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -654,8 +654,8 @@ the file named by its `_FILE` variable.
 | `MEDIAVAULT_S3_ACCESS_KEY_FILE`, `MEDIAVAULT_S3_SECRET_KEY_FILE` | none | With `s3`: files holding the access key id and the secret key. |
 | `MEDIAVAULT_BLOB_RETIRE_GRACE` | `24h` | How long a retired blob (a replaced file's, a deleted library's) stays readable before the blob sweep removes it (`1m` to `720h`). The sweep runs every minute: staging blobs past their expiry and retired ones past this grace that nothing holds lose their object, then their row. Once a day (and at start-up) it deletes objects under `b/` older than a day that have no row, the `k/` objects of deleted libraries, and, on S3, its own multipart uploads left unfinished for more than a day (it never sets a bucket lifecycle rule). It never touches a committed blob or `u/`. Each pass logs its counts in one line. |
 | `MEDIAVAULT_TRUSTED_PROXIES` | none | Addresses or CIDR prefixes (at least /8 IPv4, /16 IPv6) whose `X-Forwarded-For` is honoured. |
-| `MEDIAVAULT_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. |
-| `MEDIAVAULT_LOG_FORMAT` | `json` | `json` or `text`. |
+| `MEDIAVAULT_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. The admin subcommands print warnings and errors only, unless this asks for fewer still. |
+| `MEDIAVAULT_LOG_FORMAT` | `json` | `json` or `text`. Every line carries `service` and `version`, and durations are `<name>_ms` in milliseconds (`core/logging`). |
 | `MEDIAVAULT_VIDEO_ARTWORK_WARM_BYTES` | `2147483648` (2 GiB) | Byte budget of the artwork warm-up: some 10 s after start-up the server reads the `small` and `medium` artwork under `<data dir>/artwork` once, one file at a time with a pause between files, so the page cache holds them, and logs one line (files, bytes, duration) when done. `0` turns it off; at most 1 TiB. See `core/docs/storage-layout.md`. |
 
 Sign-in besides OIDC:
@@ -685,7 +685,7 @@ Offline downloads (see [docs/downloads.md](docs/downloads.md)):
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `MEDIAVAULT_VIDEO_DOWNLOADS` | `true` | Offer download grants. `false` hides them (`ServerInfo.downloads.enabled`) and ends every live grant when the server starts. A user also needs `may_download` (`mediavault-video user set-downloads`, the admin API), true for new users. |
+| `MEDIAVAULT_VIDEO_DOWNLOADS` | `true` | Offer download grants. `false` hides them (`ServerInfo.downloads.enabled`) and ends every live grant when the server starts. A user also needs `may_download` (`mediavault user set-downloads`, the admin API), true for new users. |
 | `MEDIAVAULT_VIDEO_DOWNLOADS_LEVELS` | all | Comma list of the levels offered: `highest` (the source video copied), `high`, `medium`, `low` (encoded as HEVC by the worker's libx265; `encoder_unavailable` while the worker has none). |
 | `MEDIAVAULT_VIDEO_DOWNLOADS_LOSSY_HDR` | `true` | Offer the encoded levels of HDR sources. |
 | `MEDIAVAULT_VIDEO_DOWNLOADS_MAX_PER_DEVICE` | `200` | Live grants (`preparing` or `ready`) one device may hold, 1 to 10000. |
@@ -713,6 +713,7 @@ twice.
 | --- | --- | --- |
 | `MEDIAVAULT_MEDIA_ROOTS` | required | Same format and names as the server's. |
 | `MEDIAVAULT_MEDIA_LISTEN` | `:8081` | `host:port` to listen on. Keep it on an internal network. |
+| `MEDIAVAULT_LOG_LEVEL`, `MEDIAVAULT_LOG_FORMAT` | `info`, `json` | As the server's. |
 | `MEDIAVAULT_MEDIA_SCRATCH` | the system temp dir | The worker works in its own subdirectory `mediavault-media` of this directory (created 0700, emptied at start-up); nothing else in it is touched. It must be a tmpfs (plaintext media never goes to a disk): the worker refuses to start on anything else. Size it at `MEDIAVAULT_MEDIA_HLS_TOTAL_SCRATCH_BYTES` plus `MEDIAVAULT_MEDIA_DOWNLOAD_CACHE_BYTES` plus 512 MiB for segments being written and the segments an encoded download always keeps (3 GiB with the defaults); it counts against the worker's memory limit. The worker reads the size of the file system it is on and refuses to start when those caps plus the 512 MiB do not fit. |
 | `MEDIAVAULT_MEDIA_SCRATCH_ON_DISK` | unset | `allow` lets the worker start on a scratch directory that is not a tmpfs, with a warning: tests, development and macOS only; no shipped deployment sets it. |
 | `MEDIAVAULT_MEDIA_MAX_CONCURRENT` | half the CPUs, at least 1 | Simultaneous ffmpeg/ffprobe jobs. |
@@ -826,7 +827,7 @@ tooling image, and prints neither codes nor tokens.
 
 It proves: server info and the sign-in options give relying party id
 `mediavault.test`; the apple-app-site-association file lists the configured
-app; a first admin from `mediavault-video user create --admin --email` signs in by
+app; a first admin from `mediavault user create --admin --email` signs in by
 email code; a passkey registers, is listed, signs in after `logout` and the
 session works for admin calls; from `other.test` registration is refused,
 and so is a sign-in with the same key claiming that origin; after `passkey
@@ -845,7 +846,7 @@ for `auth`, `library` and `playback`. CI fails if either is out of date.
 
 ```
 api/video.yaml          the API spec (source of truth)
-cmd/mediavault-video               server
+servercmd                 the mediavault command line (../core/cmd/mediavault is the server)
 cmd/mediavault-media         media worker
 cmd/mediavaultctl            CLI
 internal/config           environment configuration for the binaries

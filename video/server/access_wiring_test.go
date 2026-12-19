@@ -45,7 +45,7 @@ func TestAccessWiring(t *testing.T) {
 		t.Fatal(err)
 	}
 	keys := librarykeys.New(d, kr, fs)
-	blobSvc := blobs.New(d, keys, fs)
+	blobSvc := blobs.New(d, keys, fs, nil)
 	const grace = time.Hour
 	acc := newAccess(d, keys, blobSvc, grace)
 

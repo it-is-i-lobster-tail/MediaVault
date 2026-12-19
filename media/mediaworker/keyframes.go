@@ -41,7 +41,7 @@ func (s *Server) handleKeyframes(w http.ResponseWriter, r *http.Request) {
 		})
 		return res, err
 	}()
-	s.logRequest(r, start, req.Root, req.Path, err, "stream", req.Stream, "interactive", req.Priority != "")
+	s.logRequest(r, start, req.Root, err, "stream", req.Stream, "interactive", req.Priority != "")
 	if clientGone(r, err) {
 		return
 	}

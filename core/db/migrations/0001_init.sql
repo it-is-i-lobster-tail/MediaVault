@@ -43,7 +43,9 @@ CREATE INDEX devices_user ON devices(user_id);
 
 -- Tokens are 32 random bytes; only SHA-256 hashes are stored (BLOB, 32 bytes).
 -- prev_refresh_hash keeps the last rotated-out refresh token: presenting it
--- again is reuse and revokes the session.
+-- again is reuse and revokes the session. prev_access_hash keeps the access
+-- token a refresh replaced, accepted until prev_access_until (at most 10 s,
+-- never past its own expiry) so requests already in flight still pass.
 CREATE TABLE sessions (
     id                 TEXT PRIMARY KEY,
     device_id          TEXT NOT NULL UNIQUE REFERENCES devices(id) ON DELETE CASCADE,
@@ -53,6 +55,8 @@ CREATE TABLE sessions (
     refresh_hash       BLOB NOT NULL UNIQUE,
     refresh_expires_at INTEGER NOT NULL,
     prev_refresh_hash  BLOB UNIQUE,
+    prev_access_hash   BLOB UNIQUE,
+    prev_access_until  INTEGER,
     created_at         INTEGER NOT NULL,
     rotated_at         INTEGER NOT NULL,
     sign_in_method     TEXT NOT NULL DEFAULT 'oidc' -- a session started by pairing may not approve another pairing

@@ -1,8 +1,7 @@
 # Storage layout
 
-Which directories the MediaVault server (`mediavault`, or `mediavault-video` for
-video alone) and the media worker (`mediavault-media`) write, and which
-storage tier each belongs on. Volumes and claims are the deployment's
+Which directories the MediaVault server (`mediavault`) and the media worker
+(`mediavault-media`) write, and which storage tier each belongs on. Volumes and claims are the deployment's
 business; this page says what they should be backed by.
 
 - **Fast**: NVMe or SSD. Small files read at random while a client waits

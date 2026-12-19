@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/core/secrettest"
 )
 
@@ -143,7 +144,7 @@ func TestLoadStore(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			cfg, err := LoadServer(envOf(c.env))
-			lines := Lines(err)
+			lines := logging.Lines(err)
 			if len(lines) != len(c.wantVar) {
 				t.Fatalf("want %d lines naming %v, got %q", len(c.wantVar), c.wantVar, lines)
 			}

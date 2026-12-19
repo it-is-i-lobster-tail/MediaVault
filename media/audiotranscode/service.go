@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 )
 
@@ -176,7 +177,7 @@ func New(app *audiocore.App, s Settings, run Runner) (*Service, error) {
 		f, e := NewFFmpeg(svc.ctx, s.FFmpeg, s.FFprobe)
 		if e != nil {
 			svc.EncErr = e.Error()
-			app.Log.Error("transcode_tools_unavailable", "error", e.Error())
+			app.Log.Error("transcode_tools_unavailable", "error", logging.Pathless(e))
 		} else {
 			run = f
 		}
@@ -196,7 +197,7 @@ func New(app *audiocore.App, s Settings, run Runner) (*Service, error) {
 		if production && svc.EncErr == "" {
 			if e := selfTest(svc.ctx, run, svc.enc, svc.lossless); e != nil {
 				svc.EncErr, svc.enc, svc.lossless = e.Error(), nil, nil
-				app.Log.Error("transcode_self_test_failed", "error", e.Error())
+				app.Log.Error("transcode_self_test_failed", "error", logging.Pathless(e))
 			}
 		}
 	}

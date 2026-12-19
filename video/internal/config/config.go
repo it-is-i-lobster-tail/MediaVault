@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/warmcache"
 )
@@ -109,7 +110,7 @@ type OIDC struct {
 	AutoProvision bool
 }
 
-// Server is the configuration of `mediavault-video serve`.
+// Server is the configuration of `mediavault serve`.
 type Server struct {
 	Listen  string
 	DataDir string
@@ -206,7 +207,6 @@ func LoadServer(getenv func(string) string) (Server, error) {
 		Listen:     get("MEDIAVAULT_LISTEN"),
 		ServerName: get("MEDIAVAULT_SERVER_NAME"),
 		WorkerURL:  get("MEDIAVAULT_MEDIA_URL"),
-		LogFormat:  strings.ToLower(get("MEDIAVAULT_LOG_FORMAT")),
 	}
 	if c.Listen == "" {
 		c.Listen = ":8080"
@@ -321,16 +321,7 @@ func LoadServer(getenv func(string) string) (Server, error) {
 		c.TrustedProxies = ps
 	}
 
-	lvl, err := parseLevel(get("MEDIAVAULT_LOG_LEVEL"))
-	add(err)
-	c.LogLevel = lvl
-	switch c.LogFormat {
-	case "":
-		c.LogFormat = "json"
-	case "json", "text":
-	default:
-		add(errf("MEDIAVAULT_LOG_FORMAT", "want json or text, got %q", c.LogFormat))
-	}
+	c.LogLevel, c.LogFormat = loadLog(get, add)
 
 	c.Watch = loadWatch(get, add)
 	c.Database = loadDatabase(get, getenv, add)
@@ -398,6 +389,8 @@ func (o OIDC) LogValue() slog.Value {
 // Worker is the configuration of mediavault-media.
 type Worker struct {
 	Listen     string
+	LogLevel   slog.Level
+	LogFormat  string // json | text
 	Roots      []Root
 	ScratchDir string
 	// ScratchOnDisk lets the worker start on a scratch dir that is not a
@@ -710,7 +703,22 @@ func LoadWorker(lookup func(string) (string, bool)) (Worker, error) {
 		}
 		w.Roots = roots
 	}
+	w.LogLevel, w.LogFormat = loadLog(get, func(err error) {
+		if err != nil {
+			errs = append(errs, err)
+		}
+	})
 	return w, errors.Join(errs...)
+}
+
+// loadLog reads the log settings every binary shares.
+func loadLog(getenv func(string) string, add func(error)) (slog.Level, string) {
+	level, format, err := logging.Settings(getenv)
+	for _, l := range logging.Lines(err) {
+		v, msg, _ := strings.Cut(l, ": ")
+		add(&Error{Var: v, Msg: msg})
+	}
+	return level, format
 }
 
 var rootName = regexp.MustCompile(`^[a-z0-9_-]{1,32}$`)
@@ -951,36 +959,6 @@ func unwrapPathErr(err error) error {
 		return pe.Err
 	}
 	return err
-}
-
-// Lines flattens a configuration error into one line per problem, for
-// printing at start-up.
-func Lines(err error) []string {
-	if err == nil {
-		return nil
-	}
-	if j, ok := err.(interface{ Unwrap() []error }); ok {
-		var out []string
-		for _, e := range j.Unwrap() {
-			out = append(out, Lines(e)...)
-		}
-		return out
-	}
-	return []string{strings.ReplaceAll(err.Error(), "\n", " ")}
-}
-
-func parseLevel(v string) (slog.Level, error) {
-	switch strings.ToLower(v) {
-	case "", "info":
-		return slog.LevelInfo, nil
-	case "debug":
-		return slog.LevelDebug, nil
-	case "warn", "warning":
-		return slog.LevelWarn, nil
-	case "error":
-		return slog.LevelError, nil
-	}
-	return slog.LevelInfo, errf("MEDIAVAULT_LOG_LEVEL", "want debug, info, warn or error, got %q", v)
 }
 
 // maxSecretFile bounds a secret file: a misconfigured path to a large file

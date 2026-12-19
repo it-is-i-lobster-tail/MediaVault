@@ -60,7 +60,7 @@ func (s Store) LogValue() slog.Value {
 		slog.String("s3_region", s.Region),
 		slog.Bool("s3_access_key_set", s.AccessKey.IsSet()),
 		slog.Bool("s3_secret_key_set", s.SecretKey.IsSet()),
-		slog.String("retire_grace", s.RetireGrace.String()),
+		slog.Duration("retire_grace", s.RetireGrace),
 	)
 }
 

@@ -27,10 +27,13 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edge"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgenode"
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/core/websession"
+	podcast "github.com/it-is-i-lobster-tail/mediavault/podcasts"
 	audiocore "github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audioserver"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/storagelayout"
@@ -39,29 +42,33 @@ import (
 	webhost "github.com/it-is-i-lobster-tail/mediavault/webApp/host"
 )
 
-// The command line is the video server's (video/servercmd): the same
-// database and settings, so `mediavault user` and `healthcheck` are its
-// subcommands unchanged; only serve differs. `mediavault edge` is the edge node: the same binary in its own mode,
-// reading only its own settings (core/edgenode).
+// The command line is video/servercmd's: `mediavault user`, `keys` and
+// `healthcheck` work without a running server; serve is run. `mediavault
+// edge` is the edge node: the same binary in its own mode, reading only its
+// own settings (core/edgenode).
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "edge" {
 		os.Exit(runEdge(os.Args[2:], os.Environ(), os.Stderr))
 	}
-	os.Exit(servercmd.RunAs("mediavault", run, os.Args[1:], os.Getenv, os.Stdout, os.Stderr))
+	os.Exit(servercmd.Main(run, os.Args[1:], os.Getenv, os.Stdout, os.Stderr))
 }
 
 func runEdge(args, environ []string, stderr io.Writer) int {
-	return edgenode.Main(args, environ, servercmd.BuildVersion(), stderr)
+	return edgenode.Main(args, environ, logging.BuildVersion(), stderr)
 }
 
-func run(args []string, getenv func(string) string, stderr io.Writer) error {
-	if len(args) > 0 {
-		return errors.New("serve takes no arguments")
-	}
+func run(getenv func(string) string, stderr io.Writer) error {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
+	return runUntil(ctx, getenv, stderr)
+}
+
+// runUntil is run but for the signals, so that a test can end it.
+func runUntil(ctx context.Context, getenv func(string) string, stderr io.Writer) error {
 	video.RestrictUmask()
 	vcfg, err := video.LoadConfig(getenv)
 	if err != nil {
-		return err
+		return servercmd.ConfigError(err)
 	}
 	// The audio side still reads its JSON configuration file; without one
 	// music, audiobooks and podcasts are off.
@@ -69,25 +76,27 @@ func run(args []string, getenv func(string) string, stderr io.Writer) error {
 	if path := getenv("MEDIAVAULT_AUDIO_CONFIG"); path != "" {
 		c, err := audioserver.LoadConfig(path)
 		if err != nil {
-			return fmt.Errorf("MEDIAVAULT_AUDIO_CONFIG: %w", err)
+			return servercmd.ConfigError(fmt.Errorf("MEDIAVAULT_AUDIO_CONFIG: %w", err))
 		}
 		acfg = &c
 	}
 	// The web app is optional too: without its build directory the server
-	// is the APIs alone.
-	var web *webhost.Handler
+	// is the APIs alone. web stays a nil interface then, not a nil
+	// *webhost.Handler, which routes would take for a web app.
+	var web http.Handler
 	if dir := getenv("MEDIAVAULT_WEB_DIR"); dir != "" {
-		if web, err = webhost.Open(dir); err != nil {
-			return fmt.Errorf("MEDIAVAULT_WEB_DIR: %w", err)
+		h, err := webhost.Open(dir)
+		if err != nil {
+			return servercmd.ConfigError(fmt.Errorf("MEDIAVAULT_WEB_DIR: %w", err))
 		}
-		defer web.Close()
+		defer h.Close()
+		web = h
 	}
-	log := slog.New(slog.NewJSONHandler(stderr, nil))
+	log := logging.New(stderr, vcfg.LogLevel, vcfg.LogFormat, "mediavault")
 	slog.SetDefault(log)
+	log.Info("mediavault starting", "config", vcfg, "audio", acfg != nil, "web", web != nil)
 	storagelayout.Log(log, layoutDirs(vcfg, acfg))
 
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
-	defer stop()
 	ln, err := net.Listen("tcp", vcfg.Listen)
 	if err != nil {
 		return fmt.Errorf("MEDIAVAULT_LISTEN: %w", err)
@@ -101,7 +110,7 @@ func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audios
 
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	vs, err := video.Start(ctx, vcfg, servercmd.BuildVersion(), log, edges(vcfg, log))
+	vs, err := video.Start(ctx, vcfg, logging.BuildVersion(), log, edges(vcfg, log), services(acfg, web != nil))
 	if err != nil {
 		return err
 	}
@@ -113,7 +122,7 @@ func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audios
 	if acfg != nil {
 		c := *acfg
 		if c.SyncCursorKey, err = vcfg.Keyring.SyncCursorKey(); err == nil {
-			as, err = audioserver.Open(c, vs.DB())
+			as, err = audioserver.Open(c, vs.DB(), log)
 		}
 		if err != nil {
 			stop()
@@ -156,7 +165,7 @@ func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audios
 	defer cancel()
 	vs.EndStreams()
 	if err := hs.Shutdown(shutCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		log.Warn("http shutdown", "err", err)
+		log.Warn("http shutdown", "error", err)
 	}
 	// The audio side goes first: it uses the database the video server
 	// closes.
@@ -166,6 +175,23 @@ func serve(ctx context.Context, ln net.Listener, vcfg video.Config, acfg *audios
 	}
 	vs.Close(shutCtx)
 	return result
+}
+
+// services are what serve mounts: video always, music and audiobooks
+// with the audio configuration, podcasts only with its podcasts section,
+// the web app with its build directory.
+func services(audio *audioserver.Config, web bool) []coregen.ServiceName {
+	out := []coregen.ServiceName{coregen.ServiceNameVideo}
+	if audio != nil {
+		out = append(out, coregen.ServiceNameMusic, coregen.ServiceNameAudiobooks)
+		if podcast.Configured(*audio) {
+			out = append(out, coregen.ServiceNamePodcasts)
+		}
+	}
+	if web {
+		out = append(out, coregen.ServiceNameWeb)
+	}
+	return out
 }
 
 // edges builds the core's half of the edge link. Ticket keys come from

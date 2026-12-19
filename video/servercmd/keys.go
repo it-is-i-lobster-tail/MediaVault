@@ -16,6 +16,7 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/librarykeys"
 	"github.com/it-is-i-lobster-tail/mediavault/core/librarykeys/librarykeysdb"
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
 	"github.com/it-is-i-lobster-tail/mediavault/video/server"
@@ -105,7 +106,7 @@ func rotateRootCmd(args []string, getenv func(string) string, stdout, stderr io.
 		return configError{err}
 	}
 	ctx := context.Background()
-	log := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	log := logging.New(stderr, max(cfg.LogLevel, slog.LevelWarn), cfg.LogFormat, prog)
 	d, err := server.OpenDB(ctx, cfg, log)
 	if err != nil {
 		return err

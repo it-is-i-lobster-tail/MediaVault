@@ -532,13 +532,13 @@ func stepEmailOnly(t *testing.T, st *stack) {
 		t.Fatal(err)
 	}
 	const addr = "olive@example.com"
-	r := runBin("mediavault-video", env, 20*time.Second, "user", "create", "--admin", "--email", addr)
+	r := runBin("mediavault", env, 20*time.Second, "user", "create", "--admin", "--email", addr)
 	if r.code != 0 {
-		t.Fatalf("mediavault-video user create --admin --email: %+v", r)
+		t.Fatalf("mediavault user create --admin --email: %+v", r)
 	}
 	olive := strings.TrimSpace(r.out)
 
-	p, err := startProc("server (email only)", filepath.Join(binDir, "mediavault-video"), env, "serve")
+	p, err := startProc("server (email only)", filepath.Join(binDir, "mediavault"), env, "serve")
 	if err != nil {
 		t.Fatal(err)
 	}

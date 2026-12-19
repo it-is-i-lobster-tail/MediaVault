@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 )
 
@@ -272,7 +273,7 @@ func (g *gpu) start(ctx context.Context, dir string, have map[string]map[string]
 		if mode != HWAccelAuto {
 			return &GPUError{Mode: mode, Err: err}
 		}
-		g.s.log.Info("no GPU transcoding", "reason", err.Error())
+		g.s.log.Info("no GPU transcoding", "reason", logging.Pathless(err).Error())
 		return nil
 	}
 	// The hardware decoders matter only to the GPU decode path: a listing
@@ -474,15 +475,15 @@ func (g *gpu) recheck(onHealth bool) {
 		g.ok.Store(err == nil)
 		switch {
 		case err != nil && was:
-			g.s.log.Warn("GPU encoder check failed; GPU transcoding off", "error", err)
+			g.s.log.Warn("GPU encoder check failed; GPU transcoding off", "error", logging.Pathless(err))
 		case err == nil && !was:
 			g.s.log.Info("GPU encoder check passed; GPU transcoding on", "encoder", g.current().b.encoder)
 		case err != nil && !everPassed:
 			// The start-up check said so already; a host without a GPU
 			// should not log it again every time.
-			g.s.log.Debug("GPU encoder check still failing", "error", err)
+			g.s.log.Debug("GPU encoder check still failing", "error", logging.Pathless(err))
 		case err != nil:
-			g.s.log.Info("GPU encoder check still failing", "error", err)
+			g.s.log.Info("GPU encoder check still failing", "error", logging.Pathless(err))
 		}
 	}()
 }

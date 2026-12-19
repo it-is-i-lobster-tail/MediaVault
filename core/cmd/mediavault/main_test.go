@@ -91,6 +91,25 @@ func audioConfig(t *testing.T) *audioserver.Config {
 		Libraries: map[string]string{"demo": d + "/media"}}
 }
 
+// postgresEnv points env at a fresh Postgres schema on the Postgres run,
+// where the one server keeps video and audio.
+func postgresEnv(t *testing.T, env map[string]string) {
+	t.Helper()
+	if db.TestPostgresURL() == "" {
+		return
+	}
+	dsn, drop, err := db.NewTestPostgresSchema(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(drop)
+	file := filepath.Join(t.TempDir(), "postgres-url")
+	if err := os.WriteFile(file, []byte(dsn), 0600); err != nil {
+		t.Fatal(err)
+	}
+	env["MEDIAVAULT_DATABASE"], env["MEDIAVAULT_POSTGRES_URL_FILE"] = "postgres", file
+}
+
 func TestOneServer(t *testing.T) {
 	data, media := t.TempDir(), t.TempDir()
 	env := map[string]string{
@@ -103,19 +122,7 @@ func TestOneServer(t *testing.T) {
 		"MEDIAVAULT_LISTEN":      "127.0.0.1:0",
 		"MEDIAVAULT_VIDEO_WATCH": "off",
 	}
-	// On the Postgres run, the one server keeps video and audio there.
-	if db.TestPostgresURL() != "" {
-		dsn, drop, err := db.NewTestPostgresSchema(context.Background())
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(drop)
-		file := filepath.Join(t.TempDir(), "postgres-url")
-		if err := os.WriteFile(file, []byte(dsn), 0600); err != nil {
-			t.Fatal(err)
-		}
-		env["MEDIAVAULT_DATABASE"], env["MEDIAVAULT_POSTGRES_URL_FILE"] = "postgres", file
-	}
+	postgresEnv(t, env)
 	vcfg, err := video.LoadConfig(func(k string) string { return env[k] })
 	if err != nil {
 		t.Fatal(err)

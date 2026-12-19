@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
 )
 
@@ -92,8 +94,8 @@ func TestStartRefusesABadStore(t *testing.T) {
 				t.Fatal(err)
 			}
 			var logs logBuffer
-			_, err = Start(context.Background(), cfg, "test", slog.New(slog.NewJSONHandler(&logs, nil)), nil)
-			lines := config.Lines(err)
+			_, err = Start(context.Background(), cfg, "test", logging.New(&logs, slog.LevelInfo, "json", "test"), nil, []coregen.ServiceName{coregen.ServiceNameVideo})
+			lines := logging.Lines(err)
 			if len(lines) != 1 || !strings.HasPrefix(lines[0], c.want+": ") || !strings.Contains(lines[0], c.code) {
 				t.Fatalf("want one line naming %s, got %q", c.want, lines)
 			}
@@ -115,13 +117,12 @@ func TestStartRefusesABadStore(t *testing.T) {
 				// The skew is measured against the clock when the answer
 				// arrives, so a slow run reads a little less than the hour.
 				var line struct {
-					Skew string `json:"clock_skew"`
+					SkewMS *int64 `json:"clock_skew_ms"`
 				}
 				if err := json.Unmarshal([]byte(failed[0]), &line); err != nil {
 					t.Fatal(err)
 				}
-				d, err := time.ParseDuration(line.Skew)
-				if err != nil || (d+time.Hour).Abs() > time.Minute {
+				if line.SkewMS == nil || (time.Duration(*line.SkewMS)*time.Millisecond+time.Hour).Abs() > time.Minute {
 					t.Errorf("the log line lacks a clock skew near -1h: %s", failed[0])
 				}
 			}
@@ -142,8 +143,8 @@ func TestStartWithAStoreDown(t *testing.T) {
 	}
 	cfg.Store = config.Store{Kind: config.StoreS3, Endpoint: srv.URL, Region: "garage", Bucket: "bucket-xyz",
 		AccessKey: config.NewSecret("a"), SecretKey: config.NewSecret("s")}
-	_, err = Start(context.Background(), cfg, "test", slog.New(slog.DiscardHandler), nil)
-	lines := config.Lines(err)
+	_, err = Start(context.Background(), cfg, "test", slog.New(slog.DiscardHandler), nil, []coregen.ServiceName{coregen.ServiceNameVideo})
+	lines := logging.Lines(err)
 	if len(lines) != 1 || !strings.HasPrefix(lines[0], "MEDIAVAULT_S3_ENDPOINT: ") || strings.Contains(lines[0], "bucket-xyz") {
 		t.Fatalf("got %q", lines)
 	}
@@ -163,7 +164,7 @@ func TestStartChecksAndSyncsTheStore(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	var logs logBuffer
-	s, err := Start(ctx, cfg, "test", slog.New(slog.NewJSONHandler(&logs, nil)), nil)
+	s, err := Start(ctx, cfg, "test", slog.New(slog.NewJSONHandler(&logs, nil)), nil, []coregen.ServiceName{coregen.ServiceNameVideo})
 	if err != nil {
 		t.Fatal(err)
 	}

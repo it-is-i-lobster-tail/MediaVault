@@ -10,8 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/core/librarykeys"
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
 )
 
@@ -88,7 +90,7 @@ func TestStartWritesAMissingKeyObject(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s, err := Start(ctx, cfg, "test", slog.New(slog.DiscardHandler), nil)
+	s, err := Start(ctx, cfg, "test", slog.New(slog.DiscardHandler), nil, []coregen.ServiceName{coregen.ServiceNameVideo})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,8 +122,8 @@ func TestStartStoreFailureComesBeforeSync(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = Start(context.Background(), cfg, "test", slog.New(slog.DiscardHandler), nil)
-	lines := config.Lines(err)
+	_, err = Start(context.Background(), cfg, "test", slog.New(slog.DiscardHandler), nil, []coregen.ServiceName{coregen.ServiceNameVideo})
+	lines := logging.Lines(err)
 	if len(lines) != 1 || !strings.HasPrefix(lines[0], "MEDIAVAULT_S3_SECRET_KEY_FILE: ") {
 		t.Fatalf("want the store's line, got %q", lines)
 	}

@@ -55,11 +55,11 @@ func setup(t *testing.T) *fixture {
 		}
 	}
 	keys := librarykeys.New(d, kr, fs)
-	return &fixture{d: d, fs: fs, keys: keys, s: New(d, keys, fs), root: root}
+	return &fixture{d: d, fs: fs, keys: keys, s: New(d, keys, fs, nil), root: root}
 }
 
 // with returns a Service over another store (a fake wrapping the FS).
-func (f *fixture) with(store objectstore.Store) *Service { return New(f.d, f.keys, store) }
+func (f *fixture) with(store objectstore.Store) *Service { return New(f.d, f.keys, store, nil) }
 
 func (f *fixture) library(t *testing.T) string {
 	t.Helper()

@@ -22,11 +22,10 @@ func podcastApp(t *testing.T) (*App, *audiocoretest.Fixture) {
 			t.Fatal(e)
 		}
 	}
-	a, e := Open(f.Config, f.DB)
+	a, e := Open(f.Config, f.DB, audiocoretest.Quiet())
 	if e != nil {
 		t.Fatal(e)
 	}
-	a.Log = audiocoretest.Quiet()
 	t.Cleanup(a.Close)
 	return a, f
 }
@@ -64,11 +63,10 @@ func TestAdminScansOrderedByLibrary(t *testing.T) {
 	for _, lib := range []string{"zeta", "alpha", "mid", "beta", "omega"} {
 		f.Config.Libraries[lib] = t.TempDir()
 	}
-	a, e := Open(f.Config, f.DB)
+	a, e := Open(f.Config, f.DB, audiocoretest.Quiet())
 	if e != nil {
 		t.Fatal(e)
 	}
-	a.Log = audiocoretest.Quiet()
 	defer a.Close()
 	h := a.Handler(f.Check)
 	for range 5 {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
 	"github.com/it-is-i-lobster-tail/mediavault/core/mail/mailtest"
 	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
@@ -84,7 +85,7 @@ func TestLoadConfigNeedsKeyFile(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "MEDIAVAULT_KEY_FILE: required") || !strings.Contains(err.Error(), "MEDIAVAULT_LOG_FORMAT") {
 		t.Fatalf("%v", err)
 	}
-	if _, err := Start(context.Background(), Config{DataDir: t.TempDir()}, "test", slog.New(slog.DiscardHandler), nil); err == nil || !strings.Contains(err.Error(), "MEDIAVAULT_KEY_FILE") {
+	if _, err := Start(context.Background(), Config{DataDir: t.TempDir()}, "test", slog.New(slog.DiscardHandler), nil, []coregen.ServiceName{coregen.ServiceNameVideo}); err == nil || !strings.Contains(err.Error(), "MEDIAVAULT_KEY_FILE") {
 		t.Fatalf("Start without a keyring: %v", err)
 	}
 }

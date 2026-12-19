@@ -3,6 +3,7 @@ package audiocore
 import (
 	"testing"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 )
 
@@ -29,7 +30,7 @@ func TestSyncCursorKeyFromKeyFile(t *testing.T) {
 	if _, ok := (&App{syncKey: key(vault.GenerateKeyFile())}).openSyncCursor("acct", cur); ok {
 		t.Fatal("cursor opened under another server secret")
 	}
-	if _, e := Open(Config{StateDir: t.TempDir()}, nil); e == nil {
+	if _, e := Open(Config{StateDir: t.TempDir()}, nil, logging.Discard()); e == nil {
 		t.Fatal("opened without a sync cursor key")
 	}
 }

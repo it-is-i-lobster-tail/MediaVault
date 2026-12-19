@@ -150,6 +150,8 @@ CREATE TABLE sessions (
     refresh_hash       BYTEA NOT NULL UNIQUE,
     refresh_expires_at BIGINT NOT NULL,
     prev_refresh_hash  BYTEA UNIQUE,
+    prev_access_hash   BYTEA UNIQUE,
+    prev_access_until  BIGINT,
     created_at         BIGINT NOT NULL,
     rotated_at         BIGINT NOT NULL,
     sign_in_method     TEXT COLLATE "C" NOT NULL DEFAULT 'oidc' -- a session started by pairing may not approve another pairing

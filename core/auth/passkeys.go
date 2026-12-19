@@ -239,7 +239,7 @@ func (s *Service) PasskeyRegisterFinish(ctx context.Context, p Principal, ceremo
 	}
 	cred, err := s.cfg.Passkeys.FinishRegistration(rpUser(u, creds), c.State, r)
 	if err != nil {
-		s.log.WarnContext(ctx, "auth: passkey registration refused", "user_id", p.UserID, "err", err)
+		s.log.WarnContext(ctx, "auth: passkey registration refused", "user_id", p.UserID, "error", err)
 		return Passkey{}, ErrPasskeyFailed
 	}
 	id := db.NewID()
@@ -392,7 +392,7 @@ func (s *Service) PasskeySignInFinish(ctx context.Context, ceremonyID string, r 
 		return TokenSet{}, ErrPasskeyFailed
 	}
 	if err != nil {
-		s.log.InfoContext(ctx, "auth: passkey sign-in refused", "err", err)
+		s.log.InfoContext(ctx, "auth: passkey sign-in refused", "error", err)
 		return TokenSet{}, ErrPasskeyFailed
 	}
 	var (

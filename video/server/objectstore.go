@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/core/objectstore"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
 )
@@ -52,14 +53,14 @@ func CheckStore(ctx context.Context, c config.Store, s objectstore.Backend, log 
 		return nil
 	}
 	if c.Kind == config.StoreFS {
-		cerr := &config.Error{Var: "MEDIAVAULT_STORE_DIR", Msg: "the store check failed: " + err.Error()}
+		cerr := &config.Error{Var: "MEDIAVAULT_STORE_DIR", Msg: "the store check failed: " + logging.Pathless(err).Error()}
 		log.Error("object store check failed", "kind", c.Kind, "result", "failed", "problem", cerr.Error())
 		return cerr
 	}
 	cerr, skew, skewed := s3Problem(err)
 	attrs := []any{"kind", c.Kind, "result", "failed", "problem", cerr.Error()}
 	if skewed {
-		attrs = append(attrs, "clock_skew", skew.Round(time.Second).String())
+		attrs = append(attrs, slog.Duration("clock_skew", skew.Round(time.Second)))
 	}
 	log.Error("object store check failed", attrs...)
 	return cerr

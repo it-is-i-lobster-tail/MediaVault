@@ -192,7 +192,7 @@ func (a *App) Handler(check TokenCheck) http.Handler {
 		d := time.Since(start)
 		a.Metrics.observe(route, sw.status, d)
 		// Route patterns only: raw paths carry identifiers and are never logged.
-		a.Log.Info("request", "request_id", rid, "route", route, "status", sw.status, "duration_ms", float64(d.Microseconds())/1000, "bytes", sw.bytes)
+		a.Log.Info("request", "request_id", rid, "route", route, "status", sw.status, "duration_ms", d, "bytes", sw.bytes)
 	})
 }
 

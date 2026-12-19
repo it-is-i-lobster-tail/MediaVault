@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
 	"github.com/it-is-i-lobster-tail/mediavault/core/blobs"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/core/librarykeys"
@@ -93,8 +94,9 @@ func TestWatchWiring(t *testing.T) {
 	defer closeStore(objects)
 	keys := librarykeys.New(d, cfg.Keyring, objects)
 	if _, err := api.New(api.Deps{
-		Auth: authSvc, Access: newAccess(d, keys, blobs.New(d, keys, objects), cfg.Store.RetireGrace), Library: store, Scans: scans, Worker: wc, Playback: pb, Events: hub,
+		Auth: authSvc, Access: newAccess(d, keys, blobs.New(d, keys, objects, log), cfg.Store.RetireGrace), Library: store, Scans: scans, Worker: wc, Playback: pb, Events: hub,
 		Roots: cfg.Roots, DataDir: cfg.DataDir, ServerName: "t", Version: "t", Logger: log,
+		Services: []coregen.ServiceName{coregen.ServiceNameVideo},
 	}); err != nil {
 		t.Fatal(err)
 	}

@@ -1,11 +1,11 @@
 -- name: AuthenticateAccess :one
-SELECT s.id, s.device_id, s.user_id, s.access_expires_at, s.sign_in_method,
+SELECT s.id, s.device_id, s.user_id, s.access_hash, s.access_expires_at, s.prev_access_until, s.sign_in_method,
        u.is_admin, u.all_libraries, u.disabled, d.last_seen_at,
        (SELECT revision FROM access_state WHERE id = 1) AS access_revision
 FROM sessions s
 JOIN users u ON u.id = s.user_id
 JOIN devices d ON d.id = s.device_id
-WHERE s.access_hash = ?;
+WHERE s.access_hash = sqlc.arg(hash) OR s.prev_access_hash = sqlc.arg(hash);
 
 -- name: TouchDevice :exec
 UPDATE devices SET last_seen_at = ? WHERE id = ? AND last_seen_at < ?;
@@ -19,9 +19,11 @@ SELECT id, device_id FROM sessions WHERE prev_refresh_hash = ?;
 
 -- name: RotateSession :execrows
 UPDATE sessions
-SET access_hash = ?, access_expires_at = ?, refresh_hash = ?, refresh_expires_at = ?,
-    prev_refresh_hash = refresh_hash, rotated_at = ?
-WHERE id = ? AND refresh_hash = sqlc.arg(old_refresh_hash);
+SET prev_access_hash = access_hash, prev_access_until = sqlc.arg(prev_access_until),
+    access_hash = sqlc.arg(access_hash), access_expires_at = sqlc.arg(access_expires_at),
+    refresh_hash = sqlc.arg(refresh_hash), refresh_expires_at = sqlc.arg(refresh_expires_at),
+    prev_refresh_hash = refresh_hash, rotated_at = sqlc.arg(rotated_at)
+WHERE id = sqlc.arg(id) AND refresh_hash = sqlc.arg(old_refresh_hash);
 
 -- name: InsertSession :exec
 INSERT INTO sessions (id, device_id, user_id, access_hash, access_expires_at,

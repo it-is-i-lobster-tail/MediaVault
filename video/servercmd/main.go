@@ -1,8 +1,7 @@
-// Package servercmd is the server's command line: `serve` runs the API, and
-// a few local admin subcommands work directly on the database (for the
-// first admin, or when the API is not reachable). MediaVault, the
-// video server alone, and mediavault, the one server, are both this
-// command line with their own serve.
+// Package servercmd is the mediavault command line: `serve` runs the
+// server (given by core/cmd/mediavault, the composition root), and a few
+// local admin subcommands work directly on the database (for the first
+// admin, or when the API is not reachable).
 package servercmd
 
 import (
@@ -15,84 +14,36 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"os"
-	"os/signal"
-	"runtime/debug"
 	"strconv"
 	"strings"
-	"syscall"
 	"text/tabwriter"
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
-	"github.com/it-is-i-lobster-tail/mediavault/shared/storagelayout"
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
 	"github.com/it-is-i-lobster-tail/mediavault/video/server"
 )
 
-// Version is set with -ldflags "-X <this package>.Version=v0.1.0";
-// otherwise the module version or VCS revision from the build info is used.
-var Version = ""
+// prog names the command in messages.
+const prog = "mediavault"
 
-// prog names the running command in messages; serveCmd is its serve.
-var (
-	prog     = "mediavault-video"
-	serveCmd = serve
-)
+// ServeFunc runs the server until it is told to stop. Its arguments have
+// been checked: serve takes none.
+type ServeFunc func(getenv func(string) string, stderr io.Writer) error
 
-// ServeFunc runs a server until it is told to stop.
-type ServeFunc func(args []string, getenv func(string) string, stderr io.Writer) error
-
-// Run is the mediavault-video command.
-func Run(args []string, getenv func(string) string, stdout, stderr io.Writer) int {
-	return run(args, getenv, stdout, stderr)
+// Main is the mediavault command line with serve as its serve: the admin
+// subcommands work on the database directly and need no running server.
+func Main(serve ServeFunc, args []string, getenv func(string) string, stdout, stderr io.Writer) int {
+	return run(serve, args, getenv, stdout, stderr)
 }
 
-// RunAs is the same command line under another name and with another
-// serve; the admin subcommands are unchanged, since both servers keep
-// the same database and read the same settings. Call it once, from main.
-func RunAs(name string, s ServeFunc, args []string, getenv func(string) string, stdout, stderr io.Writer) int {
-	prog, serveCmd = name, s
-	return run(args, getenv, stdout, stderr)
-}
+// ConfigError marks err as a configuration problem found at start-up:
+// printed one line per problem, each naming its variable, exit code 2.
+func ConfigError(err error) error { return configError{err} }
 
-// BuildVersion is the version the binary reports.
-func BuildVersion() string { return buildVersion() }
-
-func buildVersion() string {
-	if Version != "" {
-		return Version
-	}
-	bi, ok := debug.ReadBuildInfo()
-	if !ok {
-		return "dev"
-	}
-	if v := bi.Main.Version; v != "" && v != "(devel)" {
-		return v
-	}
-	rev, dirty := "", false
-	for _, s := range bi.Settings {
-		switch s.Key {
-		case "vcs.revision":
-			rev = s.Value
-		case "vcs.modified":
-			dirty = s.Value == "true"
-		}
-	}
-	if rev == "" {
-		return "dev"
-	}
-	if len(rev) > 12 {
-		rev = rev[:12]
-	}
-	if dirty {
-		rev += "-dirty"
-	}
-	return "dev-" + rev
-}
-
-const usage = `usage: mediavault-video [COMMAND]
+const usage = `usage: mediavault [COMMAND]
 
 commands:
   serve                     run the server (the default)
@@ -112,12 +63,7 @@ commands:
 Configuration comes from MEDIAVAULT_* environment variables.
 `
 
-// usageText is the usage under the running command's name.
-func usageText() string {
-	return strings.Replace(usage, "usage: mediavault-video ", "usage: "+prog+" ", 1)
-}
-
-func run(args []string, getenv func(string) string, stdout, stderr io.Writer) int {
+func run(serve ServeFunc, args []string, getenv func(string) string, stdout, stderr io.Writer) int {
 	cmd := "serve"
 	if len(args) > 0 {
 		cmd, args = args[0], args[1:]
@@ -125,19 +71,19 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 	var err error
 	switch cmd {
 	case "serve":
-		err = serveCmd(args, getenv, stderr)
+		err = serveCmd(serve, args, getenv, stderr)
 	case "user":
 		err = userCmd(args, getenv, stdout, stderr)
 	case "keys":
 		err = keysCmd(args, getenv, stdout, stderr)
 	case "version":
-		fmt.Fprintln(stdout, buildVersion())
+		fmt.Fprintln(stdout, logging.BuildVersion())
 	case "healthcheck":
 		err = healthcheck(getenv)
 	case "help", "-h", "--help":
-		fmt.Fprint(stdout, usageText())
+		fmt.Fprint(stdout, usage)
 	default:
-		fmt.Fprintf(stderr, prog+": unknown command %q\n%s", cmd, usageText())
+		fmt.Fprintf(stderr, prog+": unknown command %q\n%s", cmd, usage)
 		return 2
 	}
 	var (
@@ -149,11 +95,7 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 		// -h or --help on a subcommand printed its usage as asked.
 		return 0
 	case errors.As(err, &ce):
-		// One line per problem, each naming its variable.
-		for _, l := range config.Lines(ce.err) {
-			fmt.Fprintf(stderr, prog+": %s\n", l)
-		}
-		return 2
+		return logging.Report(stderr, prog, ce.err)
 	case errors.As(err, &ue):
 		if !ue.quiet {
 			fmt.Fprintf(stderr, prog+": %v\n", err)
@@ -195,15 +137,7 @@ func (e configError) Error() string { return "configuration: " + e.err.Error() }
 
 func (e configError) Unwrap() error { return e.err }
 
-func newLogger(cfg config.Server, w io.Writer) *slog.Logger {
-	opts := &slog.HandlerOptions{Level: cfg.LogLevel}
-	if cfg.LogFormat == "text" {
-		return slog.New(slog.NewTextHandler(w, opts))
-	}
-	return slog.New(slog.NewJSONHandler(w, opts))
-}
-
-func serve(args []string, getenv func(string) string, stderr io.Writer) error {
+func serveCmd(serve ServeFunc, args []string, getenv func(string) string, stderr io.Writer) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	if err := parseFlags(fs, args, "serve"); err != nil {
@@ -212,68 +146,7 @@ func serve(args []string, getenv func(string) string, stderr io.Writer) error {
 	if fs.NArg() > 0 {
 		return usageError{msg: "serve takes no arguments"}
 	}
-	server.RestrictUmask()
-	cfg, err := server.LoadConfig(getenv)
-	if err != nil {
-		return configError{err}
-	}
-	log := newLogger(cfg, stderr)
-	slog.SetDefault(log)
-	ver := buildVersion()
-	log.Info("mediavault-video starting", "version", ver, "config", cfg)
-	storagelayout.Log(log, server.LayoutDirs(cfg))
-
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
-	defer stop()
-
-	s, err := server.Start(ctx, cfg, ver, log, nil)
-	if err != nil {
-		return err
-	}
-	hs := &http.Server{
-		Addr:              cfg.Listen,
-		Handler:           s.Handler(),
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       60 * time.Second,
-		// No WriteTimeout: direct play and HLS will stream for hours. JSON
-		// routes get a per-request write deadline in the api middleware.
-		IdleTimeout:    120 * time.Second,
-		MaxHeaderBytes: 64 << 10,
-		ErrorLog:       slog.NewLogLogger(log.Handler(), slog.LevelWarn),
-		BaseContext:    func(net.Listener) context.Context { return context.WithoutCancel(ctx) },
-		// Direct play reads the connection's send queue to see a slow
-		// client still taking data.
-		ConnContext: server.ConnContext,
-	}
-	ln, err := net.Listen("tcp", cfg.Listen)
-	if err != nil {
-		// Close waits for the background jobs, which end with ctx.
-		stop()
-		s.Close(context.Background())
-		return fmt.Errorf("MEDIAVAULT_LISTEN: cannot listen on %s: %w", cfg.Listen, unwrapOpErr(err))
-	}
-	log.Info("mediavault-video listening", "addr", ln.Addr().String())
-	errc := make(chan error, 1)
-	go func() { errc <- hs.Serve(ln) }()
-
-	var serveErr error
-	select {
-	case err := <-errc:
-		serveErr = fmt.Errorf("serve: %w", err)
-		stop()
-	case <-ctx.Done():
-	}
-	log.Info("mediavault-video shutting down")
-	shutCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	// Event streams never finish on their own; end them so that Shutdown
-	// does not wait out its timeout. Clients reconnect to the next server.
-	s.EndStreams()
-	if err := hs.Shutdown(shutCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		log.Warn("http shutdown", "err", err)
-	}
-	s.Close(shutCtx)
-	return serveErr
+	return serve(getenv, stderr)
 }
 
 func userCmd(args []string, getenv func(string) string, stdout, stderr io.Writer) error {
@@ -313,7 +186,9 @@ func userCmd(args []string, getenv func(string) string, stdout, stderr io.Writer
 		return configError{err}
 	}
 	ctx := context.Background()
-	log := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	// A command run by hand says only what went wrong, unless the level
+	// asks for less still.
+	log := logging.New(stderr, max(cfg.LogLevel, slog.LevelWarn), cfg.LogFormat, prog)
 	d, err := server.OpenDB(ctx, cfg, log)
 	if err != nil {
 		return err
@@ -448,14 +323,4 @@ func healthcheck(getenv func(string) string) error {
 		return errors.New("healthz: not a MediaVault health response")
 	}
 	return nil
-}
-
-// unwrapOpErr drops the *net.OpError wrapping so a bind failure reads
-// "address already in use" without repeating the address.
-func unwrapOpErr(err error) error {
-	var oe *net.OpError
-	if errors.As(err, &oe) && oe.Err != nil {
-		return oe.Err
-	}
-	return err
 }

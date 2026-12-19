@@ -24,6 +24,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/blobs/blobsdb"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/core/librarykeys"
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/core/objectstore"
 	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 )
@@ -100,6 +101,7 @@ type Service struct {
 	q     *blobsdb.Queries
 	keys  *librarykeys.Keys
 	store objectstore.Store
+	log   *slog.Logger
 
 	mu      sync.Mutex
 	holders []*holder
@@ -113,9 +115,12 @@ type holder struct {
 }
 
 // New returns the catalog over the database, the library keys and the
-// object store.
-func New(d *sql.DB, keys *librarykeys.Keys, store objectstore.Store) *Service {
-	return &Service{d: d, q: blobsdb.New(d), keys: keys, store: store}
+// object store, logging to log (nil: nowhere).
+func New(d *sql.DB, keys *librarykeys.Keys, store objectstore.Store, log *slog.Logger) *Service {
+	if log == nil {
+		log = logging.Discard()
+	}
+	return &Service{d: d, q: blobsdb.New(d), keys: keys, store: store, log: log}
 }
 
 // PublishRequest is one object to publish.
@@ -433,7 +438,7 @@ func (s *Service) MarkDamaged(ctx context.Context, id string) error {
 	if n != 1 {
 		return ErrNotFound
 	}
-	slog.Warn("blob damaged", "blob", id)
+	s.log.WarnContext(ctx, "blob damaged", "blob", id)
 	return nil
 }
 

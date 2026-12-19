@@ -35,7 +35,6 @@ go.work.sum
 
 # MediaVault
 /bin/
-/mediavault-video
 /mediavault-media
 /mediavaultctl
 /clients/swift/.build/

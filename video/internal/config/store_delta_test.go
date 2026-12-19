@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 )
 
 // secretish bytes at 0x80 and above, in an endpoint's userinfo and query.
@@ -93,7 +95,7 @@ func TestLoadStoreDelta(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			_, err := LoadServer(envOf(c.env))
-			lines := Lines(err)
+			lines := logging.Lines(err)
 			if c.want == "" {
 				if err != nil {
 					t.Fatalf("refused: %q", lines)

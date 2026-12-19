@@ -6,7 +6,12 @@ import { useLoad, usePaged } from '../hooks';
 import { Link } from '../router';
 import { Artwork, audioArt, videoArt } from './Artwork';
 import { Children, Loaded, SeriesEpisodes, artistPath, containers } from './Browse';
+import { Sharing } from './Sharing';
 import { AudioPlayer, BookPlace, bookResume, episodeResume, VideoPlayer, type Playing } from './Player';
+
+/** What a share of a title names: the top-level thing, never an episode or an extra. */
+const isTitle = (i: { kind: string; parent_id?: string | null }) => !i.parent_id && titleKinds.includes(i.kind);
+const titleKinds = ['movie', 'series', 'channel', 'video'];
 
 export function Album({ id }: { id: string }) {
   const [playing, setPlaying] = useState<Playing>();
@@ -51,6 +56,7 @@ export function Album({ id }: { id: string }) {
           </Section>
         )}
       </Loaded>
+      {album.data && <Sharing libraryId={album.data.album.library_id} resource={{ kind: 'title', id: album.data.album.id }} what={album.data.album.title} />}
       {playing && <AudioPlayer {...playing} />}
     </Page>
   );
@@ -94,6 +100,7 @@ export function Book({ id }: { id: string }) {
           </Section>
         )}
       </Loaded>
+      {book.data && <Sharing libraryId={book.data.library_id} resource={{ kind: 'title', id: book.data.id }} what={book.data.title} />}
       {playing && <AudioPlayer {...playing} />}
     </Page>
   );
@@ -157,6 +164,7 @@ export function Show({ id }: { id: string }) {
           </Section>
         )}
       </Loaded>
+      {show.data && <Sharing libraryId={show.data.library_id} resource={{ kind: 'title', id: show.data.id }} what={show.data.title} />}
       {playing && <AudioPlayer {...playing} />}
     </Page>
   );
@@ -198,6 +206,7 @@ export function VideoItem({ id }: { id: string }) {
           </>
         )}
       </Loaded>
+      {d && isTitle(d) && <Sharing libraryId={d.library_id} resource={{ kind: 'title', id: d.id }} what={d.title} />}
     </Page>
   );
 }

@@ -86,7 +86,7 @@ func (s *Server) serveDownload(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !errors.Is(err, playback.ErrNotFound) {
-			s.log.ErrorContext(r.Context(), "api: resolve signed download url", "request_id", httpapi.RequestID(r.Context()), "err", err)
+			s.log.ErrorContext(r.Context(), "api: resolve signed download url", "request_id", httpapi.RequestID(r.Context()), "error", err)
 		}
 		signedNotFound(w)
 		return

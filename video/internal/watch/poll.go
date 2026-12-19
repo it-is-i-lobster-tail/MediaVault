@@ -232,15 +232,14 @@ func hashString(s string) uint64 {
 	return h.Sum64()
 }
 
-// errCode is a path-free description of a filesystem error.
+// errCode is a path-free description of a filesystem error: its errno, or
+// the fixed word "other". It is logged, so no error text is ever used: a
+// path error's cause can itself be a path error, and other errors can
+// quote anything.
 func errCode(err error) string {
 	var errno syscall.Errno
 	if errors.As(err, &errno) {
 		return strconv.Itoa(int(errno))
 	}
-	var pe *fs.PathError
-	if errors.As(err, &pe) {
-		return pe.Err.Error()
-	}
-	return err.Error()
+	return "other"
 }

@@ -5,6 +5,7 @@ import { playLength } from '../format';
 import { useLoad, usePaged, type Load } from '../hooks';
 import { Link } from '../router';
 import { Artwork, audioArt, videoArt } from './Artwork';
+import { Sharing } from './Sharing';
 
 // The APIs' largest pages: fewer requests for a long list.
 const audioPage = 100;
@@ -102,6 +103,7 @@ export function Albums({ library }: { library?: string }) {
           {(a) => <AlbumRow key={a.id} a={a} />}
         </ResourceTable>
       </Section>
+      {library && <Sharing libraryId={library} resource={{ kind: 'library', id: library }} />}
     </Page>
   );
 }
@@ -165,6 +167,7 @@ export function Books({ library }: { library?: string }) {
           )}
         </ResourceTable>
       </Section>
+      {library && <Sharing libraryId={library} resource={{ kind: 'library', id: library }} />}
     </Page>
   );
 }
@@ -259,6 +262,7 @@ export function VideoLibrary({ id }: { id: string }) {
           {(i) => <ItemRow key={i.id} i={i} />}
         </ResourceTable>
       </Section>
+      <Sharing libraryId={id} resource={{ kind: 'library', id }} />
     </Page>
   );
 }
