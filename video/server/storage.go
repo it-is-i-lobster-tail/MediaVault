@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/storagelayout"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/warmcache"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
@@ -36,7 +37,7 @@ func startArtworkWarm(ctx context.Context, cfg config.Server, log *slog.Logger) 
 	}
 	root, err := os.OpenRoot(cfg.DataDir)
 	if err != nil {
-		log.Warn("artwork warm-up: open the data directory", "err", err)
+		log.Warn("artwork warm-up: open the data directory", "error", logging.Pathless(err))
 		return func() {}
 	}
 	suffixes := make([]string, 0, len(grid))

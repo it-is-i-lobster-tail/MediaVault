@@ -71,7 +71,7 @@ One versioned API at /api/v1, written first as api/video.yaml. oapi-codegen turn
 
 Split by trust. One Go server, MediaVault, holds users, libraries, metadata, progress and the API, and serves direct-play bytes itself. Everything that opens a media file runs in the media worker.
 
-- **mediavault-video.** Core services, the API, signed-URL checks and the CLI.
+- **mediavault.** Core services, the API, signed-URL checks and the CLI.
 - **Media worker (mediavault-media).** A second Go binary with ffprobe and ffmpeg. It probes files, extracts subtitles and artwork, makes image sizes, and runs repackaging and transcode jobs. It has read-only media, a size-limited scratch in memory (tmpfs), the NVIDIA GPU, no database, no secrets and no outbound network.
 - **Playback flow.** MediaVault decides how a file should play. For HLS it sends the worker a typed job (file, tracks, target codecs, bitrate, start time), and the worker writes segments to its scratch tmpfs. Segment requests go to MediaVault, which checks the signature and fetches them from the worker over the internal network. Stopping playback, or no requests for 60 seconds, ends the job.
 - **Later.** The SwiftUI app, optionally a web app, and the metadata fetcher pod.
@@ -124,7 +124,7 @@ No passwords anywhere. Every account signs in with OIDC, a passkey or an emailed
 - **Email codes.** 8 digits, valid 10 minutes, single use, stored hashed, five tries, and rate limited per address and per IP. The answer is the same whether or not the address has an account. The only outbound connection this adds is to the SMTP relay.
 - **Apple TV.** tvOS has no browser for OIDC, so the TV shows a short code that is approved from the app on a phone that is already signed in. MediaVault implements this itself, so it works with any identity provider.
 - **Tokens.** Access tokens last 15 minutes. Refresh tokens last 30 days and rotate on every use; reusing an old one revokes the whole session. Signing out, or revoking a device, closes its event stream at once.
-- **First admin.** MediaVault prints a one-time setup code to its log, valid 30 minutes, or `mediavault-video user create --admin` with an email address or an OIDC subject.
+- **First admin.** MediaVault prints a one-time setup code to its log, valid 30 minutes, or `mediavault user create --admin` with an email address or an OIDC subject.
 
 ## Security model
 

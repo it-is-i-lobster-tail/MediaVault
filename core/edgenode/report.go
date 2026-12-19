@@ -12,6 +12,7 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/edge"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore/edgegen"
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 )
 
 // reportEvery is how often the edge reports its state.
@@ -55,7 +56,7 @@ func (n *node) sendReports(ctx context.Context) {
 		case err != nil && ctx.Err() == nil:
 			n.fail(codeReportFailed)
 			delay = min(max(2*delay, firstBackoff), maxBackoff)
-			n.log.Warn("edge report failed; retrying", "err", err, "retry_in", delay.String())
+			n.log.Warn("edge report failed; retrying", "error", logging.Pathless(err), "retry_in", delay)
 		default:
 			delay = every
 		}
@@ -76,7 +77,7 @@ func (n *node) reportSoon() {
 func (n *node) report(ctx context.Context) error {
 	b, err := json.Marshal(n.reportBody())
 	if err != nil {
-		return fmt.Errorf("edgenode: report: %w", err)
+		return fmt.Errorf("edgenode: report: %w", queryless(err))
 	}
 	status, _, _, err := n.call(func(bearer edgegen.RequestEditorFn) (*http.Response, error) {
 		return n.link.PostEdgeReportWithBody(ctx, "application/json", bytes.NewReader(b), bearer)

@@ -283,7 +283,7 @@ func TestRegisterSearchIndexRefusals(t *testing.T) {
 			x := audiocoretest.New(t, func() []audiocore.Module { return nil })
 			x.App.Close()
 			c := x.Config
-			if _, e := audiocore.Open(c, x.DB, &opener{reg}); e == nil {
+			if _, e := audiocore.Open(c, x.DB, audiocoretest.Quiet(), &opener{reg}); e == nil {
 				t.Fatal("opened")
 			}
 		})

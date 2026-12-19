@@ -49,21 +49,21 @@ func (s *Server) wireEvents() {
 		defer cancel()
 		users, err := s.d.Auth.UsersWithLibraryAccess(ctx, sc.LibraryID)
 		if err != nil {
-			s.log.Warn("api: list users of a changed library", "library_id", sc.LibraryID, "err", err)
+			s.log.Warn("api: list users of a changed library", "library_id", sc.LibraryID, "error", err)
 			return
 		}
 		if len(users) == 0 {
 			return
 		}
 		if err := hub.PublishTo(users, events.TypeLibraryChanged, apigen.EventLibraryChanged{LibraryID: sc.LibraryID}); err != nil {
-			s.log.Warn("api: publish event", "type", events.TypeLibraryChanged, "err", err)
+			s.log.Warn("api: publish event", "type", events.TypeLibraryChanged, "error", err)
 		}
 	})
 }
 
 func (s *Server) publish(userID, typ string, payload any) {
 	if err := s.d.Events.Publish(userID, typ, payload); err != nil {
-		s.log.Warn("api: publish event", "type", typ, "err", err)
+		s.log.Warn("api: publish event", "type", typ, "error", err)
 	}
 }
 

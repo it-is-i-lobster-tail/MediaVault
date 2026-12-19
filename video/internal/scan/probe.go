@@ -31,8 +31,8 @@ const (
 )
 
 // errWorkerUnreachable wraps the error that ended a scan because the worker
-// could not be reached.
-var errWorkerUnreachable = errors.New("media worker unreachable")
+// could not be reached; the framework logs it as the scan's cause.
+var errWorkerUnreachable = scanfw.ErrWorkerUnreachable
 
 // callWorker runs fn with the retry policy: file errors return at once
 // (the caller reports them), busy answers and transport failures are

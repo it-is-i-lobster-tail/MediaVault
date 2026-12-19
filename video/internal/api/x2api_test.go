@@ -310,7 +310,7 @@ func x2LogServer(t *testing.T, e *env, o api.DirectPlayOptions) (*httptest.Serve
 	roots := []config.Root{{Name: "films", Path: e.films}, {Name: "more", Path: e.media}}
 	srv, err := api.New(api.Deps{
 		Auth: e.auth, Access: access.New(e.f.DB, testKeys{}, nil), Library: e.f.Store, Scans: e.scans, Worker: fakeWorker{}, Playback: e.pb, Events: e.hub,
-		Roots: roots, DataDir: e.dataDir, Version: "test", OIDCEnabled: true, SchemaVersion: 1, Limits: noLimits(),
+		Roots: roots, DataDir: e.dataDir, Version: "test", Services: videoOnly, OIDCEnabled: true, SchemaVersion: 1, Limits: noLimits(),
 		DirectPlay: o, Logger: slog.New(slog.NewJSONHandler(buf, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	})
 	if err != nil {

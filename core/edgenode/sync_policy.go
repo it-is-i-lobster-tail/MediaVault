@@ -14,6 +14,7 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/edge"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore/edgegen"
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 )
 
 // policyFile is the last policy the edge applied, written before it is
@@ -111,7 +112,7 @@ func (n *node) apply(ctx context.Context, p edge.Policy) error {
 	n.tiers.cold.SetPolicy(p)
 	err := n.tiers.hot.SetPolicy(ctx, p)
 	if err != nil {
-		n.log.Warn("the hot cache could not evict all it should", "err", err)
+		n.log.Warn("the hot cache could not evict all it should", "error", logging.Pathless(err))
 		n.fail(codeHotEvictFailed)
 	}
 	n.pmu.Lock()
@@ -127,7 +128,7 @@ func (n *node) apply(ctx context.Context, p edge.Policy) error {
 		next := n.st
 		next.purgeSeq = seq
 		if err = n.save(next); err != nil {
-			n.log.Warn("the purge counter could not be saved", "err", err)
+			n.log.Warn("the purge counter could not be saved", "error", logging.Pathless(err))
 			n.fail(codeStateNotSaved)
 		}
 	}
@@ -155,7 +156,7 @@ func (n *node) syncPolicy(ctx context.Context) {
 			return
 		case err != nil && ctx.Err() == nil:
 			backoff = min(max(2*backoff, firstBackoff), maxBackoff)
-			n.log.Warn("policy sync failed; retrying", "err", err, "retry_in", backoff.String())
+			n.log.Warn("policy sync failed; retrying", "error", logging.Pathless(err), "retry_in", backoff)
 			if !sleep(ctx, backoff) {
 				return
 			}
@@ -255,12 +256,12 @@ func (n *node) call(do func(edgegen.RequestEditorFn) (*http.Response, error)) (i
 	defer n.mu.RUnlock()
 	resp, err := do(n.bearerOf(n.st.credential))
 	if err != nil {
-		return 0, nil, nil, fmt.Errorf("edgenode: link: %w", err)
+		return 0, nil, nil, fmt.Errorf("edgenode: link: %w", queryless(err))
 	}
 	defer resp.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
 	if err != nil {
-		return 0, nil, nil, fmt.Errorf("edgenode: link: %w", err)
+		return 0, nil, nil, fmt.Errorf("edgenode: link: %w", queryless(err))
 	}
 	return resp.StatusCode, resp.Header, b, nil
 }

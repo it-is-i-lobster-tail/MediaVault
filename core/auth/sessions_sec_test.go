@@ -31,8 +31,9 @@ func TestSecRefreshRotatesBothTokens(t *testing.T) {
 	if ts2.AccessExpiresAt != e.clk.now().Add(auth.AccessTTL).UnixMilli() || ts2.RefreshExpiresAt != e.clk.now().Add(auth.RefreshTTL).UnixMilli() {
 		t.Fatalf("expiries not extended from refresh time: %+v", ts2)
 	}
-	// Intended (RotateSession overwrites access_hash): the old access token
-	// dies at rotation instead of living on for its remaining minutes.
+	// The old access token lives on only for the grace
+	// (TestSecPreviousAccessTokenGrace), not for its remaining minutes.
+	e.clk.add(auth.AccessGrace)
 	if _, err := e.s.Authenticate(ctx, ts.AccessToken); !errors.Is(err, auth.ErrUnauthenticated) {
 		t.Fatalf("old access token survived rotation: %v", err)
 	}
@@ -47,6 +48,98 @@ func TestSecRefreshRotatesBothTokens(t *testing.T) {
 	if err != nil || len(devs) != 1 || devs[0].LastIP != "198.51.100.1" {
 		t.Fatalf("devices = %+v, %v", devs, err)
 	}
+}
+
+// After a refresh the replaced access token stays accepted until the earlier
+// of its own expiry and AccessGrace later, and only until the next refresh,
+// so at most two access tokens ever work for one session.
+func TestSecPreviousAccessTokenGrace(t *testing.T) {
+	ctx := context.Background()
+	refresh := func(e *env, ts auth.TokenSet) auth.TokenSet {
+		t.Helper()
+		next, err := e.s.Refresh(ctx, ts.RefreshToken, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return next
+	}
+	accepted := func(e *env, label, tok string, want bool) {
+		t.Helper()
+		_, err := e.s.Authenticate(ctx, tok)
+		if want && err != nil {
+			t.Fatalf("%s: refused: %v", label, err)
+		}
+		if !want && !errors.Is(err, auth.ErrUnauthenticated) {
+			t.Fatalf("%s: accepted (%v)", label, err)
+		}
+	}
+
+	t.Run("grace", func(t *testing.T) {
+		e := newEnv(t, envOpts{})
+		ts1 := e.login("u1", nil, "")
+		ts2 := refresh(e, ts1)
+		accepted(e, "right after refresh", ts1.AccessToken, true)
+		e.clk.add(auth.AccessGrace - time.Millisecond)
+		accepted(e, "last ms of the grace", ts1.AccessToken, true)
+		e.clk.add(time.Millisecond)
+		accepted(e, "end of the grace", ts1.AccessToken, false)
+		accepted(e, "new token", ts2.AccessToken, true)
+	})
+
+	t.Run("own expiry inside the grace", func(t *testing.T) {
+		e := newEnv(t, envOpts{})
+		ts1 := e.login("u1", nil, "")
+		e.clk.add(auth.AccessTTL - 3*time.Second)
+		refresh(e, ts1)
+		e.clk.t = time.UnixMilli(ts1.AccessExpiresAt - 1)
+		accepted(e, "1 ms before its expiry", ts1.AccessToken, true)
+		e.clk.t = time.UnixMilli(ts1.AccessExpiresAt)
+		accepted(e, "at its expiry", ts1.AccessToken, false)
+	})
+
+	t.Run("second refresh retires the first token", func(t *testing.T) {
+		e := newEnv(t, envOpts{})
+		ts1 := e.login("u1", nil, "")
+		ts2 := refresh(e, ts1)
+		ts3 := refresh(e, ts2)
+		accepted(e, "first token", ts1.AccessToken, false)
+		accepted(e, "second token", ts2.AccessToken, true)
+		accepted(e, "third token", ts3.AccessToken, true)
+	})
+
+	t.Run("reuse ends both", func(t *testing.T) {
+		e := newEnv(t, envOpts{})
+		ts1 := e.login("u1", nil, "")
+		ts2 := refresh(e, ts1)
+		if _, err := e.s.Refresh(ctx, ts1.RefreshToken, ""); !errors.Is(err, auth.ErrTokenReused) {
+			t.Fatalf("reuse: %v", err)
+		}
+		accepted(e, "previous token", ts1.AccessToken, false)
+		accepted(e, "current token", ts2.AccessToken, false)
+	})
+
+	t.Run("sign-out ends both", func(t *testing.T) {
+		e := newEnv(t, envOpts{})
+		ts1 := e.login("u1", nil, "")
+		ts2 := refresh(e, ts1)
+		if err := e.s.SignOut(ctx, e.principal(ts1)); err != nil {
+			t.Fatal(err)
+		}
+		accepted(e, "previous token", ts1.AccessToken, false)
+		accepted(e, "current token", ts2.AccessToken, false)
+	})
+
+	t.Run("disabling the user ends both", func(t *testing.T) {
+		e := newEnv(t, envOpts{})
+		ts1 := e.login("u1", nil, "")
+		ts2 := refresh(e, ts1)
+		disabled := true
+		if _, err := e.s.UpdateUser(ctx, ts1.UserID, auth.UserPatch{Disabled: &disabled}); err != nil {
+			t.Fatal(err)
+		}
+		accepted(e, "previous token", ts1.AccessToken, false)
+		accepted(e, "current token", ts2.AccessToken, false)
+	})
 }
 
 func TestSecRefreshReuseRevokesEverything(t *testing.T) {

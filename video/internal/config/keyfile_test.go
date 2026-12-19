@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 )
 
@@ -91,7 +92,7 @@ func TestKeyFileSetting(t *testing.T) {
 				}
 				return
 			}
-			lines := Lines(err)
+			lines := logging.Lines(err)
 			if len(lines) != 1 || !strings.HasPrefix(lines[0], "MEDIAVAULT_KEY_FILE: ") || !strings.Contains(lines[0], tc.want) {
 				t.Fatalf("got %q, want one MEDIAVAULT_KEY_FILE line with %q", lines, tc.want)
 			}

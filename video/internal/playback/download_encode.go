@@ -222,7 +222,7 @@ func (s *Service) encodeFailed(sess Session) bool {
 	}
 	row := playbackdb.Download{ID: sess.ID, UserID: sess.UserID, DeviceID: sess.DeviceID, Plan: string(b)}
 	if err := s.failDownload(ctx, row, FailureEncodeFailed); err != nil {
-		s.log.WarnContext(ctx, "playback: fail encoded download", "download_id", sess.ID, "err", err)
+		s.log.WarnContext(ctx, "playback: fail encoded download", "download_id", sess.ID, "error", err)
 		return true
 	}
 	s.log.WarnContext(ctx, "playback: the encode of a download failed; the grant failed", "download_id", sess.ID, "media_file_id", sess.MediaFileID)

@@ -5,15 +5,26 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"os"
 	"os/signal"
 	"sort"
 	"syscall"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/catalog"
 )
+
+const prog = "mediavault-catalog-indexer"
+
+// usage prints a command-line mistake the way every binary does: one
+// prefixed line, exit 2.
+func usage(msg string) int {
+	fmt.Fprintf(os.Stderr, "%s: %s\n", prog, msg)
+	return 2
+}
 
 // config reads the indexer's members of the shared configuration: every
 // library's primary root and media kind, additional (music) roots of mixed
@@ -89,7 +100,7 @@ func readConfig(path string) (config, error) {
 	return cfg, nil
 }
 
-func run(ctx context.Context) int {
+func run(ctx context.Context, log *slog.Logger) int {
 	library := flag.String("library", "", "single library ID; otherwise read MEDIAVAULT_AUDIO_CONFIG")
 	root := flag.String("root", "", "absolute library root")
 	exchange := flag.String("exchange", "", "absolute shared exchange directory")
@@ -98,30 +109,25 @@ func run(ctx context.Context) int {
 	kind := flag.String("kind", "audiobook", "media kind of -root: audiobook or music")
 	flag.Parse()
 	if flag.NArg() != 0 {
-		log.Print("unexpected indexer arguments")
-		return 2
+		return usage("unexpected indexer arguments")
 	}
 	var cfg config
 	if *library != "" {
 		if !catalog.ValidLibraryID(*library) {
-			log.Print("invalid library ID")
-			return 2
+			return usage("invalid library ID")
 		}
 		if *kind != "audiobook" && *kind != "music" {
-			log.Print("invalid media kind")
-			return 2
+			return usage("invalid media kind")
 		}
 		cfg = config{Libraries: map[string]string{*library: *root}, LibraryKinds: map[string]string{*library: *kind}, Exchange: *exchange}
 	} else {
 		if *root != "" || *exchange != "" {
-			log.Print("library, root and exchange must be used together")
-			return 2
+			return usage("library, root and exchange must be used together")
 		}
 		var err error
 		cfg, err = readConfig(os.Getenv("MEDIAVAULT_AUDIO_CONFIG"))
 		if err != nil {
-			log.Print(err)
-			return 2
+			return logging.Report(os.Stderr, prog, fmt.Errorf("MEDIAVAULT_AUDIO_CONFIG: %w", err))
 		}
 	}
 	status := 0
@@ -132,18 +138,23 @@ func run(ctx context.Context) int {
 		m, err := catalog.Scan(ctx, catalog.ScanOptions{LibraryID: r.library, Root: r.path, Exchange: cfg.Exchange, FFprobe: *ffprobe, FFmpeg: *ffmpeg, Kind: r.kind, Primary: r.primary})
 		if err != nil {
 			// Never leak raw paths or media properties through shared workload logs.
-			log.Printf("library=%s kind=%s scan failed; inspect mount marker, exchange state, scanner availability and limits", r.library, r.kind)
+			log.Error("catalog scan failed; inspect mount marker, exchange state, scanner availability and limits", "library_id", r.library, "kind", r.kind)
 			status = 1
 			continue
 		}
-		log.Printf("library=%s kind=%s generation=%d books=%d tracks=%d file_errors=%d", r.library, r.kind, m.Generation, len(m.Books), len(m.Tracks), len(m.Errors))
+		log.Info("catalog scan finished", "library_id", r.library, "kind", r.kind, "generation", m.Generation,
+			"books", len(m.Books), "tracks", len(m.Tracks), "file_errors", len(m.Errors))
 	}
 	return status
 }
 
 func main() {
+	level, format, err := logging.Settings(os.Getenv)
+	if err != nil {
+		os.Exit(logging.Report(os.Stderr, prog, err))
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	code := run(ctx)
+	code := run(ctx, logging.New(os.Stderr, level, format, prog))
 	stop()
 	os.Exit(code)
 }

@@ -259,8 +259,10 @@ func (q *Queries) GetRevision(ctx context.Context) (int64, error) {
 
 const getShare = `-- name: GetShare :one
 SELECT s.id, s.library_id, s.resource_kind, s.resource_id, s.grantee_id, s.action, s.expires_at,
-       s.revision, s.created_by, s.created_at, s.updated_at, l.owner_id
+       s.revision, s.created_by, s.created_at, s.updated_at, l.owner_id,
+       COALESCE(g.display_name, '') AS grantee_name
 FROM shares s JOIN libraries l ON l.id = s.library_id
+LEFT JOIN users g ON g.id = s.grantee_id
 WHERE s.id = ?
 `
 
@@ -277,6 +279,7 @@ type GetShareRow struct {
 	CreatedAt    int64
 	UpdatedAt    int64
 	OwnerID      sql.NullString
+	GranteeName  string
 }
 
 func (q *Queries) GetShare(ctx context.Context, id string) (GetShareRow, error) {
@@ -295,6 +298,7 @@ func (q *Queries) GetShare(ctx context.Context, id string) (GetShareRow, error) 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.OwnerID,
+		&i.GranteeName,
 	)
 	return i, err
 }
@@ -398,8 +402,10 @@ func (q *Queries) InsertShare(ctx context.Context, arg InsertShareParams) error 
 
 const listAllShares = `-- name: ListAllShares :many
 SELECT s.id, s.library_id, s.resource_kind, s.resource_id, s.grantee_id, s.action, s.expires_at,
-       s.revision, s.created_by, s.created_at, s.updated_at, l.owner_id
+       s.revision, s.created_by, s.created_at, s.updated_at, l.owner_id,
+       COALESCE(g.display_name, '') AS grantee_name
 FROM shares s JOIN libraries l ON l.id = s.library_id
+LEFT JOIN users g ON g.id = s.grantee_id
 ORDER BY s.created_at, s.id
 `
 
@@ -416,6 +422,7 @@ type ListAllSharesRow struct {
 	CreatedAt    int64
 	UpdatedAt    int64
 	OwnerID      sql.NullString
+	GranteeName  string
 }
 
 func (q *Queries) ListAllShares(ctx context.Context) ([]ListAllSharesRow, error) {
@@ -440,6 +447,7 @@ func (q *Queries) ListAllShares(ctx context.Context) ([]ListAllSharesRow, error)
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.OwnerID,
+			&i.GranteeName,
 		); err != nil {
 			return nil, err
 		}
@@ -538,8 +546,10 @@ func (q *Queries) ListLibraryInfo(ctx context.Context) ([]ListLibraryInfoRow, er
 
 const listOwnedShares = `-- name: ListOwnedShares :many
 SELECT s.id, s.library_id, s.resource_kind, s.resource_id, s.grantee_id, s.action, s.expires_at,
-       s.revision, s.created_by, s.created_at, s.updated_at, l.owner_id
+       s.revision, s.created_by, s.created_at, s.updated_at, l.owner_id,
+       COALESCE(g.display_name, '') AS grantee_name
 FROM shares s JOIN libraries l ON l.id = s.library_id
+LEFT JOIN users g ON g.id = s.grantee_id
 WHERE l.owner_id = ?
 ORDER BY s.created_at, s.id
 `
@@ -557,6 +567,7 @@ type ListOwnedSharesRow struct {
 	CreatedAt    int64
 	UpdatedAt    int64
 	OwnerID      sql.NullString
+	GranteeName  string
 }
 
 func (q *Queries) ListOwnedShares(ctx context.Context, ownerID sql.NullString) ([]ListOwnedSharesRow, error) {
@@ -581,6 +592,7 @@ func (q *Queries) ListOwnedShares(ctx context.Context, ownerID sql.NullString) (
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.OwnerID,
+			&i.GranteeName,
 		); err != nil {
 			return nil, err
 		}

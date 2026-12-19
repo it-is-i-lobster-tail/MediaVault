@@ -46,7 +46,10 @@ type Share struct {
 	ResourceID string
 	// GranteeID is "" for everyone.
 	GranteeID string
-	Action    Action
+	// GranteeName is the grantee's display name as read with the share,
+	// "" for everyone; never stored with the share, so a rename shows.
+	GranteeName string
+	Action      Action
 	// ExpiresAt is 0 when the share never expires.
 	ExpiresAt int64
 	// Revision counts the share's edits, for optimistic concurrency.
@@ -143,6 +146,12 @@ func (s *Service) Share(ctx context.Context, actor Actor, in ShareInput) (Share,
 		if err := s.audit(ctx, q, actor, "create-share", sh.ID); err != nil {
 			return err
 		}
+		// Read back, so the answer is what a get would give, names included.
+		row, err := q.GetShare(ctx, sh.ID)
+		if err != nil {
+			return err
+		}
+		sh = toShare(row)
 		rev, err = Bump(ctx, tx)
 		return err
 	})
@@ -348,7 +357,7 @@ func toShare(r accessdb.GetShareRow) Share {
 	a, _ := ParseAction(r.Action) // the schema allows only the two
 	return Share{
 		ID: r.ID, LibraryID: r.LibraryID, Kind: Kind(r.ResourceKind), ResourceID: r.ResourceID,
-		GranteeID: r.GranteeID.String, Action: a, ExpiresAt: r.ExpiresAt.Int64, Revision: r.Revision,
+		GranteeID: r.GranteeID.String, GranteeName: r.GranteeName, Action: a, ExpiresAt: r.ExpiresAt.Int64, Revision: r.Revision,
 		CreatedBy: r.CreatedBy, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 	}
 }

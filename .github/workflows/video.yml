@@ -167,8 +167,8 @@ jobs:
       - name: Compare SHA-256 sums
         working-directory: .
         run: |
-          (cd first/video/bin && sha256sum mediavault-video mediavault-media mediavaultctl) > "$RUNNER_TEMP/first.sum"
-          (cd second/elsewhere/video/bin && sha256sum mediavault-video mediavault-media mediavaultctl) > "$RUNNER_TEMP/second.sum"
+          (cd first/video/bin && sha256sum mediavault mediavault-media mediavaultctl) > "$RUNNER_TEMP/first.sum"
+          (cd second/elsewhere/video/bin && sha256sum mediavault mediavault-media mediavaultctl) > "$RUNNER_TEMP/second.sum"
           cat "$RUNNER_TEMP/first.sum"
           diff "$RUNNER_TEMP/first.sum" "$RUNNER_TEMP/second.sum"
 

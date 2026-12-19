@@ -62,7 +62,7 @@ func (s *Server) handleSubtitle(w http.ResponseWriter, r *http.Request) {
 		})
 		return res, err
 	}()
-	s.logRequest(r, start, req.Root, req.Path, err, "embedded", req.Stream != nil)
+	s.logRequest(r, start, req.Root, err, "embedded", req.Stream != nil)
 	if clientGone(r, err) {
 		return
 	}
@@ -114,7 +114,7 @@ func (s *Server) handleSubtitles(w http.ResponseWriter, r *http.Request) {
 		})
 		return res, err
 	}()
-	s.logRequest(r, start, req.Root, req.Path, err, "streams", len(req.Streams))
+	s.logRequest(r, start, req.Root, err, "streams", len(req.Streams))
 	if clientGone(r, err) {
 		return
 	}

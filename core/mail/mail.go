@@ -25,6 +25,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 )
 
 // TLS modes.
@@ -83,7 +85,7 @@ type Sender struct {
 // New validates cfg.
 func New(cfg Config, log *slog.Logger) (*Sender, error) {
 	if log == nil {
-		log = slog.New(slog.DiscardHandler)
+		log = logging.Discard()
 	}
 	host, port, err := net.SplitHostPort(cfg.Addr)
 	if err != nil || host == "" || port == "" {

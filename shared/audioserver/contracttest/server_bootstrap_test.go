@@ -74,9 +74,8 @@ func startServerWith(t *testing.T, tune func(c *audioserver.Config, d string)) *
 	database, e := db.OpenTest(context.Background(), c.StateDir+"/mediavault.db")
 	must(t, e)
 	t.Cleanup(func() { database.Close() })
-	a, e := audioserver.Open(c, database)
+	a, e := audioserver.Open(c, database, audiocoretest.Quiet())
 	must(t, e)
-	a.Log = audiocoretest.Quiet()
 	t.Cleanup(a.Close)
 	x := audiocoretest.On(c, database)
 	x.App = a.App
