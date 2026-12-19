@@ -20,6 +20,9 @@ type x5Result struct {
 
 const x5Roots = `media.roots=[{"name":"films","existingClaim":"films"}]`
 
+// x5Keys names the key file's Secret, which every install needs.
+const x5Keys = "server.keyFile.existingSecret=mediavault-keys"
+
 // x5Run renders the chart with the one default root and the given
 // settings. A setting is "path=value" (a string), or "json:path=json".
 //
@@ -30,6 +33,9 @@ func x5Run(t *testing.T, tb *toolbox, rel string, settings ...string) x5Result {
 	t.Helper()
 	settings = withProxy(settings)
 	args := []string{"helm", "template", rel, chartDir, "--namespace", namespace, "--set-json", x5Roots}
+	if !slices.ContainsFunc(settings, func(s string) bool { return strings.Contains(s, "server.keyFile") }) {
+		args = append(args, "--set-string", x5Keys)
+	}
 	for _, s := range settings {
 		if j, ok := strings.CutPrefix(s, "json:"); ok {
 			args = append(args, "--set-json", j)
@@ -121,13 +127,13 @@ var x5Scenarios = map[string][]string{
 	"gpu":        {"json:worker.gpu.enabled=true", "json:worker.replicas=3", "json:worker.gpu.count=2", "json:worker.gpu.allowMultipleReplicas=true"},
 	"data claim": {"persistence.data.existingClaim=mydata"},
 	"secrets": {"server.oidc.issuer=https://id.example.com", "server.oidc.clientID=c", "server.publicURL=https://m.example.com",
-		"json:networkPolicy.oidc.cidrs=[\"203.0.113.0/24\"]", "server.oidc.clientSecret.existingSecret=oidc", "server.urlSigningKey.existingSecret=urlkey",
+		"json:networkPolicy.oidc.cidrs=[\"203.0.113.0/24\"]", "server.oidc.clientSecret.existingSecret=oidc", "server.keyFile.existingSecret=keys", "server.keyFile.key=k",
 		"server.caBundle.configMap=ca"},
 	"pv roots": {`json:media.roots=[{"name":"a","nfs":{"server":"nas","path":"/a"}},{"name":"b","hostPath":{"path":"/b"},"subPath":"x"},{"name":"c","existingClaim":"cc"}]`, "json:media.allowHostPath=true"},
 	"ingress":  {"json:ingress.enabled=true", "ingress.host=m.example.com", "ingress.tlsSecret=tls"},
 	"everything": {"json:worker.gpu.enabled=true", "json:ingress.enabled=true", "ingress.host=h.example.com",
 		"server.oidc.issuer=https://id.example.com", "server.oidc.clientID=c", "server.publicURL=https://m.example.com",
-		"json:networkPolicy.oidc.cidrs=[\"203.0.113.0/24\"]", "server.urlSigningKey.existingSecret=k", "server.caBundle.configMap=ca",
+		"json:networkPolicy.oidc.cidrs=[\"203.0.113.0/24\"]", "server.caBundle.configMap=ca",
 		`json:media.roots=[{"name":"a","nfs":{"server":"nas","path":"/a"}},{"name":"films","existingClaim":"f"}]`,
 		`json:networkPolicy.extraEgress=[{}]`, `json:networkPolicy.extraIngressFrom=[{}]`},
 }
@@ -234,7 +240,7 @@ func TestX5NullValues(t *testing.T) {
 		"worker.config.downloadMaxRateLow", "worker.config.downloadCacheBytes",
 		"server.publicURL", "server.serverName", "server.logLevel", "server.logFormat", "server.trustedProxies",
 		"server.oidc.issuer", "server.oidc.clientID", "server.oidc.scopes", "server.oidc.redirects", "server.oidc.adminGroup",
-		"server.oidc.groupsClaim", "server.oidc.autoProvision", "server.oidc.clientSecret", "server.urlSigningKey", "server.caBundle",
+		"server.oidc.groupsClaim", "server.oidc.autoProvision", "server.oidc.clientSecret", "server.keyFile", "server.caBundle",
 		"worker.scratch.sizeLimit", "worker.resources", "server.resources", "worker.gpu", "worker.nodeSelector",
 		"server.tolerations", "networkPolicy.extraEgress", "networkPolicy.extraIngressFrom", "networkPolicy.oidc.cidrs", "networkPolicy.smtp",
 		"networkPolicy.dns", "networkPolicy.ingressController", "ingress.annotations", "ingress.className",

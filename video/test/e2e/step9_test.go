@@ -58,6 +58,7 @@ func lines(s string) []string {
 func (st *stack) opEnv(tmp string, over map[string]string) []string {
 	m := map[string]string{
 		"MEDIAVAULT_DATA_DIR":    filepath.Join(tmp, "data"),
+		"MEDIAVAULT_KEY_FILE":    st.keyFile,
 		"MEDIAVAULT_LISTEN":      "127.0.0.1:0",
 		"MEDIAVAULT_MEDIA_ROOTS": "fx=" + fxDir,
 	}
@@ -91,8 +92,6 @@ func stepOperatorErrors(t *testing.T, st *stack) {
 	}
 	defer busy.Close()
 	oidc := map[string]string{"MEDIAVAULT_OIDC_ISSUER": st.issuer.URL, "MEDIAVAULT_OIDC_CLIENT_ID": "mediavault", "MEDIAVAULT_PUBLIC_URL": "http://127.0.0.1:1"}
-	shortKey := filepath.Join(tmp, "auth-key-short")
-	_ = os.WriteFile(shortKey, []byte("short-key"), 0o600)
 	smtp := func(extra map[string]string) map[string]string {
 		m := map[string]string{"MEDIAVAULT_SMTP_ADDR": "127.0.0.1:1", "MEDIAVAULT_SMTP_FROM": "mediavault@example.com"}
 		for k, v := range extra {
@@ -151,7 +150,7 @@ func stepOperatorErrors(t *testing.T, st *stack) {
 		{name: "smtp password in the variable itself", over: smtp(map[string]string{"MEDIAVAULT_SMTP_PASSWORD": secretLiteral}), want: "MEDIAVAULT_SMTP_PASSWORD", noSec: []string{secretLiteral}},
 		{name: "smtp username without password", over: smtp(map[string]string{"MEDIAVAULT_SMTP_USERNAME": "u"}), want: "MEDIAVAULT_SMTP_USERNAME"},
 		{name: "smtp ca file relative", over: smtp(map[string]string{"MEDIAVAULT_SMTP_CA_FILE": "ca.pem"}), want: "MEDIAVAULT_SMTP_CA_FILE"},
-		{name: "auth key too short", over: map[string]string{"MEDIAVAULT_AUTH_KEY_FILE": shortKey}, want: "MEDIAVAULT_AUTH_KEY_FILE", noSec: []string{"short-key"}},
+		{name: "no key file", over: map[string]string{"MEDIAVAULT_KEY_FILE": "-"}, want: "MEDIAVAULT_KEY_FILE: required"},
 		{name: "apple app id malformed", over: map[string]string{"MEDIAVAULT_APPLE_APP_IDS": "app.mediavault.test"}, want: "MEDIAVAULT_APPLE_APP_IDS"},
 		{name: "watch mode unknown", over: map[string]string{"MEDIAVAULT_VIDEO_WATCH": "inotify"}, want: "MEDIAVAULT_VIDEO_WATCH"},
 		{name: "watch poll interval too short", over: map[string]string{"MEDIAVAULT_VIDEO_WATCH_POLL_INTERVAL": "10ms"}, want: "MEDIAVAULT_VIDEO_WATCH_POLL_INTERVAL"},

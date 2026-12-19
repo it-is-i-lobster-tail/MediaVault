@@ -414,8 +414,7 @@ and the chart's own checks fail the render with a message naming the value):
 | `server.image`, `worker.image` | `ghcr.io/it-is-i-lobster-tail/mediavault` and `.../mediavault-media`, tag = appVersion | `repository`, `tag`, `digest` (`sha256:...`; used instead of the tag when set), `pullPolicy`. `imagePullSecrets` applies to both. |
 | `server.publicURL` | none | `MEDIAVAULT_PUBLIC_URL`; required with an issuer. Passkeys need it with https and a host name (an IP address renders, but the server then turns passkeys off). |
 | `server.oidc.*` | none | `issuer`, `clientID`, `clientSecret.existingSecret`/`key`, `scopes`, `redirects`, `adminGroup`, `groupsClaim`, `autoProvision`. |
-| `server.urlSigningKey.existingSecret` | none | URL-signing key from a Secret; empty = generated into the data directory (and backed up). |
-| `server.authKey.existingSecret` | none | `MEDIAVAULT_AUTH_KEY_FILE` from a Secret (at least 32 bytes); empty = generated into the data directory (losing it voids only codes at most 10 minutes old). |
+| `server.keyFile.existingSecret` | none (required) | The key file (`MEDIAVAULT_KEY_FILE`, made by `mediavault keys init`) from a Secret; every server secret is derived from it. |
 | `server.caBundle.configMap` | none | Extra CA certificates (PEM) for outbound TLS, e.g. a private issuer's or the database's. |
 | `server.hostAliases` | none | Extra `/etc/hosts` entries (`ip`, `hostnames`) for the server, for an issuer or database the cluster's DNS does not know. |
 | `server.smtp.*` | none | Email sign-in: `addr` (`host:port`), `from` (required with `addr`), `username` with `password.existingSecret`/`key`, `tls` (`starttls` or `tls`), `caBundle.configMap`/`key` (CAs that replace the system roots for the relay), as the `MEDIAVAULT_SMTP_*` variables. With the server's network policy on, `networkPolicy.smtp.cidrs` (holding the relay's port in `.ports`) or `extraEgress` is required. |
@@ -548,12 +547,15 @@ reaches (on the same Mac, listen on `127.0.0.1`).
 ### Backups
 
 Back up Postgres your usual way; MediaVault has no backup command.
-Losing the URL-signing key (`url-signing.key` in the data directory, or
-the Secret named by `server.urlSigningKey`) stops outstanding play and
-download URLs working. Artwork and subtitle caches need no backup; a scan rebuilds them.
-Nor does the auth key (`auth.key`, the HMAC key of email and pairing
-codes): those codes live at most 10 minutes, so a server without it
-generates a new one and only codes still in flight stop working.
+Back up the key file (`MEDIAVAULT_KEY_FILE`, the Secret named by
+`server.keyFile`) apart from the data: its root keys wrap the library
+keys. Every server secret is derived from its server line: the HMAC
+key of email and pairing codes, the key that signs play and download
+URLs and the key of sync cursors. A key file with another server line
+voids every outstanding code (they live at most 10 minutes), play and
+download URL and sync cursor; clients sign in, start playback, create
+download grants or sync again. Artwork and subtitle caches need no
+backup; a scan rebuilds them.
 
 ### Upgrades
 
@@ -607,7 +609,7 @@ and starting Calico. Each smoke prints the schema version the server reports, an
 script says whether the upgrade migrated the database (against `main`
 today: from schema 2 to 3, the sign-in tables) or ran no migration; every
 earlier level's upgrade is also covered by `internal/db`'s tests. The
-values set the auth key from a Secret, an SMTP relay (never contacted:
+values set the key file from a Secret, an SMTP relay (never contacted:
 email sign-in is not part of the cluster smoke), inotify watching with a
 short quiet period and no scheduled scans; after the second smoke the
 script checks the watcher started with those settings on both libraries
@@ -627,7 +629,7 @@ the file named by its `_FILE` variable.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `MEDIAVAULT_DATA_DIR` | required | Absolute path of the data directory: `mediavault.db` (with SQLite), `artwork/`, the subtitle cache and generated keys. |
+| `MEDIAVAULT_DATA_DIR` | required | Absolute path of the data directory: `mediavault.db` (with SQLite), `artwork/` and the subtitle cache. |
 | `MEDIAVAULT_DATABASE` | `sqlite` | `sqlite` (the file in the data directory) or `postgres` (PostgreSQL 18). |
 | `MEDIAVAULT_POSTGRES_URL_FILE` | none | Required with `postgres`, refused otherwise: a file holding the connection string (`postgres://user:password@host:5432/db?sslmode=verify-full`, or `key=value` form). The tables go into its `search_path`'s first schema (default `public`), created and migrated at start-up. Setting `MEDIAVAULT_POSTGRES_URL` itself is an error. |
 | `MEDIAVAULT_POSTGRES_PQC` | `prefer` | Post-quantum TLS to Postgres. The server always offers the hybrid ML-KEM key exchanges first (X25519MLKEM768, then SecP256r1MLKEM768 and SecP384r1MLKEM1024, then classical groups) and logs at start-up which one the database agreed. The database agrees a hybrid one when its `ssl_groups` lists it, e.g. `ssl_groups = 'X25519MLKEM768:X25519:prime256v1'` (Postgres 18 built with OpenSSL 3.5 or later; Postgres 18's default `X25519:prime256v1` is classical only). `prefer` connects either way and warns when the link is not post-quantum; `require` refuses every connection that did not agree a hybrid exchange, plain text included (pair it with `sslmode=verify-full`). Refused with SQLite. |
@@ -644,7 +646,7 @@ the file named by its `_FILE` variable.
 | `MEDIAVAULT_OIDC_ADMIN_GROUP` | none | When set, an OIDC user's admin status is what their last OIDC sign-in's groups claim said (never demoting the last admin). The group `name` also matches Keycloak's full path `/name`. Group names match exactly (no trimming). An ID token without the groups claim, or with it `null`, changes nothing, and the server warns (at most once an hour) to check `MEDIAVAULT_OIDC_GROUPS_CLAIM`: Keycloak adds the claim only with a group membership mapper set to add it to the ID token. A group change or a user disabled at the issuer takes effect at their next OIDC sign-in; until then their passkeys and paired devices keep working. To cut access at once, disable the user in MediaVault (`admin user update ID --disabled`), which ends their sessions and refuses every sign-in method. |
 | `MEDIAVAULT_OIDC_GROUPS_CLAIM` | `groups` | ID token claim holding the groups. |
 | `MEDIAVAULT_OIDC_AUTO_PROVISION` | `true` | Create a user (with no library access) on first sign-in. |
-| `MEDIAVAULT_URL_SIGNING_KEY_FILE` | none | File holding the key that signs media URLs (`/api/v1/play/...`, signed once when the play session is created and valid until its 24 hour cap). It is read as text and trimmed of surrounding whitespace, so it must be a text key such as base64 or hex of at least 32 random bytes (`openssl rand -base64 48 > key`), never raw binary; at least 32 bytes after trimming. Unset: a key is generated once and kept at `<data dir>/url-signing.key`; an existing file there that is empty, short or over 64 KiB stops start-up. Setting `MEDIAVAULT_URL_SIGNING_KEY` itself is an error. |
+| `MEDIAVAULT_KEY_FILE` | none (required by `serve`) | The key file `mediavault keys init --out PATH` writes, outside the data directory and every media root, mode 0640 or tighter. Every server secret is derived from its server line: the HMAC key of email and pairing codes, the key that signs play and download URLs, and the key of sync cursors; its root keys wrap the library keys. Another server line voids outstanding codes, URLs and cursors. |
 | `MEDIAVAULT_TRUSTED_PROXIES` | none | Addresses or CIDR prefixes (at least /8 IPv4, /16 IPv6) whose `X-Forwarded-For` is honoured. |
 | `MEDIAVAULT_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. |
 | `MEDIAVAULT_LOG_FORMAT` | `json` | `json` or `text`. |
@@ -660,7 +662,6 @@ Sign-in besides OIDC:
 | `MEDIAVAULT_SMTP_PASSWORD_FILE` | none | File holding the SMTP password. Setting `MEDIAVAULT_SMTP_PASSWORD` itself is an error. |
 | `MEDIAVAULT_SMTP_TLS` | `starttls` | `starttls` (refused if the relay does not offer it) or `tls` (implicit, port 465). Plain text is not offered; the certificate is always verified. |
 | `MEDIAVAULT_SMTP_CA_FILE` | system roots | Absolute path of a PEM file of CA certificates that verify the relay instead of the system roots (a private relay). |
-| `MEDIAVAULT_AUTH_KEY_FILE` | generated | File holding the key (at least 32 bytes) of the HMACs under which email and pairing codes are stored. Unset: generated once into `<data dir>/auth.key` (0600); a lost key only voids codes at most 10 minutes old. Setting `MEDIAVAULT_AUTH_KEY` itself is an error. |
 | `MEDIAVAULT_APPLE_APP_IDS` | none | Comma list of `TEAMID.bundle.id` served at `/.well-known/apple-app-site-association` as `webcredentials` apps. |
 
 Watching and scheduled scans:
@@ -684,9 +685,9 @@ Offline downloads (see [docs/downloads.md](docs/downloads.md)):
 | `MEDIAVAULT_VIDEO_DOWNLOADS_MAX_PER_DEVICE` | `200` | Live grants (`preparing` or `ready`) one device may hold, 1 to 10000. |
 | `MEDIAVAULT_VIDEO_DOWNLOADS_LIFETIME` | `720h` | A grant's life from its creation or last renewal, `1h` to `8760h`. Ended grants are listed for 7 days, then forgotten. |
 
-A grant's URLs are signed with the URL-signing key: replacing
-`MEDIAVAULT_URL_SIGNING_KEY_FILE` (or the generated key) breaks every
-download in progress, and the devices must create new grants.
+A grant's URLs are signed with the key file's URL-signing key: a key
+file with another server line breaks every download in progress, and
+the devices must create new grants.
 
 inotify does not see changes that another machine makes on an NFS server.
 For media on NFS keep `auto` (whose slow poll catches them, late) or use

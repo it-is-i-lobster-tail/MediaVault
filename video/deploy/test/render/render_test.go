@@ -26,6 +26,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
 )
 
@@ -618,11 +619,10 @@ func checkFull(t *testing.T, r render, senv, wenv map[string]string, sd, wd obj)
 	server := release + "-mediavault"
 	want := map[string]string{
 		"MEDIAVAULT_OIDC_CLIENT_SECRET_FILE":        "/run/secrets/mediavault/oidc/oidc-client-secret",
-		"MEDIAVAULT_URL_SIGNING_KEY_FILE":           "/run/secrets/mediavault/url-signing/url-signing-key",
+		"MEDIAVAULT_KEY_FILE":                       "/run/secrets/mediavault/keys/key-file",
 		"MEDIAVAULT_TRUSTED_PROXIES":                "10.244.0.0/16,192.168.10.5,127.0.0.1",
 		"MEDIAVAULT_PUBLIC_URL":                     "https://media.example.com",
 		"SSL_CERT_DIR":                              "/etc/mediavault/ca",
-		"MEDIAVAULT_AUTH_KEY_FILE":                  "/run/secrets/mediavault/auth/auth-key",
 		"MEDIAVAULT_SMTP_ADDR":                      "smtp.example.com:465",
 		"MEDIAVAULT_SMTP_FROM":                      "MediaVault <media@example.com>",
 		"MEDIAVAULT_SMTP_USERNAME":                  "media@example.com",
@@ -665,8 +665,8 @@ func checkFull(t *testing.T, r render, senv, wenv map[string]string, sd, wd obj)
 	for _, vm := range list(sc, "volumeMounts") {
 		mounted[str(vm, "mountPath")] = true
 	}
-	for _, f := range []string{senv["MEDIAVAULT_OIDC_CLIENT_SECRET_FILE"], senv["MEDIAVAULT_URL_SIGNING_KEY_FILE"],
-		senv["MEDIAVAULT_AUTH_KEY_FILE"], senv["MEDIAVAULT_SMTP_PASSWORD_FILE"], senv["MEDIAVAULT_SMTP_CA_FILE"]} {
+	for _, f := range []string{senv["MEDIAVAULT_OIDC_CLIENT_SECRET_FILE"], senv["MEDIAVAULT_KEY_FILE"],
+		senv["MEDIAVAULT_SMTP_PASSWORD_FILE"], senv["MEDIAVAULT_SMTP_CA_FILE"]} {
 		if !mounted[filepath.Dir(f)] {
 			t.Errorf("%s is not on a mounted volume", f)
 		}
@@ -783,7 +783,10 @@ func TestRequiredValues(t *testing.T) {
 		{"huge HLS total alone", "default", []string{"worker.config.hlsTotalScratchBytes=9223372036854775000"}, "exceeds worker.scratch.sizeLimit (3221225472 bytes)"},
 		{"plain http public url", "default", []string{"server.publicURL=http://media.example.com"}, "/server/publicURL"},
 		{"short digest", "default", []string{"worker.image.digest=sha256:abc"}, "/worker/image/digest"},
-		// Phase 6: email sign-in, the auth key, the app list, the watcher.
+		{"no key file", "default", []string{"server.keyFile.existingSecret="}, "server.keyFile.existingSecret: required"},
+		{"key file null", "default", []string{"json:server.keyFile=null"}, "keyFile"},
+		{"key file without key name", "default", []string{"server.keyFile.key="}, "/server/keyFile/key"},
+		// Phase 6: email sign-in, the app list, the watcher.
 		{"smtp without from", "default", smtp[:1], "server.smtp.from: required when server.smtp.addr is set"},
 		{"smtp from not an address", "default", append(smtp, "server.smtp.from=nobody"), `server.smtp.from: "nobody" is not an email address`},
 		{"smtp from with a newline", "default", append(smtp[:1], `json:server.smtp.from="a@b.example\nBcc: x@y.example"`), "/server/smtp/from"},
@@ -798,8 +801,6 @@ func TestRequiredValues(t *testing.T) {
 		{"smtp ca without addr", "default", []string{"server.smtp.caBundle.configMap=ca"}, "server.smtp.caBundle.configMap: set without server.smtp.addr"},
 		{"smtp block null", "default", []string{"json:server.smtp=null"}, "smtp"},
 		{"smtp password null", "default", []string{"json:server.smtp.password=null"}, "password"},
-		{"auth key null", "default", []string{"json:server.authKey=null"}, "authKey"},
-		{"auth key without key name", "default", []string{"server.authKey.existingSecret=a", "server.authKey.key="}, "/server/authKey/key"},
 		{"apple id lower-case team", "default", []string{"server.appleAppIds={abcde12345.com.example.app}"}, "/server/appleAppIds/0"},
 		{"apple id without bundle", "default", []string{"server.appleAppIds={ABCDE12345.app}"}, "/server/appleAppIds/0"},
 		{"watch mode", "default", []string{"server.watch.mode=inotify"}, "/server/watch/mode"},
@@ -920,7 +921,7 @@ func TestSignInAndWatchValues(t *testing.T) {
 		env := serverEnv(t, tb.render(t, "default", "server.watch.quiet=0", "server.scanInterval=0", "server.watch.maxDirs=0", "server.scanMissingGrace=0",
 			"server.watch.mode=off", "server.watch.pollInterval=1s"))
 		for k, v := range map[string]string{"MEDIAVAULT_VIDEO_WATCH_QUIET": "0", "MEDIAVAULT_VIDEO_SCAN_INTERVAL": "0", "MEDIAVAULT_VIDEO_SCAN_MISSING_GRACE": "0", "MEDIAVAULT_VIDEO_WATCH_MAX_DIRS": "0",
-			"MEDIAVAULT_VIDEO_WATCH": "off", "MEDIAVAULT_VIDEO_WATCH_POLL_INTERVAL": "1s", "MEDIAVAULT_AUTH_KEY_FILE": "", "MEDIAVAULT_APPLE_APP_IDS": ""} {
+			"MEDIAVAULT_VIDEO_WATCH": "off", "MEDIAVAULT_VIDEO_WATCH_POLL_INTERVAL": "1s", "MEDIAVAULT_APPLE_APP_IDS": ""} {
 			if env[k] != v {
 				t.Errorf("%s = %q, want %q", k, env[k], v)
 			}
@@ -972,14 +973,20 @@ func TestServerAcceptsRenderedConfig(t *testing.T) {
 					continue
 				}
 				f := filepath.Join(dir, strings.ReplaceAll(strings.TrimPrefix(v, "/run/secrets/mediavault/"), "/", "_"))
-				if err := os.WriteFile(f, []byte(strings.Repeat("k", 48)+"\n"), 0o600); err != nil {
+				body := []byte(strings.Repeat("k", 48) + "\n")
+				if k == "MEDIAVAULT_KEY_FILE" {
+					body = vault.GenerateKeyFile()
+				}
+				if err := os.WriteFile(f, body, 0o600); err != nil {
 					t.Fatal(err)
 				}
 				env[k] = f
 			}
 			env["MEDIAVAULT_DATA_DIR"] = filepath.Join(dir, "data")
-			if _, err := config.LoadServer(func(k string) string { return env[k] }); err != nil {
+			if c, err := config.LoadServer(func(k string) string { return env[k] }); err != nil {
 				t.Errorf("the server refuses the %s render's configuration: %v", name, err)
+			} else if c.Keyring == nil {
+				t.Errorf("the %s render has no key file", name)
 			}
 		})
 	}

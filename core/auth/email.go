@@ -59,7 +59,7 @@ func newDigitCode() string {
 }
 
 // addressTag names an address in a warning log without writing it: an
-// HMAC under the auth key, so the log cannot be searched for an address
+// HMAC under the auth-code key, so the log cannot be searched for an address
 // by anyone without the key, but repeated lines about one address match.
 func (s *Service) addressTag(email string) string {
 	return hex.EncodeToString(s.mac("log-address", email)[:8])

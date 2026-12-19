@@ -37,9 +37,11 @@ func TestWatchWiring(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(media, "films"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	keyFile := testKeyFile(t)
 	cfg, err := config.LoadServer(func(k string) string {
 		return map[string]string{
 			"MEDIAVAULT_DATA_DIR":                  data,
+			"MEDIAVAULT_KEY_FILE":                  keyFile,
 			"MEDIAVAULT_MEDIA_ROOTS":               "m=" + media,
 			"MEDIAVAULT_VIDEO_WATCH":               "auto",
 			"MEDIAVAULT_VIDEO_WATCH_POLL_INTERVAL": "1s",
@@ -68,7 +70,11 @@ func TestWatchWiring(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	signer, err := playback.NewSigner(bytes.Repeat([]byte("k"), 32))
+	urlKey, err := cfg.Keyring.URLSigningKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := playback.NewSigner(urlKey)
 	if err != nil {
 		t.Fatal(err)
 	}

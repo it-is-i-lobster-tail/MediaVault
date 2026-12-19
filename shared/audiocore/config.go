@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/storagelayout"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/warmcache"
 )
@@ -38,6 +39,10 @@ type Config struct {
 	// cache holds them; absent is warmcache.DefaultBudget (2 GiB), 0 turns
 	// it off.
 	ArtworkWarmBytes *int64 `json:"artwork_warm_bytes,omitempty"`
+	// SyncCursorKey authenticates /v1/sync cursors. It is not in the file:
+	// the server sets it from the key file (vault.Keyring.SyncCursorKey),
+	// and Open refuses the zero Key.
+	SyncCursorKey vault.Key `json:"-"`
 }
 
 // MaxArtworkWarmBytes bounds artwork_warm_bytes: more than any server's

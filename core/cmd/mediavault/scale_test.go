@@ -52,6 +52,7 @@ func TestSearchScale(t *testing.T) {
 
 	env := map[string]string{
 		"MEDIAVAULT_DATA_DIR":            t.TempDir(),
+		"MEDIAVAULT_KEY_FILE":            testKeyFile(t),
 		"MEDIAVAULT_MEDIA_ROOTS":         "films=" + t.TempDir(),
 		"MEDIAVAULT_MEDIA_URL":           "http://127.0.0.1:1",
 		"MEDIAVAULT_LISTEN":              "127.0.0.1:0",

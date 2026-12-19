@@ -124,17 +124,10 @@ type Server struct {
 	TrustedProxies []netip.Prefix
 	LogLevel       slog.Level
 	LogFormat      string // json | text
-	// URLSigningKey signs play-session media URLs; it comes from
-	// MEDIAVAULT_URL_SIGNING_KEY_FILE. Like every secret file, that file is
-	// read as text with surrounding whitespace trimmed, so it must hold a
-	// text key (for example base64 or hex of at least 32 random bytes,
-	// `openssl rand -base64 48`), not raw binary bytes, which trimming could
-	// alter. The trimmed text must be at least MinURLSigningKey bytes. Empty
-	// means the server generates one and keeps it in the data directory.
-	URLSigningKey Secret
-
 	// KeyFile is MEDIAVAULT_KEY_FILE, made by `mediavault keys init`;
-	// Keyring holds its keys, nil while the setting is empty.
+	// Keyring holds its keys, nil while the setting is empty (serve
+	// refuses that). Every server secret is derived from it: the code
+	// HMACs, URL signing and sync cursors.
 	KeyFile string
 	Keyring *vault.Keyring
 
@@ -142,9 +135,8 @@ type Server struct {
 	// (MEDIAVAULT_VIDEO_WATCH*, MEDIAVAULT_VIDEO_SCAN_INTERVAL).
 	Watch Watch
 
-	// SignIn configures email codes, passkeys' app association and the
-	// auth key (MEDIAVAULT_AUTH_KEY_FILE, MEDIAVAULT_SMTP_*,
-	// MEDIAVAULT_APPLE_APP_IDS).
+	// SignIn configures email codes and passkeys' app association
+	// (MEDIAVAULT_SMTP_*, MEDIAVAULT_APPLE_APP_IDS).
 	SignIn SignIn
 
 	// Database is SQLite in the data directory or an external Postgres
@@ -172,9 +164,6 @@ func (w ArtworkWarm) String() string { return "bytes=" + strconv.FormatInt(w.Byt
 // MaxArtworkWarmBytes bounds MEDIAVAULT_VIDEO_ARTWORK_WARM_BYTES: more than any
 // server's RAM, so a typo with too many digits is caught.
 const MaxArtworkWarmBytes = 1 << 40
-
-// MinURLSigningKey is the shortest accepted URL signing key, in bytes.
-const MinURLSigningKey = 32
 
 // DBPath is the SQLite database file below the data directory (unused
 // with Postgres).
@@ -328,21 +317,6 @@ func LoadServer(getenv func(string) string) (Server, error) {
 		c.TrustedProxies = ps
 	}
 
-	if getenv("MEDIAVAULT_URL_SIGNING_KEY") != "" {
-		add(errf("MEDIAVAULT_URL_SIGNING_KEY", "not supported: put the key in a file and set MEDIAVAULT_URL_SIGNING_KEY_FILE"))
-	}
-	if f := get("MEDIAVAULT_URL_SIGNING_KEY_FILE"); f != "" {
-		sec, err := readSecret(f)
-		switch {
-		case err != nil:
-			add(errf("MEDIAVAULT_URL_SIGNING_KEY_FILE", "%v", err))
-		case len(sec) < MinURLSigningKey:
-			add(errf("MEDIAVAULT_URL_SIGNING_KEY_FILE", "the key must be at least %d bytes", MinURLSigningKey))
-		default:
-			c.URLSigningKey = NewSecret(sec)
-		}
-	}
-
 	lvl, err := parseLevel(get("MEDIAVAULT_LOG_LEVEL"))
 	add(err)
 	c.LogLevel = lvl
@@ -393,7 +367,6 @@ func (c Server) LogValue() slog.Value {
 		slog.Any("trusted_proxies", proxies),
 		slog.String("log_level", c.LogLevel.String()),
 		slog.String("log_format", c.LogFormat),
-		slog.Bool("url_signing_key_set", c.URLSigningKey.IsSet()),
 		slog.String("key_file", c.KeyFile),
 		slog.Any("watch", c.Watch),
 		slog.Any("database", c.Database),

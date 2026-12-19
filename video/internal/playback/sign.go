@@ -2,17 +2,14 @@ package playback
 
 import (
 	"crypto/hmac"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"github.com/it-is-i-lobster-tail/mediavault/core/db"
-	"io"
-	"io/fs"
-	"os"
 	"time"
+
+	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 )
 
 // Signed media URLs carry a token in the path:
@@ -24,10 +21,6 @@ import (
 
 const (
 	tokenDomain = "mediavault-video-play-v1\x00"
-	// MinKeyLen is the shortest accepted signing key.
-	MinKeyLen = 32
-	// KeyFile is the name of the generated key in the data directory.
-	KeyFile = "url-signing.key"
 	// tokenLen is the encoded length: 8 + 32 bytes, unpadded base64url.
 	tokenLen = 54
 )
@@ -38,24 +31,33 @@ var errBadToken = errors.New("playback: bad media token")
 
 // Signer signs and verifies media URL tokens.
 type Signer struct {
-	key []byte
+	key vault.Key
 }
 
-// NewSigner returns a Signer for key (at least MinKeyLen bytes).
-func NewSigner(key []byte) (*Signer, error) {
-	if len(key) < MinKeyLen {
-		return nil, fmt.Errorf("playback: url signing key must be at least %d bytes", MinKeyLen)
+// NewSigner returns a Signer for key, the key file's URL-signing key
+// (vault.Keyring.URLSigningKey). The Signer keeps its own copy.
+func NewSigner(key vault.Key) (*Signer, error) {
+	k, err := key.Clone()
+	if err != nil {
+		return nil, fmt.Errorf("playback: url signing key: %w", err)
 	}
-	return &Signer{key: append([]byte(nil), key...)}, nil
+	return &Signer{key: k}, nil
+}
+
+// tag is HMAC-SHA256 under the signing key. NewSigner checked the key
+// and nothing zeroes the Signer's copy, so it cannot fail.
+func (s *Signer) tag(msg []byte) []byte {
+	t, err := s.key.MAC(sha256.New, msg)
+	if err != nil {
+		panic(err)
+	}
+	return t
 }
 
 func (s *Signer) mac(playSessionID string, exp [8]byte) []byte {
-	m := hmac.New(sha256.New, s.key)
-	io.WriteString(m, tokenDomain)
-	io.WriteString(m, playSessionID)
-	m.Write([]byte{0})
-	m.Write(exp[:])
-	return m.Sum(nil)
+	msg := append([]byte(tokenDomain), playSessionID...)
+	msg = append(append(msg, 0), exp[:]...)
+	return s.tag(msg)
 }
 
 // Sign returns a token for playSessionID valid until expiry (to the second).
@@ -103,10 +105,7 @@ const (
 )
 
 func (s *Signer) downloadMAC(downloadID string) []byte {
-	m := hmac.New(sha256.New, s.key)
-	io.WriteString(m, downloadTokenDomain)
-	io.WriteString(m, downloadID)
-	return m.Sum(nil)
+	return s.tag(append([]byte(downloadTokenDomain), downloadID...))
 }
 
 // SignDownload returns the token of a download grant's URLs.
@@ -125,112 +124,4 @@ func (s *Signer) VerifyDownload(token, downloadID string) error {
 		return errBadToken
 	}
 	return nil
-}
-
-// maxKeyFileLen caps the stored key file. A longer file is refused rather
-// than read in part, so the key in use is always the whole file.
-const maxKeyFileLen = 64 << 10
-
-// LoadOrCreateKey returns the URL signing key: configured if non-empty (it
-// must be at least MinKeyLen bytes), else the key stored in dataRoot as
-// KeyFile, generating 32 random bytes on first use. The stored file is read
-// back on later starts so tokens survive restarts.
-//
-// Creation is atomic: the key is written and synced under a temporary name,
-// then hard-linked to KeyFile, which never replaces an existing file. So
-// KeyFile is either absent or complete, and when several starts race, every
-// loser reads the winner's key. An existing KeyFile that is empty, short or
-// over 64 KiB is an error, never silently regenerated: regenerating would
-// invalidate every URL already handed out and hide a damaged data directory.
-func LoadOrCreateKey(dataRoot *os.Root, configured []byte) ([]byte, error) {
-	if len(configured) > 0 {
-		if len(configured) < MinKeyLen {
-			return nil, fmt.Errorf("playback: configured url signing key is %d bytes; at least %d are required", len(configured), MinKeyLen)
-		}
-		return append([]byte(nil), configured...), nil
-	}
-	if dataRoot == nil {
-		return nil, errors.New("playback: no data directory for the url signing key")
-	}
-	key, err := readKey(dataRoot)
-	if !errors.Is(err, fs.ErrNotExist) {
-		return key, err
-	}
-	key = make([]byte, 32)
-	_, _ = rand.Read(key) // crypto/rand.Read never fails (Go 1.24+)
-	tmp := "." + KeyFile + "." + db.NewID() + ".tmp"
-	if err := writeTemp(dataRoot, tmp, key); err != nil {
-		_ = dataRoot.Remove(tmp)
-		return nil, err
-	}
-	lerr := dataRoot.Link(tmp, KeyFile)
-	_ = dataRoot.Remove(tmp)
-	switch {
-	case lerr == nil:
-		return key, nil
-	case errors.Is(lerr, fs.ErrExist):
-		// Another start won the race (or the name is taken by something
-		// that cannot be read, such as a dangling symlink).
-		key, err := readKey(dataRoot)
-		if err != nil {
-			return nil, fmt.Errorf("playback: read %s: %w", KeyFile, err)
-		}
-		return key, nil
-	default:
-		return nil, fmt.Errorf("playback: create %s: %w", KeyFile, lerr)
-	}
-}
-
-// writeTemp creates name (0600 whatever the umask), writes data and syncs
-// it, so the file is complete before it is linked into place.
-func writeTemp(dataRoot *os.Root, name string, data []byte) error {
-	f, err := dataRoot.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return fmt.Errorf("playback: create temporary %s: %w", KeyFile, err)
-	}
-	_, werr := f.Write(data)
-	if werr == nil {
-		werr = f.Chmod(0o600)
-	}
-	if werr == nil {
-		werr = f.Sync()
-	}
-	if err := errors.Join(werr, f.Close()); err != nil {
-		return fmt.Errorf("playback: write temporary %s: %w", KeyFile, err)
-	}
-	return nil
-}
-
-func readKey(dataRoot *os.Root) ([]byte, error) {
-	f, err := dataRoot.OpenFile(KeyFile, openReadFlags, 0)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, err
-	}
-	if err != nil {
-		return nil, fmt.Errorf("playback: open %s: %w", KeyFile, err)
-	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil {
-		return nil, fmt.Errorf("playback: stat %s: %w", KeyFile, err)
-	}
-	if !st.Mode().IsRegular() {
-		return nil, fmt.Errorf("playback: %s is not a regular file", KeyFile)
-	}
-	if st.Mode().Perm()&0o077 != 0 {
-		if err := f.Chmod(0o600); err != nil {
-			return nil, fmt.Errorf("playback: tighten %s to 0600: %w", KeyFile, err)
-		}
-	}
-	key, err := io.ReadAll(io.LimitReader(f, maxKeyFileLen+1))
-	if err != nil {
-		return nil, fmt.Errorf("playback: read %s: %w", KeyFile, err)
-	}
-	if len(key) > maxKeyFileLen {
-		return nil, fmt.Errorf("playback: %s is larger than %d bytes; remove it or replace it with a valid key", KeyFile, maxKeyFileLen)
-	}
-	if len(key) < MinKeyLen {
-		return nil, fmt.Errorf("playback: %s holds %d bytes; at least %d are required (remove it to generate a new key)", KeyFile, len(key), MinKeyLen)
-	}
-	return key, nil
 }

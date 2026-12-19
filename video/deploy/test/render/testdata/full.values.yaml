@@ -39,12 +39,9 @@ server:
     adminGroup: media-admins
     groupsClaim: roles
     autoProvision: "false"
-  urlSigningKey:
-    existingSecret: mediavault-url-key
-    key: key
-  authKey:
-    existingSecret: mediavault-auth-key
-    key: key
+  keyFile:
+    existingSecret: mediavault-keys
+    key: keys
   caBundle:
     configMap: corp-ca
     key: root.pem

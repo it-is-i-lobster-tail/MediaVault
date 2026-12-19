@@ -22,6 +22,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth/authdb"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/core/passkey"
+	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 )
 
 // Lifetimes fixed by the design.
@@ -68,9 +69,11 @@ type Config struct {
 	HTTPClient *http.Client
 
 	// HMACKey keys the HMACs that email sign-in codes and pairing user
-	// codes are stored under (see LoadOrCreateKey), at least MinKeyLen
-	// bytes. Nil means a random key for this process only.
-	HMACKey []byte
+	// codes are stored under: the key file's auth-code key
+	// (vault.Keyring.AuthCodeKey). The zero Key means a random key for
+	// this process only, as tests and admin commands that make no codes
+	// use.
+	HMACKey vault.Key
 	// Mailer sends email sign-in codes. Nil disables email sign-in.
 	Mailer Mailer
 	// Passkeys is the WebAuthn relying party. Nil disables passkeys.
@@ -208,12 +211,12 @@ func New(d *sql.DB, cfg Config, now func() time.Time, log *slog.Logger) (*Servic
 	if hc == nil {
 		hc = &http.Client{Timeout: 15 * time.Second}
 	}
-	switch {
-	case len(cfg.HMACKey) == 0:
-		cfg.HMACKey = make([]byte, 32)
-		_, _ = rand.Read(cfg.HMACKey)
-	case len(cfg.HMACKey) < MinKeyLen:
-		return nil, fmt.Errorf("auth: hmac key is %d bytes; at least %d are required", len(cfg.HMACKey), MinKeyLen)
+	if cfg.HMACKey == (vault.Key{}) {
+		cfg.HMACKey = vault.NewKey()
+	} else if k, err := cfg.HMACKey.Clone(); err != nil {
+		return nil, fmt.Errorf("auth: hmac key: %w", err)
+	} else {
+		cfg.HMACKey = k
 	}
 	if cfg.PairInterval <= 0 {
 		cfg.PairInterval = PairInterval

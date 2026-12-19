@@ -15,6 +15,7 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
+	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 	"github.com/it-is-i-lobster-tail/mediavault/core/websession"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audioserver"
 	video "github.com/it-is-i-lobster-tail/mediavault/video/server"
@@ -67,6 +68,17 @@ func signIn(t *testing.T, cfg video.Config) auth.TokenSet {
 	return ts
 }
 
+// testKeyFile writes a new key file outside every data directory and
+// returns its path.
+func testKeyFile(t *testing.T) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "keys")
+	if err := os.WriteFile(p, vault.GenerateKeyFile(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
 func audioConfig(t *testing.T) *audioserver.Config {
 	t.Helper()
 	d := t.TempDir()
@@ -83,6 +95,7 @@ func TestOneServer(t *testing.T) {
 	data, media := t.TempDir(), t.TempDir()
 	env := map[string]string{
 		"MEDIAVAULT_DATA_DIR":    data,
+		"MEDIAVAULT_KEY_FILE":    testKeyFile(t),
 		"MEDIAVAULT_MEDIA_ROOTS": "films=" + media,
 		"MEDIAVAULT_MEDIA_URL":   "http://127.0.0.1:1",
 		"MEDIAVAULT_LISTEN":      "127.0.0.1:0",
@@ -243,6 +256,7 @@ func TestOneServer(t *testing.T) {
 func TestVideoOnly(t *testing.T) {
 	env := map[string]string{
 		"MEDIAVAULT_DATA_DIR":    t.TempDir(),
+		"MEDIAVAULT_KEY_FILE":    testKeyFile(t),
 		"MEDIAVAULT_MEDIA_ROOTS": "films=" + t.TempDir(),
 		"MEDIAVAULT_MEDIA_URL":   "http://127.0.0.1:1",
 		"MEDIAVAULT_VIDEO_WATCH": "off",
@@ -276,7 +290,7 @@ func TestVideoOnly(t *testing.T) {
 // directory of one on the other's media device is warned about.
 func TestLayoutDirs(t *testing.T) {
 	vcfg, err := video.LoadConfig(func(k string) string {
-		return map[string]string{"MEDIAVAULT_DATA_DIR": t.TempDir(), "MEDIAVAULT_MEDIA_ROOTS": "films=" + t.TempDir()}[k]
+		return map[string]string{"MEDIAVAULT_DATA_DIR": t.TempDir(), "MEDIAVAULT_KEY_FILE": testKeyFile(t), "MEDIAVAULT_MEDIA_ROOTS": "films=" + t.TempDir()}[k]
 	})
 	if err != nil {
 		t.Fatal(err)

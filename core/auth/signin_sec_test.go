@@ -3,12 +3,9 @@ package auth_test
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"database/sql"
 	"errors"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +15,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/core/passkey"
 	"github.com/it-is-i-lobster-tail/mediavault/core/passkey/passkeytest"
+	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 )
 
 // fakeMailer records what would be sent.
@@ -60,7 +58,7 @@ const (
 type signinEnv struct {
 	s    *auth.Service
 	d    *sql.DB
-	key  []byte
+	key  vault.Key
 	c    *clock
 	m    *fakeMailer
 	logs *lockedBuf
@@ -99,8 +97,7 @@ func newSigninEnv(t *testing.T, mut func(*auth.Config)) *signinEnv {
 	cfg := auth.DefaultConfig()
 	cfg.Mailer = m
 	cfg.Passkeys = pk
-	cfg.HMACKey = make([]byte, 32)
-	_, _ = rand.Read(cfg.HMACKey)
+	cfg.HMACKey = authCodeKey(t, vault.GenerateKeyFile())
 	if mut != nil {
 		mut(&cfg)
 	}
@@ -653,30 +650,17 @@ func TestSecPairing(t *testing.T) {
 	}
 }
 
-func TestSecAuthKeyFile(t *testing.T) {
-	dir := t.TempDir()
-	root, err := os.OpenRoot(dir)
+// authCodeKey is the auth-code key of the key file keyFile, as the
+// server derives it.
+func authCodeKey(t *testing.T, keyFile []byte) vault.Key {
+	t.Helper()
+	kr, err := vault.ParseKeyFile(keyFile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer root.Close()
-	k1, err := auth.LoadOrCreateKey(root, nil)
-	if err != nil || len(k1) != 32 {
-		t.Fatalf("%v %d", err, len(k1))
+	k, err := kr.AuthCodeKey()
+	if err != nil {
+		t.Fatal(err)
 	}
-	st, _ := os.Stat(filepath.Join(dir, auth.KeyFile))
-	if st.Mode().Perm() != 0o600 {
-		t.Fatalf("mode %v", st.Mode())
-	}
-	k2, _ := auth.LoadOrCreateKey(root, nil)
-	if !bytes.Equal(k1, k2) {
-		t.Fatal("key changed")
-	}
-	if _, err := auth.LoadOrCreateKey(root, []byte("short")); err == nil {
-		t.Fatal("short configured key accepted")
-	}
-	os.WriteFile(filepath.Join(dir, auth.KeyFile), []byte("short"), 0o600)
-	if _, err := auth.LoadOrCreateKey(root, nil); err == nil {
-		t.Fatal("short key file accepted")
-	}
+	return k
 }

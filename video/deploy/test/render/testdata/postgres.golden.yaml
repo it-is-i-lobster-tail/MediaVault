@@ -209,8 +209,7 @@ data:
   MEDIAVAULT_OIDC_ADMIN_GROUP: ""
   MEDIAVAULT_OIDC_GROUPS_CLAIM: ""
   MEDIAVAULT_OIDC_AUTO_PROVISION: ""
-  MEDIAVAULT_URL_SIGNING_KEY_FILE: ""
-  MEDIAVAULT_AUTH_KEY_FILE: ""
+  MEDIAVAULT_KEY_FILE: "/run/secrets/mediavault/keys/key-file"
   MEDIAVAULT_SMTP_ADDR: ""
   MEDIAVAULT_SMTP_FROM: ""
   MEDIAVAULT_SMTP_USERNAME: ""
@@ -402,7 +401,7 @@ spec:
         app.kubernetes.io/managed-by: "Helm"
         helm.sh/chart: "mediavault-0.1.0"
       annotations:
-        checksum/config: b1ed1395195968afd665dd8746c8fe173f97332e7e9b1731290762b6389d70cb
+        checksum/config: 022dbc54be57429f408b0a079811df18aeff134c5446da0406dfd3e3bf8bd432
     spec:
       serviceAccountName: "cm-mediavault"
       automountServiceAccountToken: false
@@ -478,6 +477,9 @@ spec:
             - name: media-0
               mountPath: "/media/films"
               readOnly: true
+            - name: key-file
+              mountPath: /run/secrets/mediavault/keys
+              readOnly: true
             - name: postgres-url
               mountPath: /run/secrets/mediavault/postgres
               readOnly: true
@@ -492,6 +494,13 @@ spec:
           persistentVolumeClaim:
             claimName: "films"
             readOnly: true
+        - name: key-file
+          secret:
+            secretName: "mediavault-keys"
+            defaultMode: 0440
+            items:
+              - key: "key-file"
+                path: key-file
         - name: postgres-url
           secret:
             secretName: "mediavault-postgres"

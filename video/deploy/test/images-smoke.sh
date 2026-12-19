@@ -37,7 +37,7 @@ cleanup() {
 	fi
 	docker rm -f "$P-server" "$P-worker" "$P-driver" "$P-ctl" >/dev/null 2>&1 || true
 	docker network rm "$NET" >/dev/null 2>&1 || true
-	docker volume rm "$P-media" "$P-data" "$P-shared" "$P-diskscratch" >/dev/null 2>&1 || true
+	docker volume rm "$P-media" "$P-data" "$P-shared" "$P-diskscratch" "$P-keys" >/dev/null 2>&1 || true
 	docker rmi "$TOOLS" >/dev/null 2>&1 || true
 	echo "images-smoke: exit $rc after ${SECONDS}s"
 	exit $rc
@@ -71,9 +71,9 @@ docker build -q --load -f deploy/test/images-smoke.Dockerfile -t "$TOOLS" .. >/d
 
 step "network and volumes"
 docker network create --internal "$NET" >/dev/null
-for v in media data shared; do docker volume create "$P-$v" >/dev/null; done
-docker run --rm --user 0 --network none -v "$P-media:/m" -v "$P-data:/d" -v "$P-shared:/s" "$TOOLS" \
-	sh -c 'chown 65532:65532 /m /d /s && chmod 0700 /d'
+for v in media data shared keys; do docker volume create "$P-$v" >/dev/null; done
+docker run --rm --user 0 --network none -v "$P-media:/m" -v "$P-data:/d" -v "$P-shared:/s" -v "$P-keys:/k" "$TOOLS" \
+	sh -c 'chown 65532:65532 /m /d /s /k && chmod 0700 /d /k'
 
 step "fixtures"
 docker run --rm --user 65532:65532 --network none -v "$P-media:/m" "$TOOLS" \
@@ -148,7 +148,15 @@ for _ in $(seq 60); do
 done
 [ -n "$ISSUER" ] || { echo "driver wrote no issuer URL"; exit 1; }
 
+step "server: mediavault keys init"
+# On a volume apart from the data (keys init refuses a place inside it),
+# mounted read-only into every server container.
+docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 65532:65532 \
+	-v "$P-keys:/keys" "$SERVER_IMAGE" keys init --out /keys/key-file >/dev/null
+docker run --rm --user 0 --network none -v "$P-keys:/k" "$TOOLS" chmod 0400 /k/key-file
+
 server_env=(
+	-e MEDIAVAULT_KEY_FILE=/keys/key-file
 	-e MEDIAVAULT_DATA_DIR=/data
 	-e MEDIAVAULT_LISTEN=127.0.0.1:8080
 	-e MEDIAVAULT_PUBLIC_URL=http://127.0.0.1:8080
@@ -158,7 +166,7 @@ server_env=(
 	-e MEDIAVAULT_OIDC_CLIENT_ID=mediavault
 	-e MEDIAVAULT_OIDC_CLIENT_SECRET_FILE=/shared/oidc-secret
 )
-server_mounts=(--tmpfs /tmp:size=64m,mode=1777 -v "$P-data:/data" -v "$P-media:/media/fx:ro" -v "$P-shared:/shared:ro")
+server_mounts=(--tmpfs /tmp:size=64m,mode=1777 -v "$P-data:/data" -v "$P-media:/media/fx:ro" -v "$P-shared:/shared:ro" -v "$P-keys:/keys:ro")
 
 step "server: mediavault user create (admin)"
 docker run --rm --network "container:$P-driver" "${harden[@]}" "${server_mounts[@]}" "${server_env[@]}" \

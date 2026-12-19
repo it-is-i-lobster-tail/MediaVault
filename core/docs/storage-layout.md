@@ -15,7 +15,7 @@ business; this page says what they should be backed by.
 
 | Directory | Setting | Holds | Tier |
 | --- | --- | --- | --- |
-| Video data directory | `MEDIAVAULT_DATA_DIR` | The SQLite database (`mediavault.db` and its `-wal`/`-shm` files), the keys (`auth.key`, `url-signing.key`), artwork (`artwork/`, three sizes per image) and the subtitle cache (`subtitles/`). | fast |
+| Video data directory | `MEDIAVAULT_DATA_DIR` | The SQLite database (`mediavault.db` and its `-wal`/`-shm` files), artwork (`artwork/`, three sizes per image) and the subtitle cache (`subtitles/`). | fast |
 | PostgreSQL's data | `MEDIAVAULT_DATABASE=postgres` | The same tables, on the database server's own storage. | fast |
 | Audio state | `state_dir` | The audio side's lock, module state and its artwork cache (`artwork/`, four sizes per image). | fast |
 | Audio exchange | `exchange_dir` | Library manifests the indexer publishes, imported once a minute. | fast |

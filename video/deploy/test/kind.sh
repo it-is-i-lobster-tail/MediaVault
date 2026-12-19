@@ -427,7 +427,10 @@ docker rm "$id" >/dev/null
 kubectl create configmap -n "$NS" issuer-ca --from-file=ca.crt="$TMP/certs/ca.crt" >/dev/null
 kubectl create secret tls -n "$NS" issuer-tls --cert="$TMP/certs/tls.crt" --key="$TMP/certs/tls.key" >/dev/null
 kubectl create secret generic -n "$NS" oidc --from-literal=client-secret="$(head -c 32 /dev/urandom | base64 | tr -d '\n/+=')" >/dev/null
-kubectl create secret generic -n "$NS" auth-key --from-literal=auth-key="$(head -c 48 /dev/urandom | base64 | tr -d '\n')" >/dev/null
+# The key file, in the format `mediavault keys init` writes.
+b64u() { head -c 32 /dev/urandom | base64 -w0 | tr '+/' '-_' | tr -d '='; }
+printf 'mediavault-keyfile v1\nroot %s\nserver %s\n' "$(b64u)" "$(b64u)" >"$TMP/key-file"
+kubectl create secret generic -n "$NS" mediavault-keys --from-file=key-file="$TMP/key-file" >/dev/null
 pod issuer '{"app.kubernetes.io/name":"mediavault-kind-issuer"}' "$DRIVER" \
 	'[{"name":"tls","secret":{"secretName":"issuer-tls"}},{"name":"oidc","secret":{"secretName":"oidc"}}]' \
 	'[{"name":"tls","mountPath":"/tls","readOnly":true},{"name":"oidc","mountPath":"/oidc","readOnly":true}]' \
@@ -498,10 +501,10 @@ networkPolicy:
 EOF
 cat >"$TMP/values-current.yaml" <<EOF
 server:
-  # The phase 6 settings. The auth key comes from a Secret. No relay
+  # The key file comes from a Secret. No relay
   # runs: nothing here sends mail, so the SMTP values prove only that the
   # server accepts them and their CA mount.
-  authKey: {existingSecret: auth-key, key: auth-key}
+  keyFile: {existingSecret: mediavault-keys, key: key-file}
   smtp:
     addr: relay.$NS.svc:587
     from: MediaVault <media@example.com>
@@ -513,6 +516,14 @@ server:
   watch: {mode: auto, pollInterval: 30s, quiet: 2s, maxDirs: 5000}
   scanInterval: "0"
 EOF
+# The key file: the current chart requires it, and so does a previous chart
+# that knows it (one from this branch: the previous release is HEAD until a
+# tag exists); an older one refuses it as an unknown key.
+prev_values=(-f "$TMP/values-base.yaml")
+if grep -q '"keyFile"' "$PREV_CHART/values.schema.json"; then
+	echo 'server: {keyFile: {existingSecret: mediavault-keys, key: key-file}}' >"$TMP/values-prev-keyfile.yaml"
+	prev_values+=(-f "$TMP/values-prev-keyfile.yaml")
+fi
 images() {
 	echo --set "server.image.repository=$(repo_of "$1")" --set "server.image.tag=$(tag_of "$1")" \
 		--set "worker.image.repository=$(repo_of "$2")" --set "worker.image.tag=$(tag_of "$2")"
@@ -521,7 +532,7 @@ images() {
 # anything is installed, so a value one chart lacks fails here, naming the
 # file to change, rather than as a failed install or upgrade.
 # shellcheck disable=SC2046
-if ! out=$(helm template "$REL" "$PREV_CHART" -n "$NS" -f "$TMP/values-base.yaml" $(images "$PREV_SERVER_IMAGE" "$PREV_WORKER_IMAGE") 2>&1 >/dev/null); then
+if ! out=$(helm template "$REL" "$PREV_CHART" -n "$NS" "${prev_values[@]}" $(images "$PREV_SERVER_IMAGE" "$PREV_WORKER_IMAGE") 2>&1 >/dev/null); then
 	fail "the previous release's chart ($PREV_WHAT) refuses values-base.yaml: move the values it lacks from the values-base.yaml heredoc to the values-current.yaml heredoc in deploy/test/kind.sh: $out"
 fi
 # shellcheck disable=SC2046
@@ -529,7 +540,7 @@ if ! out=$(helm template "$REL" ../core/deploy/chart/mediavault -n "$NS" -f "$TM
 	fail "the current chart refuses values-base.yaml plus values-current.yaml (heredocs in deploy/test/kind.sh): $out"
 fi
 # shellcheck disable=SC2046
-helm install "$REL" "$PREV_CHART" -n "$NS" -f "$TMP/values-base.yaml" $(images "$PREV_SERVER_IMAGE" "$PREV_WORKER_IMAGE") --timeout 5m
+helm install "$REL" "$PREV_CHART" -n "$NS" "${prev_values[@]}" $(images "$PREV_SERVER_IMAGE" "$PREV_WORKER_IMAGE") --timeout 5m
 wait_rollout
 kubectl get pods -n "$NS" -o wide
 

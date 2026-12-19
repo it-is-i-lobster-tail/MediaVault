@@ -41,6 +41,7 @@ services:
     volumes:
       - ./setup.sh:/setup.sh:ro
       - ${MEDIAVAULT_TLS_DIR:-./tls}:/tls
+      - ${MEDIAVAULT_SECRETS_DIR:-./secrets}:/secrets
       - ${MEDIAVAULT_DATA_DIR:-data}:/vol/data
 
   # The only published port. TLS 1.3 with X25519MLKEM768 and AES-256-GCM,
@@ -77,6 +78,8 @@ services:
         required: false
     environment:
       MEDIAVAULT_DATA_DIR: /data
+      # Made by the setup service when absent; see README.md.
+      MEDIAVAULT_KEY_FILE: /run/mediavault/secrets/keys
       MEDIAVAULT_LISTEN: ":8080"
       MEDIAVAULT_PUBLIC_URL: ${MEDIAVAULT_PUBLIC_URL:?set MEDIAVAULT_PUBLIC_URL in .env}
       MEDIAVAULT_SERVER_NAME: ${MEDIAVAULT_SERVER_NAME:-MediaVault}
@@ -133,8 +136,8 @@ services:
     networks: [inside]
 
 volumes:
-  # The database (with SQLite), artwork, subtitle caches and generated
-  # keys. MediaVault has no backup command.
+  # The database (with SQLite), artwork and subtitle caches. MediaVault
+  # has no backup command.
   data:
 
 networks:

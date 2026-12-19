@@ -87,23 +87,17 @@ server:
     # MEDIAVAULT_OIDC_AUTO_PROVISION: "", "true" or "false".
     autoProvision: ""
 
-  # URL-signing key from an existing Secret (a text key of at least 32
-  # bytes, e.g. `openssl rand -base64 48`), passed as
-  # MEDIAVAULT_URL_SIGNING_KEY_FILE. Empty: the server generates one and keeps
-  # it in the data directory. Losing it stops outstanding play and download
-  # URLs working.
-  urlSigningKey:
+  # The key file (`mediavault keys init --out PATH`) from an existing
+  # Secret (`kubectl create secret generic mediavault-keys
+  # --from-file=key-file=PATH`), passed as MEDIAVAULT_KEY_FILE. Required:
+  # every server secret is derived from its server line (the HMACs of
+  # email and pairing codes, play and download URL signing, sync cursors)
+  # and its root keys wrap the library keys. A new server line voids
+  # outstanding codes, URLs and cursors; losing the root keys loses the
+  # encrypted media.
+  keyFile:
     existingSecret: ""
-    key: url-signing-key
-
-  # Auth key from an existing Secret (at least 32 bytes, e.g.
-  # `openssl rand -base64 48`), passed as MEDIAVAULT_AUTH_KEY_FILE: the HMAC
-  # key under which email and pairing codes are stored. Empty: the server
-  # generates one into the data directory (auth.key). Losing it only voids
-  # codes at most 10 minutes old.
-  authKey:
-    existingSecret: ""
-    key: auth-key
+    key: key-file
 
   # Extra CA certificates (PEM) trusted for outbound TLS (the OIDC issuer,
   # and the SMTP relay unless smtp.caBundle is set), from a ConfigMap.
@@ -447,8 +441,8 @@ persistence:
 #             MEDIAVAULT_POSTGRES_URL_FILE into the server.
 #             The database must exist; the server creates its tables in the
 #             URL's schema (search_path, default public) and migrates them.
-# The data PVC is needed either way: artwork, subtitle caches and the
-# generated keys stay files. With postgres the server needs egress to the
+# The data PVC is needed either way: artwork and subtitle caches stay
+# files. With postgres the server needs egress to the
 # database: networkPolicy.postgres. Back up Postgres your usual way;
 # MediaVault has no backup command.
 database:

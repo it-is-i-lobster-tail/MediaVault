@@ -271,14 +271,16 @@ func (a *App) sync(w http.ResponseWriter, r *http.Request, p Principal) error {
 const syncTagLen = 16
 
 // syncTag is HMAC-SHA256 (truncated) over the cursor payload, bound to the
-// account. The server key never leaves the database.
+// account, under the key file's sync-cursor key. Open checked the key and
+// the App holds its own copy, which nothing zeroes, so it cannot fail.
 func (a *App) syncTag(account string, payload []byte) []byte {
-	m := hmac.New(sha256.New, a.syncKey)
-	m.Write([]byte("mediavault-audio-sync-cursor\x00"))
-	m.Write([]byte(account))
-	m.Write([]byte{0})
-	m.Write(payload)
-	return m.Sum(nil)[:syncTagLen]
+	msg := append([]byte("mediavault-audio-sync-cursor\x00"), account...)
+	msg = append(append(msg, 0), payload...)
+	t, e := a.syncKey.MAC(sha256.New, msg)
+	if e != nil {
+		panic(e)
+	}
+	return t[:syncTagLen]
 }
 
 // sealSyncCursor encodes tag||payload as unpadded base64url.

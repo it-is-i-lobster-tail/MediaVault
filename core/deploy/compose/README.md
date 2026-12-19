@@ -43,7 +43,7 @@ frontdoor | grep tls_refused` says what a refused client offered).
 
 | What | Setting | Belongs on |
 | --- | --- | --- |
-| Data: the database (with SQLite), artwork, subtitle caches, keys | `MEDIAVAULT_DATA_DIR` (default: the Docker volume `data`) | fast storage (NVMe) |
+| Data: the database (with SQLite), artwork, subtitle caches | `MEDIAVAULT_DATA_DIR` (default: the Docker volume `data`) | fast storage (NVMe) |
 | Media, read-only | `MEDIAVAULT_MEDIA_DIR` | the large disks |
 
 The Docker volumes live under Docker's data root, wherever that is on
@@ -147,9 +147,14 @@ the certificate is classical.
 ## Backups and upgrades
 
 Back up Postgres your usual way; MediaVault has no backup command.
-Losing the URL-signing key stops outstanding play and download URLs
-working. Artwork and subtitle caches need no backup: a scan rebuilds
-them.
+Back up `secrets/keys`, the key file the setup service makes on the
+first start (MEDIAVAULT_KEY_FILE), apart from the data: its root key
+wraps the library keys, so without it the encrypted media cannot be
+read. Every server secret is derived from its `server` line, so a key
+file with another server line voids outstanding sign-in and pairing
+codes, play and download URLs and sync cursors (clients sign in, start
+playback or sync again). Artwork and subtitle caches need no backup: a
+scan rebuilds them.
 
 To upgrade: back up, build or pull the new images, `docker compose up -d`.
 

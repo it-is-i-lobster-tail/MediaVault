@@ -360,8 +360,8 @@ address, the code's HMAC, the tries and the expiry; verify needs
 in constant time), and nothing depends on the client's IP. Consumed in the
 transaction that creates the session, dead after 5 wrong tries on its row;
 a used or dead row stays 24 h as a tombstone (counted by the ceilings).
-Codes are stored only as HMAC-SHA256 under the auth key
-(`MEDIAVAULT_AUTH_KEY_FILE`, else `<data dir>/auth.key`, 0600, generated once)
+Codes are stored only as HMAC-SHA256 under the auth-code key (derived
+from the key file's server line, `MEDIAVAULT_KEY_FILE`, which serve requires)
 because 8 digits fall to an offline search of a plain hash. A start does the
 same work for an unknown address (a row with a random HMAC, a stand-in of
 equal cost for the message, no mail) and answers the same 202 with an
@@ -546,8 +546,7 @@ with the token in the path (HLS relative URIs drop queries): expiry plus an
 HMAC-SHA256 over the session id and expiry, signed once at creation with
 expiry created_at + 24 h (the session's cap), never refreshed. They are
 paths: a client behind a path prefix appends them to its own base URL. The
-key is `MEDIAVAULT_URL_SIGNING_KEY_FILE` or one generated into
-`<data dir>/url-signing.key`. These routes are registered by hand with the
+key is the key file's URL-signing key, derived from its server line. These routes are registered by hand with the
 route class `Signed`: no Authorization header is read, and every failure to
 resolve a URL (bad signature, expired, ended or revoked session) is the same
 404 body. Once a URL is verified, a worker that is down, busy or breaks the
@@ -930,7 +929,7 @@ takes only the server and has no egress rule at all, not even DNS);
 configured peers; egress to the worker, DNS and the issuer/SMTP CIDRs or
 `extraEgress`). Secrets come only from existing Secrets as `_FILE` mounts,
 read at start (`rolloutToken` restarts pods). The sign-in and watch values
-(`server.smtp`, `server.authKey`, `server.appleAppIds`, `server.watch`,
+(`server.smtp`, `server.keyFile`, `server.appleAppIds`, `server.watch`,
 `server.scanInterval`, `server.scanMissingGrace`) carry the server's
 ranges; a relay with the server's
 policy on needs `networkPolicy.smtp.cidrs` holding its port (or
