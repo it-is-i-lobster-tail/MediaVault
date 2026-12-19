@@ -21,7 +21,6 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"syscall"
 	"time"
 
@@ -84,12 +83,20 @@ func run(args []string, getenv func(string) string, stderr io.Writer) error {
 		}
 		defer web.Close()
 	}
-	origin, err := originStore(getenv)
+	// The origin store: unset, there is none and the edge link serves
+	// no object.
+	store, err := objectstore.LoadSettings(getenv, "")
 	if err != nil {
 		return err
 	}
-	if origin != nil {
-		defer origin.Close()
+	var origin objectstore.Store
+	if store.Configured() {
+		if origin, err = store.Open(); err != nil {
+			return err
+		}
+		if c, ok := origin.(io.Closer); ok {
+			defer c.Close()
+		}
 	}
 	log := slog.New(slog.NewJSONHandler(stderr, nil))
 	slog.SetDefault(log)
@@ -106,34 +113,7 @@ func run(args []string, getenv func(string) string, stderr io.Writer) error {
 	if web != nil {
 		webH = web
 	}
-	// A nil *objectstore.FS in the interface would read as a store.
-	var originS objectstore.Store
-	if origin != nil {
-		originS = origin
-	}
-	return serve(ctx, ln, vcfg, acfg, webH, originS, log)
-}
-
-// originStore opens the origin object store (MEDIAVAULT_STORE): unset,
-// there is none and the link serves no object. Only the filesystem
-// adapter is read here so far.
-func originStore(getenv func(string) string) (*objectstore.FS, error) {
-	switch getenv("MEDIAVAULT_STORE") {
-	case "":
-		return nil, nil
-	case "fs":
-	default:
-		return nil, errors.New("MEDIAVAULT_STORE: want fs (the server reads no other store yet)")
-	}
-	dir := getenv("MEDIAVAULT_STORE_DIR")
-	if !filepath.IsAbs(dir) {
-		return nil, errors.New("MEDIAVAULT_STORE_DIR: required with MEDIAVAULT_STORE=fs, an absolute path")
-	}
-	st, err := objectstore.NewFS(dir)
-	if err != nil {
-		return nil, fmt.Errorf("MEDIAVAULT_STORE_DIR: %w", err)
-	}
-	return st, nil
+	return serve(ctx, ln, vcfg, acfg, webH, origin, log)
 }
 
 // serve runs everything on ln until ctx ends or a part fails.

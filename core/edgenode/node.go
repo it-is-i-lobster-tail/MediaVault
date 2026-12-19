@@ -393,19 +393,19 @@ func (n *node) save(next state) error {
 	return nil
 }
 
-// openColdStore builds the cold store from its settings and, for the
+// openColdStore opens the cold store from its settings and, for the
 // edge's bucket, aborts unfinished uploads a crash left behind.
-func openColdStore(ctx context.Context, c ColdSettings, now func() time.Time, log *slog.Logger) (objectstore.Store, error) {
-	if c.Dir != "" {
-		st, err := objectstore.NewFS(c.Dir)
-		if err != nil {
-			return nil, &SettingError{Var: envStoreDir, Msg: unwrapPath(err).Error()}
-		}
-		return st, nil
-	}
-	st, err := objectstore.NewS3(c.Client, c.Bucket, "")
+func openColdStore(ctx context.Context, c objectstore.Settings, now func() time.Time, log *slog.Logger) (objectstore.Store, error) {
+	st, err := c.Open()
 	if err != nil {
-		return nil, &SettingError{Var: envS3Bucket, Msg: err.Error()}
+		var se *objectstore.SettingError
+		if errors.As(err, &se) {
+			return nil, &SettingError{Var: se.Var, Msg: se.Msg}
+		}
+		return nil, fmt.Errorf("edgenode: cold store: %w", err)
+	}
+	if c.Client == nil {
+		return st, nil
 	}
 	n, err := c.Client.AbortStaleUploads(ctx, c.Bucket, "", now().Add(-staleUploads))
 	if err != nil {
