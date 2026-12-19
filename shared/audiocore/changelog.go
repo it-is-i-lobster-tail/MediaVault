@@ -157,6 +157,12 @@ func (l *ChangeLog) ChangesSince(ctx context.Context, app *App, p Principal, sco
 					continue
 				}
 				c.Snap = nil
+				// Replay on this page reads the same state as the snapshot.
+				for _, ch := range out {
+					if ch.Kind == "favourite" {
+						favourites[ch.ID] = true
+					}
+				}
 				if l.Finish != nil {
 					ch, err := l.Finish(ctx, tx, p)
 					if err != nil {

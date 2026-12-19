@@ -285,3 +285,19 @@ func TestFavouriteArtistCredits(t *testing.T) {
 		})
 	}
 }
+
+func TestFavouriteAcrossSnapshotAndReplay(t *testing.T) {
+	l := newLib(t)
+	l.add("song.mp3", "song", catalog.MusicTrack{Title: "Song", Artists: []string{"Singer"}, Album: "Album"})
+	l.mustPublish()
+	var first feedPage
+	l.get(l.alice, "/v1/sync?limit=1", 200, &first)
+	if !first.More {
+		t.Fatal("expected an unfinished snapshot")
+	}
+	id := artistID("Singer", "")
+	if w := l.do(l.alice, "PUT", "/v1/me/favourites/artist/"+id, "", nil); w.Code != 204 {
+		t.Fatal(w.Code)
+	}
+	l.page(l.alice, first.Next).check(t, "upsert", "favourite", "artist:"+id)
+}
