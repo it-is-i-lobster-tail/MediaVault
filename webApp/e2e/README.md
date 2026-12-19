@@ -21,7 +21,7 @@ admin@example.test`, and removes it all afterwards. It needs Go, Node, `ffmpeg`,
 
 Media (`media.ts`): a small library generated with ffmpeg's lavfi sources
 at set-up (synthetic pictures and tones, fixture titles only, about 20 s):
-a film with a text subtitle and an episode of a series (two video
+two films (one with a text subtitle) and an episode of a series (three video
 libraries, scanned by the real media worker), and an audiobook library of
 103 books (one long, one in two short parts, the rest one second each, so
 the list has a second page), indexed by `mediavault-catalog-indexer` and
@@ -31,11 +31,18 @@ test override). Set-up signs the admin in through the API, makes one
 non-admin user per media spec file (`viewer-<file>@example.test`, see
 `VIEWERS` in `lib.ts`; an address gets 10 sign-in codes an hour), creates
 and scans the libraries and waits until both searches answer. The admin
-owns the video libraries and shares both with each viewer through
+owns the two common video libraries and shares both with each viewer through
 `POST /core/v1/shares` with download access. The admin and viewers get
-audiobooks through `PUT /v1/admin/accounts/{id}/grants`. Each media spec signs in once and its tests share
+audiobooks through `PUT /v1/admin/accounts/{id}/grants`. Each viewer signs in once and its tests share
 that page; the server starts at most 10 sign-ins per 30 s from one
 address, and `signInByEmail` waits out a 429 as long as Retry-After says.
+
+For `sharing.spec.ts` the admin assigns the third library to a non-admin
+owner. A separate recipient starts with no grants. The owner shares,
+narrows and revokes in one browser context while the recipient checks
+the library and title in another. The web app offers no download control.
+The test checks download permission through the API using the recipient’s
+session and the same request body at every step.
 
 Postgres: with `MV_E2E_POSTGRES_URL` set to a `postgres://` URL of a
 server the suite may create databases on, the server runs on a database

@@ -2,7 +2,7 @@ import { execFile, execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { ADMIN_EMAIL, FIXTURE, VIEWERS, viewerEmail } from './lib';
+import { ADMIN_EMAIL, FIXTURE, VIEWERS, sharingFilm, sharingLibrary, sharingOwner, sharingRecipient, viewerEmail } from './lib';
 
 const run = promisify(execFile);
 
@@ -42,6 +42,9 @@ const mp3 = ['-ac', '1', '-ar', '22050', '-c:a', 'libmp3lame', '-b:a', '32k'];
 async function makeMedia(dir: string): Promise<{ roots: string; audioConfig: string }> {
   const media = join(dir, 'media');
   const films = join(media, 'films');
+  const privateRoot = join(media, 'private');
+  const privateDir = join(privateRoot, `${sharingFilm} (2003)`);
+  mkdirSync(privateDir, { recursive: true });
   const shows = join(media, 'shows');
   const books = join(media, 'books');
   const filmDir = join(films, `${FIXTURE.film} (2001)`);
@@ -64,6 +67,7 @@ async function makeMedia(dir: string): Promise<{ roots: string; audioConfig: str
   // minute is encoded once and the rest repeated by copying.
   const minute = join(media, 'minute.mp3');
   await Promise.all([
+    film(join(privateDir, `${sharingFilm} (2003).mp4`), sharingFilm, 5),
     film(join(filmDir, `${FIXTURE.film} (2001).mp4`), FIXTURE.film, 120, join(media, 'film.srt')),
     film(join(seasonDir, `${FIXTURE.show} - S01E01 - ${FIXTURE.episode}.mp4`), FIXTURE.episode, 120),
     picture(join(filmDir, 'poster.jpg'), '200x300'),
@@ -100,7 +104,7 @@ async function makeMedia(dir: string): Promise<{ roots: string; audioConfig: str
       library_kinds: { books: 'audiobook' },
     }),
   );
-  return { roots: `films=${films},shows=${shows}`, audioConfig };
+  return { roots: `films=${films},shows=${shows},private=${privateRoot}`, audioConfig };
 }
 
 type Start = (name: string, cmd: string, args: string[], env: NodeJS.ProcessEnv) => () => void;
@@ -150,8 +154,8 @@ async function call(base: string, token: string, method: string, path: string, b
 
 /**
  * Signs the first admin in through the API, makes the media pages' users
- * and the two video libraries, scans them, grants the audiobook library
- * and both video libraries to the admin and the users, and waits until
+ * and the video libraries, scans them, grants the audiobook library
+ * and the two common video libraries to the admin and viewers, and waits until
  * both searches find the fixture titles. The admin's session is signed
  * out at the end.
  */
@@ -178,13 +182,16 @@ export async function stockLibraries(base: string, mail: string, until: Until): 
       ids.push(u.id);
     }
     for (const id of ids) await api('PUT', `/v1/admin/accounts/${id}/grants`, { libraries: ['books'] });
-    for (const [name, kind, root] of [
-      [FIXTURE.filmLibrary, 'movies', 'films'],
-      [FIXTURE.showLibrary, 'shows', 'shows'],
+    const owner = (await api('POST', '/api/v1/admin/users', { ...sharingOwner, is_admin: false })) as { id: string };
+    await api('POST', '/api/v1/admin/users', { ...sharingRecipient, is_admin: false });
+    for (const [name, kind, root, owner_id] of [
+      [FIXTURE.filmLibrary, 'movies', 'films', me.id],
+      [FIXTURE.showLibrary, 'shows', 'shows', me.id],
+      [sharingLibrary, 'movies', 'private', owner.id],
     ] as const) {
-      const lib = (await api('POST', '/api/v1/admin/libraries', { name, kind, folders: [{ root, path: '.' }] })) as { id: string };
-      // The creating admin owns the library.
-      for (const id of ids.slice(1)) {
+      const lib = (await api('POST', '/api/v1/admin/libraries', { name, kind, owner_id, folders: [{ root, path: '.' }] })) as { id: string };
+      // Only the non-admin owner may share the private library.
+      for (const id of owner_id === me.id ? ids.slice(1) : []) {
         await api('POST', '/core/v1/shares', { resource: { kind: 'library', id: lib.id }, grantee: { kind: 'user', user_id: id }, action: 'download' });
       }
       const scan = (await api('POST', `/api/v1/admin/libraries/${lib.id}/scans`, { force: false })) as { id: string };
