@@ -1,0 +1,110 @@
+package music
+
+import (
+	"context"
+	"database/sql"
+	"time"
+)
+
+// Keep independent tombstones for each album a track or credit left.
+func catalogChange(ctx context.Context, tx *sql.Tx, lib string, gen int64, title, kind, id string) error {
+	if _, err := tx.ExecContext(ctx, "DELETE FROM music_changes WHERE library_id=? AND title_id=? AND account_id='' AND kind=? AND item_id=?", lib, title, kind, id); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, "INSERT INTO music_changes(title_id,library_id,kind,item_id,generation,at_ns) VALUES(?,?,?,?,?,?)", title, lib, kind, id, gen, time.Now().UnixNano())
+	return err
+}
+
+// Capture both sides of a write. A credit can leave its last visible
+// album even while it remains in the library.
+type creditLink struct{ kind, id, album, track string }
+
+func creditLinks(ctx context.Context, tx *sql.Tx, lib string) ([]creditLink, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT 'artist',artist_id,id,'' FROM music_albums WHERE library_id=?1 AND available=1
+ UNION ALL SELECT 'artist',a.artist_id,t.album_id,t.id FROM music_tracks t JOIN music_track_artists a ON a.track_id=t.id WHERE t.library_id=?1 AND t.available=1
+ UNION ALL SELECT 'genre',g.genre_id,t.album_id,t.id FROM music_tracks t JOIN music_track_genres g ON g.track_id=t.id WHERE t.library_id=?1 AND t.available=1`, lib)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var links []creditLink
+	for rows.Next() {
+		var c creditLink
+		if err := rows.Scan(&c.kind, &c.id, &c.album, &c.track); err != nil {
+			return nil, err
+		}
+		links = append(links, c)
+	}
+	return links, rows.Err()
+}
+
+func logCredits(ctx context.Context, tx *sql.Tx, lib string, gen int64, before []creditLink, tracks, albums map[string]bool) error {
+	after, err := creditLinks(ctx, tx, lib)
+	if err != nil {
+		return err
+	}
+	links := append(before, after...)
+	for _, kind := range []string{"artist", "genre"} {
+		touched := map[string]map[string]bool{}
+		for _, c := range links {
+			if c.kind == kind && (tracks[c.track] || c.track == "" && albums[c.album]) {
+				touched[c.id] = map[string]bool{"": true} // one copy for the whole library
+			}
+		}
+		for _, c := range links {
+			if c.kind == kind && touched[c.id] != nil {
+				touched[c.id][c.album] = true
+			}
+		}
+		for _, id := range sortedKeys(touched) {
+			for _, album := range sortedKeys(touched[id]) {
+				if err := catalogChange(ctx, tx, lib, gen, album, kind, id); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// trackMoved records the item leaving a title and the account objects
+// that refer to it. For a link, capture references before merging the ids.
+func trackMoved(ctx context.Context, tx *sql.Tx, lib string, gen int64, from, into, previous, current string) error {
+	if err := catalogChange(ctx, tx, lib, gen, previous, "music_track", from); err != nil {
+		return err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT account_id,'favourite','music_track:'||item_id FROM music_favourites WHERE kind='music_track' AND item_id=?1
+ UNION SELECT p.account_id,'playlist',p.id FROM music_playlist_entries e JOIN music_playlists p ON p.id=e.playlist_id WHERE e.track_id=?1`, from)
+	if err != nil {
+		return err
+	}
+	type ref struct{ account, kind, id string }
+	var refs []ref
+	for rows.Next() {
+		var r ref
+		if err := rows.Scan(&r.account, &r.kind, &r.id); err != nil {
+			rows.Close()
+			return err
+		}
+		refs = append(refs, r)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, r := range refs {
+		if r.kind == "favourite" {
+			if err := accountChange(ctx, tx, r.account, r.kind, r.id, lib, previous); err != nil {
+				return err
+			}
+			if err := accountChange(ctx, tx, r.account, r.kind, "music_track:"+into, lib, current); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := logAccount(ctx, tx, r.account, r.kind, r.id); err != nil {
+			return err
+		}
+	}
+	return nil
+}

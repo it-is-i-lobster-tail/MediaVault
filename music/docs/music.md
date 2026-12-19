@@ -205,11 +205,12 @@ playlist), without resending the order.
 ## Change feed
 
 `GET /v1/sync` without a cursor is a full snapshot: every page of it says
-`full_snapshot: true`, every later page (deltas, grant changes) `false`.
-Cursors are bound to the account (another account's cursor is `410`) and to
-the requested kinds; an empty or partial cursor object is `410`. Cursors are
-at most 2048 characters; the grant list is carried once in the outer cursor
-and a module cursor whose synced libraries equal it does not repeat them.
+`full_snapshot: true`. Later delta pages say `false`. Cursors are at most
+2048 characters and bind the account, kinds, edge services and a digest of
+visible libraries and titles. A changed view, malformed cursor or position
+outside the 180-day log returns `410 cursor_expired`. Discard the local catalog
+and restart without a cursor. A download permission change alone preserves
+the cursor.
 
 The music feed also carries the caller's own playlists and music
 favourites. A `playlist` upsert carries the `PlaylistSummary` (no entries);
@@ -218,21 +219,17 @@ and an admin link re-pointing an entry re-send it, and deleting it is a
 `delete` with reason `deleted`. A `favourite` change has id
 `<kind>:<item id>` (for example `music_track:<id>`); an upsert carries the
 `Favourite` in the `favourite` member, unfavouriting is a `delete` with
-reason `deleted`, and a favourite whose library is no longer granted is a
-`delete` with reason `access_revoked` (re-sent as an upsert when access
-returns). Both are paged into the first snapshot after the libraries and
-again whenever a library is paged in or out, since their visible content
-follows the grants.
+reason `deleted`. Playlists and visible favourites follow the catalog in
+the initial snapshot.
 
-The music part of the opaque cursor
-records the change-log position and the set of libraries already synced. A
-newly granted library is paged in as upserts with reason `access_granted`; a
-revoked one is paged out as deletes with `access_revoked`, except items still
-visible through another library, which stay upserts. Library grants themselves
-appear as `library` changes. Log entries are written by imports and links for
-every changed track and album and the artists and genres linked to them;
-entries are kept 180 days, and an older or malformed cursor is `410
-cursor_expired` (resync from scratch).
+The snapshot pages through whole libraries and then individually shared
+albums. The server replays changes since the start of the snapshot. Imports
+and links record artist and genre changes against the albums that credited
+them before or after the write. A whole-library viewer receives a single
+library copy. An item still visible is an upsert with reason `changed`.
+An item that left the visible catalog is a delete with reason `deleted`.
+A track that entered and left a shared album between polls can produce a
+delete for a random track ID the client never received.
 
 ## Search
 

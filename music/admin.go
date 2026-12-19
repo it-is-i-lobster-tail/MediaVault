@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 )
@@ -151,21 +150,30 @@ func (m *Module) link(w http.ResponseWriter, r *http.Request, p audiocore.Princi
 		if e != nil {
 			return e
 		}
+		credits, e := creditLinks(ctx, tx, lib)
+		if e != nil {
+			return e
+		}
+		if e := trackMoved(ctx, tx, lib, gen, b.TrackID, b.Replaces, title, title); e != nil {
+			return e
+		}
+		if previous != title {
+			if e := trackMoved(ctx, tx, lib, gen, b.Replaces, b.Replaces, previous, title); e != nil {
+				return e
+			}
+		}
 		if e := mergeTrack(ctx, tx, b.TrackID, b.Replaces); e != nil {
 			return e
 		}
 		if e := tx.QueryRowContext(ctx, "SELECT version FROM music_tracks WHERE id=?", b.Replaces).Scan(&version); e != nil {
 			return e
 		}
-		now := time.Now().UnixNano()
-		changes := [][2]string{{title, b.TrackID}, {title, b.Replaces}}
-		if previous != title {
-			changes = append(changes, [2]string{previous, b.Replaces})
+		tracks := map[string]bool{b.TrackID: true, b.Replaces: true}
+		if e := catalogChange(ctx, tx, lib, gen, title, "music_track", b.Replaces); e != nil {
+			return e
 		}
-		for _, change := range changes {
-			if _, e := tx.ExecContext(ctx, "INSERT INTO music_changes(title_id,library_id,kind,item_id,generation,at_ns) VALUES(?,?, 'music_track',?,?,?)", change[0], lib, change[1], gen, now); e != nil {
-				return e
-			}
+		if e := logCredits(ctx, tx, lib, gen, credits, tracks, map[string]bool{previous: true, title: true}); e != nil {
+			return e
 		}
 		// The merged-away track leaves the index and the survivor joins it;
 		// the merge refreshes the library's albums and statistics, so their
@@ -195,36 +203,6 @@ func (m *Module) link(w http.ResponseWriter, r *http.Request, p audiocore.Princi
 // mergeTrack moves the catalog row and files of from onto into, re-points
 // per-account references, and deletes from.
 func mergeTrack(ctx context.Context, tx *sql.Tx, from, into string) error {
-	// Account state that changes with the merge reaches /v1/sync: the
-	// favourite moves to the surviving id and playlists holding from change.
-	type ref struct{ account, kind, id string }
-	var refs []ref
-	rows, e := tx.QueryContext(ctx, `SELECT account_id,'favourite' FROM music_favourites WHERE kind='music_track' AND item_id=?1
- UNION SELECT DISTINCT p.account_id,p.id FROM music_playlist_entries e JOIN music_playlists p ON p.id=e.playlist_id WHERE e.track_id=?1`, from)
-	if e != nil {
-		return e
-	}
-	for rows.Next() {
-		var account, what string
-		if e = rows.Scan(&account, &what); e != nil {
-			rows.Close()
-			return e
-		}
-		if what == "favourite" {
-			refs = append(refs, ref{account, "favourite", "music_track:" + from}, ref{account, "favourite", "music_track:" + into})
-		} else {
-			refs = append(refs, ref{account, "playlist", what})
-		}
-	}
-	rows.Close()
-	if e = rows.Err(); e != nil {
-		return e
-	}
-	for _, r := range refs {
-		if e := logAccount(ctx, tx, r.account, r.kind, r.id); e != nil {
-			return e
-		}
-	}
 	stmts := []string{
 		`UPDATE music_tracks SET (album_id,title,sort_title,artist_sort,disc,number,year,compilation,mb_recording,mb_track,mb_release,mb_artists,rg_track_gain,rg_track_peak,rg_album_gain,rg_album_peak,
  artwork,version,path,size,mtime_ns,codec,container,bitrate_kbps,sample_rate,bit_depth,channels,lossless,duration_ms,available,vanished_ns,unmatched,fp)=
@@ -253,7 +231,7 @@ func mergeTrack(ctx context.Context, tx *sql.Tx, from, into string) error {
 		}
 	}
 	// Queues hold track IDs inside their JSON state.
-	rows, e = tx.QueryContext(ctx, "SELECT account_id,state FROM music_queues WHERE instr(state,?)>0", from)
+	rows, e := tx.QueryContext(ctx, "SELECT account_id,state FROM music_queues WHERE instr(state,?)>0", from)
 	if e != nil {
 		return e
 	}

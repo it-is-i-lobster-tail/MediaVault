@@ -713,7 +713,7 @@ CREATE INDEX books_by_added ON books(library_id,added_ns);
 CREATE INDEX progress_by_account ON progress(account_id,updated);
 CREATE INDEX bookmarks_by_account ON bookmarks(account_id,book_id);
 CREATE TABLE book_changes(seq INTEGER PRIMARY KEY AUTOINCREMENT,title_id TEXT NOT NULL DEFAULT '',library_id TEXT NOT NULL,account_id TEXT NOT NULL,kind TEXT NOT NULL,item_id TEXT NOT NULL,at_ns INTEGER NOT NULL);
-CREATE INDEX book_changes_by_key ON book_changes(library_id,account_id,kind,item_id);
+CREATE INDEX book_changes_by_key ON book_changes(library_id,title_id,account_id,kind,item_id);
 CREATE INDEX book_changes_by_time ON book_changes(at_ns);
 CREATE TABLE book_changes_feed(id INTEGER PRIMARY KEY CHECK(id=1),pruned_through INTEGER NOT NULL);
 INSERT INTO book_changes_feed VALUES(1,0);
@@ -739,7 +739,7 @@ CREATE INDEX podcast_episodes_artwork ON podcast_episodes(artwork) WHERE artwork
 CREATE INDEX podcast_episodes_added ON podcast_episodes(added_ns);
 CREATE INDEX podcast_progress_account ON podcast_progress(account,updated);
 CREATE TABLE podcast_changes(seq INTEGER PRIMARY KEY AUTOINCREMENT,title_id TEXT NOT NULL DEFAULT '',library_id TEXT NOT NULL,account_id TEXT NOT NULL,kind TEXT NOT NULL,item_id TEXT NOT NULL,at_ns INTEGER NOT NULL);
-CREATE INDEX podcast_changes_by_key ON podcast_changes(library_id,account_id,kind,item_id);
+CREATE INDEX podcast_changes_by_key ON podcast_changes(library_id,title_id,account_id,kind,item_id);
 CREATE INDEX podcast_changes_by_account ON podcast_changes(account_id,kind,item_id);
 CREATE INDEX podcast_changes_by_time ON podcast_changes(at_ns);
 CREATE TABLE podcast_changes_feed(id INTEGER PRIMARY KEY CHECK(id=1),pruned_through INTEGER NOT NULL);
@@ -772,6 +772,7 @@ CREATE TABLE music_genres(id TEXT PRIMARY KEY,name TEXT NOT NULL);
 CREATE TABLE music_track_genres(track_id TEXT NOT NULL REFERENCES music_tracks ON DELETE CASCADE,genre_id TEXT NOT NULL REFERENCES music_genres,PRIMARY KEY(track_id,genre_id));
 CREATE INDEX music_track_genres_by_genre ON music_track_genres(genre_id);
 CREATE TABLE music_changes(seq INTEGER PRIMARY KEY AUTOINCREMENT,title_id TEXT NOT NULL DEFAULT '',library_id TEXT NOT NULL,kind TEXT NOT NULL,item_id TEXT NOT NULL,generation INTEGER NOT NULL,at_ns INTEGER NOT NULL, account_id TEXT NOT NULL DEFAULT '');
+CREATE INDEX music_changes_by_key ON music_changes(account_id,title_id,kind,item_id,library_id);
 CREATE INDEX music_changes_by_library ON music_changes(library_id,seq);
 CREATE TABLE music_feed(id INTEGER PRIMARY KEY CHECK(id=1),pruned_through INTEGER NOT NULL);
 INSERT INTO music_feed VALUES(1,0);
@@ -868,16 +869,3 @@ CREATE UNIQUE INDEX edges_one_live ON edges((state <> 'revoked')) WHERE state <>
 -- index is rebuilt at start-up.
 CREATE TABLE search_changes(seq INTEGER PRIMARY KEY AUTOINCREMENT,index_name TEXT NOT NULL,kind TEXT NOT NULL,ref_id TEXT NOT NULL,at INTEGER NOT NULL);
 CREATE INDEX search_changes_by_at ON search_changes(at);
-
--- Only emit a tombstone when this account previously saw the item.
-CREATE TABLE audio_sync_seen(account_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,kind TEXT NOT NULL,item_id TEXT NOT NULL,scope TEXT NOT NULL,PRIMARY KEY(account_id,scope,kind,item_id));
-
--- Immutable oversized sync checkpoints expire with the change feed.
-CREATE TABLE audio_sync_cursors(
-    account_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    digest TEXT NOT NULL,
-    payload TEXT NOT NULL,
-    expires_at BIGINT NOT NULL,
-    PRIMARY KEY(account_id,digest)
-);
-CREATE INDEX audio_sync_expiry ON audio_sync_cursors(expires_at);

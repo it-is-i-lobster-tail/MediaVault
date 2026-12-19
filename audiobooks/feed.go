@@ -17,16 +17,12 @@ import (
 
 var feedKinds = []string{"book", "book_progress", "book_bookmark"}
 
-func snapshotIDs(ctx context.Context, q audiocore.RowQueries, p audiocore.Principal, lib, kind, mode, after string, limit int) ([]string, error) {
+func snapshotIDs(ctx context.Context, q audiocore.RowQueries, p audiocore.Principal, lib, kind, after string, limit int) ([]string, error) {
 	var query string
 	args := []any{lib, after, limit}
 	switch kind {
 	case "book":
-		avail := " AND available=1"
-		if mode == "del" {
-			avail = ""
-		}
-		query = "SELECT id FROM books WHERE library_id=?1" + avail + " AND id>?2 ORDER BY id LIMIT ?3"
+		query = "SELECT id FROM books WHERE library_id=?1 AND available=1 AND id>?2 ORDER BY id LIMIT ?3"
 	case "book_progress":
 		query = "SELECT p.book_id FROM progress p JOIN books b ON b.id=p.book_id WHERE b.library_id=?1 AND p.account_id=?4 AND p.book_id>?2 ORDER BY p.book_id LIMIT ?3"
 		args = append(args, p.AccountID)
@@ -119,8 +115,8 @@ func (m *Module) resolve(ctx context.Context, q audiocore.RowQueries, p audiocor
 }
 
 // ChangesSince implements audiocore.ChangeFeed.
-func (m *Module) ChangesSince(ctx context.Context, p audiocore.Principal, cursor string, limit int) ([]audiocore.Change, string, bool, error) {
-	return m.log.ChangesSince(ctx, m.app, p, cursor, limit)
+func (m *Module) ChangesSince(ctx context.Context, p audiocore.Principal, scopes []string, cursor string, limit int) ([]audiocore.Change, string, bool, error) {
+	return m.log.ChangesSince(ctx, m.app, p, scopes, cursor, limit)
 }
 
 // logState records a change of the account's own state about book.

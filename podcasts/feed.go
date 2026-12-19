@@ -18,15 +18,13 @@ import (
 // "episode" again when read/pin/played/queued/previously_published change,
 // and the state kinds episode_progress (id = episode id), episode_bookmark
 // (id = bookmark id) and episode_queue (id "queue", library "", emitted
-// after every library snapshot because its visible content follows grants).
-// Shows and episodes are never deleted, so a removal is always a revocation
-// (or a deleted bookmark).
+// once after the snapshot).
 
 var feedKinds = []string{"show", "episode", "episode_progress", "episode_bookmark"}
 
 const queueID = "queue"
 
-func snapshotIDs(ctx context.Context, q audiocore.RowQueries, p principal, lib, kind, _ string, after string, limit int) ([]string, error) {
+func snapshotIDs(ctx context.Context, q audiocore.RowQueries, p principal, lib, kind, after string, limit int) ([]string, error) {
 	var query string
 	args := []any{lib, after, limit}
 	switch kind {
@@ -169,7 +167,7 @@ func (m *Module) queueState(ctx context.Context, q audiocore.RowQueries, p princ
 	return v, e == nil, e
 }
 
-// finish emits the queue after a library snapshot: its visible episodes follow grants.
+// finish emits the queue after all scopes.
 func (m *Module) finish(ctx context.Context, q audiocore.RowQueries, p principal) (*audiocore.Change, error) {
 	v, ok, e := m.queueState(ctx, q, p)
 	if e != nil || !ok {
@@ -179,8 +177,8 @@ func (m *Module) finish(ctx context.Context, q audiocore.RowQueries, p principal
 }
 
 // ChangesSince implements audiocore.ChangeFeed.
-func (m *Module) ChangesSince(ctx context.Context, p principal, cursor string, limit int) ([]audiocore.Change, string, bool, error) {
-	return m.log.ChangesSince(ctx, m.app, p, cursor, limit)
+func (m *Module) ChangesSince(ctx context.Context, p principal, scopes []string, cursor string, limit int) ([]audiocore.Change, string, bool, error) {
+	return m.log.ChangesSince(ctx, m.app, p, scopes, cursor, limit)
 }
 
 // logEpisode records a change of account's view of episode (account "" for

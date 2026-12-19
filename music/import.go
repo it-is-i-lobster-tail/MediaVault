@@ -58,8 +58,6 @@ func readManifest(a *audiocore.App, name string) (catalog.Manifest, string, erro
 type oldTrack struct {
 	Existing
 	fp, album string
-	artists   []string
-	genres    []string
 }
 
 // plan is the catalog a manifest implies, before it is written.
@@ -256,7 +254,8 @@ func (m *Module) importManifest(ctx context.Context, lib string, status *string)
 		if e := catalog.CheckSentinel(root, a.Folders()[lib].Marker); e != nil {
 			return e
 		}
-		if e := m.loadLinks(ctx, tx, lib, old); e != nil {
+		credits, e := creditLinks(ctx, tx, lib)
+		if e != nil {
 			return e
 		}
 		oldAlbums, e := fingerprints(ctx, tx, albumFP, lib)
@@ -274,7 +273,7 @@ func (m *Module) importManifest(ctx context.Context, lib string, status *string)
 			return e
 		}
 		rec := newSearchRecorder(tx)
-		if e = m.logChanges(ctx, tx, rec, lib, mf.Generation, old, oldAlbums); e != nil {
+		if e = m.logChanges(ctx, tx, rec, lib, mf.Generation, old, oldAlbums, credits); e != nil {
 			return e
 		}
 		searchAfter, e := takeSearchSnapshot(ctx, tx, lib)
@@ -366,34 +365,6 @@ func nullable(v *float64) any {
 		return nil
 	}
 	return *v
-}
-
-func (m *Module) loadLinks(ctx context.Context, tx *sql.Tx, lib string, old map[string]*oldTrack) error {
-	for q, set := range map[string]func(*oldTrack, string){
-		"SELECT ta.track_id,ta.artist_id FROM music_track_artists ta JOIN music_tracks t ON t.id=ta.track_id WHERE t.library_id=? ORDER BY ta.track_id,ta.ordinal": func(t *oldTrack, v string) { t.artists = append(t.artists, v) },
-		"SELECT tg.track_id,tg.genre_id FROM music_track_genres tg JOIN music_tracks t ON t.id=tg.track_id WHERE t.library_id=? ORDER BY tg.track_id,tg.genre_id":  func(t *oldTrack, v string) { t.genres = append(t.genres, v) },
-	} {
-		rows, e := tx.QueryContext(ctx, q, lib)
-		if e != nil {
-			return e
-		}
-		for rows.Next() {
-			var id, v string
-			if e = rows.Scan(&id, &v); e != nil {
-				rows.Close()
-				return e
-			}
-			if t := old[id]; t != nil {
-				set(t, v)
-			}
-		}
-		e = rows.Err()
-		rows.Close()
-		if e != nil {
-			return e
-		}
-	}
-	return nil
 }
 
 type albumPlan struct {
@@ -650,8 +621,7 @@ func fingerprints(ctx context.Context, tx *sql.Tx, q, lib string) (map[string]st
 // and genres linked to them before or after. Each changed track is also a
 // search change (albums, artists and genres are found by their search text,
 // see recordSnapshotChanges).
-func (m *Module) logChanges(ctx context.Context, tx *sql.Tx, rec *searchRecorder, lib string, gen int64, old map[string]*oldTrack, oldAlbums map[string]string) error {
-	now := time.Now().UnixNano()
+func (m *Module) logChanges(ctx context.Context, tx *sql.Tx, rec *searchRecorder, lib string, gen int64, old map[string]*oldTrack, oldAlbums map[string]string, credits []creditLink) error {
 	newTracks, e := fingerprints(ctx, tx, trackFP, lib)
 	if e != nil {
 		return e
@@ -660,88 +630,42 @@ func (m *Module) logChanges(ctx context.Context, tx *sql.Tx, rec *searchRecorder
 	if e != nil {
 		return e
 	}
-	log := func(kind, id string) error {
-		title := ""
-		if kind == "album" {
-			title = id
-		}
-		_, e := tx.ExecContext(ctx, "INSERT INTO music_changes(title_id,library_id,kind,item_id,generation,at_ns) VALUES(coalesce((SELECT album_id FROM music_tracks WHERE id=?),?),?,?,?,?,?)", id, title, lib, kind, id, gen, now)
-		return e
-	}
-	// Artists and genres linked to a changed track, before or after.
-	artists, genres := map[string]bool{}, map[string]bool{}
+	tracks, albums := map[string]bool{}, map[string]bool{}
 	for _, id := range sortedKeys(newTracks) {
 		fp := newTracks[id]
-		if t := old[id]; t != nil {
-			if fp == t.fp {
-				continue
-			}
-			for _, a := range t.artists {
-				artists[a] = true
-			}
-			for _, g := range t.genres {
-				genres[g] = true
-			}
+		if t := old[id]; t != nil && fp == t.fp {
+			continue
 		}
+		tracks[id] = true
 		var album string
 		if e = tx.QueryRowContext(ctx, "UPDATE music_tracks SET fp=? WHERE id=? RETURNING album_id", fp, id).Scan(&album); e != nil {
 			return e
 		}
 		if prior := old[id]; prior != nil && prior.album != album {
-			if _, e = tx.ExecContext(ctx, "INSERT INTO music_changes(title_id,library_id,kind,item_id,generation,at_ns) VALUES(?,?,'music_track',?,?,?)", prior.album, lib, id, gen, now); e != nil {
+			if e = trackMoved(ctx, tx, lib, gen, id, id, prior.album, album); e != nil {
 				return e
 			}
 		}
-		if e = log("music_track", id); e != nil {
+		if e = catalogChange(ctx, tx, lib, gen, album, "music_track", id); e != nil {
 			return e
 		}
 		if e = rec.add(ctx, "music_track", id); e != nil {
 			return e
-		}
-		for q, set := range map[string]map[string]bool{"SELECT artist_id FROM music_track_artists WHERE track_id=?": artists, "SELECT genre_id FROM music_track_genres WHERE track_id=?": genres} {
-			rows, e := tx.QueryContext(ctx, q, id)
-			if e != nil {
-				return e
-			}
-			for rows.Next() {
-				var v string
-				if e = rows.Scan(&v); e != nil {
-					rows.Close()
-					return e
-				}
-				set[v] = true
-			}
-			e = rows.Err()
-			rows.Close()
-			if e != nil {
-				return e
-			}
 		}
 	}
 	for _, id := range sortedKeys(newAlbums) {
 		if newAlbums[id] == oldAlbums[id] {
 			continue
 		}
-		var artist string
-		if e = tx.QueryRowContext(ctx, "UPDATE music_albums SET fp=? WHERE id=? RETURNING artist_id", newAlbums[id], id).Scan(&artist); e != nil {
+		albums[id] = true
+		if _, e = tx.ExecContext(ctx, "UPDATE music_albums SET fp=? WHERE id=?", newAlbums[id], id); e != nil {
 			return e
 		}
-		artists[artist] = true
-		if e = log("album", id); e != nil {
-			return e
-		}
-	}
-	for _, a := range sortedKeys(artists) {
-		if e = log("artist", a); e != nil {
+		if e = catalogChange(ctx, tx, lib, gen, id, "album", id); e != nil {
 			return e
 		}
 	}
-	for _, g := range sortedKeys(genres) {
-		if e = log("genre", g); e != nil {
-			return e
-		}
-	}
-	return nil
+	return logCredits(ctx, tx, lib, gen, credits, tracks, albums)
 }
 
 func pruneFeed(ctx context.Context, tx *sql.Tx) error {

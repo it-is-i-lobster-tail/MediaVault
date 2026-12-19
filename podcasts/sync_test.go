@@ -179,7 +179,7 @@ func TestPodcastSyncStateSearchHomeArtwork(t *testing.T) {
 	_ = s.x.App.Read().QueryRow("SELECT id FROM podcast_shows").Scan(&show)
 
 	snap, cur := s.sync(s.a, "", 2)
-	if c := snap["show/"+show]; c.Op != "upsert" || c.Reason != "access_granted" || member(c, "show")["artwork_hash"] != cover.Digest {
+	if c := snap["show/"+show]; c.Op != "upsert" || c.Reason != "changed" || member(c, "show")["artwork_hash"] != cover.Digest {
 		t.Fatalf("show snapshot: %+v", snap)
 	}
 	if member(snap["episode/"+pilot], "episode")["artwork_hash"] != own.Digest || member(snap["episode/"+second], "episode")["artwork_hash"] != cover.Digest {
@@ -280,14 +280,11 @@ func TestPodcastSyncStateSearchHomeArtwork(t *testing.T) {
 		s.do(s.a, "GET", "/v1/search?scope=podcasts&q="+url.QueryEscape(q), "", nil, 200)
 	}
 
-	// Revocation tombstones everything of the library; the queue is re-sent
-	// filtered; a re-grant re-delivers.
 	s.grant("alice")
-	gone, cur := s.sync(s.a, cur, 2)
-	for _, k := range []string{"show/" + show, "episode/" + pilot, "episode_progress/" + pilot, "episode_bookmark/" + mark["id"].(string)} {
-		if gone[k].Op != "delete" || gone[k].Reason != "access_revoked" {
-			t.Fatalf("revocation of %s: %+v", k, gone[k])
-		}
+	s.do(s.a, "GET", "/v1/sync?cursor="+cur, "", nil, 410)
+	gone, cur := s.sync(s.a, "", 2)
+	if len(gone) != 1 {
+		t.Fatal("revoked state retained")
 	}
 	if v := member(gone["episode_queue/queue"], "episode_queue"); len(v["episode_ids"].([]any)) != 0 {
 		t.Fatalf("queue after revoke: %v", v)
@@ -303,8 +300,9 @@ func TestPodcastSyncStateSearchHomeArtwork(t *testing.T) {
 		t.Fatalf("revoked search hit: %s", res)
 	}
 	s.grant("alice", "demo")
-	back, _ := s.sync(s.a, cur, 2)
-	if back["episode_progress/"+pilot].Reason != "access_granted" || len(member(back["episode_queue/queue"], "episode_queue")["episode_ids"].([]any)) != 2 {
+	s.do(s.a, "GET", "/v1/sync?cursor="+cur, "", nil, 410)
+	back, _ := s.sync(s.a, "", 2)
+	if back["episode_progress/"+pilot].Reason != "changed" || len(member(back["episode_queue/queue"], "episode_queue")["episode_ids"].([]any)) != 2 {
 		t.Fatalf("re-grant: %+v", back)
 	}
 

@@ -54,23 +54,3 @@ func (a *App) RegisterCatalog(kind, titleQuery string, documents map[string]stri
 		})
 	}
 }
-
-// FeedScopes keeps the library cursor format and tags titles separately.
-// A module cursor never carries a title from a different (possibly off) service.
-func (a *App) FeedScopes(ctx context.Context, q RowQueries, p Principal, query string) ([]string, error) {
-	scopes := a.VisibleLibraries(ctx, p.Scope.View.Libraries)
-	for _, id := range p.Scope.View.Titles {
-		var lib string
-		err := q.QueryRowContext(ctx, query, id).Scan(&lib)
-		if err == sql.ErrNoRows {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		if _, ok := a.visibleMedia(ctx, lib); ok && !p.CanView(lib, "") {
-			scopes = append(scopes, "t-"+id)
-		}
-	}
-	return scopes, nil
-}

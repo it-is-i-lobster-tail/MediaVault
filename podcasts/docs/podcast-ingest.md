@@ -275,9 +275,10 @@ shared outside the operator trust domain.
 
 ## Change feed
 
-`GET /v1/sync` carries, per granted library (cursor semantics as the music
-feed: 180-day log, `410 cursor_expired`, grant changes as
-`access_granted`/`access_revoked`):
+`GET /v1/sync` pages visible libraries and individually shared shows.
+A change to that view or a cursor outside the 180-day log returns
+`410 cursor_expired`. Drop the local catalog and restart without a cursor.
+Download-only changes preserve the cursor.
 
 | kind | id | object |
 |---|---|---|
@@ -291,11 +292,9 @@ An import, retention eviction, start-up reconciliation or an edition approval
 logs every show and episode whose title, notes, date, current edition,
 availability or image changed. A follow re-sends the show and all its
 episodes for that account (previously_published); a state, progress or queue
-write re-sends the affected episodes for that account only. Shows and
-episodes are never deleted, so their only removal is `access_revoked`; a
-deleted bookmark is `deleted`. The queue (account state outside any library)
-is re-sent after every library is paged in or out, filtered to granted
-episodes.
+write re-sends the affected episodes for that account only. A deleted bookmark produces a delete
+with reason `deleted`. The snapshot includes the queue once after all
+shows, filtered to visible episodes.
 
 `GET /v1/search?scope=podcasts` (kinds `show`, `episode`) searches the
 in-memory index `podcasts` ([search.md](../../shared/audiocore/docs/search.md)),

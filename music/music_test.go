@@ -1142,7 +1142,7 @@ func TestSyncFeed(t *testing.T) {
 		Full    bool     `json:"full_snapshot"`
 	}
 	// Every page of a snapshot (no cursor) says full_snapshot; every page
-	// after it, including grant-change re-adds and removals, does not (D2).
+	// after it does not (D2).
 	drain := func(who *audiocoretest.Caller, cursor string) ([]change, string) {
 		var all []change
 		full := cursor == ""
@@ -1186,17 +1186,18 @@ func TestSyncFeed(t *testing.T) {
 	if count(delta, "upsert", "music_track") != 1 || count(delta, "upsert", "album") != 0 || len(delta) > 3 {
 		t.Fatalf("delta %+v", delta)
 	}
-	// Bob gains access: a full add of the library under access_granted.
+	// A view change invalidates the checkpoint in both directions.
 	_, bobCur := drain(l.bob, "")
 	l.grant("bob", "demo")
-	granted, bobCur := drain(l.bob, bobCur)
-	if count(granted, "upsert", "music_track") != 7 || granted[len(granted)-1].Reason != "access_granted" {
-		t.Fatalf("granted %+v", granted)
+	l.get(l.bob, "/v1/sync?cursor="+bobCur, 410, nil)
+	granted, bobCur := drain(l.bob, "")
+	if count(granted, "upsert", "music_track") != 7 {
+		t.Fatal("incomplete grant")
 	}
 	l.grant("bob")
-	revoked, _ := drain(l.bob, bobCur)
-	if count(revoked, "delete", "music_track") != 7 || count(revoked, "upsert", "music_track") != 0 || revoked[0].Reason != "access_revoked" {
-		t.Fatalf("revoked %+v", revoked)
+	l.get(l.bob, "/v1/sync?cursor="+bobCur, 410, nil)
+	if revoked, _ := drain(l.bob, ""); len(revoked) != 0 {
+		t.Fatal("revoked catalog visible")
 	}
 	// Another account's cursor and an empty cursor object are 410 (D11).
 	_, fresh := drain(l.alice, "")
@@ -1267,7 +1268,7 @@ func TestSyncAccountState(t *testing.T) {
 		M map[string]string `json:"m"`
 	}
 	_ = json.Unmarshal(raw[16:], &outer) // after the 16-byte tag
-	if inner, _ := base64.RawURLEncoding.DecodeString(outer.M["music"]); !strings.Contains(string(inner), `"a":true`) || strings.Contains(string(inner), "demo") {
+	if inner, _ := base64.RawURLEncoding.DecodeString(outer.M["music"]); !strings.HasPrefix(string(inner), `{"s":`) || strings.Contains(string(inner), ",") || strings.Contains(string(raw[16:]), "demo") {
 		t.Fatalf("music cursor %s", inner)
 	}
 	if again, _ := drain(l.alice, cur, ""); len(again) != 0 {
@@ -1312,20 +1313,21 @@ func TestSyncAccountState(t *testing.T) {
 			t.Fatalf("bob sees %s", k)
 		}
 	}
-	// Grants: a favourite in a revoked library becomes access_revoked and
-	// returns with the grant.
+	// Hidden favourites are absent from the replacement snapshot.
 	l.do(l.alice, "PUT", "/v1/me/favourites/music_track/"+track, "", nil)
 	_, cur3 = drain(l.alice, cur3, "")
 	l.grant("alice")
-	revoked, cur4 := drain(l.alice, cur3, "")
-	if c := revoked["favourite/"+fav]; c.Op != "delete" || c.Reason != "access_revoked" {
-		t.Fatalf("revoked favourite: %+v", revoked["favourite/"+fav])
+	l.get(l.alice, "/v1/sync?cursor="+cur3, 410, nil)
+	revoked, cur4 := drain(l.alice, "", "")
+	if _, ok := revoked["favourite/"+fav]; ok {
+		t.Fatal("hidden favourite")
 	}
 	if c := revoked["playlist/"+first.ID]; c.Op != "upsert" {
 		t.Fatalf("playlist after revocation: %+v", c)
 	}
 	l.grant("alice", "demo")
-	back, _ := drain(l.alice, cur4, "")
+	l.get(l.alice, "/v1/sync?cursor="+cur4, 410, nil)
+	back, _ := drain(l.alice, "", "")
 	if c := back["favourite/"+fav]; c.Op != "upsert" {
 		t.Fatalf("favourite after re-grant: %+v", c)
 	}

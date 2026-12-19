@@ -2,18 +2,23 @@ package contracttest
 
 import (
 	"context"
+	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/access/accesstest"
+	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore/audiocoretest"
 )
@@ -87,8 +92,56 @@ func TestProductAccess(t *testing.T) {
 				get(who, art, 404)
 				get(who, audio, 404)
 			}
+			snapshot := func(visible ...string) string {
+				t.Helper()
+				body := get(c, "/v1/sync", 200)
+				var page struct {
+					Next    string `json:"next_cursor"`
+					Changes []struct{ Kind, ID, Op string }
+				}
+				must(t, json.Unmarshal([]byte(body), &page))
+				got := map[string]bool{}
+				for _, v := range page.Changes {
+					if v.Op != "upsert" {
+						t.Fatal("snapshot delete")
+					}
+					if v.Kind == tc.kind {
+						got[v.ID] = true
+					}
+				}
+				if len(got) != len(visible) {
+					t.Fatal("unexpected visible set")
+				}
+				for _, id := range visible {
+					if !got[id] {
+						t.Fatal("missing visible item")
+					}
+				}
+				return page.Next
+			}
+			expired := func(cursor string) {
+				t.Helper()
+				if !strings.Contains(get(c, "/v1/sync?cursor="+cursor, 410), "cursor_expired") {
+					t.Fatal("wrong problem")
+				}
+			}
+			empty := snapshot()
 			share, e := a.Share(ctx, owner, access.ShareInput{GranteeID: c.UserID, Kind: access.KindTitle, ResourceID: title, Action: access.View})
 			must(t, e)
+			expired(empty)
+			f.handler = f.app.Handler(func(ctx context.Context, token string) (audiocore.TokenOwner, error) {
+				if !audiocore.ReadOnlyAuth(ctx) {
+					t.Fatal("sync allows activity writes")
+				}
+				return f.x.Check(ctx, token)
+			})
+			before := tableContents(t, d)
+			curRead := snapshot(title)
+			get(c, "/v1/sync?cursor="+curRead, 200)
+			f.handler = f.app.Handler(f.x.Check)
+			if !maps.Equal(before, tableContents(t, d)) {
+				t.Fatal("sync mutated database")
+			}
 			hiddenLib(c)
 			get(c, item, 200)
 			get(c, art, 200)
@@ -155,8 +208,8 @@ func TestProductAccess(t *testing.T) {
 				}
 			}
 			change(access.Download, 0)
-			if strings.Contains(get(c, "/v1/sync?cursor="+cur.Next, 200), "access_granted") {
-				t.Fatal("download change restarted sync")
+			if !strings.Contains(get(c, "/v1/sync?cursor="+cur.Next, 200), `"full_snapshot":false`) {
+				t.Fatal("download restarted snapshot")
 			}
 			download(201)
 			stream := open()
@@ -170,12 +223,12 @@ func TestProductAccess(t *testing.T) {
 			get(c, item, 404)
 			f.app.SweepAccess(ctx)
 			stale(stream)
-			body := get(c, "/v1/sync?cursor="+cur.Next, 200)
-			if !strings.Contains(body, title) || strings.Contains(body, sibling) || !strings.Contains(body, "access_revoked") {
-				t.Fatal("unsafe removal")
-			}
+			expired(cur.Next)
+			empty = snapshot()
 			whole, err := a.Share(ctx, owner, access.ShareInput{GranteeID: c.UserID, Kind: access.KindLibrary, ResourceID: tc.lib, Action: access.Download})
 			must(t, err)
+			expired(empty)
+			wide := snapshot(title, sibling)
 			if !strings.Contains(get(c, "/v1/libraries", 200), `"can_download":true`) {
 				t.Fatal("missing library access")
 			}
@@ -188,9 +241,21 @@ func TestProductAccess(t *testing.T) {
 			must(t, a.Revoke(ctx, owner, whole.ID))
 			stale(stream)
 			get(c, audio, 404)
+			expired(wide)
+			snapshot()
+			_, e = a.Share(ctx, owner, access.ShareInput{GranteeID: c.UserID, Kind: access.KindTitle, ResourceID: title, Action: access.View})
+			must(t, e)
+			whole, e = a.Share(ctx, owner, access.ShareInput{GranteeID: c.UserID, Kind: access.KindLibrary, ResourceID: tc.lib, Action: access.View})
+			must(t, e)
+			wide = snapshot(title, sibling)
+			must(t, a.Revoke(ctx, owner, whole.ID))
+			expired(wide)
+			beforeDelete := snapshot(title)
 			var head int64
 			must(t, d.QueryRow("SELECT coalesce(max(seq),0) FROM search_changes").Scan(&head))
 			must(t, a.DeleteLibrary(ctx, owner, tc.lib))
+			expired(beforeDelete)
+			snapshot()
 			for _, table := range []string{tc.table, tc.children} {
 				var n int
 				must(t, d.QueryRow("SELECT count(*) FROM "+table).Scan(&n))
@@ -207,7 +272,7 @@ func TestProductAccess(t *testing.T) {
 	}
 }
 
-func TestLargeSync(t *testing.T) {
+func TestBoundedSync(t *testing.T) {
 	for _, tc := range []struct{ kind, query string }{
 		{"library", ""},
 		{"book", "INSERT INTO books(id,library_id,title,author,narrator,series) VALUES(?,'demo','Book','','','')"},
@@ -227,7 +292,7 @@ func TestLargeSync(t *testing.T) {
 			}
 			var share access.Share
 			want := map[string]bool{}
-			for range 200 {
+			for range 300 {
 				id := audiocore.NewID()
 				want[id] = true
 				kind := access.KindTitle
@@ -263,8 +328,9 @@ func TestLargeSync(t *testing.T) {
 				return v.Changes, v.Next, v.More
 			}
 			cursor := ""
+			replay := ""
 			for i := 0; ; i++ {
-				if i > 20 {
+				if i > 50 {
 					t.Fatal("no progress")
 				}
 				changes, next, more := page(c, cursor)
@@ -275,38 +341,108 @@ func TestLargeSync(t *testing.T) {
 					}
 				}
 				for _, x := range changes {
+					if x.ID == replay && len(want) == 0 && x.Op == "upsert" {
+						replay = ""
+						continue
+					}
 					if !want[x.ID] || x.Op != "upsert" {
 						t.Fatal("unexpected snapshot item")
 					}
 					delete(want, x.ID)
+				}
+				// Change an already delivered item while the snapshot is still
+				// paging. Its change must replay after the last snapshot item.
+				if i == 0 && tc.kind != "library" {
+					if !more || len(changes) == 0 {
+						t.Fatal("expected a partial snapshot")
+					}
+					replay = changes[0].ID
+					var query string
+					switch tc.kind {
+					case "book":
+						query = "INSERT INTO book_changes(title_id,library_id,account_id,kind,item_id,at_ns) VALUES(?1,'demo','','book',?1,?2)"
+					case "show":
+						query = "INSERT INTO podcast_changes(title_id,library_id,account_id,kind,item_id,at_ns) VALUES(?1,'pods','','show',?1,?2)"
+					case "album":
+						query = "INSERT INTO music_changes(title_id,library_id,kind,item_id,generation,at_ns) VALUES(?1,'music','album',?1,1,?2)"
+					}
+					_, err := d.Exec(query, replay, time.Now().UnixNano())
+					must(t, err)
 				}
 				cursor = next
 				if !more {
 					break
 				}
 			}
+			if replay != "" {
+				t.Fatal("skipped concurrent change")
+			}
 			if len(want) != 0 {
 				t.Fatalf("missing %d", len(want))
-			}
-			must(t, f.app.Access.Revoke(ctx, owner, share.ID))
-			for _, who := range []*audiocoretest.Caller{c, other} {
-				changes, _, more := page(who, cursor)
-				if more || len(changes) != 1 || changes[0] != (change{"delete", share.ResourceID}) {
-					t.Fatalf("wrong removals: %d", len(changes))
-				}
 			}
 			if w := f.serve(f.operator, httptest.NewRequest("GET", "/v1/sync?kinds="+tc.kind+"&cursor="+cursor, nil)); w.Code != 410 {
 				t.Fatal("accepted another account's cursor")
 			}
-			_, err := d.Exec("UPDATE audio_sync_cursors SET expires_at=0")
-			must(t, err)
-			f.app.SweepAccess(ctx)
-			var n int
-			must(t, d.QueryRow("SELECT count(*) FROM audio_sync_cursors").Scan(&n))
-			if n != 0 {
-				t.Fatal("expired checkpoints retained")
+			must(t, f.app.Access.Revoke(ctx, owner, share.ID))
+			for _, who := range []*audiocoretest.Caller{c, other} {
+				if w := f.serve(who, httptest.NewRequest("GET", "/v1/sync?kinds="+tc.kind+"&cursor="+cursor, nil)); w.Code != 410 {
+					t.Fatal("accepted stale scope")
+				}
 			}
-
 		})
+	}
+}
+
+// Compare complete rows, including updates that preserve the row count.
+func tableContents(t *testing.T, d *sql.DB) map[string][32]byte {
+	t.Helper()
+	tables, err := db.Tables(t.Context(), d)
+	must(t, err)
+	result := map[string][32]byte{}
+	for _, table := range append(tables, "search_changes") {
+		rows, err := d.QueryContext(t.Context(), `SELECT * FROM "`+table+`"`)
+		must(t, err)
+		cols, err := rows.Columns()
+		must(t, err)
+		values := make([]any, len(cols))
+		args := make([]any, len(cols))
+		for i := range args {
+			args[i] = &values[i]
+		}
+		var data []string
+		for rows.Next() {
+			must(t, rows.Scan(args...))
+			raw, err := json.Marshal(values)
+			must(t, err)
+			data = append(data, string(raw))
+		}
+		must(t, rows.Err())
+		rows.Close()
+		sort.Strings(data)
+		result[table] = sha256.Sum256([]byte(strings.Join(data, "\n")))
+	}
+	return result
+}
+
+// A second title cannot displace the first title's tombstone. Only a
+// newer change within the same title replaces it.
+func TestChangeKeyIncludesTitle(t *testing.T) {
+	f := startServer(t)
+	ctx := t.Context()
+	for _, table := range []string{"book_changes", "podcast_changes"} {
+		log := audiocore.ChangeLog{Table: table}
+		must(t, f.app.Write(ctx, func(tx *sql.Tx) error {
+			for _, title := range []string{"one", "two", "one"} {
+				if err := log.LogChange(ctx, tx, "lib", title, "", "kind", "item"); err != nil {
+					return err
+				}
+			}
+			return nil
+		}))
+		var count, titles int
+		must(t, f.app.Read().QueryRow("SELECT count(*),count(DISTINCT title_id) FROM "+table+" WHERE item_id='item'").Scan(&count, &titles))
+		if count != 2 || titles != 2 {
+			t.Fatal("change replacement crossed title boundary")
+		}
 	}
 }

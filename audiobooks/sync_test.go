@@ -183,7 +183,7 @@ func TestSyncBooksAndAccountState(t *testing.T) {
 	snap, cur := s.sync(s.a, "", "", 2)
 	snap = spokenOnly(snap)
 	st := state(snap)
-	if len(snap) != 2 || st["book/"+saga].Op != "upsert" || st["book/"+saga].Reason != "access_granted" || st["book/"+short].Op != "upsert" {
+	if len(snap) != 2 || st["book/"+saga].Op != "upsert" || st["book/"+saga].Reason != "changed" || st["book/"+short].Op != "upsert" {
 		t.Fatalf("snapshot: %+v", snap)
 	}
 	var book BookView
@@ -235,22 +235,19 @@ func TestSyncBooksAndAccountState(t *testing.T) {
 		t.Fatalf("bob's delta has alice's writes: %+v", again)
 	}
 
-	// Revoking the grant tombstones books and alice's state; re-granting
-	// delivers them again.
 	s.grant("alice")
-	revoked, cur4 := s.sync(s.a, cur3, "", 1)
-	st = state(revoked)
-	for _, k := range []string{"book/" + saga, "book/" + short, "book_progress/" + saga} {
-		if st[k].Op != "delete" || st[k].Reason != "access_revoked" {
-			t.Fatalf("revocation of %s: %+v", k, revoked)
-		}
+	s.do(s.a, "GET", "/v1/sync?cursor="+cur3, "", nil, 410)
+	revoked, cur4 := s.sync(s.a, "", "", 1)
+	if len(revoked) != 0 {
+		t.Fatal("revoked state retained")
 	}
 	s.do(s.a, "GET", "/v1/books/"+saga, "", nil, 404)
 	s.grant("admin", "demo")
 	s.grant("alice", "demo")
-	back, cur5 := s.sync(s.a, cur4, "", 1)
+	s.do(s.a, "GET", "/v1/sync?cursor="+cur4, "", nil, 410)
+	back, cur5 := s.sync(s.a, "", "", 1)
 	st = state(back)
-	if st["book/"+saga].Reason != "access_granted" || st["book_progress/"+saga].Op != "upsert" || st["book_progress/"+saga].Reason != "access_granted" {
+	if st["book/"+saga].Reason != "changed" || st["book_progress/"+saga].Op != "upsert" || st["book_progress/"+saga].Reason != "changed" {
 		t.Fatalf("re-grant: %+v", back)
 	}
 

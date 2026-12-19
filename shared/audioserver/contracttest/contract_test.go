@@ -731,7 +731,7 @@ func TestContract(t *testing.T) {
 
 	// --- music and the shared account routes
 	musicScenarios(s, listener)
-	// Removing the last library still allows account-specific deltas.
+	// Removing the last library resets sync but leaves account state available.
 	type pageResult struct {
 		Next string `json:"next_cursor"`
 		More bool   `json:"has_more"`
@@ -751,7 +751,8 @@ func TestContract(t *testing.T) {
 		t.Fatal("missing completed sync cursor")
 	}
 	f.x.Share(t, "listener")
-	s.do(call{cert: listener, method: "GET", target: "/v1/sync?limit=500&cursor=" + page.Next}, 200)
+	s.do(call{cert: listener, method: "GET", target: "/v1/sync?limit=500&cursor=" + page.Next}, 410)
+	s.do(call{cert: listener, method: "GET", target: "/v1/sync"}, 200)
 	f.x.Share(t, "listener", "demo", "music", "pods")
 
 	// --- audit log

@@ -75,7 +75,7 @@ func checkScopeConcat(t *testing.T, set *token.FileSet, file *ast.File) {
 				// the ids themselves or format them into a string.
 				if sel, ok := x.Fun.(*ast.SelectorExpr); ok {
 					switch sel.Sel.Name {
-					case "Single", "Args", "VisibleArgs", "SearchLibraries", "VisibleLibraries", "FeedScopes":
+					case "Single", "Args", "VisibleArgs", "SearchLibraries", "VisibleLibraries":
 						found = true
 					case "Join", "Sprintf", "Sprint", "Quote":
 						return true

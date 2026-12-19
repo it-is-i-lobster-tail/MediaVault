@@ -283,13 +283,11 @@ export interface paths {
          * @description Without `cursor` the server returns a full snapshot (every visible item
          *     as an `upsert`), paged. Continue with `next_cursor` until `has_more` is
          *     false, store the last `next_cursor`, and pass it next time to receive
-         *     only changes. Losing library or title access emits `delete` changes with
-         *     reason `access_revoked` for previously visible items. Gaining access
-         *     emits `upsert` changes with reason `access_granted`. Download-only
-         *     changes preserve the current snapshot. A cursor older
-         *     than the server's change retention returns `410 cursor_expired`: drop
-         *     local catalog state and start again without a cursor. Changes for one
-         *     id may be coalesced; apply them in order.
+         *     only changes. A change to visible libraries or titles, a change to
+         *     services available through the edge, or a cursor older than change
+         *     retention returns `410 cursor_expired`. Drop local catalog state and
+         *     restart without a cursor. Download-only changes preserve the cursor.
+         *     Apply changes in order. Repeated changes may be coalesced.
          */
         get: operations["syncChanges"];
         put?: never;
@@ -2132,9 +2130,8 @@ export interface components {
          *     (catalog kinds, playlists and the spoken-word state kinds), `library`
          *     or `favourite`. `item` is the `{kind, <member>: object}` wrapper whose
          *     `kind` equals the change's `kind`. `delete` carries only `kind` and
-         *     `id` (for `favourite`, `id` is `<kind>:<id>`); `reason` is `deleted`
-         *     when the item is gone (a removed book, a deleted bookmark) and
-         *     `access_revoked` when its library is no longer granted.
+         *     `id` (for `favourite`, `id` is `<kind>:<id>`). A delete can refer to an
+         *     item that entered and left the visible catalog between polls.
          */
         SyncChange: {
             /** @enum {string} */
@@ -2142,7 +2139,7 @@ export interface components {
             kind: components["schemas"]["SyncKind"];
             id: string;
             /** @enum {string} */
-            reason?: "changed" | "deleted" | "access_granted" | "access_revoked";
+            reason?: "changed" | "deleted";
             item?: components["schemas"]["SyncItem"];
             library?: components["schemas"]["LibraryGrant"];
             favourite?: components["schemas"]["Favourite"];
@@ -4513,7 +4510,7 @@ export interface operations {
             };
             400: components["responses"]["InvalidRequest"];
             401: components["responses"]["Unauthenticated"];
-            /** @description Cursor too old or from another `kinds` set; resync without a cursor */
+            /** @description Invalid or expired cursor, changed view, services or kinds. Clear local catalog state and resync without a cursor. */
             410: {
                 headers: {
                     [name: string]: unknown;

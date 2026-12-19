@@ -78,9 +78,9 @@ revision is `412 stale_revision`, a changed track is
 account never sees them. An import logs every book whose metadata, cover,
 availability or tracks changed (a re-import of an unchanged library logs
 nothing). A book that is removed (unavailable after an approved removal) is a
-`delete` with reason `deleted`; a deleted bookmark too. Losing a library's
-grant pages its books and the caller's progress and bookmarks out as deletes
-with `access_revoked`; a re-grant pages them in again with `access_granted`.
+`delete` with reason `deleted`; a deleted bookmark too. A change to visible libraries or books
+returns `410 cursor_expired`. Drop the local catalog and restart without a
+cursor. Download-only changes preserve the cursor.
 The cursor semantics are the music feed's (see [music.md](../../music/docs/music.md#change-feed)):
 log entries are kept 180 days and an older cursor is `410 cursor_expired`.
 `kinds=` filters the feed; a cursor is only valid with the same filter.
