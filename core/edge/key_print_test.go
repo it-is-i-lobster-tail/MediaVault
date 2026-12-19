@@ -23,20 +23,32 @@ type coreKeys struct {
 	edges            map[string]vault.Key
 }
 
+// printKeys are the keys of the print checks, with themselves as the
+// needles. Every byte is 0xa0 or above, so no window is ASCII (a pointer
+// printed with %X spells "ABCD", which a key of 0x41.. bytes holds raw),
+// and every 4-byte window's hex has a letter in it, so no decimal number
+// spells it. The vector keys (0x10.., 0x40.., 0x70..) are fixed by the
+// vector files and are not fit to be needles.
+func printKeys() (map[string]vault.Key, [][]byte) {
+	keys := map[string]vault.Key{}
+	var needles [][]byte
+	for _, c := range []struct {
+		name string
+		seed byte
+	}{{"edge", 0xa0}, {"other_edge", 0xb0}, {"core", 0xc0}, {"core_second", 0xd0}} {
+		k, h := testKey(c.seed)
+		b, _ := hex.DecodeString(h)
+		keys[c.name], needles = k, append(needles, b)
+	}
+	return keys, needles
+}
+
 // TestKeysNeverPrinted: every key the package takes, and every value
 // that holds one, prints none of its bytes in any verb or shape
 // (secrettest.NeverPrinted), nor do the errors and contents the encoders
 // and verifiers return under those keys.
 func TestKeysNeverPrinted(t *testing.T) {
-	keys, hexes := vectorKeys()
-	var needles [][]byte
-	for _, h := range hexes {
-		b, err := hex.DecodeString(h)
-		if err != nil {
-			t.Fatal(err)
-		}
-		needles = append(needles, b)
-	}
+	keys, needles := printKeys()
 	for name, k := range keys {
 		secrettest.NeverPrinted(t, "key "+name, k, needles...)
 	}
