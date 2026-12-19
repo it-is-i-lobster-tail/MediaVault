@@ -68,7 +68,7 @@ func TestCtlLoginAndLibraries(t *testing.T) {
 	if err := e.f.DB.QueryRow(`SELECT id FROM users WHERE display_name = 'Ctl User'`).Scan(&uid); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.auth.SetLibraryAccess(context.Background(), uid, false, []string{e.f.Films.ID}); err != nil {
+	if err := e.setLibraries(context.Background(), uid, false, []string{e.f.Films.ID}); err != nil {
 		t.Fatal(err)
 	}
 	code, out, errOut = run("libraries")

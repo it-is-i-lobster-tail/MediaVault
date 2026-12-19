@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"bufio"
+	"context"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -9,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api/apigen"
@@ -365,23 +366,6 @@ func TestDownloadProblems(t *testing.T) {
 		t.Errorf("server info downloads %+v", info.Downloads)
 	}
 
-	// Users provisioned at sign-in may download; an admin can create one
-	// who may not.
-	var me coregen.User
-	e.mustJSON(e.do("GET", "/core/v1/me", alice.AccessToken, nil), 200, &me)
-	if !me.MayDownload {
-		t.Error("a user provisioned at sign-in may not download")
-	}
-	var zed apigen.AdminUser
-	e.mustJSON(e.do("POST", "/api/v1/admin/users", admin.AccessToken, map[string]any{"display_name": "Zed", "oidc_subject": "sub-zed", "may_download": false}), 201, &zed)
-	if zed.MayDownload {
-		t.Error("created with may_download false, reads true")
-	}
-	e.mustJSON(e.do("POST", "/api/v1/admin/users", admin.AccessToken, map[string]any{"display_name": "Yan", "oidc_subject": "sub-yan"}), 201, &zed)
-	if !zed.MayDownload {
-		t.Error("created without may_download, reads false")
-	}
-
 	// Arrays follow the spec: audio.streams has minItems 1 (absent means
 	// every stream), subtitles may be empty (none).
 	e.problem(e.do("POST", "/api/v1/downloads", alice.AccessToken, map[string]any{
@@ -410,18 +394,25 @@ func TestDownloadProblems(t *testing.T) {
 		t.Errorf("status downloads %+v", st.Downloads)
 	}
 
-	// The admin takes downloads away from alice: her grants end, her
-	// requests are 403, her URLs the uniform 404.
-	var u apigen.AdminUser
-	e.mustJSON(e.do("PATCH", "/api/v1/admin/users/"+alice.User.ID, admin.AccessToken, map[string]any{"may_download": false}), 200, &u)
-	if u.MayDownload {
-		t.Fatal("may_download still true")
+	// Narrowing a share ends existing grants on every device.
+	change := func(action access.Action) {
+		owner := access.Actor{UserID: e.f.AdminID}
+		ctx := context.Background()
+		shares, err := e.acc.ListShares(ctx, owner, access.ShareFilter{LibraryID: e.f.Films.ID, GranteeID: alice.User.ID})
+		if err != nil || len(shares) != 1 {
+			t.Fatalf("shares: %v", err)
+		}
+		sh := shares[0]
+		if _, err = e.acc.UpdateShare(ctx, owner, sh.ID, sh.Revision, access.SharePatch{Action: &action}); err != nil {
+			t.Fatal(err)
+		}
 	}
+	change(access.View)
 	signedNotFoundBody(t, e.do("GET", *d.URL, "", nil))
 	var cur apigen.Download
 	e.mustJSON(e.do("GET", "/api/v1/downloads/"+d.ID, alice.AccessToken, nil), 200, &cur)
-	if cur.State != apigen.DownloadStateRevoked || cur.RevokedReason == nil || *cur.RevokedReason != apigen.DownloadsDisabled || cur.URL != nil {
-		t.Errorf("after may_download false: %+v", cur)
+	if cur.State != apigen.DownloadStateRevoked || cur.RevokedReason == nil || *cur.RevokedReason != apigen.AccessRemoved || cur.URL != nil {
+		t.Errorf("after narrowing to view: %+v", cur)
 	}
 	e.problem(e.do("POST", "/api/v1/downloads", alice.AccessToken, map[string]any{
 		"item_id": e.f.MatrixID, "level": "highest", "capabilities": capsJSON(),
@@ -430,12 +421,7 @@ func TestDownloadProblems(t *testing.T) {
 		"item_id": e.f.MatrixID, "capabilities": capsJSON(),
 	}), http.StatusForbidden, "downloads_not_permitted")
 	e.problem(e.do("POST", "/api/v1/downloads/"+d.ID+"/renew", alice.AccessToken, nil), http.StatusForbidden, "downloads_not_permitted")
-	e.mustJSON(e.do("GET", "/core/v1/me", alice.AccessToken, nil), 200, &me)
-	if me.MayDownload {
-		t.Error("me: may_download true")
-	}
-	// Given back, an ended grant cannot be renewed; a new one can be made.
-	e.mustJSON(e.do("PATCH", "/api/v1/admin/users/"+alice.User.ID, admin.AccessToken, map[string]any{"may_download": true}), 200, &u)
+	change(access.Download)
 	e.problem(e.do("POST", "/api/v1/downloads/"+d.ID+"/renew", alice.AccessToken, nil), http.StatusConflict, "download_ended")
 	e.createDownload(alice.AccessToken, http.StatusCreated, nil)
 }

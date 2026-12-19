@@ -6,15 +6,15 @@ const now = Math.floor(Date.now() / 1000);
 const day = 86400;
 const nowMs = now * 1000;
 
-export const adminUser: Core['User'] = { id: '11111111-1111-4111-8111-111111111111', display_name: 'Avery Admin', email: 'avery@example.test', is_admin: true, all_libraries: true, may_download: true, created_at: nowMs - 90 * day * 1000 };
-export const viewerUser: Core['User'] = { id: '22222222-2222-4222-8222-222222222222', display_name: 'Vic Viewer', is_admin: false, all_libraries: false, may_download: true, created_at: nowMs - 30 * day * 1000 };
+export const adminUser: Core['User'] = { id: '11111111-1111-4111-8111-111111111111', display_name: 'Avery Admin', email: 'avery@example.test', is_admin: true, created_at: nowMs - 90 * day * 1000 };
+export const viewerUser: Core['User'] = { id: '22222222-2222-4222-8222-222222222222', display_name: 'Vic Viewer', is_admin: false, created_at: nowMs - 30 * day * 1000 };
 
 export const serverInfo: Core['ServerInfo'] = { name: 'MediaVault', version: '0.1.0', api_version: '1', sign_in: { oidc: true, email: true, passkey: true }, setup_required: false, services: ['video', 'music', 'audiobooks', 'podcasts', 'web'], search: { video: { at: 'core' }, music: { at: 'core' }, audiobooks: { at: 'core' }, podcasts: { at: 'core' } } };
 
 export const device: Core['Device'] = { id: '33333333-3333-4333-8333-333333333333', name: 'Firefox on Linux', platform: 'other', app_version: 'web', created_at: nowMs - day * 1000, last_seen_at: nowMs, current: true, sign_in_method: 'oidc', signed_in: true };
 
-export const adminRow: Video['AdminUser'] = { ...adminUser, disabled: false, library_ids: [], identities: [{ issuer: 'https://id.example.test/realms/home', subject: 'avery' }], updated_at: nowMs };
-export const viewerRow: Video['AdminUser'] = { ...viewerUser, email: 'vic@example.test', disabled: false, library_ids: ['44444444-4444-4444-8444-444444444444'], identities: [], updated_at: nowMs };
+export const adminRow: Video['AdminUser'] = { ...adminUser, disabled: false, identities: [{ issuer: 'https://id.example.test/realms/home', subject: 'avery' }], updated_at: nowMs };
+export const viewerRow: Video['AdminUser'] = { ...viewerUser, email: 'vic@example.test', disabled: false, identities: [], updated_at: nowMs };
 
 export const films: Video['AdminLibrary'] = { id: '44444444-4444-4444-8444-444444444444', name: 'Films', owner_id: adminUser.id, owner_name: adminUser.display_name, kind: 'movies', folders: [{ id: '55555555-5555-4555-8555-555555555555', root: 'films', path: '' }], created_at: nowMs, updated_at: nowMs };
 
@@ -24,7 +24,7 @@ export const viewerRef: Core['UserRef'] = { id: viewerUser.id, display_name: vie
 export const filmsLibrary: Core['Library'] = { id: films.id, name: 'Films', kind: 'movies', source_mode: 'vault', owner: adminRef, my_role: 'owner', can_download: true, created_at: nowMs, updated_at: nowMs };
 export const recordsLibrary: Core['Library'] = { id: '99999999-9999-4999-8999-999999999999', name: 'Records', kind: 'music', source_mode: 'native', owner: viewerRef, my_role: 'admin', can_download: false, created_at: nowMs, updated_at: nowMs };
 
-export const userShare: Core['Share'] = { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', library_id: films.id, resource: { kind: 'library', id: films.id }, grantee: { kind: 'user', user_id: viewerUser.id }, action: 'view', expires_at: null, revision: 1, created_by: adminUser.id, created_at: nowMs, updated_at: nowMs };
+export const userShare: Core['Share'] = { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', library_id: films.id, resource: { kind: 'library', id: films.id }, grantee: { kind: 'user', user_id: viewerUser.id, user_display_name: viewerUser.display_name }, action: 'view', expires_at: null, revision: 1, created_by: adminUser.id, created_at: nowMs, updated_at: nowMs };
 export const everyoneShare: Core['Share'] = { ...userShare, id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', resource: { kind: 'title', id: 'title-42' }, grantee: { kind: 'everyone' }, action: 'download', expires_at: nowMs + 7 * day * 1000 };
 
 export const videoStatus: Video['ServerStatus'] = {

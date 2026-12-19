@@ -83,7 +83,7 @@ func x2Fixture(t *testing.T, wait time.Duration) (*fixture, *x2NoTxWorker) {
 func (fx *fixture) x2Principals(n int) []auth.Principal {
 	out := make([]auth.Principal, n)
 	for i := range out {
-		out[i] = fx.signIn(fx.f.AliceID, fmt.Sprintf("dev-x2-%d", i), false)
+		out[i] = fx.signIn(fx.f.AliceID, fmt.Sprintf("dev-x2-%d", i))
 	}
 	return out
 }
@@ -345,7 +345,7 @@ func TestX2KeyframesScanAndPlayIndexSameFile(t *testing.T) {
 		}()
 		go func() {
 			defer wg.Done()
-			if _, err := fx.svc.Create(ctx, fx.signIn(fx.f.AliceID, fmt.Sprintf("dev-race-%d", i), false), req); err != nil {
+			if _, err := fx.svc.Create(ctx, fx.signIn(fx.f.AliceID, fmt.Sprintf("dev-race-%d", i)), req); err != nil {
 				t.Errorf("create: %v", err)
 			}
 		}()

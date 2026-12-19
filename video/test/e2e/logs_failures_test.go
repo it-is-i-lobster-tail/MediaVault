@@ -65,7 +65,6 @@ func TestForcedFailureLogs(t *testing.T) {
 
 	var lib libJSON
 	st.ctlJSON("a", &lib, "admin", "libraries", "create", "--name", "Forced", "--kind", "movies", "--folder", "bulk:forced")
-	st.mustCtl("a", "admin", "users", "set-libraries", "--all", mustMe(t, st).ID)
 	scan := func() scanJSON {
 		var s scanJSON
 		st.ctlJSON("a", &s, "admin", "scan", "start", "--wait", "--interval", "200ms", "--force", "Forced")
@@ -178,11 +177,4 @@ func TestForcedFailureLogs(t *testing.T) {
 			_ = os.WriteFile(filepath.Join(d, "forced-"+s.name+".log"), []byte(s.text), 0o600)
 		}
 	}
-}
-
-func mustMe(t *testing.T, st *stack) user {
-	t.Helper()
-	var me user
-	st.ctlJSON("a", &me, "whoami")
-	return me
 }

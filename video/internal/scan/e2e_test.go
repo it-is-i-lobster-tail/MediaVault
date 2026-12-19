@@ -166,7 +166,7 @@ func TestEndToEndFixtureLibrary(t *testing.T) {
 	t.Run("renames keep items and user data", func(t *testing.T) {
 		e.t = t
 		userID := e.user()
-		acc := library.Access{UserID: userID, AllLibraries: true}
+		acc := librarytest.All(e.db, userID)
 		series := e.itemByFile("shows", "shows/Test Show/Season 01/Test Show - S01E01 - Pilot.mkv", true)
 		episode := e.itemByFile("shows", "shows/Test Show/Season 01/Test Show - S01E01 - Pilot.mkv", false)
 		matrix := e.itemByFile("movies", "movies/The.Matrix.1999.1080p.BluRay.x264-GROUP.mkv", false)
@@ -326,7 +326,7 @@ func (e *e2e) count(q string, args ...any) int {
 
 func (e *e2e) user() string {
 	id := "00000000-0000-4000-8000-000000000001"
-	if _, err := e.db.Exec(`INSERT INTO users (id, display_name, all_libraries, created_at, updated_at) VALUES (?, 'u', 1, 0, 0)`, id); err != nil {
+	if _, err := e.db.Exec(`INSERT INTO users (id, display_name, created_at, updated_at) VALUES (?, 'u', 0, 0)`, id); err != nil {
 		e.t.Fatal(err)
 	}
 	return id

@@ -50,32 +50,21 @@ SELECT CAST(COALESCE(prev_id, '') AS TEXT) AS prev_id, CAST(COALESCE(next_id, ''
 FROM eps WHERE id = sqlc.arg(id);
 
 -- name: GetMediaFileLocation :one
-SELECT m.id, m.library_id, COALESCE(m.item_id, '') AS item_id, f.root, f.path, m.rel_path, m.size, m.mtime,
+SELECT m.id, m.library_id, COALESCE(i.title_id, '') AS title_id, COALESCE(m.item_id, '') AS item_id, f.root, f.path, m.rel_path, m.size, m.mtime,
        COALESCE(m.container, '') AS container
 FROM media_files m JOIN library_folders f ON f.id = m.folder_id
-WHERE m.id = sqlc.arg(id) AND m.missing_since IS NULL
-  AND (CAST(sqlc.arg(all_libraries) AS INTEGER) = 1
-    OR EXISTS (SELECT 1 FROM user_library_access a WHERE a.user_id = sqlc.arg(user_id) AND a.library_id = m.library_id));
+LEFT JOIN items i ON i.id = m.item_id
+WHERE m.id = sqlc.arg(id) AND m.missing_since IS NULL;
 
 -- name: GetSubtitleLocation :one
-SELECT s.id, m.library_id, COALESCE(m.item_id, '') AS item_id, f.root, f.path, s.rel_path, s.format
+SELECT s.id, m.library_id, COALESCE(i.title_id, '') AS title_id, COALESCE(m.item_id, '') AS item_id, f.root, f.path, s.rel_path, s.format
 FROM subtitles s
 JOIN media_files m ON m.id = s.media_file_id
 JOIN library_folders f ON f.id = m.folder_id
-WHERE s.id = sqlc.arg(id)
-  AND (CAST(sqlc.arg(all_libraries) AS INTEGER) = 1
-    OR EXISTS (SELECT 1 FROM user_library_access a WHERE a.user_id = sqlc.arg(user_id) AND a.library_id = m.library_id));
+LEFT JOIN items i ON i.id = m.item_id
+WHERE s.id = sqlc.arg(id);
 
 -- name: GetArtwork :one
--- An item's artwork is visible with its library; a person's photo only when
--- the person is credited on at least one item in a visible library.
-SELECT a.id, a.item_id, a.person_id, a.kind, a.source, a.etag, a.width, a.height, a.updated_at
-FROM artwork a
-WHERE a.id = sqlc.arg(id)
-  AND (CAST(sqlc.arg(all_libraries) AS INTEGER) = 1
-    OR EXISTS (SELECT 1 FROM items i JOIN user_library_access ua ON ua.library_id = i.library_id
-               WHERE i.id = a.item_id AND ua.user_id = sqlc.arg(user_id))
-    OR EXISTS (SELECT 1 FROM item_people ip
-               JOIN items i ON i.id = ip.item_id
-               JOIN user_library_access ua ON ua.library_id = i.library_id
-               WHERE ip.person_id = a.person_id AND ua.user_id = sqlc.arg(user_id)));
+SELECT a.*, COALESCE(i.library_id, '') AS library_id, COALESCE(i.title_id, '') AS title_id
+FROM artwork a LEFT JOIN items i ON i.id = a.item_id
+WHERE a.id = sqlc.arg(id);

@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
@@ -90,6 +91,7 @@ var _ Worker = (*worker.Client)(nil)
 // Deps is everything a Service needs.
 type Deps struct {
 	DB      *sql.DB
+	Access  *access.Service
 	Library *library.Store
 	Worker  Worker
 	Signer  *Signer
@@ -117,6 +119,7 @@ type Deps struct {
 type Service struct {
 	db          *sql.DB
 	q           *playbackdb.Queries
+	access      *access.Service
 	lib         *library.Store
 	w           Worker
 	signer      *Signer
@@ -204,8 +207,8 @@ const segCacheMax = 256
 
 // New returns a Service.
 func New(d Deps) (*Service, error) {
-	if d.DB == nil || d.Library == nil || d.Worker == nil || d.Signer == nil {
-		return nil, errors.New("playback: database, library, worker and signer are required")
+	if d.DB == nil || d.Access == nil || d.Library == nil || d.Worker == nil || d.Signer == nil {
+		return nil, errors.New("playback: database, access, library, worker and signer are required")
 	}
 	if d.Now == nil {
 		d.Now = time.Now
@@ -228,7 +231,7 @@ func New(d Deps) (*Service, error) {
 	}
 	bg, cancel := context.WithCancel(context.Background())
 	return &Service{
-		db: d.DB, q: playbackdb.New(d.DB), lib: d.Library, w: d.Worker, signer: d.Signer,
+		db: d.DB, q: playbackdb.New(d.DB), access: d.Access, lib: d.Library, w: d.Worker, signer: d.Signer,
 		roots: roots, dataDir: d.DataDir, now: d.Now, newID: d.NewID, prepareWait: d.PrepareWait, healthWait: d.HealthTimeout, log: d.Logger,
 		bg: bg, bgCancel: cancel,
 		segCache: map[segKey]Segments{}, failures: map[failureKey]failureEntry{}, copyRefusedLogged: map[failureKey]bool{},
@@ -352,6 +355,8 @@ type Session struct {
 	// from then on the plan does not change.
 	MasterServed bool
 
+	// scope lets media handlers reuse the access set checked for this request.
+	scope access.Set
 	// download marks a download grant resolved for its signed URLs (see
 	// ResolveDownload): the media methods then read and check the grant
 	// rather than a play session. State is then the grant's state.
@@ -470,10 +475,6 @@ type ProgressReport struct {
 	State      string // StatePlaying or StatePaused
 }
 
-func access(p auth.Principal) library.Access {
-	return library.Access{UserID: p.UserID, AllLibraries: p.AllLibraries}
-}
-
 // libErr maps library errors onto playback's.
 func libErr(err error) error {
 	switch {
@@ -513,7 +514,10 @@ func (s *Service) Create(ctx context.Context, p auth.Principal, req CreateReques
 	if err := req.Capabilities.Validate(); err != nil {
 		return View{}, err
 	}
-	a := access(p)
+	a, err := s.access.For(ctx, p.UserID, p.AccessRevision)
+	if err != nil {
+		return View{}, err
+	}
 	item, err := s.lib.GetItem(ctx, a, req.ItemID)
 	if err != nil {
 		return View{}, libErr(err)
@@ -657,7 +661,7 @@ func (s *Service) Create(ctx context.Context, p auth.Principal, req CreateReques
 	}
 	nowMs := s.now().UnixMilli()
 	sess := Session{
-		ID: s.newID(), UserID: p.UserID, AuthSessionID: p.SessionID, DeviceID: p.DeviceID,
+		ID: s.newID(), scope: a, UserID: p.UserID, AuthSessionID: p.SessionID, DeviceID: p.DeviceID,
 		ItemID: item.ID, MediaFileID: part.MediaFileID, Mode: plan.Mode, Capabilities: req.Capabilities,
 		Plan: plan, PositionMs: resume, State: StatePlaying, CreatedAt: nowMs, LastSeenAt: nowMs, LastAPIAt: nowMs,
 	}
@@ -807,6 +811,10 @@ type listCursor struct {
 // whose item the caller can no longer see is left out. A cursor that this
 // list did not issue is ErrInvalidCursor.
 func (s *Service) List(ctx context.Context, p auth.Principal, cursor string, limit int) (Page, error) {
+	a, err := s.access.For(ctx, p.UserID, p.AccessRevision)
+	if err != nil {
+		return Page{}, err
+	}
 	if p.UserID == "" {
 		return Page{}, ErrNotFound
 	}
@@ -825,7 +833,8 @@ func (s *Service) List(ctx context.Context, p auth.Principal, cursor string, lim
 		}
 	}
 	nowMs := s.now().UnixMilli()
-	rows, err := s.q.ListUserLivePlaySessions(ctx, playbackdb.ListUserLivePlaySessionsParams{
+	libs, titles := a.View.Args()
+	rows, err := s.q.ListUserLivePlaySessions(ctx, playbackdb.ListUserLivePlaySessionsParams{Libs: libs, Titles: titles,
 		UserID: p.UserID, IdleBefore: nowMs - IdleTimeout.Milliseconds(), CreatedBefore: nowMs - MaxSessionAge.Milliseconds(),
 		AfterCreatedAt: after.CreatedAt, AfterID: after.ID, Lim: int64(limit + 1),
 	})
@@ -844,7 +853,7 @@ func (s *Service) List(ctx context.Context, p auth.Principal, cursor string, lim
 		if err != nil {
 			return Page{}, err
 		}
-		item, err := s.lib.GetItem(ctx, access(p), sess.ItemID)
+		item, err := s.lib.GetItem(ctx, a, sess.ItemID)
 		if errors.Is(err, library.ErrNotFound) {
 			continue
 		}
@@ -864,6 +873,10 @@ func (s *Service) live(sess Session, now time.Time) bool {
 }
 
 func (s *Service) loadOwn(ctx context.Context, p auth.Principal, id string) (Session, library.ItemDetail, error) {
+	a, err := s.access.For(ctx, p.UserID, p.AccessRevision)
+	if err != nil {
+		return Session{}, library.ItemDetail{}, err
+	}
 	if p.UserID == "" || !db.ValidID(id) {
 		return Session{}, library.ItemDetail{}, ErrNotFound
 	}
@@ -878,7 +891,7 @@ func (s *Service) loadOwn(ctx context.Context, p auth.Principal, id string) (Ses
 	if err != nil {
 		return Session{}, library.ItemDetail{}, err
 	}
-	item, err := s.lib.GetItem(ctx, access(p), sess.ItemID)
+	item, err := s.lib.GetItem(ctx, a, sess.ItemID)
 	if err != nil {
 		return Session{}, library.ItemDetail{}, libErr(err)
 	}
@@ -998,6 +1011,10 @@ func itemProgress(p Plan, filePos int64) (pos, dur int64) {
 // session in one transaction, then fires the hooks. An ended session is
 // ErrSessionEnded.
 func (s *Service) Progress(ctx context.Context, p auth.Principal, id string, r ProgressReport) error {
+	a, err := s.access.For(ctx, p.UserID, p.AccessRevision)
+	if err != nil {
+		return err
+	}
 	if r.State != StatePlaying && r.State != StatePaused {
 		return invalid("state must be playing or paused")
 	}
@@ -1021,6 +1038,9 @@ func (s *Service) Progress(ctx context.Context, p auth.Principal, id string, r P
 	if err != nil {
 		return err
 	}
+	if err := s.checkItem(ctx, a, sess.ItemID, access.View); err != nil {
+		return err
+	}
 	now := s.now()
 	if !s.live(sess, now) {
 		return ErrSessionEnded
@@ -1036,7 +1056,7 @@ func (s *Service) Progress(ctx context.Context, p auth.Principal, id string, r P
 	}
 	itemPos, itemDur := itemProgress(sess.Plan, pos)
 	ended := false
-	res, err := s.lib.SetProgressWith(ctx, access(p), sess.ItemID, itemPos, itemDur, row.PlayedCounted == 0,
+	res, err := s.lib.SetProgressWith(ctx, a, sess.ItemID, itemPos, itemDur, row.PlayedCounted == 0,
 		func(tx *sql.Tx, res library.ProgressResult) error {
 			counted := int64(0)
 			if res.Counted {
@@ -1072,6 +1092,10 @@ func (s *Service) Progress(ctx context.Context, p auth.Principal, id string, r P
 // ended session (idle or past its age limit included) is ErrSessionEnded. The session's worker jobs are deleted
 // in the background.
 func (s *Service) Stop(ctx context.Context, p auth.Principal, id string, positionMs *int64) error {
+	a, err := s.access.For(ctx, p.UserID, p.AccessRevision)
+	if err != nil {
+		return err
+	}
 	if positionMs != nil && *positionMs < 0 {
 		return invalid("position_ms must not be negative")
 	}
@@ -1090,6 +1114,9 @@ func (s *Service) Stop(ctx context.Context, p auth.Principal, id string, positio
 	}
 	sess, err := sessionFromRow(row)
 	if err != nil {
+		return err
+	}
+	if err := s.checkItem(ctx, a, sess.ItemID, access.View); err != nil {
 		return err
 	}
 	now := s.now()
@@ -1111,7 +1138,7 @@ func (s *Service) Stop(ctx context.Context, p auth.Principal, id string, positio
 		}
 		newPos = sql.NullInt64{Int64: pos, Valid: true}
 		itemPos, itemDur := itemProgress(sess.Plan, pos)
-		res, err := s.lib.SetProgressWith(ctx, access(p), sess.ItemID, itemPos, itemDur, row.PlayedCounted == 0,
+		res, err := s.lib.SetProgressWith(ctx, a, sess.ItemID, itemPos, itemDur, row.PlayedCounted == 0,
 			func(tx *sql.Tx, _ library.ProgressResult) error {
 				var err error
 				n, err = end(s.q.WithTx(tx))
@@ -1172,7 +1199,11 @@ func (s *Service) SetItemProgress(ctx context.Context, p auth.Principal, itemID 
 // the item's last applied played-state change is not applied, and then
 // no hook fires (library.SetProgressAt).
 func (s *Service) SetItemProgressAt(ctx context.Context, p auth.Principal, itemID string, positionMs int64, at *int64) (library.UserData, error) {
-	res, err := s.lib.SetProgressAt(ctx, access(p), itemID, positionMs, 0, true, at)
+	a, err := s.access.For(ctx, p.UserID, p.AccessRevision)
+	if err != nil {
+		return library.UserData{}, err
+	}
+	res, err := s.lib.SetProgressAt(ctx, a, itemID, positionMs, 0, true, at)
 	if err != nil {
 		return library.UserData{}, libErr(err)
 	}
@@ -1305,7 +1336,8 @@ func (s *Service) Sweep(ctx context.Context) (int, error) {
 	}); err != nil {
 		return len(ended), fmt.Errorf("playback: purge ended play sessions: %w", err)
 	}
-	return len(ended), nil
+	n, err := s.cleanAccess(ctx, access.Change{Everyone: true}, true, false)
+	return len(ended) + n, err
 }
 
 // ---------------------------------------------------------------- helpers

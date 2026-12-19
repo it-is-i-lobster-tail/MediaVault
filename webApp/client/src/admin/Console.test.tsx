@@ -58,11 +58,16 @@ describe('the admin console', () => {
   });
 
   it('lists users and opens one', async () => {
-    mockApi();
+    const m = mockApi();
     signedIn();
     open('/admin/users');
-    await userEvent.click(await screen.findByRole('link', { name: 'Vic Viewer' }));
+    const viewer = await screen.findByRole('link', { name: 'Vic Viewer' });
+    expect(screen.queryByRole('columnheader', { name: 'Video libraries' })).toBeNull();
+    await userEvent.click(viewer);
     expect(await screen.findByRole('heading', { level: 1, name: 'Vic Viewer' })).toBeTruthy();
+    expect(screen.queryByRole('checkbox', { name: /May download video/ })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Video libraries' })).toBeNull();
+    expect(m.find('GET', '/api/v1/admin/libraries')).toHaveLength(0);
     expect(window.location.pathname).toBe(`/admin/users/${fx.viewerUser.id}`);
   });
 

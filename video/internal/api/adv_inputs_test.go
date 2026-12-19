@@ -299,7 +299,7 @@ func TestInputFuzzBodies(t *testing.T) {
 func TestUnknownFieldsPolicy(t *testing.T) {
 	e := newAdvEnv(t, advOpts{})
 	bob, _, admin := e.personas()
-	r := e.do("PATCH", "/api/v1/admin/users/"+e.f.BobID, admin.AccessToken, map[string]any{"display_name": "Bobby", "is_admin": true, "all_libraries": true, "bogus": 1})
+	r := e.do("PATCH", "/api/v1/admin/users/"+e.f.BobID, admin.AccessToken, map[string]any{"display_name": "Bobby", "is_admin": true, "bogus": 1})
 	t.Logf("NOTE: PATCH /admin/users with unknown fields -> %d (unknown fields are ignored, not rejected)", r.status)
 	var u struct {
 		IsAdmin bool `json:"is_admin"`

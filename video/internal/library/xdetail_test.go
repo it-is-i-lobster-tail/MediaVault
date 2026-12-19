@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
 )
@@ -94,7 +95,7 @@ func TestDetailEpisodeNeighbours(t *testing.T) {
 	})
 	want := []string{"S00E01", "S01E01", "S01E03", "S01E04", "S01E06", "S02E01"}
 	for i, l := range want {
-		d, err := f.S.GetItem(ctx, library.SystemAccess, f.Ep[l])
+		d, err := f.S.GetItem(ctx, access.System, f.Ep[l])
 		xMust(t, err)
 		prev, next := "", ""
 		if i > 0 {
@@ -107,16 +108,16 @@ func TestDetailEpisodeNeighbours(t *testing.T) {
 			t.Errorf("%s: prev=%q next=%q want %q %q", l, d.PreviousID, d.NextID, prev, next)
 		}
 	}
-	d, _ := f.S.GetItem(ctx, library.SystemAccess, f.Ep["S01E04"])
+	d, _ := f.S.GetItem(ctx, access.System, f.Ep["S01E04"])
 	if d.IndexNumberEnd == nil || *d.IndexNumberEnd != 5 {
 		t.Errorf("index_number_end lost: %+v", d.IndexNumberEnd)
 	}
 	t.Logf("note: specials (season 0) are part of previous/next navigation: S01E01.previous = %s", map[bool]string{true: "the special", false: "nothing"}[func() bool {
-		d, _ := f.S.GetItem(ctx, library.SystemAccess, f.Ep["S01E01"])
+		d, _ := f.S.GetItem(ctx, access.System, f.Ep["S01E01"])
 		return d.PreviousID == f.Ep["S00E01"]
 	}()])
 	// Series and seasons: ordering with specials first, season refs.
-	sd, err := f.S.GetItem(ctx, library.SystemAccess, f.Series)
+	sd, err := f.S.GetItem(ctx, access.System, f.Series)
 	xMust(t, err)
 	var gotSeasons []int
 	for _, s := range sd.Seasons {
@@ -128,41 +129,41 @@ func TestDetailEpisodeNeighbours(t *testing.T) {
 	if sd.ChildCount != 6 {
 		t.Errorf("series child_count = %d", sd.ChildCount)
 	}
-	ed, _ := f.S.GetItem(ctx, library.SystemAccess, f.Ep["S01E03"])
+	ed, _ := f.S.GetItem(ctx, access.System, f.Ep["S01E03"])
 	if ed.Series == nil || ed.Series.ID != f.Series || ed.Season == nil || ed.Season.ID != f.Season[1] || ed.Season.Title != "Season 1" || ed.Series.Title != "Show" {
 		t.Errorf("episode refs = %+v %+v", ed.Series, ed.Season)
 	}
-	seas, _ := f.S.GetItem(ctx, library.SystemAccess, f.Season[1])
+	seas, _ := f.S.GetItem(ctx, access.System, f.Season[1])
 	if seas.Series == nil || seas.Series.ID != f.Series || seas.Season != nil || seas.ChildCount != 4 {
 		t.Errorf("season detail = %+v child %d", seas.Series, seas.ChildCount)
 	}
 	// Listing of episodes by season matches.
-	pg, err := f.S.ListEpisodes(ctx, library.SystemAccess, f.Series, xInt(1), library.Page{})
+	pg, err := f.S.ListEpisodes(ctx, access.System, f.Series, xInt(1), library.Page{})
 	xMust(t, err)
 	if !xEq(xIDs(pg.Items), []string{f.Ep["S01E01"], f.Ep["S01E03"], f.Ep["S01E04"], f.Ep["S01E06"]}) {
 		t.Errorf("season 1 episodes = %v", xIDs(pg.Items))
 	}
-	pg, err = f.S.ListEpisodes(ctx, library.SystemAccess, f.Series, xInt(9), library.Page{})
+	pg, err = f.S.ListEpisodes(ctx, access.System, f.Series, xInt(9), library.Page{})
 	xMust(t, err)
 	if len(pg.Items) != 0 {
 		t.Errorf("season 9 episodes = %d", len(pg.Items))
 	}
 	// ListEpisodes on a non-series is NotFound.
-	if _, err := f.S.ListEpisodes(ctx, library.SystemAccess, f.Season[1], nil, library.Page{}); !errors.Is(err, library.ErrNotFound) {
+	if _, err := f.S.ListEpisodes(ctx, access.System, f.Season[1], nil, library.Page{}); !errors.Is(err, library.ErrNotFound) {
 		t.Errorf("ListEpisodes(season) err = %v", err)
 	}
 	// ListChildren of the series gives its seasons in order; of a season, its episodes.
-	pg, err = f.S.ListChildren(ctx, library.SystemAccess, f.Series, library.Page{})
+	pg, err = f.S.ListChildren(ctx, access.System, f.Series, library.Page{})
 	xMust(t, err)
 	if !xEq(xIDs(pg.Items), []string{f.Season[0], f.Season[1], f.Season[2]}) {
 		t.Errorf("series children = %v", xIDs(pg.Items))
 	}
-	pg, err = f.S.ListChildren(ctx, library.SystemAccess, f.Season[1], library.Page{Limit: 3})
+	pg, err = f.S.ListChildren(ctx, access.System, f.Season[1], library.Page{Limit: 3})
 	xMust(t, err)
 	if len(pg.Items) != 3 || pg.NextCursor == "" || pg.Items[0].ID != f.Ep["S01E01"] {
 		t.Errorf("season children = %v", xIDs(pg.Items))
 	}
-	pg2, err := f.S.ListChildren(ctx, library.SystemAccess, f.Season[1], library.Page{Limit: 3, Cursor: pg.NextCursor})
+	pg2, err := f.S.ListChildren(ctx, access.System, f.Season[1], library.Page{Limit: 3, Cursor: pg.NextCursor})
 	xMust(t, err)
 	if !xEq(xIDs(pg2.Items), []string{f.Ep["S01E06"]}) {
 		t.Errorf("season children page 2 = %v", xIDs(pg2.Items))
@@ -181,14 +182,14 @@ func TestDetailNeighboursWithMissingSeasonNumberAndSameIndex(t *testing.T) {
 	cur := ""
 	// Walk next pointers from whichever has no previous: must visit all three exactly once.
 	for _, id := range f.Order {
-		d, _ := f.S.GetItem(ctx, library.SystemAccess, id)
+		d, _ := f.S.GetItem(ctx, access.System, id)
 		if d.PreviousID == "" {
 			cur = id
 		}
 	}
 	for cur != "" && !seen[cur] {
 		seen[cur] = true
-		d, err := f.S.GetItem(ctx, library.SystemAccess, cur)
+		d, err := f.S.GetItem(ctx, access.System, cur)
 		xMust(t, err)
 		cur = d.NextID
 	}
@@ -243,7 +244,7 @@ func TestDetailVersionsPartsSubtitlesProbeExtras(t *testing.T) {
 		}
 		return w.RecomputeLibrary(ctx, lib.ID)
 	}))
-	got, err := s.GetItem(ctx, library.SystemAccess, movie)
+	got, err := s.GetItem(ctx, access.System, movie)
 	xMust(t, err)
 	var shape []string
 	for _, v := range got.Versions {
@@ -286,7 +287,7 @@ func TestDetailVersionsPartsSubtitlesProbeExtras(t *testing.T) {
 		t.Errorf("extras = %+v", got.Extras)
 	}
 	// No media files at all.
-	b, err := s.GetItem(ctx, library.SystemAccess, bare)
+	b, err := s.GetItem(ctx, access.System, bare)
 	xMust(t, err)
 	if b.Versions == nil || len(b.Versions) != 0 || b.Extras == nil || b.People == nil || b.Genres == nil || b.Studios == nil || b.ExternalIDs == nil {
 		t.Errorf("empty collections should be non-nil: %#v", b)
@@ -299,11 +300,11 @@ func TestDetailVersionsPartsSubtitlesProbeExtras(t *testing.T) {
 		_, err := w.MarkFilesMissing(ctx, []string{fileIDs["m.pt1.mkv"]})
 		return err
 	}))
-	got, _ = s.GetItem(ctx, library.SystemAccess, movie)
+	got, _ = s.GetItem(ctx, access.System, movie)
 	if !got.Versions[0].Parts[0].Missing {
 		t.Errorf("Missing flag not set")
 	}
-	if _, err := s.GetMediaFile(ctx, library.SystemAccess, fileIDs["m.pt1.mkv"]); !errors.Is(err, library.ErrNotFound) {
+	if _, err := s.GetMediaFile(ctx, access.System, fileIDs["m.pt1.mkv"]); !errors.Is(err, library.ErrNotFound) {
 		t.Errorf("GetMediaFile(missing) err = %v", err)
 	}
 	// Invalid or oversized probe JSON is refused, so the detail always marshals.
@@ -339,7 +340,7 @@ func TestDetailPeopleOrderingAndFields(t *testing.T) {
 		})
 		return err
 	}))
-	d, err := s.GetItem(ctx, library.SystemAccess, id)
+	d, err := s.GetItem(ctx, access.System, id)
 	xMust(t, err)
 	var got []string
 	for _, c := range d.People {
@@ -358,11 +359,11 @@ func TestGetItemUnknownAndSystemAccess(t *testing.T) {
 	ctx := context.Background()
 	w := newWorld(t)
 	for _, id := range []string{"", "nope", "00000000-0000-4000-8000-000000000000"} {
-		if _, err := w.S.GetItem(ctx, library.SystemAccess, id); !errors.Is(err, library.ErrNotFound) {
+		if _, err := w.S.GetItem(ctx, access.System, id); !errors.Is(err, library.ErrNotFound) {
 			t.Errorf("GetItem(%q) err = %v", id, err)
 		}
 	}
-	d, err := w.S.GetItem(ctx, library.SystemAccess, w.A.Movie)
+	d, err := w.S.GetItem(ctx, access.System, w.A.Movie)
 	xMust(t, err)
 	if d.UserData != (library.UserData{}) {
 		t.Errorf("system access carries user data: %+v", d.UserData)

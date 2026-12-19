@@ -43,7 +43,7 @@ func TestXEventsPrivacy(t *testing.T) {
 	e := newEnv(t, envOpts{limits: noLimits()})
 	e.makePlayable()
 	bob, alice, admin := e.personas()
-	if err := e.auth.SetLibraryAccess(context.Background(), admin.User.ID, true, nil); err != nil {
+	if err := e.setLibraries(context.Background(), admin.User.ID, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	as := e.openEvents(alice.AccessToken)
@@ -68,7 +68,7 @@ func TestXEventsPrivacy(t *testing.T) {
 		t.Error("admin did not hear of the library change")
 	}
 	// Alice loses the library; a second change must not reach her.
-	if err := e.auth.SetLibraryAccess(context.Background(), alice.User.ID, false, nil); err != nil {
+	if err := e.setLibraries(context.Background(), alice.User.ID, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	sc, _ = e.f.Store.CreateScan(context.Background(), e.f.Films.ID)

@@ -1,6 +1,6 @@
 -- name: AuthenticateAccess :one
 SELECT s.id, s.device_id, s.user_id, s.access_hash, s.access_expires_at, s.prev_access_until, s.sign_in_method,
-       u.is_admin, u.all_libraries, u.disabled, d.last_seen_at,
+       u.is_admin, u.disabled, d.last_seen_at,
        (SELECT revision FROM access_state WHERE id = 1) AS access_revision
 FROM sessions s
 JOIN users u ON u.id = s.user_id

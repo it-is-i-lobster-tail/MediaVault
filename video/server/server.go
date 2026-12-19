@@ -83,11 +83,10 @@ type Server struct {
 	retireGrace time.Duration
 }
 
-// Edges builds the core's half of the edge link on the server's database,
-// sign-in sessions and its one access service, whose cache and change
-// hooks the link shares (core/cmd/mediavault); nil, or a nil answer,
-// leaves the link off.
-type Edges func(d *sql.DB, sessions edgecore.Sessions, acc *access.Service) (*edgecore.Service, error)
+// Edges builds the core link with the server's database, sessions and access
+// service so share changes also reach connected edges. A nil builder or
+// result disables the link.
+type Edges func(d *sql.DB, sessions edgecore.Sessions, a *access.Service) (*edgecore.Service, error)
 
 // Start opens the database and starts every service and background job;
 // they run until ctx ends. The caller serves Handler and, on shutdown,
@@ -133,6 +132,7 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, ed
 		return nil, err
 	}
 	blobSvc := blobs.New(d, keys, objects, log)
+	acc := newAccess(d, keys, blobSvc, cfg.Store.RetireGrace)
 	store := library.New(d, nil)
 	interrupted, err := store.FailInterruptedScans(ctx)
 	if err != nil {
@@ -200,7 +200,7 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, ed
 		return nil, err
 	}
 	pb, err := playback.New(playback.Deps{
-		DB: d, Library: store, Worker: wc, Signer: signer, Roots: cfg.RootMap(), DataDir: cfg.DataDir, Logger: log,
+		DB: d, Access: acc, Library: store, Worker: wc, Signer: signer, Roots: cfg.RootMap(), DataDir: cfg.DataDir, Logger: log,
 		Downloads: playback.DownloadSettings{
 			Enabled: cfg.Downloads.Enabled, Levels: cfg.Downloads.Levels, LossyHDR: cfg.Downloads.LossyHDR,
 			MaxPerDevice: cfg.Downloads.MaxPerDevice, Lifetime: cfg.Downloads.Lifetime,
@@ -210,9 +210,6 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, ed
 		return nil, fmt.Errorf("playback service: %w", err)
 	}
 	hub := events.New(events.Options{})
-	// The one access service: the API and the edge link share its cache
-	// and its change hooks.
-	acc := newAccess(d, keys, blobSvc, cfg.Store.RetireGrace)
 	var edgeSvc *edgecore.Service
 	if edges != nil {
 		if edgeSvc, err = edges(d, authSvc, acc); err != nil {

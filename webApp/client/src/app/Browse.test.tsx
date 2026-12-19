@@ -22,6 +22,7 @@ const item = (id: string, kind: string, title: string, extra: Record<string, unk
   kind,
   title,
   sort_title: title,
+  can_download: false,
   child_count: 0,
   added_at: 1,
   artwork: {},
@@ -108,7 +109,7 @@ describe('the libraries of an account with more than one', () => {
 
 describe('every kind opens its item page', () => {
   const series = item('se1', 'series', 'Harbour Lights', { child_count: 1, artwork: { poster } });
-  const season = item('sn1', 'season', 'Season 1', { parent_id: 'se1', child_count: 1 });
+  const season = item('sn1', 'season', 'Season 1', { parent_id: 'se1', can_download: false, child_count: 1 });
   const episode = item('ep1', 'episode', 'Pilot', { parent_id: 'sn1', season_number: 1, index_number: 1, artwork: { thumb: poster } });
   const film = item('fm1', 'movie', 'Night Train', { artwork: { poster } });
   const channel = item('ch1', 'channel', 'Workshop', { child_count: 1 });

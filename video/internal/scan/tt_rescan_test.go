@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	scanfw "github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 )
@@ -57,7 +58,7 @@ func ttCaseSensitiveFS(t *testing.T) bool {
 type movieEnv struct {
 	*ttEnv
 	lib  library.Library
-	user library.Access
+	user access.Set
 	ids  map[string]string // title -> id
 	p0   int               // probes made by the first scan
 }
@@ -468,7 +469,7 @@ func ttShowTree(e *ttEnv) {
 type showEnv struct {
 	*ttEnv
 	lib  library.Library
-	user library.Access
+	user access.Set
 	eps  map[string]string // "s1e1" -> id (series Show)
 }
 

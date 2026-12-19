@@ -52,8 +52,6 @@ func stepLibraries(t *testing.T, st *stack) {
 		st.ctlJSON("a", &lib, "admin", "libraries", "create", "--name", l.name, "--kind", l.kind, "--folder", l.folder)
 		st.ids["lib:"+l.name] = lib.ID
 	}
-	// Give A (an admin browses under the same rule as everyone) every library.
-	st.mustCtl("a", "admin", "users", "set-libraries", "--all", st.ids["A"])
 
 	for _, l := range libSpecs {
 		var s scanJSON

@@ -111,11 +111,9 @@ CREATE TABLE users (
     display_name  TEXT COLLATE "C" NOT NULL,
     email         TEXT COLLATE "C",
     is_admin      BIGINT NOT NULL DEFAULT 0,
-    all_libraries BIGINT NOT NULL DEFAULT 0,
     disabled      BIGINT NOT NULL DEFAULT 0,
     created_at    BIGINT NOT NULL,
     updated_at    BIGINT NOT NULL,
-    may_download  BIGINT NOT NULL DEFAULT 1, -- may create download grants
     may_create_libraries BIGINT NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX users_email ON users(email) WHERE email IS NOT NULL;
@@ -243,12 +241,6 @@ CREATE TABLE library_folders (
     UNIQUE (root, path)
 );
 CREATE INDEX library_folders_library ON library_folders(library_id);
-
-CREATE TABLE user_library_access (
-    user_id    TEXT COLLATE "C" NOT NULL REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,
-    library_id TEXT COLLATE "C" NOT NULL REFERENCES libraries(id) ON DELETE CASCADE DEFERRABLE,
-    PRIMARY KEY (user_id, library_id)
-);
 
 CREATE TABLE shares (
     id            TEXT COLLATE "C" PRIMARY KEY,

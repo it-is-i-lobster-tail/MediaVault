@@ -2,9 +2,8 @@ package library
 
 import (
 	"context"
-	"fmt"
-	"slices"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/search"
 )
 
@@ -24,7 +23,7 @@ import (
 // credited on an item the caller can see (in libraryID, when given): that
 // is the database's check alone. Returns ErrSearchPreparing until the
 // index's first build has finished.
-func (s *Store) Search(ctx context.Context, a Access, q, libraryID string, limit int) (SearchResult, error) {
+func (s *Store) Search(ctx context.Context, a access.Set, q, libraryID string, limit int) (SearchResult, error) {
 	res := SearchResult{Items: []ItemSummary{}, People: []Person{}}
 	x := s.search.Load()
 	if x == nil {
@@ -37,10 +36,10 @@ func (s *Store) Search(ctx context.Context, a Access, q, libraryID string, limit
 		limit = 20
 	}
 	limit = min(limit, 50)
-	scopes, err := s.searchScopes(ctx, a, libraryID)
-	if err != nil {
-		return res, err
-	}
+	// Person hits have no scope in the index. Restrict their credit check too.
+	a.View.Titles = nil
+	scopes := searchScopes(a, libraryID)
+	var err error
 	query := search.Query{Text: q, Kinds: searchableKinds, Scopes: scopes}
 	if res.Items, err = searchVisible(x.ix, query, limit, func(ids []string) ([]ItemSummary, error) {
 		return s.loadSummaries(ctx, a, ids)
@@ -60,24 +59,14 @@ func (s *Store) Search(ctx context.Context, a Access, q, libraryID string, limit
 // ones a grants, narrowed to libraryID when given. A library a cannot see
 // leaves no item scope at all (people, who have none, still pass to the
 // database's check, which then finds no visible credit).
-func (s *Store) searchScopes(ctx context.Context, a Access, libraryID string) (search.Scopes, error) {
-	if a.AllLibraries {
-		if libraryID != "" {
-			return search.Scopes{IDs: []string{libraryID}}, nil
-		}
-		return search.Scopes{All: true}, nil
-	}
-	ids, err := s.q.UserLibraryIDs(ctx, a.UserID)
-	if err != nil {
-		return search.Scopes{}, fmt.Errorf("library: read library access: %w", err)
-	}
+func searchScopes(a access.Set, libraryID string) search.Scopes {
 	if libraryID != "" {
-		if !slices.Contains(ids, libraryID) {
-			return search.Scopes{}, nil
+		if a.Can(access.View, access.Ref{LibraryID: libraryID}) {
+			return search.Scopes{IDs: []string{libraryID}}
 		}
-		ids = []string{libraryID}
+		return search.Scopes{}
 	}
-	return search.Scopes{IDs: ids}, nil
+	return search.Scopes{All: a.Unrestricted(), IDs: a.View.Libraries}
 }
 
 // searchVisible asks ix for q's hits and loads them, asking again for more

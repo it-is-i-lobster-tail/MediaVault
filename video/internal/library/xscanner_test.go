@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
 )
@@ -13,7 +14,7 @@ import (
 func TestScannerHelpers(t *testing.T) {
 	ctx := context.Background()
 	d, s, _ := newStore(t)
-	librarytest.CreateUser(t, d, "u", "u", true)
+	librarytest.CreateUser(t, d, "u", "u")
 	lib, _ := librarytest.CreateLibrary(ctx, s, "L", library.KindShows, []library.Folder{{Root: "r", Path: "."}})
 	other, _ := librarytest.CreateLibrary(ctx, s, "O", library.KindMovies, []library.Folder{{Root: "o", Path: "."}})
 	var series, season, ep, movie, otherMovie string
@@ -102,7 +103,7 @@ func TestScannerHelpers(t *testing.T) {
 		t.Errorf("another library's item listed")
 	}
 	// SetItemScanKey keeps the item and its user data; a rescan then finds it under the new key.
-	acc := library.Access{UserID: "u", AllLibraries: true}
+	acc := librarytest.All(d, "u")
 	if _, err := s.SetPlayed(ctx, acc, ep, true); err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +118,7 @@ func TestScannerHelpers(t *testing.T) {
 	if d, _ := s.GetItem(ctx, acc, ep); !d.UserData.Played || d.Title != "E1 renamed" {
 		t.Errorf("user data lost on rename: %+v", d.UserData)
 	}
-	if res := search(t, s, library.SystemAccess, "renamed"); len(res.Items) != 1 {
+	if res := search(t, s, access.System, "renamed"); len(res.Items) != 1 {
 		t.Errorf("search after rename: %d", len(res.Items))
 	}
 	// Errors: empty, unknown, duplicate key (the key is unique per library and kind).

@@ -38,16 +38,18 @@ ON CONFLICT (user_id, item_id) DO UPDATE SET
 -- name: ContinueWatchingIDs :many
 SELECT i.id FROM user_data ud JOIN items i ON i.id = ud.item_id
 WHERE ud.user_id = sqlc.arg(user_id) AND ud.position_ms > 0 AND ud.played = 0
-  AND (CAST(sqlc.arg(all_libraries) AS INTEGER) = 1
-    OR EXISTS (SELECT 1 FROM user_library_access ua WHERE ua.user_id = sqlc.arg(user_id) AND ua.library_id = i.library_id))
+  AND (CAST(sqlc.arg(system) AS INTEGER) = 1
+          OR i.library_id IN (SELECT value FROM json_each(sqlc.arg(libs)))
+          OR i.title_id IN (SELECT value FROM json_each(sqlc.arg(titles))))
 ORDER BY COALESCE(ud.last_played_at, ud.updated_at) DESC, i.id
 LIMIT sqlc.arg(lim);
 
 -- name: FavouriteIDs :many
 SELECT i.id FROM user_data ud JOIN items i ON i.id = ud.item_id
 WHERE ud.user_id = sqlc.arg(user_id) AND ud.favourite = 1
-  AND (CAST(sqlc.arg(all_libraries) AS INTEGER) = 1
-    OR EXISTS (SELECT 1 FROM user_library_access ua WHERE ua.user_id = sqlc.arg(user_id) AND ua.library_id = i.library_id))
+  AND (CAST(sqlc.arg(system) AS INTEGER) = 1
+          OR i.library_id IN (SELECT value FROM json_each(sqlc.arg(libs)))
+          OR i.title_id IN (SELECT value FROM json_each(sqlc.arg(titles))))
 -- favourited_at orders the row; a favourite row written without it (not
 -- through SetFavourite) falls back to updated_at.
 ORDER BY COALESCE(ud.favourited_at, ud.updated_at) DESC, i.id
@@ -67,8 +69,9 @@ WITH eps AS (
     FROM items e
     LEFT JOIN user_data ud ON ud.user_id = sqlc.arg(user_id) AND ud.item_id = e.id
     WHERE e.kind = 'episode'
-      AND (CAST(sqlc.arg(all_libraries) AS INTEGER) = 1
-        OR EXISTS (SELECT 1 FROM user_library_access ua WHERE ua.user_id = sqlc.arg(user_id) AND ua.library_id = e.library_id))
+      AND (CAST(sqlc.arg(system) AS INTEGER) = 1
+          OR e.library_id IN (SELECT value FROM json_each(sqlc.arg(libs)))
+          OR e.title_id IN (SELECT value FROM json_each(sqlc.arg(titles))))
 ),
 watched AS (
     SELECT series_id, k, last_played_at,

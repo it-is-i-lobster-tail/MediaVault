@@ -1,10 +1,23 @@
 import { execFile, execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { accessSync, constants, copyFileSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { delimiter, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { ADMIN_EMAIL, FIXTURE, VIEWERS, viewerEmail } from './lib';
+import { ADMIN_EMAIL, FIXTURE, VIEWERS, sharingFilm, sharingLibrary, sharingOwner, sharingRecipient, viewerEmail } from './lib';
 
 const run = promisify(execFile);
+
+function executable(name: string, env: NodeJS.ProcessEnv): string {
+  for (const dir of env.PATH?.split(delimiter) ?? []) {
+    const file = resolve(dir, name);
+    try {
+      accessSync(file, constants.X_OK);
+      if (statSync(file).isFile()) return file;
+    } catch {
+      // Keep looking past missing or inaccessible entries.
+    }
+  }
+  throw new Error(`Browser tests require an executable ${name} on PATH`);
+}
 
 /** ffmpeg with lavfi sources only: every byte of the library is synthetic. */
 const ffmpeg = (args: string[]) => run('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args]);
@@ -42,6 +55,9 @@ const mp3 = ['-ac', '1', '-ar', '22050', '-c:a', 'libmp3lame', '-b:a', '32k'];
 async function makeMedia(dir: string): Promise<{ roots: string; audioConfig: string }> {
   const media = join(dir, 'media');
   const films = join(media, 'films');
+  const privateRoot = join(media, 'private');
+  const privateDir = join(privateRoot, `${sharingFilm} (2003)`);
+  mkdirSync(privateDir, { recursive: true });
   const shows = join(media, 'shows');
   const books = join(media, 'books');
   const filmDir = join(films, `${FIXTURE.film} (2001)`);
@@ -64,6 +80,7 @@ async function makeMedia(dir: string): Promise<{ roots: string; audioConfig: str
   // minute is encoded once and the rest repeated by copying.
   const minute = join(media, 'minute.mp3');
   await Promise.all([
+    film(join(privateDir, `${sharingFilm} (2003).mp4`), sharingFilm, 5),
     film(join(filmDir, `${FIXTURE.film} (2001).mp4`), FIXTURE.film, 120, join(media, 'film.srt')),
     film(join(seasonDir, `${FIXTURE.show} - S01E01 - ${FIXTURE.episode}.mp4`), FIXTURE.episode, 120),
     picture(join(filmDir, 'poster.jpg'), '200x300'),
@@ -100,7 +117,7 @@ async function makeMedia(dir: string): Promise<{ roots: string; audioConfig: str
       library_kinds: { books: 'audiobook' },
     }),
   );
-  return { roots: `films=${films},shows=${shows}`, audioConfig };
+  return { roots: `films=${films},shows=${shows},private=${privateRoot}`, audioConfig };
 }
 
 type Start = (name: string, cmd: string, args: string[], env: NodeJS.ProcessEnv) => () => void;
@@ -113,11 +130,16 @@ type Until = (what: string, ok: () => Promise<boolean>, alive: () => void) => Pr
  * for all of it.
  */
 export async function startMedia(repo: string, dir: string, bin: string, env: NodeJS.ProcessEnv, start: Start, until: Until, port: number): Promise<NodeJS.ProcessEnv> {
+  const ffprobePath = executable('ffprobe', env);
+  const ffmpegPath = executable('ffmpeg', env);
   for (const cmd of ['video/cmd/mediavault-media', 'shared/catalog/cmd/mediavault-catalog-indexer']) {
     execFileSync('go', ['build', '-o', bin, `./${cmd}`], { cwd: repo, stdio: 'inherit', env });
   }
   const { roots, audioConfig } = await makeMedia(dir);
-  execFileSync(join(bin, 'mediavault-catalog-indexer'), [], { env: { ...env, MEDIAVAULT_AUDIO_CONFIG: audioConfig }, stdio: ['ignore', 'ignore', 'inherit'] });
+  execFileSync(join(bin, 'mediavault-catalog-indexer'), ['-ffprobe', ffprobePath, '-ffmpeg', ffmpegPath], {
+    env: { ...env, MEDIAVAULT_AUDIO_CONFIG: audioConfig },
+    stdio: ['ignore', 'ignore', 'inherit'],
+  });
   const scratch = join(dir, 'worker-scratch');
   mkdirSync(scratch, { recursive: true });
   const url = `http://127.0.0.1:${port}`;
@@ -129,8 +151,8 @@ export async function startMedia(repo: string, dir: string, bin: string, env: No
     // The run's directory is on whatever disk TMPDIR is, not a tmpfs; the
     // media is synthetic, so the worker's test override is enough.
     MEDIAVAULT_MEDIA_SCRATCH_ON_DISK: 'allow',
-    MEDIAVAULT_MEDIA_FFMPEG: '/usr/bin/ffmpeg',
-    MEDIAVAULT_MEDIA_FFPROBE: '/usr/bin/ffprobe',
+    MEDIAVAULT_MEDIA_FFMPEG: ffmpegPath,
+    MEDIAVAULT_MEDIA_FFPROBE: ffprobePath,
   });
   await until('the media worker', async () => (await fetch(`${url}/healthz`).catch(() => undefined))?.ok === true, alive);
   return { MEDIAVAULT_MEDIA_URL: url, MEDIAVAULT_MEDIA_ROOTS: roots, MEDIAVAULT_AUDIO_CONFIG: audioConfig };
@@ -150,8 +172,8 @@ async function call(base: string, token: string, method: string, path: string, b
 
 /**
  * Signs the first admin in through the API, makes the media pages' users
- * and the two video libraries, scans them, grants the audiobook library
- * and both video libraries to the admin and the users, and waits until
+ * and the video libraries, scans them, grants the audiobook library
+ * and the two common video libraries to the admin and viewers, and waits until
  * both searches find the fixture titles. The admin's session is signed
  * out at the end.
  */
@@ -174,17 +196,22 @@ export async function stockLibraries(base: string, mail: string, until: Until): 
     const me = (await api('GET', '/core/v1/me')) as { id: string };
     const ids = [me.id];
     for (const v of VIEWERS) {
-      const u = (await api('POST', '/api/v1/admin/users', { display_name: `Viewer ${v}`, email: viewerEmail(v), is_admin: false, all_libraries: false, may_download: true })) as { id: string };
+      const u = (await api('POST', '/api/v1/admin/users', { display_name: `Viewer ${v}`, email: viewerEmail(v), is_admin: false })) as { id: string };
       ids.push(u.id);
     }
     for (const id of ids) await api('PUT', `/v1/admin/accounts/${id}/grants`, { libraries: ['books'] });
-    const videoLibraries: string[] = [];
-    for (const [name, kind, root] of [
-      [FIXTURE.filmLibrary, 'movies', 'films'],
-      [FIXTURE.showLibrary, 'shows', 'shows'],
+    const owner = (await api('POST', '/api/v1/admin/users', { ...sharingOwner, is_admin: false })) as { id: string };
+    await api('POST', '/api/v1/admin/users', { ...sharingRecipient, is_admin: false });
+    for (const [name, kind, root, owner_id] of [
+      [FIXTURE.filmLibrary, 'movies', 'films', me.id],
+      [FIXTURE.showLibrary, 'shows', 'shows', me.id],
+      [sharingLibrary, 'movies', 'private', owner.id],
     ] as const) {
-      const lib = (await api('POST', '/api/v1/admin/libraries', { name, kind, folders: [{ root, path: '.' }] })) as { id: string };
-      videoLibraries.push(lib.id);
+      const lib = (await api('POST', '/api/v1/admin/libraries', { name, kind, owner_id, folders: [{ root, path: '.' }] })) as { id: string };
+      // Only the non-admin owner may share the private library.
+      for (const id of owner_id === me.id ? ids.slice(1) : []) {
+        await api('POST', '/core/v1/shares', { resource: { kind: 'library', id: lib.id }, grantee: { kind: 'user', user_id: id }, action: 'download' });
+      }
       const scan = (await api('POST', `/api/v1/admin/libraries/${lib.id}/scans`, { force: false })) as { id: string };
       await until(
         `the scan of ${kind}`,
@@ -196,11 +223,6 @@ export async function stockLibraries(base: string, mail: string, until: Until): 
         () => {},
       );
     }
-    // An admin sees no library it was not given (core/docs/sharing.md),
-    // and the video service still reads its own per-user library access
-    // until it moves to core's shares: grant both fixture libraries by id,
-    // the admin's own access included.
-    for (const id of ids) await api('PUT', `/api/v1/admin/users/${id}/libraries`, { all_libraries: false, library_ids: videoLibraries });
     // The searches are fed after the writes: wait until they answer, so
     // that no test races the feed.
     const q = encodeURIComponent;

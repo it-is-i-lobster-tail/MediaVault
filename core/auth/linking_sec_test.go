@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth/oidctest"
 )
@@ -297,7 +298,7 @@ func TestSecAdminGroup(t *testing.T) {
 		e := newEnv(t, envOpts{mut: func(c *auth.Config) { c.AdminGroup = grp }})
 		ts := e.login("u1", map[string]any{"groups": []string{grp}}, "")
 		u, _ := e.s.GetUser(ctx, ts.UserID)
-		if !u.IsAdmin || u.AllLibraries {
+		if !u.IsAdmin {
 			t.Fatalf("user = %+v", u)
 		}
 	})
@@ -305,8 +306,8 @@ func TestSecAdminGroup(t *testing.T) {
 		e := newEnv(t, envOpts{})
 		ts := e.login("u1", nil, "")
 		u, _ := e.s.GetUser(ctx, ts.UserID)
-		ids, _ := e.s.ListLibraryAccess(ctx, ts.UserID)
-		if u.AllLibraries || u.IsAdmin || len(ids) != 0 {
+		ids, err := access.New(e.db, nil, nil).For(ctx, ts.UserID, 0)
+		if err != nil || u.IsAdmin || !ids.View.Empty() {
 			t.Fatalf("fresh user = %+v %v", u, ids)
 		}
 	})

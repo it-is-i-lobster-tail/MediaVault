@@ -83,19 +83,21 @@ func TestWatchWiring(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pb, err := playback.New(playback.Deps{DB: d, Library: store, Worker: wc, Signer: signer, Roots: cfg.RootMap(), DataDir: cfg.DataDir, Logger: log})
-	if err != nil {
-		t.Fatal(err)
-	}
-	hub := events.New(events.Options{})
 	objects, err := OpenStore(cfg.Store)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer closeStore(objects)
 	keys := librarykeys.New(d, cfg.Keyring, objects)
+	blobSvc := blobs.New(d, keys, objects, log)
+	acc := newAccess(d, keys, blobSvc, cfg.Store.RetireGrace)
+	pb, err := playback.New(playback.Deps{DB: d, Access: acc, Library: store, Worker: wc, Signer: signer, Roots: cfg.RootMap(), DataDir: cfg.DataDir, Logger: log})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub := events.New(events.Options{})
 	if _, err := api.New(api.Deps{
-		Auth: authSvc, Access: newAccess(d, keys, blobs.New(d, keys, objects, log), cfg.Store.RetireGrace), Library: store, Scans: scans, Worker: wc, Playback: pb, Events: hub,
+		Auth: authSvc, Access: acc, Library: store, Scans: scans, Worker: wc, Playback: pb, Events: hub,
 		Roots: cfg.Roots, DataDir: cfg.DataDir, ServerName: "t", Version: "t", Logger: log,
 		Services: []coregen.ServiceName{coregen.ServiceNameVideo},
 	}); err != nil {
@@ -114,7 +116,7 @@ func TestWatchWiring(t *testing.T) {
 		pb.Close(cctx)
 	}()
 
-	u, err := authSvc.CreateUser(ctx, auth.CreateUserParams{DisplayName: "Ada", AllLibraries: true})
+	u, err := authSvc.CreateUser(ctx, auth.CreateUserParams{DisplayName: "Ada"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,6 +128,7 @@ func TestWatchWiring(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	librarytest.Grant(t, d, u.ID, lib.ID)
 	first, err := scans.Start(ctx, lib.ID)
 	if err != nil {
 		t.Fatal(err)

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/vault"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
@@ -194,7 +195,7 @@ func TestDownloadStablePlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	loc, err := dx.f.Store.GetMediaFile(ctx, library.SystemAccess, dx.hlsFileID)
+	loc, err := dx.f.Store.GetMediaFile(ctx, access.System, dx.hlsFileID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +207,7 @@ func TestDownloadStablePlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	signer, _ := NewSigner(testKey)
-	again, err := New(Deps{DB: dx.f.DB, Library: dx.f.Store, Worker: dx.w, Signer: signer, Roots: map[string]string{"films": dx.films},
+	again, err := New(Deps{DB: dx.f.DB, Access: dx.f.Access, Library: dx.f.Store, Worker: dx.w, Signer: signer, Roots: map[string]string{"films": dx.films},
 		DataDir: dx.dataDir, Now: dx.clock.Now, Downloads: DownloadSettings{Enabled: true, Levels: DownloadLevels}})
 	if err != nil {
 		t.Fatal(err)
@@ -376,16 +377,18 @@ func TestDownloadRevocations(t *testing.T) {
 			t.Errorf("auth_session_id %v %v", sid, err)
 		}
 	})
-	t.Run("downloads_disabled for the user", func(t *testing.T) {
+	t.Run("download narrowed to view", func(t *testing.T) {
 		dx := newDLFixture(t, nil)
 		d := dx.createDL(dx.alice, DownloadRequest{})
-		if _, err := dx.f.DB.Exec(`UPDATE users SET may_download = 0 WHERE id = ?`, dx.alice.UserID); err != nil {
+		view := access.View
+		sh := dx.f.FilmsShare
+		if _, err := dx.f.Access.UpdateShare(ctx, access.Actor{UserID: dx.f.AdminID}, sh.ID, sh.Revision, access.SharePatch{Action: &view}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := dx.resolve(d.URL); !errors.Is(err, ErrNotFound) {
 			t.Errorf("resolved: %v", err)
 		}
-		revokedAs(t, dx, dx.alice, d.ID, RevokedDownloadsDisabled)
+		revokedAs(t, dx, dx.alice, d.ID, RevokedAccessRemoved)
 		if _, err := dx.svc.CreateDownload(ctx, dx.alice, DownloadRequest{ItemID: dx.f.MatrixID, Choice: DownloadChoice{Level: LevelHighest}, Capabilities: appleTVCaps()}); !errors.Is(err, ErrDownloadsNotPermitted) {
 			t.Errorf("create: %v", err)
 		}
@@ -396,20 +399,21 @@ func TestDownloadRevocations(t *testing.T) {
 			t.Errorf("renew: %v", err)
 		}
 	})
-	t.Run("RevokeUserDownloads", func(t *testing.T) {
+	t.Run("share revoked across devices", func(t *testing.T) {
 		dx := newDLFixture(t, nil)
 		d := dx.createDL(dx.alice, DownloadRequest{})
 		d2 := dx.createDL(dx.alice2, DownloadRequest{})
-		if err := dx.svc.RevokeUserDownloads(ctx, dx.alice.UserID); err != nil {
+		dx.f.Access.OnChange(dx.svc.OnAccessChange)
+		if err := dx.f.Access.Revoke(ctx, access.Actor{UserID: dx.f.AdminID}, dx.f.FilmsShare.ID); err != nil {
 			t.Fatal(err)
 		}
-		revokedAs(t, dx, dx.alice, d.ID, RevokedDownloadsDisabled)
-		revokedAs(t, dx, dx.alice2, d2.ID, RevokedDownloadsDisabled)
+		revokedAs(t, dx, dx.alice, d.ID, RevokedAccessRemoved)
+		revokedAs(t, dx, dx.alice2, d2.ID, RevokedAccessRemoved)
 	})
 	t.Run("access_removed", func(t *testing.T) {
 		dx := newDLFixture(t, nil)
 		d := dx.createDL(dx.alice, DownloadRequest{})
-		if _, err := dx.f.DB.Exec(`DELETE FROM user_library_access WHERE user_id = ?`, dx.alice.UserID); err != nil {
+		if err := dx.f.Access.Revoke(ctx, access.Actor{UserID: dx.f.AdminID}, dx.f.FilmsShare.ID); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := dx.resolve(d.URL); !errors.Is(err, ErrNotFound) {
@@ -420,7 +424,7 @@ func TestDownloadRevocations(t *testing.T) {
 	t.Run("access_removed by the sweep", func(t *testing.T) {
 		dx := newDLFixture(t, nil)
 		d := dx.createDL(dx.alice, DownloadRequest{})
-		if _, err := dx.f.DB.Exec(`DELETE FROM user_library_access WHERE user_id = ?`, dx.alice.UserID); err != nil {
+		if err := dx.f.Access.Revoke(ctx, access.Actor{UserID: dx.f.AdminID}, dx.f.FilmsShare.ID); err != nil {
 			t.Fatal(err)
 		}
 		if n, err := dx.svc.SweepDownloads(ctx); err != nil || n != 1 {
@@ -556,7 +560,7 @@ func TestDownloadRevocations(t *testing.T) {
 		dx := newDLFixture(t, nil)
 		d := dx.createDL(dx.alice, DownloadRequest{})
 		signer, _ := NewSigner(testKey)
-		off, err := New(Deps{DB: dx.f.DB, Library: dx.f.Store, Worker: dx.w, Signer: signer, Roots: map[string]string{"films": dx.films}, Now: dx.clock.Now})
+		off, err := New(Deps{DB: dx.f.DB, Access: dx.f.Access, Library: dx.f.Store, Worker: dx.w, Signer: signer, Roots: map[string]string{"films": dx.films}, Now: dx.clock.Now})
 		if err != nil {
 			t.Fatal(err)
 		}

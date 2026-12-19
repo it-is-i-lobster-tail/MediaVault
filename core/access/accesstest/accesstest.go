@@ -57,8 +57,8 @@ func CreateLibraryFor(ctx context.Context, d *sql.DB, ownerID, name, kind string
 // tests that write a library row by hand (a schema test, or a key test
 // that needs the create's transaction for itself).
 func InsertOwner(ctx context.Context, tx *sql.Tx) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO users (id, display_name, all_libraries, may_create_libraries, created_at, updated_at)
-		VALUES (?, 'Library owner', 0, 1, 0, 0) ON CONFLICT DO NOTHING`, OwnerID)
+	_, err := tx.ExecContext(ctx, `INSERT INTO users (id, display_name, may_create_libraries, created_at, updated_at)
+		VALUES (?, 'Library owner', 1, 0, 0) ON CONFLICT DO NOTHING`, OwnerID)
 	return err
 }
 

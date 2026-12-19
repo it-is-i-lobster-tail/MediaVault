@@ -90,7 +90,7 @@ type env struct {
 	pb    *playback.Service
 	pw    *playbacktest.FakeWorker
 	hub   *events.Hub
-	// acc is the access service of servers built by newAdvEnv.
+	// The API and playback share one revision cache.
 	acc *access.Service
 	// prepareWait is envOpts.prepareWait.
 	prepareWait time.Duration
@@ -137,7 +137,7 @@ func (e *env) playbackDeps(roots []config.Root) {
 	}
 	e.pw = playbacktest.New()
 	e.pb, err = playback.New(playback.Deps{
-		DB: e.f.DB, Library: e.f.Store, Worker: e.pw, Signer: signer, Roots: rm, DataDir: e.dataDir, PrepareWait: e.prepareWait,
+		DB: e.f.DB, Access: e.acc, Library: e.f.Store, Worker: e.pw, Signer: signer, Roots: rm, DataDir: e.dataDir, PrepareWait: e.prepareWait,
 		Downloads: playback.DownloadSettings{Enabled: !e.noDownloads, Levels: playback.DownloadLevels, LossyHDR: true, MaxPerDevice: e.maxDownloads},
 	})
 	if err != nil {
@@ -213,16 +213,17 @@ func newEnv(t *testing.T, o envOpts) *env {
 	roots := []config.Root{{Name: "films", Path: t.TempDir()}, {Name: "more", Path: e.media}}
 	e.prepareWait = o.prepareWait
 	e.noDownloads, e.maxDownloads, e.downloadHold = o.noDownloads, o.maxDownloads, o.downloadHold
+	e.acc = access.New(f.DB, testKeys{}, nil)
 	e.playbackDeps(roots)
 	e.pw.KeyframesGate = o.keyframesGate
 	// The edge link rides on the same host, so the access matrix walks
 	// its routes too.
-	edges, err := edgecore.New(edgecore.Deps{DB: f.DB, Keys: testTicketKeys{}, Access: access.New(f.DB, testKeys{}, nil)})
+	edges, err := edgecore.New(edgecore.Deps{DB: f.DB, Keys: testTicketKeys{}, Access: e.acc})
 	if err != nil {
 		t.Fatal(err)
 	}
 	e.srv, err = api.New(api.Deps{
-		Edges: edges, Auth: e.auth, Access: access.New(f.DB, testKeys{}, nil), Library: f.Store, Scans: e.scans, Worker: fakeWorker{}, Playback: e.pb, Events: e.hub,
+		Edges: edges, Auth: e.auth, Access: e.acc, Library: f.Store, Scans: e.scans, Worker: fakeWorker{}, Playback: e.pb, Events: e.hub,
 		Roots: roots, DataDir: e.dataDir,
 		Version: "test", Services: videoOnly, OIDCEnabled: true, SchemaVersion: 1, Limits: o.limits, DirectPlay: o.directPlay,
 		AppleAppIDs: o.appleAppIDs, DownloadHold: o.downloadHold,
@@ -311,7 +312,7 @@ func (e *env) personas() (bob, alice, admin tokens) {
 	ctx := context.Background()
 	bob = e.signIn("sub-bob", "Bob", "")
 	alice = e.signIn("sub-alice", "Alice", "")
-	if err := e.auth.SetLibraryAccess(ctx, alice.User.ID, false, []string{e.f.Films.ID, e.f.TV.ID}); err != nil {
+	if err := e.setLibraries(ctx, alice.User.ID, false, []string{e.f.Films.ID, e.f.TV.ID}); err != nil {
 		e.t.Fatal(err)
 	}
 	admin = e.signIn("sub-admin", "Admin", "")
@@ -406,4 +407,26 @@ func (e *env) problem(r result, status int, code string) apigen.Problem {
 		e.t.Fatalf("problem request_id %v does not match X-Request-Id %q", p.RequestID, r.header.Get("X-Request-Id"))
 	}
 	return p
+}
+
+func (e *env) setLibraries(ctx context.Context, user string, all bool, ids []string) error {
+	owner := access.Actor{UserID: e.f.AdminID}
+	old, err := e.acc.ListShares(ctx, owner, access.ShareFilter{GranteeID: user})
+	if err != nil {
+		return err
+	}
+	for _, sh := range old {
+		if err := e.acc.Revoke(ctx, owner, sh.ID); err != nil {
+			return err
+		}
+	}
+	if all {
+		ids = []string{e.f.Films.ID, e.f.TV.ID, e.f.Tube.ID}
+	}
+	for _, id := range ids {
+		if _, err := e.acc.Share(ctx, owner, access.ShareInput{Kind: access.KindLibrary, ResourceID: id, GranteeID: user, Action: access.Download}); err != nil {
+			return err
+		}
+	}
+	return nil
 }

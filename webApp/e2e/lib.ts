@@ -14,6 +14,12 @@ export const VIEWERS = ['browse', 'search', 'progress', 'subtitles', 'longplay']
 export type Viewer = (typeof VIEWERS)[number];
 export const viewerEmail = (v: Viewer) => `viewer-${v}@example.test`;
 
+export const sharingOwner = { display_name: 'Film Owner', email: 'owner@example.test' };
+export const sharingRecipient = { display_name: 'Film Recipient', email: 'recipient@example.test' };
+
+export const sharingLibrary = 'Private Cinema';
+export const sharingFilm = 'Private Screening';
+
 /** The generated library's titles (media.ts). */
 export const FIXTURE = {
   filmLibrary: 'Fixture Films',

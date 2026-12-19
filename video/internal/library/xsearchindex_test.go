@@ -9,6 +9,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/search/feed"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
@@ -50,7 +51,7 @@ func TestSearchRestartRebuildsSameResults(t *testing.T) {
 	}
 
 	xMust(t, w.S.SearchIndex().Close())
-	if _, err := w.S.Search(ctx, library.SystemAccess, "common", "", 10); !errors.Is(err, library.ErrSearchPreparing) {
+	if _, err := w.S.Search(ctx, access.System, "common", "", 10); !errors.Is(err, library.ErrSearchPreparing) {
 		t.Errorf("search with no index running = %v, want ErrSearchPreparing", err)
 	}
 	librarytest.StartSearch(t, w.S)
@@ -69,7 +70,7 @@ func TestSearchPreparingUntilBuilt(t *testing.T) {
 	ctx := context.Background()
 	_, s, _ := newStore(t)
 	xMust(t, s.SearchIndex().Close())
-	if _, err := s.Search(ctx, library.SystemAccess, "x", "", 10); !errors.Is(err, library.ErrSearchPreparing) {
+	if _, err := s.Search(ctx, access.System, "x", "", 10); !errors.Is(err, library.ErrSearchPreparing) {
 		t.Fatalf("closed index: %v", err)
 	}
 	x, err := s.StartSearch(feed.Options{Logger: slog.New(slog.DiscardHandler)})
@@ -80,11 +81,11 @@ func TestSearchPreparingUntilBuilt(t *testing.T) {
 	}
 	// Either still building (preparing) or built (an answer); never an error
 	// of another kind.
-	if _, err := s.Search(ctx, library.SystemAccess, "x", "", 10); err != nil && !errors.Is(err, library.ErrSearchPreparing) {
+	if _, err := s.Search(ctx, access.System, "x", "", 10); err != nil && !errors.Is(err, library.ErrSearchPreparing) {
 		t.Errorf("search while building: %v", err)
 	}
 	xMust(t, x.CatchUp(ctx))
-	if _, err := s.Search(ctx, library.SystemAccess, "x", "", 10); err != nil {
+	if _, err := s.Search(ctx, access.System, "x", "", 10); err != nil {
 		t.Errorf("search once built: %v", err)
 	}
 }
@@ -92,7 +93,7 @@ func TestSearchPreparingUntilBuilt(t *testing.T) {
 // TestSearchTypoAndPrefix pins what the engine matches through Search.
 func TestSearchTypoAndPrefix(t *testing.T) {
 	w, lib := searchLib(t)
-	sys := library.SystemAccess
+	sys := access.System
 	godfather := addMovie(t, w, lib, "gf", "The Godfather", "A family saga.", "Marlon Brando")
 	heat := addMovie(t, w, lib, "heat", "Heat", "", "Robert De Niro")
 	ron := addMovie(t, w, lib, "ronin", "Ronin", "", "Robert De Niro")
@@ -141,17 +142,17 @@ func TestSearchPersonRule(t *testing.T) {
 	ctx := context.Background()
 	d, s, _ := newStore(t)
 	w := &world{D: d, S: s}
-	librarytest.CreateUser(t, d, "u", "u", false)
+	librarytest.CreateUser(t, d, "u", "u")
 	one, err := librarytest.CreateLibrary(ctx, s, "One", library.KindMovies, []library.Folder{{Root: "o", Path: "."}})
 	xMust(t, err)
 	two, err := librarytest.CreateLibrary(ctx, s, "Two", library.KindMovies, []library.Folder{{Root: "t", Path: "."}})
 	xMust(t, err)
 	librarytest.Grant(t, d, "u", one.ID)
-	u := library.Access{UserID: "u"}
+	u := librarytest.For(d, "u")
 	addMovie(t, w, one, "m1", "First Film", "", "Petra Visible")
 	m2 := addMovie(t, w, two, "m2", "Second Film", "", "Quentin Hidden", "Petra Visible")
 
-	people := func(a library.Access, q, lib string) []string {
+	people := func(a access.Set, q, lib string) []string {
 		t.Helper()
 		librarytest.CatchUpSearch(t, s)
 		res, err := s.Search(ctx, a, q, lib, 20)
@@ -171,15 +172,16 @@ func TestSearchPersonRule(t *testing.T) {
 	if got := people(u, "petra", two.ID); len(got) != 0 {
 		t.Errorf("LEAK: the filter on a hidden library shows %v", got)
 	}
-	if got := people(library.SystemAccess, "quentin", one.ID); len(got) != 0 {
+	if got := people(access.System, "quentin", one.ID); len(got) != 0 {
 		t.Errorf("a person credited only in Two found in One: %v", got)
 	}
-	if got := people(library.SystemAccess, "quentin", two.ID); !slices.Equal(got, []string{"Quentin Hidden"}) {
+	if got := people(access.System, "quentin", two.ID); !slices.Equal(got, []string{"Quentin Hidden"}) {
 		t.Errorf("a person in Two filtered to Two = %v", got)
 	}
 	// Granted access shows the person at once: the rule is read from the
 	// database, the person's document never changes.
 	librarytest.Grant(t, d, "u", two.ID)
+	u = librarytest.For(d, "u")
 	if got := people(u, "quentin", ""); !slices.Equal(got, []string{"Quentin Hidden"}) {
 		t.Errorf("after the grant = %v", got)
 	}
@@ -191,7 +193,7 @@ func TestSearchPersonRule(t *testing.T) {
 		_, err := wr.PruneItems(ctx, two.ID)
 		return err
 	}))
-	if got := people(library.SystemAccess, "quentin", ""); len(got) != 0 {
+	if got := people(access.System, "quentin", ""); len(got) != 0 {
 		t.Errorf("an uncredited person = %v", got)
 	}
 	checkSearchIndex(t, d) // and its document has gone
@@ -203,7 +205,7 @@ func TestSearchHiddenItemsDoNotStarveVisibleOnes(t *testing.T) {
 	ctx := context.Background()
 	d, s, _ := newStore(t)
 	w := &world{D: d, S: s}
-	librarytest.CreateUser(t, d, "u", "u", false)
+	librarytest.CreateUser(t, d, "u", "u")
 	hidden, _ := librarytest.CreateLibrary(ctx, s, "Hidden", library.KindMovies, []library.Folder{{Root: "h", Path: "."}})
 	vis, _ := librarytest.CreateLibrary(ctx, s, "Vis", library.KindMovies, []library.Folder{{Root: "v", Path: "."}})
 	librarytest.Grant(t, d, "u", vis.ID)
@@ -212,7 +214,7 @@ func TestSearchHiddenItemsDoNotStarveVisibleOnes(t *testing.T) {
 	}
 	visible := addMovie(t, w, vis, "v", "Zebra", "")
 	librarytest.CatchUpSearch(t, s)
-	res, err := s.Search(ctx, library.Access{UserID: "u"}, "zebra", "", 1)
+	res, err := s.Search(ctx, librarytest.For(d, "u"), "zebra", "", 1)
 	xMust(t, err)
 	if !slices.Equal(xIDs(res.Items), []string{visible}) {
 		t.Errorf("zebra for u = %v, want only %s", xIDs(res.Items), visible)

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/config"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
@@ -31,8 +32,8 @@ func newFakeLibs(libs ...library.Library) *fakeLibs {
 	return &fakeLibs{libs: libs, last: map[string]int64{}, baselined: make(chan string, 100)}
 }
 
-func (f *fakeLibs) ListLibraries(_ context.Context, a library.Access) ([]library.Library, error) {
-	if !a.AllLibraries {
+func (f *fakeLibs) ListLibraries(_ context.Context, a access.Set) ([]library.Library, error) {
+	if !a.Unrestricted() {
 		panic("the watcher must list every library")
 	}
 	f.mu.Lock()

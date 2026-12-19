@@ -189,7 +189,7 @@ func TestSecGracePrincipalIsTheSame(t *testing.T) {
 	// Rights follow the user, not the token: an admin change shows on the
 	// previous token too (no stale copy of IsAdmin is kept).
 	yes := true
-	if _, err := e.s.UpdateUser(ctx, ts1.UserID, auth.UserPatch{IsAdmin: &yes, AllLibraries: &yes}); err != nil {
+	if _, err := e.s.UpdateUser(ctx, ts1.UserID, auth.UserPatch{IsAdmin: &yes}); err != nil {
 		t.Fatal(err)
 	}
 	prev, err = e.s.Authenticate(ctx, ts1.AccessToken)
@@ -197,7 +197,7 @@ func TestSecGracePrincipalIsTheSame(t *testing.T) {
 		t.Fatal(err)
 	}
 	cur, _ = e.s.Authenticate(ctx, ts2.AccessToken)
-	if prev.IsAdmin != cur.IsAdmin || prev.AllLibraries != cur.AllLibraries {
+	if prev.IsAdmin != cur.IsAdmin {
 		t.Fatalf("previous token has stale rights: %+v vs %+v", prev, cur)
 	}
 }
@@ -352,7 +352,7 @@ func TestSecAuthenticateAccessQueryIsIndexed(t *testing.T) {
 		graceRefresh(t, e, ts)
 	}
 	const q = `SELECT s.id, s.device_id, s.user_id, s.access_hash, s.access_expires_at, s.prev_access_until, s.sign_in_method,
-       u.is_admin, u.all_libraries, u.disabled, d.last_seen_at,
+       u.is_admin, u.disabled, d.last_seen_at,
        (SELECT revision FROM access_state WHERE id = 1) AS access_revision
 FROM sessions s
 JOIN users u ON u.id = s.user_id

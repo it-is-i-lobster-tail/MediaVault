@@ -2,9 +2,8 @@
 // people/genres/studios, artwork rows, user data, search, home and scan
 // bookkeeping.
 //
-// The read side takes an Access and filters in SQL: an item in a library the
-// caller cannot see is ErrNotFound. The write side (Store admin methods and
-// Writer) takes no Access; its callers are admin handlers and the scanner.
+// Lists filter by access.Set before paging. Invisible items and libraries
+// return ErrNotFound. The scanner and admin metadata methods run separately.
 package library
 
 import (
@@ -21,25 +20,6 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarydb"
 )
-
-// Access says which libraries a caller may browse: all of them, or those with
-// a user_library_access row for UserID. UserID also selects whose user data
-// is joined into results; it may be empty for system callers.
-type Access struct {
-	UserID       string
-	AllLibraries bool
-}
-
-// SystemAccess sees every library and carries no user data. For the scanner
-// and admin views, never for a request on behalf of a user.
-var SystemAccess = Access{AllLibraries: true}
-
-func (a Access) allInt() int64 {
-	if a.AllLibraries {
-		return 1
-	}
-	return 0
-}
 
 // Store is the library store. Safe for concurrent use.
 type Store struct {

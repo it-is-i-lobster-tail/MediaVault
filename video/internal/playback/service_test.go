@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
@@ -648,7 +649,9 @@ func TestResolveSignedRefusals(t *testing.T) {
 			return signed(fx, v)
 		}},
 		{"library access revoked", func(fx *fixture, v View) (string, string) {
-			_, _ = fx.f.DB.Exec(`DELETE FROM user_library_access WHERE user_id = ?`, fx.f.AliceID)
+			if err := fx.f.Access.Revoke(context.Background(), access.Actor{UserID: fx.f.AdminID}, fx.f.FilmsShare.ID); err != nil {
+				fx.t.Fatal(err)
+			}
 			return signed(fx, v)
 		}},
 		{"malformed session id", func(fx *fixture, v View) (string, string) {
@@ -808,7 +811,7 @@ func TestKeyframeCache(t *testing.T) {
 		t.Fatalf("keyframes fetched %d times, want 1", n)
 	}
 	// A fresh service (a restart) reads the stored index.
-	fresh, err := New(Deps{DB: fx.f.DB, Library: fx.f.Store, Worker: fx.w, Signer: fx.svc.signer,
+	fresh, err := New(Deps{DB: fx.f.DB, Access: fx.f.Access, Library: fx.f.Store, Worker: fx.w, Signer: fx.svc.signer,
 		Roots: map[string]string{"films": fx.films}, DataDir: fx.dataDir, Now: fx.clock.Now})
 	if err != nil {
 		t.Fatal(err)
@@ -840,7 +843,7 @@ func TestKeyframeCache(t *testing.T) {
 	if _, err := fx.f.DB.Exec(`UPDATE media_keyframes SET times = X'FFFFFFFFFFFFFFFFFFFF'`); err != nil {
 		t.Fatal(err)
 	}
-	fresh2, _ := New(Deps{DB: fx.f.DB, Library: fx.f.Store, Worker: fx.w, Signer: fx.svc.signer,
+	fresh2, _ := New(Deps{DB: fx.f.DB, Access: fx.f.Access, Library: fx.f.Store, Worker: fx.w, Signer: fx.svc.signer,
 		Roots: map[string]string{"films": fx.films}, DataDir: fx.dataDir, Now: fx.clock.Now})
 	if _, err := fresh2.Create(ctx, fx.admin, CreateRequest{ItemID: fx.f.MatrixID, MediaFileID: fx.hlsFileID, Capabilities: appleTVCaps()}); err != nil {
 		t.Fatal(err)

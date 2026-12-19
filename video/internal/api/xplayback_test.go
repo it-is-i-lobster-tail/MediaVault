@@ -232,11 +232,11 @@ func TestXPlayHTTPAccess(t *testing.T) {
 	if p, c, pos := xItemUserData(t, e, bob.User.ID); p != 0 || c != 0 || pos != 0 {
 		t.Errorf("bob's refused writes left data %d %d %d", p, c, pos)
 	}
-	// Stop by the owner after they lost access still succeeds.
-	if err := e.auth.SetLibraryAccess(context.Background(), alice.User.ID, false, nil); err != nil {
+	// A revoked share ends the session before the next request.
+	if err := e.setLibraries(context.Background(), alice.User.ID, false, nil); err != nil {
 		t.Fatal(err)
 	}
-	e.mustJSON(e.do("DELETE", "/api/v1/playback/sessions/"+ps.ID, alice.AccessToken, nil), 204, nil)
+	e.mustJSON(e.do("DELETE", "/api/v1/playback/sessions/"+ps.ID, alice.AccessToken, nil), 404, nil)
 	// Bad ids: not UUIDs.
 	for _, id := range []string{"x", "../x", "%2e%2e", strings.Repeat("a", 36), strings.ToUpper(ps.ID)} {
 		for _, c := range mk(id) {

@@ -54,28 +54,28 @@ WHERE id = sqlc.arg(id)
 SELECT id, file_key, size, mtime, missing_since FROM media_files WHERE folder_id = ? AND rel_path = ?;
 
 -- name: GetItemByScanKey :one
-SELECT id, parent_id, series_id, title, sort_title, original_title, overview, tagline, year, premiered, ended,
+SELECT id, title_id, parent_id, series_id, title, sort_title, original_title, overview, tagline, year, premiered, ended,
        official_rating, community_rating, season_number, index_number, index_number_end, extra_kind, external_ids
 FROM items WHERE library_id = ? AND kind = ? AND scan_key = ?;
 
 -- name: GetItemLibraryKind :one
-SELECT library_id, kind FROM items WHERE id = ?;
+SELECT library_id, kind, title_id FROM items WHERE id = ?;
 
 -- name: GetMediaFileLibrary :one
 SELECT library_id FROM media_files WHERE id = ?;
 
 -- name: InsertItem :exec
-INSERT INTO items (id, library_id, kind, parent_id, series_id, scan_key, title, sort_title, original_title,
+INSERT INTO items (id, library_id, kind, title_id, parent_id, series_id, scan_key, title, sort_title, original_title,
     overview, tagline, year, premiered, ended, official_rating, community_rating, season_number,
     index_number, index_number_end, extra_kind, external_ids, added_at, updated_at)
-VALUES (sqlc.arg(id), sqlc.arg(library_id), sqlc.arg(kind), sqlc.arg(parent_id), sqlc.arg(series_id),
+VALUES (sqlc.arg(id), sqlc.arg(library_id), sqlc.arg(kind), sqlc.arg(title_id), sqlc.arg(parent_id), sqlc.arg(series_id),
     sqlc.arg(scan_key), sqlc.arg(title), sqlc.arg(sort_title), sqlc.arg(original_title), sqlc.arg(overview),
     sqlc.arg(tagline), sqlc.arg(year), sqlc.arg(premiered), sqlc.arg(ended), sqlc.arg(official_rating),
     sqlc.arg(community_rating), sqlc.arg(season_number), sqlc.arg(index_number), sqlc.arg(index_number_end),
     sqlc.arg(extra_kind), sqlc.arg(external_ids), sqlc.arg(added_at), sqlc.arg(added_at));
 
 -- name: UpdateItem :exec
-UPDATE items SET parent_id = sqlc.arg(parent_id), series_id = sqlc.arg(series_id), title = sqlc.arg(title),
+UPDATE items SET title_id = sqlc.arg(title_id), parent_id = sqlc.arg(parent_id), series_id = sqlc.arg(series_id), title = sqlc.arg(title),
     sort_title = sqlc.arg(sort_title), original_title = sqlc.arg(original_title), overview = sqlc.arg(overview),
     tagline = sqlc.arg(tagline), year = sqlc.arg(year), premiered = sqlc.arg(premiered), ended = sqlc.arg(ended),
     official_rating = sqlc.arg(official_rating), community_rating = sqlc.arg(community_rating),
@@ -269,3 +269,12 @@ WHERE id IN (SELECT value FROM json_each(sqlc.arg(ids))) AND probe IS NOT NULL;
 
 -- name: ListLibraryItemArtwork :many
 SELECT a.* FROM artwork a JOIN items i ON i.id = a.item_id WHERE i.library_id = ? ORDER BY a.item_id, a.kind;
+
+-- name: GetTitleLibrary :one
+SELECT library_id FROM items WHERE id = ? AND kind IN ('movie', 'series', 'channel');
+
+-- name: MoveChildren :many
+UPDATE items SET title_id = sqlc.narg(title_id),
+    series_id = CASE WHEN series_id IS NOT NULL THEN sqlc.narg(series_id) ELSE NULL END
+WHERE parent_id = sqlc.arg(parent_id)
+RETURNING id;

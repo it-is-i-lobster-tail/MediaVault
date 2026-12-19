@@ -38,9 +38,11 @@ func (c *Clock) Advance(d time.Duration) { c.ms.Add(d.Milliseconds()) }
 
 // Fixture is what Seed built. Episode and video ids are in natural order.
 type Fixture struct {
-	DB    *sql.DB
-	Store *library.Store
-	Clock *Clock
+	Access     *access.Service
+	FilmsShare access.Share
+	DB         *sql.DB
+	Store      *library.Store
+	Clock      *Clock
 
 	Films, TV, Tube library.Library
 
@@ -66,15 +68,15 @@ type Fixture struct {
 }
 
 // Admin may see every library.
-func (f *Fixture) Admin() library.Access {
-	return library.Access{UserID: f.AdminID, AllLibraries: true}
+func (f *Fixture) Admin() access.Set {
+	return Set(f.Access, f.AdminID)
 }
 
 // Alice may see Films and TV.
-func (f *Fixture) Alice() library.Access { return library.Access{UserID: f.AliceID} }
+func (f *Fixture) Alice() access.Set { return Set(f.Access, f.AliceID) }
 
 // Bob may see nothing.
-func (f *Fixture) Bob() library.Access { return library.Access{UserID: f.BobID} }
+func (f *Fixture) Bob() access.Set { return Set(f.Access, f.BobID) }
 
 // Open returns an empty in-memory database and store with a Clock.
 func Open(t testing.TB) (*sql.DB, *library.Store, *Clock) {
@@ -122,7 +124,7 @@ func CreateLibrary(ctx context.Context, s *library.Store, name, kind string, fol
 	if err != nil {
 		return library.Library{}, err
 	}
-	return s.GetLibrary(ctx, library.SystemAccess, l.ID)
+	return s.GetLibrary(ctx, access.System, l.ID)
 }
 
 // UpdateLibrary renames a library made by CreateLibrary and replaces its
@@ -149,7 +151,7 @@ func UpdateLibrary(ctx context.Context, s *library.Store, id, name string, folde
 	if err != nil {
 		return library.Library{}, nil, err
 	}
-	l, err := s.GetLibrary(ctx, library.SystemAccess, id)
+	l, err := s.GetLibrary(ctx, access.System, id)
 	return l, removed, err
 }
 
@@ -195,14 +197,10 @@ func CatchUpSearch(t testing.TB, s *library.Store) {
 
 // CreateUser inserts a minimal users row (the accounts tables belong to
 // auth; this writes only the required columns).
-func CreateUser(t testing.TB, d *sql.DB, id, name string, allLibraries bool) {
+func CreateUser(t testing.TB, d *sql.DB, id, name string) {
 	t.Helper()
-	all := 0
-	if allLibraries {
-		all = 1
-	}
 	err := db.Tx(context.Background(), d, func(tx *sql.Tx) error {
-		_, err := tx.Exec(`INSERT INTO users (id, display_name, all_libraries, created_at, updated_at) VALUES (?, ?, ?, 0, 0)`, id, name, all)
+		_, err := tx.Exec(`INSERT INTO users (id, display_name, created_at, updated_at) VALUES (?, ?, 0, 0)`, id, name)
 		return err
 	})
 	if err != nil {
@@ -211,15 +209,13 @@ func CreateUser(t testing.TB, d *sql.DB, id, name string, allLibraries bool) {
 }
 
 // Grant gives a user access to a library.
-func Grant(t testing.TB, d *sql.DB, userID, libraryID string) {
-	t.Helper()
-	err := db.Tx(context.Background(), d, func(tx *sql.Tx) error {
-		_, err := tx.Exec(`INSERT INTO user_library_access (user_id, library_id) VALUES (?, ?)`, userID, libraryID)
-		return err
-	})
-	if err != nil {
-		t.Fatalf("grant: %v", err)
+func Grant(t testing.TB, d *sql.DB, userID, libraryID string) access.Share {
+	sh, e := access.New(d, nil, nil).Share(context.Background(), access.Actor{UserID: accesstest.OwnerID}, access.ShareInput{Kind: access.KindLibrary, ResourceID: libraryID, GranteeID: userID, Action: access.Download})
+	if e != nil {
+		t.Fatal(e)
 	}
+	t.Helper()
+	return sh
 }
 
 func ip(n int) *int { return &n }
@@ -231,7 +227,7 @@ func Seed(t testing.TB) *Fixture {
 	t.Helper()
 	ctx := context.Background()
 	d, s, clock := Open(t)
-	f := &Fixture{DB: d, Store: s, Clock: clock, AdminID: "u-admin", AliceID: "u-alice", BobID: "u-bob"}
+	f := &Fixture{Access: access.New(d, accesstest.Keys{}, clock.Now), DB: d, Store: s, Clock: clock, AdminID: accesstest.OwnerID, AliceID: "u-alice", BobID: "u-bob"}
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -246,10 +242,9 @@ func Seed(t testing.TB) *Fixture {
 	f.Tube, err = CreateLibrary(ctx, s, "Tube", library.KindYouTube, []library.Folder{{Root: "tv", Path: "youtube"}})
 	must(err)
 
-	CreateUser(t, d, f.AdminID, "Admin", true)
-	CreateUser(t, d, f.AliceID, "Alice", false)
-	CreateUser(t, d, f.BobID, "Bob", false)
-	Grant(t, d, f.AliceID, f.Films.ID)
+	CreateUser(t, d, f.AliceID, "Alice")
+	CreateUser(t, d, f.BobID, "Bob")
+	f.FilmsShare = Grant(t, d, f.AliceID, f.Films.ID)
 	Grant(t, d, f.AliceID, f.TV.ID)
 
 	// One file per call keeps file ids, items and attachments together.
@@ -387,4 +382,34 @@ func Seed(t testing.TB) *Fixture {
 	}))
 	CatchUpSearch(t, s)
 	return f
+}
+
+func Set(s *access.Service, id string) access.Set {
+	a, err := s.For(context.Background(), id, 0)
+	if err != nil {
+		panic(err)
+	}
+	return a
+}
+func For(d *sql.DB, id string) access.Set { return Set(access.New(d, nil, nil), id) }
+
+// All builds a snapshot for store tests that exercise user data across every library.
+func All(d *sql.DB, id string) access.Set {
+	rows, err := d.Query("SELECT id FROM libraries ORDER BY id")
+	if err != nil {
+		panic(err)
+	}
+	defer rows.Close()
+	var sc access.Scope
+	for rows.Next() {
+		var l string
+		if err := rows.Scan(&l); err != nil {
+			panic(err)
+		}
+		sc.Libraries = append(sc.Libraries, l)
+	}
+	if err := rows.Err(); err != nil {
+		panic(err)
+	}
+	return access.Set{UserID: id, View: sc, Download: sc}
 }

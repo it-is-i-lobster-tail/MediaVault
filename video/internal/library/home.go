@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarydb"
 )
 
@@ -14,21 +15,21 @@ const (
 
 // Home returns the home screen for a: continue watching, next up,
 // favourites, and the newest additions of each visible library.
-func (s *Store) Home(ctx context.Context, a Access) (Home, error) {
+func (s *Store) Home(ctx context.Context, a access.Set) (Home, error) {
 	h := Home{Latest: []LatestSection{}}
-	cw, err := s.q.ContinueWatchingIDs(ctx, librarydb.ContinueWatchingIDsParams{UserID: a.UserID, AllLibraries: a.allInt(), Lim: homeRowLimit})
+	cw, err := s.q.ContinueWatchingIDs(ctx, librarydb.ContinueWatchingIDsParams{UserID: a.UserID, System: boolInt(a.Unrestricted()), Libs: idsJSON(a.View.Libraries), Titles: idsJSON(a.View.Titles), Lim: homeRowLimit})
 	if err != nil {
 		return h, fmt.Errorf("library: continue watching: %w", err)
 	}
-	next, err := s.q.NextUpIDs(ctx, librarydb.NextUpIDsParams{UserID: a.UserID, AllLibraries: a.allInt(), Lim: homeRowLimit})
+	next, err := s.q.NextUpIDs(ctx, librarydb.NextUpIDsParams{UserID: a.UserID, System: boolInt(a.Unrestricted()), Libs: idsJSON(a.View.Libraries), Titles: idsJSON(a.View.Titles), Lim: homeRowLimit})
 	if err != nil {
 		return h, fmt.Errorf("library: next up: %w", err)
 	}
-	fav, err := s.q.FavouriteIDs(ctx, librarydb.FavouriteIDsParams{UserID: a.UserID, AllLibraries: a.allInt(), Lim: homeRowLimit})
+	fav, err := s.q.FavouriteIDs(ctx, librarydb.FavouriteIDsParams{UserID: a.UserID, System: boolInt(a.Unrestricted()), Libs: idsJSON(a.View.Libraries), Titles: idsJSON(a.View.Titles), Lim: homeRowLimit})
 	if err != nil {
 		return h, fmt.Errorf("library: favourites: %w", err)
 	}
-	libs, err := s.q.ListVisibleLibraries(ctx, librarydb.ListVisibleLibrariesParams{AllLibraries: a.allInt(), UserID: a.UserID})
+	libs, err := s.q.ListVisibleLibraries(ctx, librarydb.ListVisibleLibrariesParams{System: boolInt(a.Unrestricted()), Libs: idsJSON(a.View.Libraries)})
 	if err != nil {
 		return h, fmt.Errorf("library: list libraries: %w", err)
 	}

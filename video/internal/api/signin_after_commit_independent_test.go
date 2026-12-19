@@ -115,7 +115,7 @@ func TestSignInAnswersMatchTheDeviceList(t *testing.T) {
 		t.Helper()
 		var me coregen.User
 		e.mustJSON(e.do("GET", "/core/v1/me", ts.AccessToken, nil), 200, &me)
-		if me.ID != ts.User.ID || me.DisplayName != ts.User.DisplayName || me.IsAdmin != ts.User.IsAdmin || me.MayDownload != ts.User.MayDownload {
+		if me.ID != ts.User.ID || me.DisplayName != ts.User.DisplayName || me.IsAdmin != ts.User.IsAdmin {
 			t.Errorf("%s: answer user %+v, /me %+v", name, ts.User, me)
 		}
 		var page coregen.DevicePage

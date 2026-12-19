@@ -2,7 +2,7 @@
 
 Status: Stages A and B are built: grants, `highest`, options and
 estimates, the signed `/dl/` route, revocation, offline progress `at`,
-`may_download`, `mediavaultctl download` (Stage A), and the encoded levels
+library and title shares, `mediavaultctl download` (Stage A), and the encoded levels
 `high`, `medium` and `low` as software HEVC (libx265) with their own
 worker pool and encode-ahead cache (Stage B). Hardware HEVC is not built.
 Where the build differs from the plan below is listed under "Stage A as
@@ -76,12 +76,11 @@ grants keep their row without `url` for 7 days (listed and readable, so an
 absent device learns their fate), then a sweeper deletes them. `create`
 never answers 503 `preparing`: it returns a `preparing` grant instead.
 
-**Revocation.** `signed_out` (auth hook), `access_removed` (library access
-changes, checked when access grants change and lazily on every signed
-request), `file_changed` (the grant stores the file's size and mtime at
+**Revocation.** `signed_out` (auth hook), `access_removed` (loss of download access,
+checked when a share changes, on every signed request and by the sweep), `file_changed` (the grant stores the file's size and mtime at
 creation; a scan that sees them change, or a signed request that finds them
 different, revokes), `file_removed` (file or item deleted by a scan),
-`downloads_disabled` (an admin sets `may_download: false`, or the server
+`downloads_disabled` (the server
 starts with `MEDIAVAULT_VIDEO_DOWNLOADS=false`). Removing a level from
 `MEDIAVAULT_VIDEO_DOWNLOADS_LEVELS` or turning lossy HDR off does not touch existing
 grants. Each revocation sends `download.changed` after the commit.
@@ -131,9 +130,8 @@ track; `[]` = none; a key for a track that is neither is 400.
 
 **Limits and permissions.** At most `MEDIAVAULT_VIDEO_DOWNLOADS_MAX_PER_DEVICE`
 grants per device in `preparing`/`ready` (409 `download_limit`, the
-`passkey_limit` convention; checked in the insert's transaction). Per-user
-`users.may_download` (default 1; `User`, `AdminUser`, create/update user);
-false gives 403 `downloads_not_permitted` on create, options and renew, and
+`passkey_limit` convention; checked in the insert's transaction). Owners and holders of a download share
+on the library or title can download. View-only access gives 403 `downloads_not_permitted` on create, options and renew, and
 revokes live grants. Server switch off: 404 `downloads_disabled` on create,
 options and renew (the `*_disabled` convention); list, get and delete keep
 working. Renewing a final grant is 409 `download_ended`.
@@ -390,7 +388,7 @@ Where the build differs from the plan above, and why:
   unmounted root does not end grants), and the minute sweep checks the
   live grants' files in batches of 200 with a rotating cursor and revokes
   grants whose file or item the library removed or hid, or whose user
-  lost access or `may_download`. Hooking the scanner would have tied
+  lost download access. Hooking the scanner would have tied
   `library` to `playback`; the sweep reaches the same states within a
   minute or two, and the signed route catches a change at once.
 - **Preparation checks the copy jobs.** For `highest`, preparation builds
@@ -424,9 +422,6 @@ Where the build differs from the plan above, and why:
 - **Events.** `download.changed` is sent when a grant becomes `ready`,
   fails or is revoked. Expiry sends none (as planned) and neither does
   `deleteDownload` (the caller's own action, on its own device).
-- **`mediavault user set-downloads ID true|false`** and
-  `user create --no-downloads` manage `may_download` locally; a running
-  server ends the user's grants at its next sweep or the next request.
 - **Signing key.** A grant's token uses the URL-signing key; replacing it
   breaks every download in progress (README says so next to the
   variables).
@@ -664,7 +659,7 @@ the encoder must keep up with the device.
   file size and mtime, level, audio_mode, dynamic_range, the stored plan
   JSON, state, failure_code, revoked_reason, created_at, expires_at,
   ended_at; indexes on (device_id, created_at, id) and (state, expires_at));
-  `users.may_download INTEGER NOT NULL DEFAULT 1`; `user_data.progress_at`.
+  `user_data.progress_at`.
   Regenerate the three sqlc packages.
 - Config (server variables above) with every problem reported at once.
 - `playback`: a download service beside play sessions sharing `Decide` (a
@@ -673,8 +668,7 @@ the encoder must keep up with the device.
   signer's download token; the auth hook; the sweeper (expiry, 7-day
   removal); scan hooks for `file_changed`/`file_removed`; access checks.
 - `api`: the six handlers, the signed `/dl/` route (`ClassSigned`, route
-  table and access matrix entries), problem codes in `problems.go`, `may_download`
-  stored and served, `ServerInfo.downloads` and `ServerStatus.downloads` from
+  table and access matrix entries), problem codes in `problems.go`, `ServerInfo.downloads` and `ServerStatus.downloads` from
   config and the database, `at` on the three user-data operations. Remove the
   501s and the `pendingOps` entries.
 - Encoded levels answer `encoder_unavailable` (options) and 422

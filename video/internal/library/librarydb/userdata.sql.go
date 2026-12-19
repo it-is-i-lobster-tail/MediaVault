@@ -14,19 +14,28 @@ const continueWatchingIDs = `-- name: ContinueWatchingIDs :many
 SELECT i.id FROM user_data ud JOIN items i ON i.id = ud.item_id
 WHERE ud.user_id = ?1 AND ud.position_ms > 0 AND ud.played = 0
   AND (CAST(?2 AS INTEGER) = 1
-    OR EXISTS (SELECT 1 FROM user_library_access ua WHERE ua.user_id = ?1 AND ua.library_id = i.library_id))
+          OR i.library_id IN (SELECT value FROM json_each(?3))
+          OR i.title_id IN (SELECT value FROM json_each(?4)))
 ORDER BY COALESCE(ud.last_played_at, ud.updated_at) DESC, i.id
-LIMIT ?3
+LIMIT ?5
 `
 
 type ContinueWatchingIDsParams struct {
-	UserID       string
-	AllLibraries int64
-	Lim          int64
+	UserID string
+	System int64
+	Libs   interface{}
+	Titles interface{}
+	Lim    int64
 }
 
 func (q *Queries) ContinueWatchingIDs(ctx context.Context, arg ContinueWatchingIDsParams) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, continueWatchingIDs, arg.UserID, arg.AllLibraries, arg.Lim)
+	rows, err := q.db.QueryContext(ctx, continueWatchingIDs,
+		arg.UserID,
+		arg.System,
+		arg.Libs,
+		arg.Titles,
+		arg.Lim,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -52,21 +61,30 @@ const favouriteIDs = `-- name: FavouriteIDs :many
 SELECT i.id FROM user_data ud JOIN items i ON i.id = ud.item_id
 WHERE ud.user_id = ?1 AND ud.favourite = 1
   AND (CAST(?2 AS INTEGER) = 1
-    OR EXISTS (SELECT 1 FROM user_library_access ua WHERE ua.user_id = ?1 AND ua.library_id = i.library_id))
+          OR i.library_id IN (SELECT value FROM json_each(?3))
+          OR i.title_id IN (SELECT value FROM json_each(?4)))
 ORDER BY COALESCE(ud.favourited_at, ud.updated_at) DESC, i.id
-LIMIT ?3
+LIMIT ?5
 `
 
 type FavouriteIDsParams struct {
-	UserID       string
-	AllLibraries int64
-	Lim          int64
+	UserID string
+	System int64
+	Libs   interface{}
+	Titles interface{}
+	Lim    int64
 }
 
 // favourited_at orders the row; a favourite row written without it (not
 // through SetFavourite) falls back to updated_at.
 func (q *Queries) FavouriteIDs(ctx context.Context, arg FavouriteIDsParams) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, favouriteIDs, arg.UserID, arg.AllLibraries, arg.Lim)
+	rows, err := q.db.QueryContext(ctx, favouriteIDs,
+		arg.UserID,
+		arg.System,
+		arg.Libs,
+		arg.Titles,
+		arg.Lim,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -218,7 +236,8 @@ WITH eps AS (
     LEFT JOIN user_data ud ON ud.user_id = ?2 AND ud.item_id = e.id
     WHERE e.kind = 'episode'
       AND (CAST(?3 AS INTEGER) = 1
-        OR EXISTS (SELECT 1 FROM user_library_access ua WHERE ua.user_id = ?2 AND ua.library_id = e.library_id))
+          OR e.library_id IN (SELECT value FROM json_each(?4))
+          OR e.title_id IN (SELECT value FROM json_each(?5)))
 ),
 watched AS (
     SELECT series_id, k, last_played_at,
@@ -243,16 +262,24 @@ LIMIT ?1
 `
 
 type NextUpIDsParams struct {
-	Lim          int64
-	UserID       string
-	AllLibraries int64
+	Lim    int64
+	UserID string
+	System int64
+	Libs   interface{}
+	Titles interface{}
 }
 
 // For each visible series with a played episode and no episode in progress:
 // the first unplayed episode after the most recently played one, in series
 // order, specials (season 0) excluded. Series most recently watched first.
 func (q *Queries) NextUpIDs(ctx context.Context, arg NextUpIDsParams) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, nextUpIDs, arg.Lim, arg.UserID, arg.AllLibraries)
+	rows, err := q.db.QueryContext(ctx, nextUpIDs,
+		arg.Lim,
+		arg.UserID,
+		arg.System,
+		arg.Libs,
+		arg.Titles,
+	)
 	if err != nil {
 		return nil, err
 	}

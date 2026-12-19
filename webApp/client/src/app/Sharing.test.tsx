@@ -19,7 +19,7 @@ const dialog = () => screen.getByRole('alertdialog');
 const endOf = (y: number, m: number, d: number) => new Date(y, m - 1, d + 1).getTime();
 
 const lib = fx.ownLibrary;
-const film = { id: 'f0000000-0000-4000-8000-000000000001', library_id: lib.id, kind: 'movie', title: 'Harbour Lights', sort_title: 'Harbour Lights', child_count: 0, added_at: 1, artwork: {}, user_data: { played: false, play_count: 0, favourite: false, position_ms: 0 }, genres: [], studios: [], people: [], external_ids: {}, versions: [], extras: [] };
+const film = { id: 'f0000000-0000-4000-8000-000000000001', library_id: lib.id, kind: 'movie', title: 'Harbour Lights', sort_title: 'Harbour Lights', can_download: false, child_count: 0, added_at: 1, artwork: {}, user_data: { played: false, play_count: 0, favourite: false, position_ms: 0 }, genres: [], studios: [], people: [], external_ids: {}, versions: [], extras: [] };
 const track = { id: 't'.repeat(32), title: 'Night Song', track_number: 1, duration_ms: 180_000, available: true };
 const album = (can_download: boolean | undefined, library_id = 'music') => ({
   album: { id: 'a'.repeat(32), library_id, title: 'Shoreline', album_artist: { id: 'r'.repeat(32), name: 'The Lanterns' }, year: 2019, track_count: 1, artwork_hash: null, ...(can_download === undefined ? {} : { can_download }) },

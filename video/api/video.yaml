@@ -276,7 +276,7 @@ info:
       `url`, for 7 days, then are removed.
     - Limits and permissions: a device holds at most
       `DownloadSettings.max_per_device` grants in state `preparing` or
-      `ready` (409 `download_limit`). A user whose `may_download` is false
+      `ready` (409 `download_limit`). A caller with only view access
       gets 403 `downloads_not_permitted` from `createDownload`,
       `getDownloadOptions` and `renewDownload`. While downloads are turned
       off server-wide (`DownloadSettings.enabled` false) those three
@@ -1644,38 +1644,6 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
 
-  /admin/users/{user_id}/libraries:
-    parameters:
-      - $ref: '#/components/parameters/UserIdPath'
-    put:
-      operationId: adminSetUserLibraries
-      tags: [admin]
-      x-mediavault-admin: true
-      security:
-        - adminAuth: []
-      summary: Replace a user's library access.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/UserLibrariesRequest'
-      responses:
-        '200':
-          description: The user after the change.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AdminUser'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-
   /admin/users/{user_id}/devices:
     parameters:
       - $ref: '#/components/parameters/UserIdPath'
@@ -2492,8 +2460,7 @@ components:
               pairing tried to approve a pairing;
               `paired_session_cannot_register`: a session signed in by
               pairing tried to register a passkey;
-              `downloads_not_permitted`: the user may not download
-              (`may_download` is false).
+              `downloads_not_permitted`: the caller has only view access.
             - 404 `not_found`: no such resource, the caller cannot see it, or
               no such route; `oidc_disabled`: OIDC sign-in is not configured;
               `email_disabled`: email sign-in is not configured;
@@ -2608,7 +2575,7 @@ components:
       type: object
       description: |
         The server's download settings, so a client can hide what it will
-        not get. A user also needs `User.may_download`.
+        not get. Download access to the item is also required.
       required: [enabled, hdr, levels, max_per_device]
       properties:
         enabled:
@@ -2849,8 +2816,11 @@ components:
     ItemSummary:
       type: object
       description: The item fields every list shows.
-      required: [id, library_id, kind, title, sort_title, child_count, added_at, artwork, user_data]
+      required: [can_download, id, library_id, kind, title, sort_title, child_count, added_at, artwork, user_data]
       properties:
+        can_download:
+          type: boolean
+          description: Whether the caller may download this item. False for a view-only share.
         id:
           type: string
           format: uuid
@@ -3663,7 +3633,7 @@ components:
     AdminUser:
       type: object
       description: A user as admins see it.
-      required: [id, display_name, is_admin, all_libraries, may_download, disabled, library_ids, identities, created_at, updated_at]
+      required: [id, display_name, is_admin, disabled, identities, created_at, updated_at]
       properties:
         id:
           type: string
@@ -3677,19 +3647,8 @@ components:
             an OIDC issuer; a user with an OIDC identity has none.
         is_admin:
           type: boolean
-        all_libraries:
-          type: boolean
-        may_download:
-          type: boolean
-          description: The user may create download grants.
         disabled:
           type: boolean
-        library_ids:
-          type: array
-          description: Libraries granted individually (ignored while `all_libraries` is true).
-          items:
-            type: string
-            format: uuid
         identities:
           type: array
           description: Linked OIDC identities.
@@ -3735,18 +3694,6 @@ components:
         is_admin:
           type: boolean
           default: false
-        all_libraries:
-          type: boolean
-          default: false
-        may_download:
-          type: boolean
-          default: true
-          description: The user may create download grants.
-        library_ids:
-          type: array
-          items:
-            type: string
-            format: uuid
         oidc_subject:
           type: string
           description: Pre-link the user to this subject at the configured issuer.
@@ -3771,23 +3718,6 @@ components:
         disabled:
           type: boolean
           description: A disabled user's sessions are revoked and they cannot sign in.
-        may_download:
-          type: boolean
-          description: |
-            The user may create download grants. Setting it false revokes
-            the user's live grants (`downloads_disabled`).
-
-    UserLibrariesRequest:
-      type: object
-      required: [all_libraries, library_ids]
-      properties:
-        all_libraries:
-          type: boolean
-        library_ids:
-          type: array
-          items:
-            type: string
-            format: uuid
 
     # -------------------------------------------------------------- admin: libraries
     LibraryFolder:
@@ -4728,10 +4658,10 @@ components:
         Why the server ended a grant. `signed_out`: the sign-in session
         that created it ended (sign-out, the device revoked or signed in
         again, the user disabled or deleted); `access_removed`: the user can
-        no longer see the item; `file_changed`: the media file's size or
+        no longer download the item; `file_changed`: the media file's size or
         modification time changed; `file_removed`: the media file or its
         item is gone; `downloads_disabled`: downloads were turned off for
-        the server or for the user.
+        the server.
       enum: [signed_out, access_removed, file_changed, file_removed, downloads_disabled]
 
     DownloadFailureCode:

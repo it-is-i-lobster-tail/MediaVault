@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/access"
+	"github.com/it-is-i-lobster-tail/mediavault/core/access/accesstest"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
@@ -117,7 +118,7 @@ func TestUpsertItemIdempotenceAndStability(t *testing.T) {
 		}
 		return errors.New("boom")
 	})
-	if err == nil || xCount(t, w.D, `SELECT COUNT(*) FROM items WHERE scan_key = 'rolled'`) != 0 || len(search(t, s, library.SystemAccess, "rolled").Items) != 0 {
+	if err == nil || xCount(t, w.D, `SELECT COUNT(*) FROM items WHERE scan_key = 'rolled'`) != 0 || len(search(t, s, access.System, "rolled").Items) != 0 {
 		t.Errorf("rollback incomplete: %v", err)
 	}
 	checkSearchIndex(t, w.D)
@@ -135,7 +136,7 @@ func TestUpsertItemCrossLibraryParentIsRejectedOrHarmless(t *testing.T) {
 	if err != nil {
 		return // rejected: good
 	}
-	d, err := w.S.GetItem(ctx, library.Access{UserID: w.UA}, ep)
+	d, err := w.S.GetItem(ctx, librarytest.For(w.D, w.UA), ep)
 	xMust(t, err)
 	if d.Series != nil && strings.Contains(d.Series.Title, w.B.Tag) || strings.Contains(d.SeriesTitle, w.B.Tag) {
 		t.Error("UpsertItem accepted a parent/series from another library and the summary shows that hidden series' title")
@@ -172,7 +173,7 @@ func TestPeopleGenresStudiosSemantics(t *testing.T) {
 	if name != "Jane Doe" {
 		t.Errorf("stored name %q: want the trimmed first spelling", name)
 	}
-	d, _ := s.GetItem(ctx, library.SystemAccess, a)
+	d, _ := s.GetItem(ctx, access.System, a)
 	if len(d.People) != 3 {
 		t.Errorf("credits = %+v", d.People)
 	}
@@ -184,11 +185,11 @@ func TestPeopleGenresStudiosSemantics(t *testing.T) {
 		_, err := wr.SetItemPeople(ctx, a, []library.CreditInput{{Name: "Zed", Role: "actor"}})
 		return err
 	}))
-	d, _ = s.GetItem(ctx, library.SystemAccess, a)
+	d, _ = s.GetItem(ctx, access.System, a)
 	if len(d.People) != 1 || d.People[0].Name != "Zed" {
 		t.Errorf("replace: %+v", d.People)
 	}
-	d, _ = s.GetItem(ctx, library.SystemAccess, b)
+	d, _ = s.GetItem(ctx, access.System, b)
 	if len(d.People) != 1 || d.People[0].Name != "Jane Doe" {
 		t.Errorf("other item's credits changed: %+v", d.People)
 	}
@@ -203,7 +204,7 @@ func TestPeopleGenresStudiosSemantics(t *testing.T) {
 	if !errors.Is(err, library.ErrInvalid) {
 		t.Errorf("bad role err = %v", err)
 	}
-	d, _ = s.GetItem(ctx, library.SystemAccess, a)
+	d, _ = s.GetItem(ctx, access.System, a)
 	if len(d.People) != 1 {
 		t.Errorf("failed SetItemPeople lost credits: %+v", d.People)
 	}
@@ -233,22 +234,22 @@ func TestPeopleGenresStudiosSemantics(t *testing.T) {
 	if n := xCount(t, w.D, `SELECT COUNT(*) FROM studios`); n != 2 {
 		t.Errorf("%d studios", n)
 	}
-	gs, _ := s.ListGenres(ctx, library.SystemAccess, "")
+	gs, _ := s.ListGenres(ctx, access.System, "")
 	if len(gs) != 2 || gs[0].Name != "Action" || gs[0].ItemCount != 2 || gs[1].Name != "Drama" || gs[1].ItemCount != 1 {
 		t.Errorf("genres = %+v", gs)
 	}
 	xMust(t, s.Write(ctx, func(wr *library.Writer) error { return wr.SetItemGenres(ctx, a, []string{"Comedy"}) }))
-	d, _ = s.GetItem(ctx, library.SystemAccess, a)
+	d, _ = s.GetItem(ctx, access.System, a)
 	if len(d.Genres) != 1 || d.Genres[0].Name != "Comedy" || len(d.Studios) != 2 {
 		t.Errorf("replace genres: %+v studios %+v", d.Genres, d.Studios)
 	}
 	xMust(t, s.Write(ctx, func(wr *library.Writer) error { return wr.SetItemStudios(ctx, a, nil) }))
-	d, _ = s.GetItem(ctx, library.SystemAccess, a)
+	d, _ = s.GetItem(ctx, access.System, a)
 	if len(d.Studios) != 0 {
 		t.Errorf("clearing studios failed: %+v", d.Studios)
 	}
 	// Genres without items are not listed.
-	gs, _ = s.ListGenres(ctx, library.SystemAccess, "")
+	gs, _ = s.ListGenres(ctx, access.System, "")
 	for _, g := range gs {
 		if g.ItemCount == 0 {
 			t.Errorf("empty genre listed: %+v", g)
@@ -326,7 +327,7 @@ func TestSubtitlesAndArtworkWrites(t *testing.T) {
 	if art1 != art2 || photo1 != photo2 {
 		t.Errorf("artwork ids not stable across updates")
 	}
-	a, err := s.GetArtwork(ctx, library.SystemAccess, art1)
+	a, err := s.GetArtwork(ctx, access.System, art1)
 	xMust(t, err)
 	if a.ETag != "2" || a.Width != 11 || a.Source != "local:p.jpg" || a.ItemID != m || a.Kind != "poster" || a.PersonID != "" {
 		t.Errorf("artwork = %+v", a)
@@ -368,7 +369,7 @@ func TestSubtitlesAndArtworkWrites(t *testing.T) {
 	if gone != art1 {
 		t.Errorf("DeleteItemArtwork returned %q want %q", gone, art1)
 	}
-	if _, err := s.GetArtwork(ctx, library.SystemAccess, art1); !errors.Is(err, library.ErrNotFound) {
+	if _, err := s.GetArtwork(ctx, access.System, art1); !errors.Is(err, library.ErrNotFound) {
 		t.Errorf("deleted artwork still found: %v", err)
 	}
 	// Deleting the person's last... the photo goes with the person.
@@ -443,7 +444,7 @@ func TestMediaFileLifecycle(t *testing.T) {
 	if known().ProbedAt != nil {
 		t.Errorf("size change did not clear probed_at")
 	}
-	d, _ := s.GetItem(ctx, library.SystemAccess, m)
+	d, _ := s.GetItem(ctx, access.System, m)
 	if string(d.Versions[0].Parts[0].Probe) != `{"v":1}` {
 		t.Errorf("stale probe dropped on change: %s (informational: kept until re-probed)", d.Versions[0].Parts[0].Probe)
 	}
@@ -455,14 +456,14 @@ func TestMediaFileLifecycle(t *testing.T) {
 		t.Errorf("mtime change did not clear probed_at")
 	}
 	xMust(t, s.Write(ctx, func(wr *library.Writer) error { return wr.SetProbeError(ctx, id, "ffprobe exploded") }))
-	d, _ = s.GetItem(ctx, library.SystemAccess, m)
+	d, _ = s.GetItem(ctx, access.System, m)
 	if known().ProbedAt == nil || d.Versions[0].Parts[0].ProbeError != "ffprobe exploded" {
 		t.Errorf("probe error not recorded: %+v", d.Versions[0].Parts[0])
 	}
 	xMust(t, s.Write(ctx, func(wr *library.Writer) error {
 		return wr.SetProbeResult(ctx, id, library.ProbeData{Container: "mp4", Probe: []byte(`{"v":3}`)})
 	}))
-	d, _ = s.GetItem(ctx, library.SystemAccess, m)
+	d, _ = s.GetItem(ctx, access.System, m)
 	if d.Versions[0].Parts[0].ProbeError != "" || d.Versions[0].Parts[0].Container != "mp4" || d.Versions[0].Parts[0].DurationMs != nil {
 		t.Errorf("probe result did not replace error/duration: %+v", d.Versions[0].Parts[0])
 	}
@@ -541,7 +542,7 @@ func TestMediaFileLifecycle(t *testing.T) {
 func TestMissingFilesAndPrune(t *testing.T) {
 	ctx := context.Background()
 	d, s, clock := newStore(t)
-	librarytest.CreateUser(t, d, "u", "u", true)
+	librarytest.CreateUser(t, d, "u", "u")
 	lib, _ := librarytest.CreateLibrary(ctx, s, "L", library.KindShows, []library.Folder{{Root: "r", Path: "."}})
 	other, _ := librarytest.CreateLibrary(ctx, s, "O", library.KindMovies, []library.Folder{{Root: "o", Path: "."}})
 	files := map[string]string{}
@@ -590,7 +591,7 @@ func TestMissingFilesAndPrune(t *testing.T) {
 		items["other"] = oid
 		return wr.RecomputeLibrary(ctx, lib.ID)
 	}))
-	acc := library.Access{UserID: "u", AllLibraries: true}
+	acc := librarytest.All(d, "u")
 	if _, err := s.SetPlayed(ctx, acc, items["series"], true); err != nil {
 		t.Fatal(err)
 	}
@@ -955,7 +956,7 @@ func TestUpdateLibrary(t *testing.T) {
 	if _, _, err := librarytest.UpdateLibrary(ctx, s, a.ID, "", []library.Folder{{Root: "r", Path: "a"}}); !errors.Is(err, access.ErrInvalid) {
 		t.Errorf("empty name err = %v", err)
 	}
-	got, _ := s.GetLibrary(ctx, library.SystemAccess, a.ID)
+	got, _ := s.GetLibrary(ctx, access.System, a.ID)
 	if len(got.Folders) != 3 || got.Name != "A" {
 		t.Errorf("failed updates changed the library: %+v", got)
 	}
@@ -978,10 +979,10 @@ func TestUpdateLibrary(t *testing.T) {
 func libRows(t testing.TB, d *sql.DB, lib string) map[string]int64 {
 	t.Helper()
 	q := map[string]string{
-		"items":        `SELECT COUNT(*) FROM items WHERE library_id = ?1`,
-		"media_files":  `SELECT COUNT(*) FROM media_files WHERE library_id = ?1`,
-		"folders":      `SELECT COUNT(*) FROM library_folders WHERE library_id = ?1`,
-		"access":       `SELECT COUNT(*) FROM user_library_access WHERE library_id = ?1`,
+		"items":       `SELECT COUNT(*) FROM items WHERE library_id = ?1`,
+		"media_files": `SELECT COUNT(*) FROM media_files WHERE library_id = ?1`,
+		"folders":     `SELECT COUNT(*) FROM library_folders WHERE library_id = ?1`,
+
 		"scans":        `SELECT COUNT(*) FROM scans WHERE library_id = ?1`,
 		"scan_entries": `SELECT COUNT(*) FROM scan_entries WHERE scan_id IN (SELECT id FROM scans WHERE library_id = ?1)`,
 		"subtitles":    `SELECT COUNT(*) FROM subtitles WHERE media_file_id IN (SELECT id FROM media_files WHERE library_id = ?1)`,
@@ -991,7 +992,9 @@ func libRows(t testing.TB, d *sql.DB, lib string) map[string]int64 {
 		"artwork":      `SELECT COUNT(*) FROM artwork WHERE item_id IN (SELECT id FROM items WHERE library_id = ?1)`,
 		"user_data":    `SELECT COUNT(*) FROM user_data WHERE item_id IN (SELECT id FROM items WHERE library_id = ?1)`,
 	}
-	out := map[string]int64{}
+	shares, err := access.New(d, nil, nil).ListShares(context.Background(), access.Actor{UserID: accesstest.OwnerID}, access.ShareFilter{LibraryID: lib})
+	xMust(t, err)
+	out := map[string]int64{"access": int64(len(shares))}
 	for k, v := range q {
 		out[k] = xCount(t, d, v, lib)
 	}
@@ -1047,13 +1050,13 @@ func TestDeleteLibraryCascadesEverything(t *testing.T) {
 		rows.Close()
 	}
 	// A still works; B's users lost nothing else.
-	d, err := w.S.GetItem(ctx, library.Access{UserID: w.UA}, w.A.Movie)
+	d, err := w.S.GetItem(ctx, librarytest.For(w.D, w.UA), w.A.Movie)
 	xMust(t, err)
 	if d.UserData.PlayCount != 1 {
 		t.Errorf("A's data changed: %+v", d.UserData)
 	}
 	// Shared person/genre rows survive for A; exclusive B ones remain as invisible orphans.
-	gs, _ := w.S.ListGenres(ctx, library.Access{UserID: w.UA}, "")
+	gs, _ := w.S.ListGenres(ctx, librarytest.For(w.D, w.UA), "")
 	for _, g := range gs {
 		if strings.Contains(g.Name, w.B.Tag) {
 			t.Errorf("B's genre visible: %v", g)

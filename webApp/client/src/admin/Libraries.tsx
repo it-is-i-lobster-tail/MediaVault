@@ -270,15 +270,9 @@ function VideoFolders({ id }: { id: string }) {
   );
 }
 
-/** A grantee's name; the share itself carries only the id. */
-function UserName({ id }: { id: string }) {
-  const u = useLoad(async () => unwrap(await video.GET('/admin/users/{user_id}', { params: { path: { user_id: id } } })), [id]);
-  if (u.data) return <Name>{u.data.display_name}</Name>;
-  return <span className="muted">{u.loading ? 'a user…' : 'an unknown user'}</span>;
-}
-
 function Grantee({ s }: { s: Share }) {
-  return s.grantee.kind === 'everyone' || !s.grantee.user_id ? <>Everyone</> : <UserName id={s.grantee.user_id} />;
+  if (s.grantee.kind === 'everyone') return <>Everyone</>;
+  return s.grantee.user_display_name ? <Name>{s.grantee.user_display_name}</Name> : <span className="muted">an unknown user</span>;
 }
 
 function Shares({ lib }: { lib: Library }) {
@@ -443,7 +437,7 @@ export function Libraries() {
   // A new library may sort beyond the pages loaded so far.
   const [created, setCreated] = useState<Library>();
   const selected = libs.items?.find((l) => l.id === open) ?? (created?.id === open ? created : undefined);
-  const names = new Map(libs.items?.map((l) => [l.id, l.name]));
+  const names = new Map(libs.items?.map((l) => [l.id, `${l.name} (owner: ${l.owner.display_name})`]));
   return (
     <Page title="Libraries">
       <Section title="Every library">

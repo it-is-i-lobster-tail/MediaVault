@@ -335,7 +335,7 @@ func TestX2MasterPlaylistAudioProperty(t *testing.T) {
 			sel := p.Audio[rng.Intn(na)].Index
 			req.AudioStream = &sel
 		}
-		dev := fx.signIn(fx.f.AliceID, fmt.Sprintf("dev-prop-%d", it), false)
+		dev := fx.signIn(fx.f.AliceID, fmt.Sprintf("dev-prop-%d", it))
 		v := fx.create(dev, req)
 		sess := mustResolve(t, fx, v)
 		b, err := fx.svc.MasterPlaylist(ctx, sess)
@@ -711,8 +711,8 @@ func TestX2ItemDeletedUnderLiveSession(t *testing.T) {
 	}
 }
 
-// TestX2StopWithItemGoneEmitsOneStopped: an explicit stop of a session whose
-// item vanished still ends it, once.
+// TestX2StopWithItemGoneEmitsOneStopped: when the item vanishes the
+// caller loses view access. The sweep ends the session exactly once.
 func TestX2StopWithItemGoneEmitsOneStopped(t *testing.T) {
 	ctx := context.Background()
 	fx := newFixture(t)
@@ -721,7 +721,7 @@ func TestX2StopWithItemGoneEmitsOneStopped(t *testing.T) {
 		t.Fatal(err)
 	}
 	pos := int64(1000)
-	if err := fx.svc.Stop(ctx, fx.alice, v.ID, &pos); err != nil {
+	if err := fx.svc.Stop(ctx, fx.alice, v.ID, &pos); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("stop: %v", err)
 	}
 	if _, err := fx.svc.Sweep(ctx); err != nil {

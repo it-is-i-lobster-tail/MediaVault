@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
 )
@@ -149,12 +150,12 @@ func TestSetProgressErrors(t *testing.T) {
 	s := f.Store
 	cases := []struct {
 		name string
-		a    library.Access
+		a    access.Set
 		item string
 		pos  int64
 		want error
 	}{
-		{"no user", library.Access{AllLibraries: true}, f.MatrixID, 1, library.ErrInvalid},
+		{"no user", access.System, f.MatrixID, 1, library.ErrInvalid},
 		{"negative", f.Alice(), f.MatrixID, -1, library.ErrInvalid},
 		{"container", f.Alice(), f.SeriesID, 1, library.ErrInvalid},
 		{"invisible", f.Bob(), f.MatrixID, 1, library.ErrNotFound},
@@ -183,7 +184,7 @@ func TestUserDataWritesForADeletedUser(t *testing.T) {
 	f := librarytest.Seed(t)
 	// An all-libraries user: the access snapshot still sees the item, so
 	// the write itself meets the missing user.
-	a := library.Access{UserID: f.AliceID, AllLibraries: true}
+	a := librarytest.All(f.DB, f.AliceID)
 	if _, err := f.DB.Exec(`DELETE FROM users WHERE id = ?`, a.UserID); err != nil {
 		t.Fatal(err)
 	}

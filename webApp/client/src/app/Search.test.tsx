@@ -8,7 +8,7 @@ import { searchDelay } from './Search';
 import { Site } from './Site';
 
 const hash = (c: string) => c.repeat(64);
-const film = { id: 'f0000000-0000-4000-8000-000000000001', library_id: 'lib-1', kind: 'movie', title: 'Lantern Night', sort_title: 'Lantern Night', child_count: 0, added_at: 1, artwork: {}, user_data: { played: false, play_count: 0, favourite: false, position_ms: 0 } };
+const film = { id: 'f0000000-0000-4000-8000-000000000001', library_id: 'lib-1', kind: 'movie', title: 'Lantern Night', sort_title: 'Lantern Night', can_download: false, child_count: 0, added_at: 1, artwork: {}, user_data: { played: false, play_count: 0, favourite: false, position_ms: 0 } };
 const album = { kind: 'album', album: { id: 'a'.repeat(32), library_id: 'music', title: 'Lanterns Live', album_artist: { id: 'r'.repeat(32), name: 'The Lanterns' }, artwork_hash: hash('a') } };
 const artist = { kind: 'artist', artist: { id: 'r'.repeat(32), name: 'The Lanterns', artwork_hash: null } };
 const book = { kind: 'book', book: { id: 'k'.repeat(32), title: 'Lantern Road', artwork_hash: null } };

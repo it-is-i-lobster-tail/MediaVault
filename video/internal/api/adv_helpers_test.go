@@ -42,10 +42,8 @@ type advOpts struct {
 	now    func() time.Time
 	// keys, when set, is the library key store.
 	keys access.LibraryKeys
-	// clock, when set, is the access service's clock; wire runs on the
-	// access service before the server is built (title resolvers).
+	// clock, when set, is the access service's clock.
 	clock func() time.Time
-	wire  func(*access.Service)
 }
 
 func (o advOpts) libraryKeys() access.LibraryKeys {
@@ -99,11 +97,8 @@ func newAdvEnv(t *testing.T, o advOpts) *env {
 	if lim == nil {
 		lim = noLimits()
 	}
-	e.playbackDeps(roots)
 	e.acc = access.New(f.DB, o.libraryKeys(), o.clock)
-	if o.wire != nil {
-		o.wire(e.acc)
-	}
+	e.playbackDeps(roots)
 	e.srv, err = api.New(api.Deps{
 		Auth: e.auth, Access: e.acc, Library: f.Store, Scans: e.scans, Worker: o.worker, Playback: e.pb, Events: e.hub,
 		Roots: roots, DataDir: e.dataDir, TrustedProxies: proxies,

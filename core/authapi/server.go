@@ -264,7 +264,7 @@ func optStr(s string) *string {
 func toUser(u auth.User) coregen.User {
 	return coregen.User{
 		ID: u.ID, DisplayName: u.DisplayName, Email: optStr(u.Email),
-		IsAdmin: u.IsAdmin, AllLibraries: u.AllLibraries, CreatedAt: u.CreatedAt, MayDownload: u.MayDownload,
+		IsAdmin: u.IsAdmin, CreatedAt: u.CreatedAt,
 	}
 }
 

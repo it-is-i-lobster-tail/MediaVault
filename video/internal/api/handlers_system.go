@@ -4,13 +4,13 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	apispec "github.com/it-is-i-lobster-tail/mediavault/video/api"
 	"strings"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
+	apispec "github.com/it-is-i-lobster-tail/mediavault/video/api"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api/apigen"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 )
 
 // principal returns the caller the gate authenticated. Its absence on a
@@ -19,10 +19,13 @@ func principal(ctx context.Context) (auth.Principal, error) {
 	return httpapi.RequirePrincipal(ctx)
 }
 
-// access is the browse rule for a caller: admins browse under the same
-// rule as everyone else.
-func access(p auth.Principal) library.Access {
-	return library.Access{UserID: p.UserID, AllLibraries: p.AllLibraries}
+// Admins browse with the same owner and share rules as everyone else.
+func (s *Server) browseAccess(ctx context.Context) (access.Set, error) {
+	p, err := principal(ctx)
+	if err != nil {
+		return access.Set{}, err
+	}
+	return s.d.Access.For(ctx, p.UserID, p.AccessRevision)
 }
 
 // GetHealth is the liveness probe.

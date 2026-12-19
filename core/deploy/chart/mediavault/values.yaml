@@ -178,7 +178,7 @@ server:
   scanMissingGrace: ""
 
   # Offline downloads (MEDIAVAULT_VIDEO_DOWNLOADS*). Empty = the server's default.
-  # A user also needs may_download (true for new users).
+  # The user also needs download access to the item.
   downloads:
     # MEDIAVAULT_VIDEO_DOWNLOADS: "", "true" or "false" (true). Turning downloads
     # off ends every live grant when the server starts.

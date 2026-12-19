@@ -142,9 +142,6 @@ func clusterCmd(args []string) error {
 	if err := c.printSchema(); err != nil {
 		return err
 	}
-	if _, err := c.run("admin", "users", "set-libraries", "--all", me.ID); err != nil {
-		return err
-	}
 	libIDs, err := c.createLibraries()
 	if err != nil {
 		return err

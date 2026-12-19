@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	scanfw "github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 )
@@ -14,7 +15,7 @@ import (
 type graceEnv struct {
 	*ttEnv
 	lib  library.Library
-	user library.Access
+	user access.Set
 	ids  map[string]string // film file -> item id
 }
 

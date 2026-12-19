@@ -9,7 +9,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
+	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
 )
 
 // accessMatrix lists every exported Store method that takes an Access. A new
@@ -25,7 +27,7 @@ var accessMatrix = map[string]string{
 
 func TestAccessMatrixCoversEveryAccessMethod(t *testing.T) {
 	st := reflect.TypeOf(&library.Store{})
-	at := reflect.TypeOf(library.Access{})
+	at := reflect.TypeOf(access.Set{})
 	seen := map[string]bool{}
 	for i := 0; i < st.NumMethod(); i++ {
 		m := st.Method(i)
@@ -499,7 +501,7 @@ func TestAccessMatrixMutations(t *testing.T) {
 			w := newWorld(t)
 			p := w.principals()[pi]
 			// A bystander with all access has a row on everything; it must never change.
-			bystander := library.Access{UserID: w.UAll, AllLibraries: true}
+			bystander := librarytest.All(w.D, w.UAll)
 			for _, l := range w.libs() {
 				for _, id := range l.All {
 					if _, err := w.S.SetFavourite(ctx, bystander, id, true); err != nil {
@@ -643,8 +645,9 @@ func fmtInt(n int64) string {
 func TestAccessGrantAndRevokeTakeEffectImmediately(t *testing.T) {
 	ctx := context.Background()
 	w := newWorld(t)
-	acc := library.Access{UserID: w.UNone}
+	svc := access.New(w.D, nil, nil)
 	check := func(want bool) {
+		acc := librarytest.Set(svc, w.UNone)
 		t.Helper()
 		_, err := w.S.GetItem(ctx, acc, w.A.Movie)
 		if (err == nil) != want {
@@ -668,20 +671,18 @@ func TestAccessGrantAndRevokeTakeEffectImmediately(t *testing.T) {
 		}
 	}
 	check(false)
-	_, err := w.D.Exec(`INSERT INTO user_library_access (user_id, library_id) VALUES (?, ?)`, w.UNone, w.A.Lib.ID)
-	xMust(t, err)
+	sh := librarytest.Grant(t, w.D, w.UNone, w.A.Lib.ID)
 	check(true)
-	_, err = w.D.Exec(`DELETE FROM user_library_access WHERE user_id = ?`, w.UNone)
+	err := svc.Revoke(ctx, access.Actor{UserID: w.A.Lib.OwnerID}, sh.ID)
 	xMust(t, err)
 	check(false)
-	// Deleting the library revokes by cascade.
-	_, err = w.D.Exec(`INSERT INTO user_library_access (user_id, library_id) VALUES (?, ?)`, w.UNone, w.A.Lib.ID)
-	xMust(t, err)
+	librarytest.Grant(t, w.D, w.UNone, w.A.Lib.ID)
 	check(true)
 	_, err = w.S.DeleteLibraryForTest(ctx, w.A.Lib.ID)
 	xMust(t, err)
-	if n := xCount(t, w.D, `SELECT COUNT(*) FROM user_library_access WHERE library_id = ?`, w.A.Lib.ID); n != 0 {
-		t.Errorf("grants survive library deletion: %d", n)
+	// DeleteLibraryForTest bypasses core revision updates. Read the committed rows.
+	if !librarytest.For(w.D, w.UNone).View.Empty() {
+		t.Error("share survived library deletion")
 	}
 }
 
@@ -691,22 +692,21 @@ func TestAccessGrantAndRevokeTakeEffectImmediately(t *testing.T) {
 func TestAccessDisabledUser(t *testing.T) {
 	ctx := context.Background()
 	w := newWorld(t)
+	a := librarytest.For(w.D, w.UA)
 	_, err := w.D.Exec(`UPDATE users SET disabled = 1 WHERE id = ?`, w.UA)
 	xMust(t, err)
-	if _, err := w.S.GetItem(ctx, library.Access{UserID: w.UA}, w.A.Movie); err != nil {
+	if _, err := w.S.GetItem(ctx, a, w.A.Movie); err != nil {
 		t.Fatalf("store unexpectedly rejects: %v", err)
 	}
-	t.Log("store does not consult users.disabled or users.all_libraries: Access is trusted as passed (auth must enforce)")
-	// all_libraries in the users table is likewise ignored for a plain Access.
-	if _, err := w.S.GetItem(ctx, library.Access{UserID: w.UAll}, w.A.Movie); !errors.Is(err, library.ErrNotFound) {
-		t.Errorf("Access without AllLibraries should not read users.all_libraries: %v", err)
+	if _, err := w.S.GetItem(ctx, access.Set{UserID: w.UAll}, w.A.Movie); !errors.Is(err, library.ErrNotFound) {
+		t.Errorf("empty scope allowed a read: %v", err)
 	}
 	// Anonymous.
-	if _, err := w.S.GetItem(ctx, library.Access{}, w.A.Movie); !errors.Is(err, library.ErrNotFound) {
+	if _, err := w.S.GetItem(ctx, access.Set{}, w.A.Movie); !errors.Is(err, library.ErrNotFound) {
 		t.Errorf("zero Access err = %v", err)
 	}
-	// Unknown user with AllLibraries cannot write user data (FK), and gets no ErrNotFound.
-	_, err = w.S.SetFavourite(ctx, library.Access{UserID: "ghost", AllLibraries: true}, w.A.Movie, true)
+	// Unknown user with a visible library cannot write user data (FK), and gets no ErrNotFound.
+	_, err = w.S.SetFavourite(ctx, librarytest.All(w.D, "ghost"), w.A.Movie, true)
 	t.Logf("SetFavourite for a user that does not exist: %v", err)
 	if err == nil {
 		t.Error("expected foreign key failure for unknown user")

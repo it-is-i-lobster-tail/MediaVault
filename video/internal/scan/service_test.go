@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	scanfw "github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
@@ -178,7 +179,7 @@ func TestServiceScanWithFakeWorker(t *testing.T) {
 			t.Errorf("report lacks %q:\n%s", want, rep)
 		}
 	}
-	page, err := e.st.ListItems(ctx, library.SystemAccess, library.ItemFilter{LibraryID: lib.ID}, library.Page{})
+	page, err := e.st.ListItems(ctx, access.System, library.ItemFilter{LibraryID: lib.ID}, library.Page{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +210,7 @@ func TestServiceScanWithFakeWorker(t *testing.T) {
 	if !strings.Contains(strings.Join(e.report(t, sc.ID), "\n"), "probe_failed m:films/Broken (2002)/broken.mkv") {
 		t.Errorf("held file not reported again")
 	}
-	page, _ = e.st.ListItems(ctx, library.SystemAccess, library.ItemFilter{LibraryID: lib.ID}, library.Page{})
+	page, _ = e.st.ListItems(ctx, access.System, library.ItemFilter{LibraryID: lib.ID}, library.Page{})
 	if len(page.Items) != 2 {
 		t.Errorf("rescan items = %d", len(page.Items))
 	}
@@ -229,7 +230,7 @@ func TestServiceWorkerUnreachable(t *testing.T) {
 		t.Fatalf("scan: %s %q", sc.State, sc.Error)
 	}
 	// What was done before the worker was needed stays.
-	page, _ := e.st.ListItems(ctx, library.SystemAccess, library.ItemFilter{LibraryID: lib.ID}, library.Page{})
+	page, _ := e.st.ListItems(ctx, access.System, library.ItemFilter{LibraryID: lib.ID}, library.Page{})
 	if len(page.Items) != 1 {
 		t.Errorf("items = %d", len(page.Items))
 	}
@@ -292,7 +293,7 @@ func TestServiceKeyframeIndex(t *testing.T) {
 	if !strings.Contains(rep, CodeKeyframesFailed+" m:films/Nokf (2001)/Nokf (2001).mkv") || strings.Contains(rep, CodeKeyframesFailed+" m:films/Heat") {
 		t.Fatalf("report:\n%s", rep)
 	}
-	page, err := e.st.ListItems(ctx, library.SystemAccess, library.ItemFilter{LibraryID: lib.ID}, library.Page{})
+	page, err := e.st.ListItems(ctx, access.System, library.ItemFilter{LibraryID: lib.ID}, library.Page{})
 	if err != nil || len(page.Items) != 2 {
 		t.Fatalf("a keyframe failure cost an item: %d items (%v)", len(page.Items), err)
 	}

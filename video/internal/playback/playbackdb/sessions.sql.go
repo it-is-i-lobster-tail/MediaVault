@@ -135,6 +135,40 @@ func (q *Queries) EndDevicePlaySessions(ctx context.Context, arg EndDevicePlaySe
 	return items, nil
 }
 
+const endHiddenSession = `-- name: EndHiddenSession :one
+UPDATE play_sessions SET state = 'ended', ended_at = ?1
+WHERE id = ?2 AND ended_at IS NULL
+RETURNING id, user_id, device_id, item_id, position_ms, plan
+`
+
+type EndHiddenSessionParams struct {
+	Now sql.NullInt64
+	ID  string
+}
+
+type EndHiddenSessionRow struct {
+	ID         string
+	UserID     string
+	DeviceID   string
+	ItemID     string
+	PositionMs int64
+	Plan       string
+}
+
+func (q *Queries) EndHiddenSession(ctx context.Context, arg EndHiddenSessionParams) (EndHiddenSessionRow, error) {
+	row := q.db.QueryRowContext(ctx, endHiddenSession, arg.Now, arg.ID)
+	var i EndHiddenSessionRow
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.DeviceID,
+		&i.ItemID,
+		&i.PositionMs,
+		&i.Plan,
+	)
+	return i, err
+}
+
 const endIdlePlaySessions = `-- name: EndIdlePlaySessions :many
 UPDATE play_sessions SET ended_at = ?1, state = 'ended'
 WHERE ended_at IS NULL AND (last_seen_at < ?2 OR created_at < ?3
@@ -286,17 +320,79 @@ func (q *Queries) InsertPlaySession(ctx context.Context, arg InsertPlaySessionPa
 	return err
 }
 
+const itemAccessRef = `-- name: ItemAccessRef :one
+SELECT library_id, COALESCE(title_id, '') AS title_id FROM items WHERE id = ?
+`
+
+type ItemAccessRefRow struct {
+	LibraryID string
+	TitleID   string
+}
+
+func (q *Queries) ItemAccessRef(ctx context.Context, id string) (ItemAccessRefRow, error) {
+	row := q.db.QueryRowContext(ctx, itemAccessRef, id)
+	var i ItemAccessRefRow
+	err := row.Scan(&i.LibraryID, &i.TitleID)
+	return i, err
+}
+
+const listLiveSessionRefs = `-- name: ListLiveSessionRefs :many
+SELECT ps.id, ps.user_id, i.library_id, COALESCE(i.title_id, '') AS title_id
+FROM play_sessions ps JOIN items i ON i.id = ps.item_id
+WHERE ps.ended_at IS NULL AND (?1 = '' OR i.library_id = ?1)
+`
+
+type ListLiveSessionRefsRow struct {
+	ID        string
+	UserID    string
+	LibraryID string
+	TitleID   string
+}
+
+func (q *Queries) ListLiveSessionRefs(ctx context.Context, lib interface{}) ([]ListLiveSessionRefsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listLiveSessionRefs, lib)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLiveSessionRefsRow{}
+	for rows.Next() {
+		var i ListLiveSessionRefsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.LibraryID,
+			&i.TitleID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUserLivePlaySessions = `-- name: ListUserLivePlaySessions :many
 SELECT id, user_id, session_id, device_id, item_id, media_file_id, mode, audio_stream, capabilities, "plan", position_ms, state, played_counted, progress_written_at, created_at, last_seen_at, last_api_at, master_served, ended_at FROM play_sessions
 WHERE user_id = ?1 AND ended_at IS NULL
-  AND last_seen_at >= ?2 AND created_at >= ?3
-  AND (created_at < ?4 OR (created_at = ?4 AND id < ?5))
-ORDER BY created_at DESC, id DESC
-LIMIT ?6
+  AND EXISTS (SELECT 1 FROM items i WHERE i.id = play_sessions.item_id AND
+      (i.library_id IN (SELECT value FROM json_each(?2)) OR
+       i.title_id IN (SELECT value FROM json_each(?3))))
+  AND last_seen_at >= ?4 AND created_at >= ?5
+  AND (created_at < ?6 OR (created_at = ?6 AND play_sessions.id < ?7))
+ORDER BY created_at DESC, play_sessions.id DESC
+LIMIT ?8
 `
 
 type ListUserLivePlaySessionsParams struct {
 	UserID         string
+	Libs           interface{}
+	Titles         interface{}
 	IdleBefore     int64
 	CreatedBefore  int64
 	AfterCreatedAt int64
@@ -310,6 +406,8 @@ type ListUserLivePlaySessionsParams struct {
 func (q *Queries) ListUserLivePlaySessions(ctx context.Context, arg ListUserLivePlaySessionsParams) ([]PlaySession, error) {
 	rows, err := q.db.QueryContext(ctx, listUserLivePlaySessions,
 		arg.UserID,
+		arg.Libs,
+		arg.Titles,
 		arg.IdleBefore,
 		arg.CreatedBefore,
 		arg.AfterCreatedAt,
@@ -386,7 +484,7 @@ func (q *Queries) PurgeEndedPlaySessions(ctx context.Context, endedBefore sql.Nu
 }
 
 const resolvePlaySession = `-- name: ResolvePlaySession :one
-SELECT ps.id, ps.user_id, ps.session_id, ps.device_id, ps.item_id, ps.media_file_id, ps.mode, ps.audio_stream, ps.capabilities, ps."plan", ps.position_ms, ps.state, ps.played_counted, ps.progress_written_at, ps.created_at, ps.last_seen_at, ps.last_api_at, ps.master_served, ps.ended_at FROM play_sessions ps
+SELECT ps.id, ps.user_id, ps.session_id, ps.device_id, ps.item_id, ps.media_file_id, ps.mode, ps.audio_stream, ps.capabilities, ps."plan", ps.position_ms, ps.state, ps.played_counted, ps.progress_written_at, ps.created_at, ps.last_seen_at, ps.last_api_at, ps.master_served, ps.ended_at, i.library_id, COALESCE(i.title_id, '') AS title_id FROM play_sessions ps
 JOIN sessions s ON s.id = ps.session_id
 JOIN users u ON u.id = ps.user_id
 JOIN items i ON i.id = ps.item_id
@@ -398,8 +496,6 @@ WHERE ps.id = ?1
   AND s.user_id = ps.user_id
   AND s.refresh_expires_at > ?4
   AND u.disabled = 0
-  AND (u.all_libraries = 1
-    OR EXISTS (SELECT 1 FROM user_library_access a WHERE a.user_id = ps.user_id AND a.library_id = i.library_id))
 `
 
 type ResolvePlaySessionParams struct {
@@ -409,37 +505,44 @@ type ResolvePlaySessionParams struct {
 	Now           int64
 }
 
+type ResolvePlaySessionRow struct {
+	PlaySession PlaySession
+	LibraryID   string
+	TitleID     string
+}
+
 // A play session usable by a signed URL: not ended, within its idle and
-// age limits, its auth session alive, its user enabled and still allowed
-// to see the item's library.
-func (q *Queries) ResolvePlaySession(ctx context.Context, arg ResolvePlaySessionParams) (PlaySession, error) {
+// age limits, its auth session alive, its user enabled. The caller checks view access.
+func (q *Queries) ResolvePlaySession(ctx context.Context, arg ResolvePlaySessionParams) (ResolvePlaySessionRow, error) {
 	row := q.db.QueryRowContext(ctx, resolvePlaySession,
 		arg.ID,
 		arg.IdleBefore,
 		arg.CreatedBefore,
 		arg.Now,
 	)
-	var i PlaySession
+	var i ResolvePlaySessionRow
 	err := row.Scan(
-		&i.ID,
-		&i.UserID,
-		&i.SessionID,
-		&i.DeviceID,
-		&i.ItemID,
-		&i.MediaFileID,
-		&i.Mode,
-		&i.AudioStream,
-		&i.Capabilities,
-		&i.Plan,
-		&i.PositionMs,
-		&i.State,
-		&i.PlayedCounted,
-		&i.ProgressWrittenAt,
-		&i.CreatedAt,
-		&i.LastSeenAt,
-		&i.LastApiAt,
-		&i.MasterServed,
-		&i.EndedAt,
+		&i.PlaySession.ID,
+		&i.PlaySession.UserID,
+		&i.PlaySession.SessionID,
+		&i.PlaySession.DeviceID,
+		&i.PlaySession.ItemID,
+		&i.PlaySession.MediaFileID,
+		&i.PlaySession.Mode,
+		&i.PlaySession.AudioStream,
+		&i.PlaySession.Capabilities,
+		&i.PlaySession.Plan,
+		&i.PlaySession.PositionMs,
+		&i.PlaySession.State,
+		&i.PlaySession.PlayedCounted,
+		&i.PlaySession.ProgressWrittenAt,
+		&i.PlaySession.CreatedAt,
+		&i.PlaySession.LastSeenAt,
+		&i.PlaySession.LastApiAt,
+		&i.PlaySession.MasterServed,
+		&i.PlaySession.EndedAt,
+		&i.LibraryID,
+		&i.TitleID,
 	)
 	return i, err
 }

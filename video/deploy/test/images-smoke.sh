@@ -172,7 +172,7 @@ server_mounts=(--tmpfs /tmp:size=64m,mode=1777 -v "$P-data:/data" -v "$P-media:/
 
 step "server: mediavault user create (admin)"
 docker run --rm --network "container:$P-driver" "${harden[@]}" "${server_mounts[@]}" "${server_env[@]}" \
-	"$SERVER_IMAGE" user create --display-name "Smoke Admin" --admin --all-libraries --oidc-subject smoke-admin
+	"$SERVER_IMAGE" user create --display-name "Smoke Admin" --admin --oidc-subject smoke-admin
 
 step "server: serve"
 docker run -d --name "$P-server" --network "container:$P-driver" "${harden[@]}" "${server_mounts[@]}" "${server_env[@]}" \

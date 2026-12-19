@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
 )
@@ -50,9 +51,9 @@ func TestHomeNextUpRules(t *testing.T) {
 	ctx := context.Background()
 	d, s, clock := newStore(t)
 	w := &world{D: d, S: s, Clock: clock}
-	librarytest.CreateUser(t, d, "u1", "u1", true)
-	librarytest.CreateUser(t, d, "u2", "u2", true)
-	librarytest.CreateUser(t, d, "lim", "lim", false)
+	librarytest.CreateUser(t, d, "u1", "u1")
+	librarytest.CreateUser(t, d, "u2", "u2")
+	librarytest.CreateUser(t, d, "lim", "lim")
 	lib, err := librarytest.CreateLibrary(ctx, s, "TV", library.KindShows, []library.Folder{{Root: "t", Path: "a"}})
 	xMust(t, err)
 	hidden, err := librarytest.CreateLibrary(ctx, s, "Hidden", library.KindShows, []library.Folder{{Root: "t", Path: "b"}})
@@ -96,7 +97,7 @@ func TestHomeNextUpRules(t *testing.T) {
 	played("lim", A["S01E01"], 1000)
 
 	ids := func(h library.Home) []string { return xIDs(h.NextUp) }
-	h, err := s.Home(ctx, library.Access{UserID: "u1", AllLibraries: true})
+	h, err := s.Home(ctx, librarytest.All(d, "u1"))
 	xMust(t, err)
 	// Most recently watched first: H(700) is hidden? u1 has all libraries so H shows: H.E02 next.
 	want := []string{H["S01E02"], E["S02E01"], D2["S01E02"], D1["S01E01"], A["S01E02"]}
@@ -105,13 +106,13 @@ func TestHomeNextUpRules(t *testing.T) {
 	}
 	// Specials-only series (G): the next episode is a special, which is excluded.
 	// The latest watched special in D1 leads to the first regular episode (informational).
-	h, err = s.Home(ctx, library.Access{UserID: "u2", AllLibraries: true})
+	h, err = s.Home(ctx, librarytest.All(d, "u2"))
 	xMust(t, err)
 	if !xEq(ids(h), []string{A["S01E03"]}) {
 		t.Errorf("u2 next up = %v", label(ids(h)))
 	}
 	// A user without access to the hidden library never gets its episodes.
-	h, err = s.Home(ctx, library.Access{UserID: "lim"})
+	h, err = s.Home(ctx, librarytest.For(d, "lim"))
 	xMust(t, err)
 	if !xEq(ids(h), []string{A["S01E02"]}) {
 		t.Errorf("limited next up = %v", label(ids(h)))
@@ -120,7 +121,7 @@ func TestHomeNextUpRules(t *testing.T) {
 	_ = sA
 	// An episode in progress anywhere in the series hides the series; finishing it brings it back.
 	w.setUD(t, "u1", C["S01E02"], true, 1, 0, false, 302)
-	h, _ = s.Home(ctx, library.Access{UserID: "u1", AllLibraries: true})
+	h, _ = s.Home(ctx, librarytest.All(d, "u1"))
 	found := false
 	for _, id := range ids(h) {
 		found = found || id == C["S01E03"]
@@ -137,7 +138,7 @@ func TestHomeNextUpRules(t *testing.T) {
 		B["S01E03"] = id
 		return err
 	}))
-	h, _ = s.Home(ctx, library.Access{UserID: "u1", AllLibraries: true})
+	h, _ = s.Home(ctx, librarytest.All(d, "u1"))
 	found = false
 	for _, id := range ids(h) {
 		found = found || id == B["S01E03"]
@@ -146,16 +147,16 @@ func TestHomeNextUpRules(t *testing.T) {
 		t.Errorf("new episode after a finished series not offered: %v", label(ids(h)))
 	}
 	// SetPlayed on the whole series: last_played_at ties, the last episode counts as latest, nothing is next.
-	_, err = s.SetPlayed(ctx, library.Access{UserID: "u2", AllLibraries: true}, sA, true)
+	_, err = s.SetPlayed(ctx, librarytest.All(d, "u2"), sA, true)
 	xMust(t, err)
-	h, _ = s.Home(ctx, library.Access{UserID: "u2", AllLibraries: true})
+	h, _ = s.Home(ctx, librarytest.All(d, "u2"))
 	if len(h.NextUp) != 0 {
 		t.Errorf("series fully played via SetPlayed still next up: %v", label(ids(h)))
 	}
 	// Unplaying the last episode makes it next up again.
-	_, err = s.SetPlayed(ctx, library.Access{UserID: "u2", AllLibraries: true}, A["S01E03"], false)
+	_, err = s.SetPlayed(ctx, librarytest.All(d, "u2"), A["S01E03"], false)
 	xMust(t, err)
-	h, _ = s.Home(ctx, library.Access{UserID: "u2", AllLibraries: true})
+	h, _ = s.Home(ctx, librarytest.All(d, "u2"))
 	t.Logf("after un-playing the last episode of a fully played series, next up = %v (empty: the 'latest played' is now E02, so E03 is next)", label(ids(h)))
 	if !xEq(ids(h), []string{A["S01E03"]}) {
 		t.Errorf("want E03 next: %v", label(ids(h)))
@@ -179,7 +180,7 @@ func TestHomeContinueWatchingAndFavourites(t *testing.T) {
 	d, s, _ := newStore(t)
 	w := &world{D: d, S: s}
 	for _, u := range []string{"u1", "u2"} {
-		librarytest.CreateUser(t, d, u, u, true)
+		librarytest.CreateUser(t, d, u, u)
 	}
 	lib, _ := librarytest.CreateLibrary(ctx, s, "Films", library.KindMovies, []library.Folder{{Root: "f", Path: "."}})
 	var movies []string
@@ -193,7 +194,7 @@ func TestHomeContinueWatchingAndFavourites(t *testing.T) {
 		}
 		return nil
 	}))
-	u := library.Access{UserID: "u1", AllLibraries: true}
+	u := librarytest.All(d, "u1")
 	// 0..24 in progress with last_played_at = i (so 24 is the newest); 25: played with a position; 26: position 0; 27: other user's; 28: in progress, no last_played_at (falls back to updated_at).
 	for i := 0; i < 25; i++ {
 		w.setUD(t, "u1", movies[i], false, 0, 1000, false, int64(1000+i))
@@ -249,7 +250,7 @@ func TestHomeContinueWatchingAndFavourites(t *testing.T) {
 		t.Errorf("playing a favourite reordered the favourites row: %v", label(xIDs(h.Favourites)))
 	}
 	// The favourite row of one user is not the other's.
-	h2, _ := s.Home(ctx, library.Access{UserID: "u2", AllLibraries: true})
+	h2, _ := s.Home(ctx, librarytest.All(d, "u2"))
 	if len(h2.Favourites) != 0 || len(h2.ContinueWatching) != 1 {
 		t.Errorf("u2 home = %d favourites, %d continue", len(h2.Favourites), len(h2.ContinueWatching))
 	}
@@ -271,7 +272,7 @@ func TestHomeLatest(t *testing.T) {
 	ctx := context.Background()
 	d, s, _ := newStore(t)
 	w := &world{D: d, S: s}
-	librarytest.CreateUser(t, d, "u1", "u1", true)
+	librarytest.CreateUser(t, d, "u1", "u1")
 	films, _ := librarytest.CreateLibrary(ctx, s, "Films", library.KindMovies, []library.Folder{{Root: "f", Path: "."}})
 	shows, _ := librarytest.CreateLibrary(ctx, s, "Aaa Shows", library.KindShows, []library.Folder{{Root: "s", Path: "."}})
 	tube, _ := librarytest.CreateLibrary(ctx, s, "Tube", library.KindYouTube, []library.Folder{{Root: "y", Path: "."}})
@@ -307,7 +308,7 @@ func TestHomeLatest(t *testing.T) {
 	set(eNew["S01E01"], 4000)
 	set(eNew["S01E02"], 9000) // a late episode lifts its series
 	set(v1, 100)
-	h, err := s.Home(ctx, library.Access{UserID: "u1", AllLibraries: true})
+	h, err := s.Home(ctx, librarytest.All(d, "u1"))
 	xMust(t, err)
 	if len(h.Latest) != 3 || h.Latest[0].LibraryName != "Aaa Shows" || h.Latest[1].LibraryName != "Films" || h.Latest[2].LibraryName != "Tube" {
 		t.Fatalf("sections = %+v", h.Latest)
@@ -326,15 +327,15 @@ func TestHomeLatest(t *testing.T) {
 		t.Errorf("tube latest = %v (videos, not channels)", label(xIDs(h.Latest[2].Items)))
 	}
 	// Restricted: only granted libraries, in name order.
-	librarytest.CreateUser(t, d, "lim", "lim", false)
+	librarytest.CreateUser(t, d, "lim", "lim")
 	librarytest.Grant(t, d, "lim", tube.ID)
 	librarytest.Grant(t, d, "lim", films.ID)
-	h, _ = s.Home(ctx, library.Access{UserID: "lim"})
+	h, _ = s.Home(ctx, librarytest.For(d, "lim"))
 	if len(h.Latest) != 2 || h.Latest[0].LibraryID != films.ID || h.Latest[1].LibraryID != tube.ID {
 		t.Errorf("limited sections = %+v", h.Latest)
 	}
 	// System access has sections but no personal rows.
-	h, _ = s.Home(ctx, library.SystemAccess)
+	h, _ = s.Home(ctx, access.System)
 	if len(h.Latest) != 3 || len(h.ContinueWatching)+len(h.NextUp)+len(h.Favourites) != 0 {
 		t.Errorf("system home = %+v", h)
 	}

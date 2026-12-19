@@ -33,9 +33,10 @@ type Folder struct {
 
 // Library is a library with its folders and item counts by item kind.
 type Library struct {
-	ID   string
-	Name string
-	Kind string
+	ID          string
+	CanDownload bool
+	Name        string
+	Kind        string
 	// OwnerID and OwnerName say whose library it is: names are unique
 	// only per owner, so an admin's list needs the owner to tell two
 	// apart.
@@ -80,6 +81,8 @@ type UserData struct {
 type ItemSummary struct {
 	ID              string
 	LibraryID       string
+	TitleID         string
+	CanDownload     bool
 	Kind            string
 	ParentID        string
 	SeriesID        string

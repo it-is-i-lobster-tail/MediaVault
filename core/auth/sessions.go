@@ -6,9 +6,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth/authdb"
+	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 )
 
 // Device is one install of a client. Times are unix milliseconds.
@@ -84,7 +84,6 @@ func (s *Service) Authenticate(ctx context.Context, accessToken string) (Princip
 		DeviceID:       row.DeviceID,
 		SessionID:      row.ID,
 		IsAdmin:        row.IsAdmin != 0,
-		AllLibraries:   row.AllLibraries != 0,
 		SignInMethod:   row.SignInMethod,
 		AccessRevision: row.AccessRevision,
 	}, nil

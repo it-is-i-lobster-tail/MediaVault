@@ -68,7 +68,7 @@ describe('a three-page list in the console', () => {
   it('reaches the last user', async () => {
     configureSession('admin');
     signedIn();
-    const user = (n: number) => ({ ...{ id: `${n}`.padStart(8, '0') + '-1111-4111-8111-111111111111', display_name: `User ${n}`, is_admin: false, all_libraries: false, may_download: true, disabled: false, library_ids: [], identities: [], created_at: 1, updated_at: 1 } });
+    const user = (n: number) => ({ ...{ id: `${n}`.padStart(8, '0') + '-1111-4111-8111-111111111111', display_name: `User ${n}`, is_admin: false, disabled: false, identities: [], created_at: 1, updated_at: 1 } });
     const pages: Record<string, unknown> = { '': { items: [user(1)], next_cursor: 'x' }, x: { items: [user(2)], next_cursor: 'y' }, y: { items: [user(3)], next_cursor: null } };
     const m = mockApi({ 'GET /api/v1/admin/users': (c) => ({ body: pages[cursorOf(c)] }) });
     window.history.replaceState(null, '', '/admin/users');

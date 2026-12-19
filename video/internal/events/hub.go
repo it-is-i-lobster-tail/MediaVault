@@ -24,6 +24,7 @@ const (
 	TypePlaybackProgress = "playback.progress"
 	TypePlaybackStopped  = "playback.stopped"
 	TypeLibraryChanged   = "library.changed"
+	TypeAccessChanged    = "access.changed"
 	TypeSessionRevoked   = "session.revoked"
 	TypeDownloadChanged  = "download.changed"
 	TypeError            = "error"
@@ -341,3 +342,16 @@ func remove(m map[string]map[*Subscriber]struct{}, key string, s *Subscriber) {
 		}
 	}
 }
+
+// Users snapshots the connected audience so access checks run outside the hub lock.
+func (h *Hub) Users() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	ids := make([]string, 0, len(h.byUser))
+	for id := range h.byUser {
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+func (h *Hub) PublishAll(typ string, payload any) error { return h.PublishTo(h.Users(), typ, payload) }

@@ -44,6 +44,7 @@ const film = {
   kind: "movie",
   title: "Harbour Lights",
   sort_title: "Harbour Lights",
+  can_download: false,
   child_count: 0,
   added_at: 1,
   artwork: {},

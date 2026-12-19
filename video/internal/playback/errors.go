@@ -99,7 +99,7 @@ var (
 	// ErrDownloadsDisabled: downloads are turned off on the server (API
 	// code downloads_disabled, HTTP 404).
 	ErrDownloadsDisabled = errors.New("playback: downloads are turned off")
-	// ErrDownloadsNotPermitted: the user may not download (API code
+	// ErrDownloadsNotPermitted: the caller has view-only access (API code
 	// downloads_not_permitted, HTTP 403).
 	ErrDownloadsNotPermitted = errors.New("playback: the user may not download")
 	// ErrDownloadLimit: the device holds the most live grants allowed

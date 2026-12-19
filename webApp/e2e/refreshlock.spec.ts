@@ -89,7 +89,7 @@ test.beforeAll(async ({ browser, baseURL }) => {
   // other five tests one each.
   for (let i = 0; i < 12; i++) {
     const email = `lock${i}-${run}@example.test`;
-    const r = await page.request.post('/api/v1/admin/users', { headers: admin, data: { display_name: `Lock ${i}`, email, is_admin: true, all_libraries: false, may_download: true } });
+    const r = await page.request.post('/api/v1/admin/users', { headers: admin, data: { display_name: `Lock ${i}`, email, is_admin: true } });
     expect(r.status()).toBe(201);
     users.push(email);
   }

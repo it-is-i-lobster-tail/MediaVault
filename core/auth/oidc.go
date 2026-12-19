@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"net/url"
 	"strconv"
 	"strings"
@@ -19,6 +18,7 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth/authdb"
+	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 )
 
 // Error codes put in the client redirect's error= parameter. Details are
@@ -409,7 +409,7 @@ func (s *Service) signInUser(ctx context.Context, issuer string, id identity) (s
 		// how its users sign in.
 		userID = db.NewID()
 		if err := q.InsertUser(ctx, authdb.InsertUserParams{
-			ID: userID, DisplayName: id.name, IsAdmin: b2i(isMember), MayDownload: 1,
+			ID: userID, DisplayName: id.name, IsAdmin: b2i(isMember),
 			CreatedAt: now, UpdatedAt: now,
 		}); err != nil {
 			return err

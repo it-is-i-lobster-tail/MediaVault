@@ -799,25 +799,6 @@ export interface paths {
         patch: operations["adminUpdateUser"];
         trace?: never;
     };
-    "/admin/users/{user_id}/libraries": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                user_id: components["parameters"]["UserIdPath"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        /** Replace a user's library access. */
-        put: operations["adminSetUserLibraries"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/admin/users/{user_id}/devices": {
         parameters: {
             query?: never;
@@ -1203,8 +1184,7 @@ export interface components {
              *       pairing tried to approve a pairing;
              *       `paired_session_cannot_register`: a session signed in by
              *       pairing tried to register a passkey;
-             *       `downloads_not_permitted`: the user may not download
-             *       (`may_download` is false).
+             *       `downloads_not_permitted`: the caller has only view access.
              *     - 404 `not_found`: no such resource, the caller cannot see it, or
              *       no such route; `oidc_disabled`: OIDC sign-in is not configured;
              *       `email_disabled`: email sign-in is not configured;
@@ -1298,7 +1278,7 @@ export interface components {
         };
         /**
          * @description The server's download settings, so a client can hide what it will
-         *     not get. A user also needs `User.may_download`.
+         *     not get. Download access to the item is also required.
          */
         DownloadSettings: {
             /** @description Downloads are offered on this server. */
@@ -1441,6 +1421,8 @@ export interface components {
         };
         /** @description The item fields every list shows. */
         ItemSummary: {
+            /** @description Whether the caller may download this item. False for a view-only share. */
+            can_download: boolean;
             /** Format: uuid */
             id: string;
             /** Format: uuid */
@@ -1978,12 +1960,7 @@ export interface components {
              */
             email?: string;
             is_admin: boolean;
-            all_libraries: boolean;
-            /** @description The user may create download grants. */
-            may_download: boolean;
             disabled: boolean;
-            /** @description Libraries granted individually (ignored while `all_libraries` is true). */
-            library_ids: string[];
             /** @description Linked OIDC identities. */
             identities: components["schemas"]["OidcIdentity"][];
             /** Format: int64 */
@@ -2008,14 +1985,6 @@ export interface components {
             email?: string;
             /** @default false */
             is_admin: boolean;
-            /** @default false */
-            all_libraries: boolean;
-            /**
-             * @description The user may create download grants.
-             * @default true
-             */
-            may_download: boolean;
-            library_ids?: string[];
             /** @description Pre-link the user to this subject at the configured issuer. */
             oidc_subject?: string;
         };
@@ -2031,15 +2000,6 @@ export interface components {
             is_admin?: boolean;
             /** @description A disabled user's sessions are revoked and they cannot sign in. */
             disabled?: boolean;
-            /**
-             * @description The user may create download grants. Setting it false revokes
-             *     the user's live grants (`downloads_disabled`).
-             */
-            may_download?: boolean;
-        };
-        UserLibrariesRequest: {
-            all_libraries: boolean;
-            library_ids: string[];
         };
         LibraryFolder: {
             /** Format: uuid */
@@ -2718,10 +2678,10 @@ export interface components {
          * @description Why the server ended a grant. `signed_out`: the sign-in session
          *     that created it ended (sign-out, the device revoked or signed in
          *     again, the user disabled or deleted); `access_removed`: the user can
-         *     no longer see the item; `file_changed`: the media file's size or
+         *     no longer download the item; `file_changed`: the media file's size or
          *     modification time changed; `file_removed`: the media file or its
          *     item is gone; `downloads_disabled`: downloads were turned off for
-         *     the server or for the user.
+         *     the server.
          * @enum {string}
          */
         DownloadRevokedReason: "signed_out" | "access_removed" | "file_changed" | "file_removed" | "downloads_disabled";
@@ -4486,36 +4446,6 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
-        };
-    };
-    adminSetUserLibraries: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                user_id: components["parameters"]["UserIdPath"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UserLibrariesRequest"];
-            };
-        };
-        responses: {
-            /** @description The user after the change. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AdminUser"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
         };
     };
     adminListUserDevices: {

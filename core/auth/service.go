@@ -130,11 +130,10 @@ func DefaultConfig() Config {
 
 // Principal is an authenticated caller.
 type Principal struct {
-	UserID       string
-	DeviceID     string
-	SessionID    string
-	IsAdmin      bool
-	AllLibraries bool
+	UserID    string
+	DeviceID  string
+	SessionID string
+	IsAdmin   bool
 	// AccessRevision is the access revision as of the token check, so the
 	// request gets its access set from the cache (access.Service.For)
 	// without another query while nothing has changed.

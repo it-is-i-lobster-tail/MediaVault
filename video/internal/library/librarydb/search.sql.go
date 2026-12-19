@@ -330,30 +330,3 @@ func (q *Queries) SearchPeoplePage(ctx context.Context, arg SearchPeoplePagePara
 	}
 	return items, nil
 }
-
-const userLibraryIDs = `-- name: UserLibraryIDs :many
-SELECT library_id FROM user_library_access WHERE user_id = ? ORDER BY library_id
-`
-
-func (q *Queries) UserLibraryIDs(ctx context.Context, userID string) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, userLibraryIDs, userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var library_id string
-		if err := rows.Scan(&library_id); err != nil {
-			return nil, err
-		}
-		items = append(items, library_id)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}

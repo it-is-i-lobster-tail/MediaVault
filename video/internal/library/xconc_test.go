@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
@@ -24,7 +25,7 @@ func TestConcurrencyReadersDuringLongWrite(t *testing.T) {
 	ctx := context.Background()
 	w := fileWorld(t)
 	w.seedUserData(t)
-	acc := library.Access{UserID: w.UAll, AllLibraries: true}
+	acc := librarytest.All(w.D, w.UAll)
 	before := xCount(t, w.D, `SELECT COUNT(*) FROM items`)
 	inTx := make(chan struct{})
 	release := make(chan struct{})
@@ -138,7 +139,7 @@ func TestConcurrencyWritersQueue(t *testing.T) {
 	// Store methods that write (SetFavourite, CreateScan, ...) queue behind a Write too.
 	started := make(chan struct{})
 	done := make(chan error, 1)
-	librarytest.CreateUser(t, d, "u", "u", true)
+	librarytest.CreateUser(t, d, "u", "u")
 	var item string
 	xMust(t, d.QueryRow(`SELECT id FROM items LIMIT 1`).Scan(&item))
 	go func() {
@@ -150,7 +151,7 @@ func TestConcurrencyWritersQueue(t *testing.T) {
 	}()
 	<-started
 	st := time.Now()
-	if _, err := s.SetFavourite(ctx, library.Access{UserID: "u", AllLibraries: true}, item, true); err != nil {
+	if _, err := s.SetFavourite(ctx, librarytest.All(d, "u"), item, true); err != nil {
 		t.Errorf("SetFavourite during a Write: %v", err)
 	}
 	if time.Since(st) < hold/2 {
@@ -162,7 +163,7 @@ func TestConcurrencyWritersQueue(t *testing.T) {
 func TestConcurrencyMixedStress(t *testing.T) {
 	ctx := context.Background()
 	w := fileWorld(t)
-	acc := library.Access{UserID: w.UAll, AllLibraries: true}
+	acc := librarytest.All(w.D, w.UAll)
 	workers := 8
 	iters := 15
 	if raceOn {
@@ -215,7 +216,7 @@ func TestHazardStoreMethodInsideWrite(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
 			defer cancel()
 			st := time.Now()
-			_, err := w.S.GetItem(ctx, library.SystemAccess, w.A.Movie)
+			_, err := w.S.GetItem(ctx, access.System, w.A.Movie)
 			t.Logf("Store.GetItem inside Write on the memory database: err=%v after %v", err, time.Since(st).Round(10*time.Millisecond))
 			if !errors.Is(err, context.DeadlineExceeded) {
 				t.Errorf("expected a hang until the context expired, got %v", err)
@@ -226,7 +227,8 @@ func TestHazardStoreMethodInsideWrite(t *testing.T) {
 	})
 	t.Run("file database", func(t *testing.T) {
 		w := fileWorld(t)
-		librarytest.CreateUser(t, w.D, "u", "u", true)
+		librarytest.CreateUser(t, w.D, "u", "u")
+		a := librarytest.All(w.D, "u")
 		err := w.S.Write(context.Background(), func(wr *library.Writer) error {
 			if _, _, err := wr.UpsertItem(context.Background(), library.ItemInput{LibraryID: w.A.Lib.ID, Kind: "movie", ScanKey: "inner", Title: "Inner"}); err != nil {
 				return err
@@ -235,7 +237,7 @@ func TestHazardStoreMethodInsideWrite(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
 			st := time.Now()
-			pg, err := w.S.ListItems(ctx, library.SystemAccess, library.ItemFilter{LibraryID: w.A.Lib.ID, Kinds: []string{"movie"}}, library.Page{})
+			pg, err := w.S.ListItems(ctx, access.System, library.ItemFilter{LibraryID: w.A.Lib.ID, Kinds: []string{"movie"}}, library.Page{})
 			saw := false
 			for _, it := range pg.Items {
 				saw = saw || it.Title == "Inner"
@@ -248,7 +250,7 @@ func TestHazardStoreMethodInsideWrite(t *testing.T) {
 			wctx, wcancel := context.WithTimeout(context.Background(), 7*time.Second)
 			defer wcancel()
 			st = time.Now()
-			_, err = w.S.SetFavourite(wctx, library.Access{UserID: "u", AllLibraries: true}, w.A.Movie, true)
+			_, err = w.S.SetFavourite(wctx, a, w.A.Movie, true)
 			t.Logf("write inside Write on a file database: err=%v after %v", err, time.Since(st).Round(10*time.Millisecond))
 			if err == nil {
 				t.Errorf("a nested write succeeded: it cannot, the outer transaction holds the write lock")
@@ -257,7 +259,7 @@ func TestHazardStoreMethodInsideWrite(t *testing.T) {
 		})
 		xMust(t, err)
 		// The store is usable afterwards.
-		if _, err := w.S.SetFavourite(context.Background(), library.Access{UserID: "u", AllLibraries: true}, w.A.Movie, true); err != nil {
+		if _, err := w.S.SetFavourite(context.Background(), a, w.A.Movie, true); err != nil {
 			t.Errorf("store unusable after the hazard: %v", err)
 		}
 	})

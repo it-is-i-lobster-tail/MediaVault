@@ -1692,20 +1692,14 @@ type UpdatePasskeyRequest struct {
 
 // User defines model for User.
 type User struct {
-	// AllLibraries Access to every library, present and future.
-	AllLibraries bool   `json:"all_libraries"`
-	CreatedAt    int64  `json:"created_at"`
-	DisplayName  string `json:"display_name"`
+	CreatedAt   int64  `json:"created_at"`
+	DisplayName string `json:"display_name"`
 
 	// Email The sign-in email an admin set (email codes). Never copied from
 	// an OIDC issuer; a user with an OIDC identity has none.
 	Email   *string `json:"email,omitempty"`
 	ID      string  `json:"id"`
 	IsAdmin bool    `json:"is_admin"`
-
-	// MayDownload The user may create download grants (see `DownloadSettings` for
-	// the server's own switch).
-	MayDownload bool `json:"may_download"`
 }
 
 // UserRef defines model for UserRef.

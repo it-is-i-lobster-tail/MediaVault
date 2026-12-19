@@ -312,7 +312,7 @@ allowlist; `http://127.0.0.1:<any port>/callback` for the CLI), its S256
 challenge and device details, and opens the returned URL. After MediaVault's
 `/auth/oidc/callback` it finds or creates the user by `(issuer, subject)`,
 never by email, and redirects to the client with a one-time code redeemed at
-`POST /auth/oidc/exchange`. New users have no library access and no email
+`POST /auth/oidc/exchange`. New users inherit shares to everyone and have no email
 (the issuer's email claim is never copied). With an admin group configured
 (`MEDIAVAULT_OIDC_ADMIN_GROUP`), an OIDC user's admin status is whatever their
 last OIDC sign-in's groups claim said (never demoting the last admin; the
@@ -417,10 +417,15 @@ passes a filter that drops control characters, line separators and bidi
 controls. Not proven here: a real mailbox, passkeys from an
 Apple device, pairing on a real TV.
 
-**Access.** A user sees a library if `all_libraries` is set or a
-`user_library_access` row exists; admins manage libraries but browse under the
-same rule. Every library read takes an `Access` value and filters in SQL; an
-item in a library the user cannot see is a 404, not a 403.
+**Access.** Owners and grantees browse through `core/access`, including
+admins. A title share includes its descendants. Library lists and search
+require whole-library access. Resolve the caller's set once per bearer
+request with the token's access revision. Filter lists in SQL before
+paging and check single rows with `Set.Can`. Hidden rows return 404.
+Signed requests resolve the current revision every time. Playback needs
+view access and offline grants need download access. Changes end affected
+sessions and grants and publish `access.changed`. Sweeps catch expiry and
+inserts that raced a change.
 
 **Scanning.** A scan walks the library's folders, diffs against
 `media_files` by `(folder, rel_path)` then `file_key` (to follow renames),
@@ -579,7 +584,7 @@ answered yet instead of answering 503 `preparing` (Apple's downloader fails
 on a second 503), within `api.DownloadHoldOptions`. Grants end by delete,
 expiry (read as expired at once, written by the sweep), or revocation:
 the auth hook (`signed_out`), and the minute sweep plus every signed
-request for access, `may_download`, file size/mtime and removal. The
+request for download access, file size/mtime and removal. The
 worker gives download jobs (`HLSJobRequest.Download`) their own job cap,
 idle timeout and keep-behind. A grant being fetched is never blocked by
 grants that are not: preparation deletes the audio jobs it creates to

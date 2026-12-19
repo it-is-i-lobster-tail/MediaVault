@@ -64,20 +64,15 @@ func (q *Queries) DeleteDeviceDownload(ctx context.Context, arg DeleteDeviceDown
 }
 
 const downloadUser = `-- name: DownloadUser :one
-SELECT may_download, disabled FROM users WHERE id = ?1
+SELECT disabled FROM users WHERE id = ?1
 `
 
-type DownloadUserRow struct {
-	MayDownload int64
-	Disabled    int64
-}
-
 // What a download operation needs to know about the caller's account.
-func (q *Queries) DownloadUser(ctx context.Context, id string) (DownloadUserRow, error) {
+func (q *Queries) DownloadUser(ctx context.Context, id string) (int64, error) {
 	row := q.db.QueryRowContext(ctx, downloadUser, id)
-	var i DownloadUserRow
-	err := row.Scan(&i.MayDownload, &i.Disabled)
-	return i, err
+	var disabled int64
+	err := row.Scan(&disabled)
+	return disabled, err
 }
 
 const expireDownloads = `-- name: ExpireDownloads :many
@@ -340,6 +335,47 @@ func (q *Queries) ListDeviceDownloads(ctx context.Context, arg ListDeviceDownloa
 	return items, nil
 }
 
+const listLiveDownloadRefs = `-- name: ListLiveDownloadRefs :many
+SELECT d.id, d.user_id, i.library_id, COALESCE(i.title_id, '') AS title_id
+FROM downloads d JOIN items i ON i.id = d.item_id
+WHERE d.state IN ('preparing','ready') AND (?1 = '' OR i.library_id = ?1)
+`
+
+type ListLiveDownloadRefsRow struct {
+	ID        string
+	UserID    string
+	LibraryID string
+	TitleID   string
+}
+
+func (q *Queries) ListLiveDownloadRefs(ctx context.Context, lib interface{}) ([]ListLiveDownloadRefsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listLiveDownloadRefs, lib)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLiveDownloadRefsRow{}
+	for rows.Next() {
+		var i ListLiveDownloadRefsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.LibraryID,
+			&i.TitleID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLiveDownloadsAfter = `-- name: ListLiveDownloadsAfter :many
 SELECT id, media_file_id, file_size, file_mtime, state FROM downloads
 WHERE state IN ('preparing', 'ready') AND id > ?1
@@ -469,11 +505,8 @@ const resolveDownload = `-- name: ResolveDownload :one
 SELECT d.id, d.user_id, d.device_id, d.auth_session_id, d.item_id, d.media_file_id, d.file_size, d.file_mtime, d.level, d.audio_mode, d.dynamic_range, d.capabilities, d."plan", d.state, d.failure_code, d.revoked_reason, d.total_segments, d.estimated_bytes, d.master_served, d.created_at, d.expires_at, d.ended_at,
        CAST(CASE WHEN s.id IS NOT NULL AND s.user_id = d.user_id AND s.refresh_expires_at > ?1 THEN 1 ELSE 0 END AS INTEGER) AS session_ok,
        CAST(CASE WHEN u.disabled = 0 THEN 1 ELSE 0 END AS INTEGER) AS user_ok,
-       u.may_download AS may_download,
        CAST(CASE WHEN i.id IS NOT NULL AND m.id IS NOT NULL THEN 1 ELSE 0 END AS INTEGER) AS file_ok,
-       CAST(CASE WHEN u.all_libraries = 1
-              OR EXISTS (SELECT 1 FROM user_library_access a WHERE a.user_id = d.user_id AND a.library_id = i.library_id)
-            THEN 1 ELSE 0 END AS INTEGER) AS access_ok
+       COALESCE(i.library_id, '') AS library_id, COALESCE(i.title_id, '') AS title_id
 FROM downloads d
 JOIN users u ON u.id = d.user_id
 LEFT JOIN sessions s ON s.id = d.auth_session_id
@@ -512,15 +545,14 @@ type ResolveDownloadRow struct {
 	EndedAt        sql.NullInt64
 	SessionOk      int64
 	UserOk         int64
-	MayDownload    int64
 	FileOk         int64
-	AccessOk       int64
+	LibraryID      string
+	TitleID        string
 }
 
 // A grant named by a signed URL, with every condition it must meet to
 // resolve: the grant itself live, its sign-in session alive, its user
-// enabled and allowed to download, its item and media file present and
-// its item's library still visible to the user.
+// enabled, its item and media file present. The caller checks download access.
 func (q *Queries) ResolveDownload(ctx context.Context, arg ResolveDownloadParams) (ResolveDownloadRow, error) {
 	row := q.db.QueryRowContext(ctx, resolveDownload, arg.Now, arg.ID)
 	var i ResolveDownloadRow
@@ -549,9 +581,9 @@ func (q *Queries) ResolveDownload(ctx context.Context, arg ResolveDownloadParams
 		&i.EndedAt,
 		&i.SessionOk,
 		&i.UserOk,
-		&i.MayDownload,
 		&i.FileOk,
-		&i.AccessOk,
+		&i.LibraryID,
+		&i.TitleID,
 	)
 	return i, err
 }
@@ -681,94 +713,6 @@ func (q *Queries) RevokeDownload(ctx context.Context, arg RevokeDownloadParams) 
 	return i, err
 }
 
-const revokeHiddenDownloads = `-- name: RevokeHiddenDownloads :many
-UPDATE downloads SET state = 'revoked', revoked_reason = 'access_removed', ended_at = ?1
-WHERE state IN ('preparing', 'ready')
-  AND EXISTS (SELECT 1 FROM items i JOIN users u ON u.id = downloads.user_id
-              WHERE i.id = downloads.item_id AND u.all_libraries = 0
-                AND NOT EXISTS (SELECT 1 FROM user_library_access a WHERE a.user_id = u.id AND a.library_id = i.library_id))
-RETURNING id, user_id, device_id, plan
-`
-
-type RevokeHiddenDownloadsRow struct {
-	ID       string
-	UserID   string
-	DeviceID string
-	Plan     string
-}
-
-// Live grants whose user can no longer see the item's library.
-func (q *Queries) RevokeHiddenDownloads(ctx context.Context, now sql.NullInt64) ([]RevokeHiddenDownloadsRow, error) {
-	rows, err := q.db.QueryContext(ctx, revokeHiddenDownloads, now)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []RevokeHiddenDownloadsRow{}
-	for rows.Next() {
-		var i RevokeHiddenDownloadsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.UserID,
-			&i.DeviceID,
-			&i.Plan,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const revokeNotPermittedDownloads = `-- name: RevokeNotPermittedDownloads :many
-UPDATE downloads SET state = 'revoked', revoked_reason = 'downloads_disabled', ended_at = ?1
-WHERE state IN ('preparing', 'ready')
-  AND EXISTS (SELECT 1 FROM users u WHERE u.id = downloads.user_id AND u.may_download = 0)
-RETURNING id, user_id, device_id, plan
-`
-
-type RevokeNotPermittedDownloadsRow struct {
-	ID       string
-	UserID   string
-	DeviceID string
-	Plan     string
-}
-
-// Live grants of users who may no longer download.
-func (q *Queries) RevokeNotPermittedDownloads(ctx context.Context, now sql.NullInt64) ([]RevokeNotPermittedDownloadsRow, error) {
-	rows, err := q.db.QueryContext(ctx, revokeNotPermittedDownloads, now)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []RevokeNotPermittedDownloadsRow{}
-	for rows.Next() {
-		var i RevokeNotPermittedDownloadsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.UserID,
-			&i.DeviceID,
-			&i.Plan,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const revokeRemovedDownloads = `-- name: RevokeRemovedDownloads :many
 UPDATE downloads SET state = 'revoked', revoked_reason = 'file_removed', ended_at = ?1
 WHERE state IN ('preparing', 'ready')
@@ -794,54 +738,6 @@ func (q *Queries) RevokeRemovedDownloads(ctx context.Context, now sql.NullInt64)
 	items := []RevokeRemovedDownloadsRow{}
 	for rows.Next() {
 		var i RevokeRemovedDownloadsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.UserID,
-			&i.DeviceID,
-			&i.Plan,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const revokeUserDownloads = `-- name: RevokeUserDownloads :many
-UPDATE downloads SET state = 'revoked', revoked_reason = ?1, ended_at = ?2
-WHERE user_id = ?3 AND state IN ('preparing', 'ready')
-RETURNING id, user_id, device_id, plan
-`
-
-type RevokeUserDownloadsParams struct {
-	Reason sql.NullString
-	Now    sql.NullInt64
-	UserID string
-}
-
-type RevokeUserDownloadsRow struct {
-	ID       string
-	UserID   string
-	DeviceID string
-	Plan     string
-}
-
-// Every live grant of a user (downloads turned off for them).
-func (q *Queries) RevokeUserDownloads(ctx context.Context, arg RevokeUserDownloadsParams) ([]RevokeUserDownloadsRow, error) {
-	rows, err := q.db.QueryContext(ctx, revokeUserDownloads, arg.Reason, arg.Now, arg.UserID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []RevokeUserDownloadsRow{}
-	for rows.Next() {
-		var i RevokeUserDownloadsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.UserID,

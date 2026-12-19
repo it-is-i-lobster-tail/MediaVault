@@ -40,16 +40,18 @@ SELECT * FROM play_sessions WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_
 -- above every real value.
 SELECT * FROM play_sessions
 WHERE user_id = sqlc.arg(user_id) AND ended_at IS NULL
+  AND EXISTS (SELECT 1 FROM items i WHERE i.id = play_sessions.item_id AND
+      (i.library_id IN (SELECT value FROM json_each(sqlc.arg(libs))) OR
+       i.title_id IN (SELECT value FROM json_each(sqlc.arg(titles)))))
   AND last_seen_at >= sqlc.arg(idle_before) AND created_at >= sqlc.arg(created_before)
-  AND (created_at < sqlc.arg(after_created_at) OR (created_at = sqlc.arg(after_created_at) AND id < sqlc.arg(after_id)))
-ORDER BY created_at DESC, id DESC
+  AND (created_at < sqlc.arg(after_created_at) OR (created_at = sqlc.arg(after_created_at) AND play_sessions.id < sqlc.arg(after_id)))
+ORDER BY created_at DESC, play_sessions.id DESC
 LIMIT sqlc.arg(lim);
 
 -- name: ResolvePlaySession :one
 -- A play session usable by a signed URL: not ended, within its idle and
--- age limits, its auth session alive, its user enabled and still allowed
--- to see the item's library.
-SELECT ps.* FROM play_sessions ps
+-- age limits, its auth session alive, its user enabled. The caller checks view access.
+SELECT sqlc.embed(ps), i.library_id, COALESCE(i.title_id, '') AS title_id FROM play_sessions ps
 JOIN sessions s ON s.id = ps.session_id
 JOIN users u ON u.id = ps.user_id
 JOIN items i ON i.id = ps.item_id
@@ -60,9 +62,17 @@ WHERE ps.id = sqlc.arg(id)
   AND ps.created_at >= sqlc.arg(created_before)
   AND s.user_id = ps.user_id
   AND s.refresh_expires_at > sqlc.arg(now)
-  AND u.disabled = 0
-  AND (u.all_libraries = 1
-    OR EXISTS (SELECT 1 FROM user_library_access a WHERE a.user_id = ps.user_id AND a.library_id = i.library_id));
+  AND u.disabled = 0;
+
+-- name: ListLiveSessionRefs :many
+SELECT ps.id, ps.user_id, i.library_id, COALESCE(i.title_id, '') AS title_id
+FROM play_sessions ps JOIN items i ON i.id = ps.item_id
+WHERE ps.ended_at IS NULL AND (sqlc.arg(lib) = '' OR i.library_id = sqlc.arg(lib));
+
+-- name: EndHiddenSession :one
+UPDATE play_sessions SET state = 'ended', ended_at = sqlc.arg(now)
+WHERE id = sqlc.arg(id) AND ended_at IS NULL
+RETURNING id, user_id, device_id, item_id, position_ms, plan;
 
 -- name: TouchPlaySessionMedia :exec
 -- A media request: last_seen_at moves to seen, which the caller caps at
@@ -105,3 +115,6 @@ WHERE ended_at IS NULL
   AND last_seen_at >= sqlc.arg(idle_before) AND created_at >= sqlc.arg(created_before)
   AND device_id != sqlc.arg(device_id)
   AND json_extract(plan, '$.video.encoder') != 'software';
+
+-- name: ItemAccessRef :one
+SELECT library_id, COALESCE(title_id, '') AS title_id FROM items WHERE id = ?;

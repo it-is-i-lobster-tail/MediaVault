@@ -39,6 +39,20 @@ describe('scans', () => {
     signedIn();
   });
 
+  it('distinguishes same-named libraries by owner in the scan list', async () => {
+    const other = { ...fx.filmsLibrary, id: fx.recordsLibrary.id, owner: fx.viewerRef };
+    mockApi({
+      'GET /core/v1/libraries': { body: { items: [fx.filmsLibrary, other], next_cursor: null } },
+      'GET /api/v1/admin/scans': { body: { items: [scan(1), { ...scan(2), library_id: other.id }], next_cursor: null } },
+    });
+    render(<Libraries />);
+    const table = within(await screen.findByRole('table', { name: 'Recent scans' }));
+    for (const [n, owner] of [[1, fx.adminUser], [2, fx.viewerUser]] as const) {
+      const row = (await table.findByText(`Films (owner: ${owner.display_name})`)).closest('tr')!;
+      expect(within(row).getByText(`${n} seen, 0 added, 0 removed`)).toBeTruthy();
+    }
+  });
+
   it('reaches video scans beyond the first 50 with Load more', async () => {
     const m = mockApi({ 'GET /api/v1/admin/scans': threePages(50, scan) });
     render(<Libraries />);

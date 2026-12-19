@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 )
 
 // The sharing contract through HTTP: who sees, shares, changes and deletes a
@@ -33,16 +33,14 @@ type shareWorld struct {
 
 	owner, vlib, vdl, vtitle, stranger, admin, disabled, target tokens
 
-	mu     sync.Mutex
-	titles map[string]string // title id -> library id
-	seq    atomic.Int64
+	seq atomic.Int64
 }
 
 const marker = "Zq9Marker"
 
 func newShareWorld(t *testing.T) *shareWorld {
 	t.Helper()
-	w := &shareWorld{titles: map[string]string{}, logs: &xSyncBuf{}}
+	w := &shareWorld{logs: &xSyncBuf{}}
 	w.e = newAdvEnv(t, advOpts{
 		limits: noLimits(), logger: slog.New(slog.NewJSONHandler(w.logs, nil)),
 		clock: func() time.Time {
@@ -50,16 +48,6 @@ func newShareWorld(t *testing.T) *shareWorld {
 				return time.UnixMilli(f)
 			}
 			return time.Now().Add(time.Duration(w.offset.Load()) * time.Millisecond)
-		},
-		wire: func(a *access.Service) {
-			a.RegisterTitles([]string{"movies", "shows", "youtube"}, func(_ context.Context, id string) (string, error) {
-				w.mu.Lock()
-				defer w.mu.Unlock()
-				if lib, ok := w.titles[id]; ok {
-					return lib, nil
-				}
-				return "", access.ErrNotFound
-			})
 		},
 	})
 	e := w.e
@@ -111,9 +99,13 @@ func (w *shareWorld) newFixture() fixture {
 	n := w.seq.Add(1)
 	l := w.post(w.owner.AccessToken, "/core/v1/libraries", map[string]any{"name": fmt.Sprintf("%s Lib %d", marker, n), "kind": "movies"}, 201)
 	f := fixture{lib: l["id"].(string), title: fmt.Sprintf("title-%d", n)}
-	w.mu.Lock()
-	w.titles[f.title] = f.lib
-	w.mu.Unlock()
+	if err := w.e.f.Store.Write(context.Background(), func(wr *library.Writer) error {
+		var err error
+		f.title, _, err = wr.UpsertItem(context.Background(), library.ItemInput{Kind: library.ItemMovie, Title: marker, ScanKey: f.title, LibraryID: f.lib})
+		return err
+	}); err != nil {
+		w.e.t.Fatal(err)
+	}
 	id := func(t tokens) *string { s := t.User.ID; return &s }
 	f.sLib = w.share(w.owner, "library", f.lib, id(w.vlib), "view", nil)["id"].(string)
 	f.sDL = w.share(w.owner, "library", f.lib, id(w.vdl), "download", nil)["id"].(string)

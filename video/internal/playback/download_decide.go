@@ -52,7 +52,7 @@ const (
 	RevokedAccessRemoved     = "access_removed"
 	RevokedFileChanged       = "file_changed"
 	RevokedFileRemoved       = "file_removed"
-	RevokedDownloadsDisabled = "downloads_disabled"
+	RevokedDownloadsDisabled = "downloads_disabled" // server switch only
 )
 
 // Why a grant failed.

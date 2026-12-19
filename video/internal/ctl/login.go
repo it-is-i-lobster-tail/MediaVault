@@ -311,7 +311,7 @@ func cmdLogout(c *cmdCtx, args []string) error {
 
 func printUser(c *cmdCtx, u *coregen.User) {
 	c.kv("id", u.ID, "name", u.DisplayName, "email", str(u.Email),
-		"admin", fmt.Sprint(u.IsAdmin), "all libraries", fmt.Sprint(u.AllLibraries), "created", ms(u.CreatedAt))
+		"admin", fmt.Sprint(u.IsAdmin), "created", ms(u.CreatedAt))
 }
 
 func cmdWhoami(c *cmdCtx, args []string) error {

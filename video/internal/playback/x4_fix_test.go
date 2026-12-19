@@ -39,7 +39,7 @@ func (fx *fixture) sdrSecondFile() string {
 // x4fCreate creates a transcode of file on a fresh device of alice's.
 func (fx *fixture) x4fCreate(dev, file string) View {
 	fx.t.Helper()
-	p := fx.signIn(fx.f.AliceID, dev, false)
+	p := fx.signIn(fx.f.AliceID, dev)
 	return fx.create(p, CreateRequest{MediaFileID: file, Capabilities: transcodeCaps()})
 }
 
@@ -168,7 +168,7 @@ func TestX4PoolCountedFromSessions(t *testing.T) {
 	// The worker reports every slot free (no run is going): the decision
 	// must not believe that means room.
 	fx.w.SetHealth(worker.HealthVideo{NVENC: true, NVENCSlots: 2, NVENCFreeSlots: 2})
-	pa := fx.signIn(fx.f.AliceID, "dev-pool-a", false)
+	pa := fx.signIn(fx.f.AliceID, "dev-pool-a")
 	a := fx.create(pa, CreateRequest{MediaFileID: fx.directID, Capabilities: transcodeCaps()})
 	b := fx.x4fCreate("dev-pool-b", fx.directID)
 	c := fx.x4fCreate("dev-pool-c", fx.directID)

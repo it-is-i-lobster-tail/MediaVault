@@ -211,6 +211,7 @@ func New(d Deps) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	d.Access.RegisterTitles([]string{library.KindMovies, library.KindShows, library.KindYouTube}, d.Library.TitleLibrary)
 	d.Access.OnLibraryDelete([]string{library.KindMovies, library.KindShows, library.KindYouTube}, s.deleteLibraryIn)
 	if d.Edges != nil {
 		if err := d.Edges.Mount(host); err != nil {

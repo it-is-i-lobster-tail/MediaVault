@@ -2908,7 +2908,7 @@ components:
     # -------------------------------------------------------------- users, devices
     User:
       type: object
-      required: [id, display_name, is_admin, all_libraries, may_download, created_at]
+      required: [id, display_name, is_admin, created_at]
       properties:
         id:
           type: string
@@ -2922,14 +2922,6 @@ components:
             an OIDC issuer; a user with an OIDC identity has none.
         is_admin:
           type: boolean
-        all_libraries:
-          type: boolean
-          description: Access to every library, present and future.
-        may_download:
-          type: boolean
-          description: |
-            The user may create download grants (see `DownloadSettings` for
-            the server's own switch).
         created_at:
           type: integer
           format: int64
