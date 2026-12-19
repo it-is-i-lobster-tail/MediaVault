@@ -35,7 +35,7 @@ func (s *Server) downloadStatus(ctx context.Context) apigen.DownloadStatus {
 	}
 	live, preparing, err := s.d.Playback.DownloadCounts(ctx)
 	if err != nil {
-		s.log.WarnContext(ctx, "api: count download grants", "err", err)
+		s.log.WarnContext(ctx, "api: count download grants", "error", err)
 		return out
 	}
 	out.LiveGrants, out.PreparingGrants = live, preparing

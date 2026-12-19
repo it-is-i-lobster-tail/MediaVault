@@ -144,7 +144,7 @@ func (s *Server) CreateLibrary(ctx context.Context, req coregen.CreateLibraryReq
 	if errors.Is(err, access.ErrKeyObject) {
 		// The library exists; only its key's object is missing, which the
 		// start-up sync stores. Never the name in the log.
-		s.d.Logger.WarnContext(ctx, "authapi: new library's key object not stored", "library_id", l.ID, "err", err)
+		s.d.Logger.WarnContext(ctx, "authapi: new library's key object not stored", "library_id", l.ID, "error", err)
 		err = nil
 	}
 	if err != nil {

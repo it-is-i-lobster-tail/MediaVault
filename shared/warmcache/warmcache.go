@@ -19,6 +19,8 @@ import (
 	"path"
 	"strings"
 	"time"
+
+	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 )
 
 // DefaultBudget is the byte budget when the setting is left unset: enough
@@ -53,7 +55,7 @@ type Options struct {
 	// means none (tests); callers pass DefaultDelay and DefaultPause.
 	Delay time.Duration
 	Pause time.Duration
-	// Logger takes the one line said when done; nil is slog.Default().
+	// Logger takes the one line said when done; nil logs nothing.
 	Logger *slog.Logger
 }
 
@@ -85,7 +87,7 @@ func Warm(ctx context.Context, root *os.Root, o Options) Result {
 	}
 	log := o.Logger
 	if log == nil {
-		log = slog.Default()
+		log = logging.Discard()
 	}
 	if !sleep(ctx, o.Delay) {
 		return r
@@ -141,7 +143,7 @@ func Warm(ctx context.Context, root *os.Root, o Options) Result {
 			break
 		}
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			log.Warn("warm-up: walk", "warmup", o.Label, "err", err)
+			log.Warn("warm-up: walk", "warmup", o.Label, "error", logging.Pathless(err))
 		}
 	}
 	r.Duration = time.Since(start)

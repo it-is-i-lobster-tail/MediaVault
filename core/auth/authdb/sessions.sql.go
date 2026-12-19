@@ -7,23 +7,26 @@ package authdb
 
 import (
 	"context"
+	"database/sql"
 )
 
 const authenticateAccess = `-- name: AuthenticateAccess :one
-SELECT s.id, s.device_id, s.user_id, s.access_expires_at, s.sign_in_method,
+SELECT s.id, s.device_id, s.user_id, s.access_hash, s.access_expires_at, s.prev_access_until, s.sign_in_method,
        u.is_admin, u.all_libraries, u.disabled, d.last_seen_at,
        (SELECT revision FROM access_state WHERE id = 1) AS access_revision
 FROM sessions s
 JOIN users u ON u.id = s.user_id
 JOIN devices d ON d.id = s.device_id
-WHERE s.access_hash = ?
+WHERE s.access_hash = ?1 OR s.prev_access_hash = ?1
 `
 
 type AuthenticateAccessRow struct {
 	ID              string
 	DeviceID        string
 	UserID          string
+	AccessHash      []byte
 	AccessExpiresAt int64
+	PrevAccessUntil sql.NullInt64
 	SignInMethod    string
 	IsAdmin         int64
 	AllLibraries    int64
@@ -32,14 +35,16 @@ type AuthenticateAccessRow struct {
 	AccessRevision  int64
 }
 
-func (q *Queries) AuthenticateAccess(ctx context.Context, accessHash []byte) (AuthenticateAccessRow, error) {
-	row := q.db.QueryRowContext(ctx, authenticateAccess, accessHash)
+func (q *Queries) AuthenticateAccess(ctx context.Context, hash []byte) (AuthenticateAccessRow, error) {
+	row := q.db.QueryRowContext(ctx, authenticateAccess, hash)
 	var i AuthenticateAccessRow
 	err := row.Scan(
 		&i.ID,
 		&i.DeviceID,
 		&i.UserID,
+		&i.AccessHash,
 		&i.AccessExpiresAt,
+		&i.PrevAccessUntil,
 		&i.SignInMethod,
 		&i.IsAdmin,
 		&i.AllLibraries,
@@ -128,7 +133,7 @@ func (q *Queries) GetSessionByPrevRefresh(ctx context.Context, prevRefreshHash [
 }
 
 const getSessionByRefresh = `-- name: GetSessionByRefresh :one
-SELECT s.id, s.device_id, s.user_id, s.access_hash, s.access_expires_at, s.refresh_hash, s.refresh_expires_at, s.prev_refresh_hash, s.created_at, s.rotated_at, s.sign_in_method, u.disabled FROM sessions s JOIN users u ON u.id = s.user_id
+SELECT s.id, s.device_id, s.user_id, s.access_hash, s.access_expires_at, s.refresh_hash, s.refresh_expires_at, s.prev_refresh_hash, s.prev_access_hash, s.prev_access_until, s.created_at, s.rotated_at, s.sign_in_method, u.disabled FROM sessions s JOIN users u ON u.id = s.user_id
 WHERE s.refresh_hash = ?
 `
 
@@ -141,6 +146,8 @@ type GetSessionByRefreshRow struct {
 	RefreshHash      []byte
 	RefreshExpiresAt int64
 	PrevRefreshHash  []byte
+	PrevAccessHash   []byte
+	PrevAccessUntil  sql.NullInt64
 	CreatedAt        int64
 	RotatedAt        int64
 	SignInMethod     string
@@ -159,6 +166,8 @@ func (q *Queries) GetSessionByRefresh(ctx context.Context, refreshHash []byte) (
 		&i.RefreshHash,
 		&i.RefreshExpiresAt,
 		&i.PrevRefreshHash,
+		&i.PrevAccessHash,
+		&i.PrevAccessUntil,
 		&i.CreatedAt,
 		&i.RotatedAt,
 		&i.SignInMethod,
@@ -355,12 +364,15 @@ func (q *Queries) PurgeExpiredSessions(ctx context.Context, refreshExpiresAt int
 
 const rotateSession = `-- name: RotateSession :execrows
 UPDATE sessions
-SET access_hash = ?, access_expires_at = ?, refresh_hash = ?, refresh_expires_at = ?,
-    prev_refresh_hash = refresh_hash, rotated_at = ?
-WHERE id = ? AND refresh_hash = ?7
+SET prev_access_hash = access_hash, prev_access_until = ?1,
+    access_hash = ?2, access_expires_at = ?3,
+    refresh_hash = ?4, refresh_expires_at = ?5,
+    prev_refresh_hash = refresh_hash, rotated_at = ?6
+WHERE id = ?7 AND refresh_hash = ?8
 `
 
 type RotateSessionParams struct {
+	PrevAccessUntil  sql.NullInt64
 	AccessHash       []byte
 	AccessExpiresAt  int64
 	RefreshHash      []byte
@@ -372,6 +384,7 @@ type RotateSessionParams struct {
 
 func (q *Queries) RotateSession(ctx context.Context, arg RotateSessionParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, rotateSession,
+		arg.PrevAccessUntil,
 		arg.AccessHash,
 		arg.AccessExpiresAt,
 		arg.RefreshHash,

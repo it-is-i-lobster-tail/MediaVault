@@ -91,7 +91,7 @@ func stepHygiene(t *testing.T, st *stack) {
 		// the worker.
 		var errs []string
 		for _, l := range strings.Split(serverLogs, "\n") {
-			if strings.Contains(l, `"level":"ERROR"`) && !(strings.Contains(l, `"msg":"scan finished"`) && strings.Contains(l, "media worker unreachable")) {
+			if strings.Contains(l, `"level":"ERROR"`) && !(strings.Contains(l, `"msg":"scan finished"`) && strings.Contains(l, `"cause":"worker_unreachable"`)) {
 				errs = append(errs, tail(l, 300))
 			}
 		}
@@ -289,7 +289,7 @@ func stepHygiene(t *testing.T, st *stack) {
 		if err := os.Mkdir(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		r := runBin("mediavault-video", st.opEnv(filepath.Dir(dir), map[string]string{"MEDIAVAULT_DATA_DIR": dir}), 15*time.Second, "user", "list")
+		r := runBin("mediavault", st.opEnv(filepath.Dir(dir), map[string]string{"MEDIAVAULT_DATA_DIR": dir}), 15*time.Second, "user", "list")
 		if r.code != 0 {
 			t.Fatalf("user list: %+v", r)
 		}

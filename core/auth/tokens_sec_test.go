@@ -197,7 +197,7 @@ func TestSecOnlyHashesStoredAtEveryStage(t *testing.T) {
 
 	// Hashes are present and the right size.
 	for _, q := range []string{
-		`SELECT COUNT(*) FROM sessions WHERE length(access_hash) != 32 OR length(refresh_hash) != 32 OR length(prev_refresh_hash) != 32`,
+		`SELECT COUNT(*) FROM sessions WHERE length(access_hash) != 32 OR length(refresh_hash) != 32 OR length(prev_refresh_hash) != 32 OR length(prev_access_hash) != 32`,
 		`SELECT COUNT(*) FROM oidc_flows WHERE length(state_hash) != 32`,
 	} {
 		if n := e.count(q); n != 0 {

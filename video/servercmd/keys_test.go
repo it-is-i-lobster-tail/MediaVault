@@ -15,7 +15,7 @@ import (
 // environment.
 func runCmd(env map[string]string, args ...string) (string, string, int) {
 	var o, e bytes.Buffer
-	code := run(args, func(k string) string { return env[k] }, &o, &e)
+	code := run(nil, args, func(k string) string { return env[k] }, &o, &e)
 	return o.String(), e.String(), code
 }
 

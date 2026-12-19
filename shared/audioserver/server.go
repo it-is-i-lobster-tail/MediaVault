@@ -59,10 +59,10 @@ func Modules() []audiocore.Module { return newModules().list() }
 func LoadConfig(path string) (Config, error) { return audiocore.LoadConfig(path) }
 
 // Open attaches music, audiobooks and podcasts to d, the server's
-// database. The caller closes the App before d.
-func Open(c Config, d *sql.DB) (*App, error) {
+// database, logging to log. The caller closes the App before d.
+func Open(c Config, d *sql.DB, log *slog.Logger) (*App, error) {
 	m := newModules()
-	a, e := audiocore.Open(c, d, m.list()...)
+	a, e := audiocore.Open(c, d, log, m.list()...)
 	if e != nil {
 		return nil, e
 	}
@@ -93,13 +93,13 @@ func (a *App) Run(ctx context.Context) {
 			e := a.Import(scanCtx, lib)
 			cancel()
 			if e != nil && !errors.Is(e, os.ErrNotExist) {
-				slog.Warn("catalog_import_failed", "library_id", lib)
+				a.Log.Warn("catalog_import_failed", "library_id", lib)
 			}
 		}
 		if a.C.Podcasts != nil {
 			pctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 			if e := a.ImportPodcasts(pctx); e != nil && ctx.Err() == nil {
-				slog.Warn("podcast_import_failed")
+				a.Log.Warn("podcast_import_failed")
 			}
 			cancel()
 		}

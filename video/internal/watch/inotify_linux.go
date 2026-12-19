@@ -726,7 +726,7 @@ func (w *inoWatch) overflow() {
 	repeated := w.rebuilding || (!w.rebuildEnd.IsZero() && now.Sub(w.rebuildEnd) < overflowWindow)
 	if repeated {
 		w.backoff = min(max(2*w.backoff, overflowBackoffMin), overflowBackoffMax)
-		w.log.Warn("watch: inotify event queue overflowed again; polling the library before watching it again", "backoff", w.backoff.String())
+		w.log.Warn("watch: inotify event queue overflowed again; polling the library before watching it again", "backoff", w.backoff)
 	} else {
 		w.backoff = 0
 		w.log.Warn("watch: inotify event queue overflowed; rebuilding the library's watches and rescanning it")
@@ -791,7 +791,7 @@ func (w *inoWatch) read() {
 		n, err := w.file.Read(buf)
 		if err != nil {
 			if !errors.Is(err, fs.ErrClosed) {
-				w.log.Warn("watch: read inotify events", "err", err)
+				w.log.Warn("watch: read inotify events", "error", err)
 				w.mu.Lock()
 				w.incomplete = true // the poll takes over
 				w.mu.Unlock()
