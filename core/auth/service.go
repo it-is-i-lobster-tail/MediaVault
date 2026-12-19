@@ -37,6 +37,11 @@ const (
 	maxSetupTries = 5
 )
 
+// AccessGrace is how long the access token a refresh replaced stays
+// accepted (never past its own expiry), so requests already in flight with
+// it are not refused.
+const AccessGrace = 10 * time.Second
+
 // Config configures the Service. The zero value disables OIDC (Issuer
 // empty); use DefaultConfig for the documented defaults.
 type Config struct {

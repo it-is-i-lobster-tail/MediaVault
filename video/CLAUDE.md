@@ -325,7 +325,9 @@ that ends their sessions and refuses every sign-in method.
 
 **Tokens.** Access 15 minutes, refresh 30 days, rotated on every use. The
 previous refresh hash is kept; presenting it again revokes the session.
-One session per device.
+The replaced access token stays accepted until the earlier of its expiry
+and 10 s after the refresh (requests in flight), and the next refresh ends
+it. One session per device.
 
 **First admin.** While no admin exists, `mediavault serve` logs a one-time setup
 code valid 30 minutes. A signed-in user (any sign-in method) redeems it at

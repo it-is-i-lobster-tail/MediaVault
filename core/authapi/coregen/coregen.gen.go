@@ -2434,6 +2434,9 @@ type ClientInterface interface {
 	// Presenting an already-rotated refresh token revokes the device's
 	// session (401 `session_revoked`); an unknown or expired refresh token
 	// is 401 `unauthenticated`. Either way the client must sign in again.
+	// The access token a refresh replaces stays valid for up to 10 seconds
+	// more (never past its own expiry), so requests already sent with it
+	// succeed; the next refresh ends it at once.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -2446,6 +2449,9 @@ type ClientInterface interface {
 	// Presenting an already-rotated refresh token revokes the device's
 	// session (401 `session_revoked`); an unknown or expired refresh token
 	// is 401 `unauthenticated`. Either way the client must sign in again.
+	// The access token a refresh replaces stays valid for up to 10 seconds
+	// more (never past its own expiry), so requests already sent with it
+	// succeed; the next refresh ends it at once.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -3716,6 +3722,9 @@ func (c *Client) UpdateMyPasskey(ctx context.Context, passkeyID PasskeyIDPath, b
 // Presenting an already-rotated refresh token revokes the device's
 // session (401 `session_revoked`); an unknown or expired refresh token
 // is 401 `unauthenticated`. Either way the client must sign in again.
+// The access token a refresh replaces stays valid for up to 10 seconds
+// more (never past its own expiry), so requests already sent with it
+// succeed; the next refresh ends it at once.
 //
 // Takes any type of body and a specified content type.
 //
@@ -3738,6 +3747,9 @@ func (c *Client) RefreshTokensWithBody(ctx context.Context, contentType string, 
 // Presenting an already-rotated refresh token revokes the device's
 // session (401 `session_revoked`); an unknown or expired refresh token
 // is 401 `unauthenticated`. Either way the client must sign in again.
+// The access token a refresh replaces stays valid for up to 10 seconds
+// more (never past its own expiry), so requests already sent with it
+// succeed; the next refresh ends it at once.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -7274,6 +7286,9 @@ type ClientWithResponsesInterface interface {
 	// Presenting an already-rotated refresh token revokes the device's
 	// session (401 `session_revoked`); an unknown or expired refresh token
 	// is 401 `unauthenticated`. Either way the client must sign in again.
+	// The access token a refresh replaces stays valid for up to 10 seconds
+	// more (never past its own expiry), so requests already sent with it
+	// succeed; the next refresh ends it at once.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -7286,6 +7301,9 @@ type ClientWithResponsesInterface interface {
 	// Presenting an already-rotated refresh token revokes the device's
 	// session (401 `session_revoked`); an unknown or expired refresh token
 	// is 401 `unauthenticated`. Either way the client must sign in again.
+	// The access token a refresh replaces stays valid for up to 10 seconds
+	// more (never past its own expiry), so requests already sent with it
+	// succeed; the next refresh ends it at once.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -11819,6 +11837,9 @@ func (c *ClientWithResponses) UpdateMyPasskeyWithResponse(ctx context.Context, p
 // Presenting an already-rotated refresh token revokes the device's
 // session (401 `session_revoked`); an unknown or expired refresh token
 // is 401 `unauthenticated`. Either way the client must sign in again.
+// The access token a refresh replaces stays valid for up to 10 seconds
+// more (never past its own expiry), so requests already sent with it
+// succeed; the next refresh ends it at once.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -11837,6 +11858,9 @@ func (c *ClientWithResponses) RefreshTokensWithBodyWithResponse(ctx context.Cont
 // Presenting an already-rotated refresh token revokes the device's
 // session (401 `session_revoked`); an unknown or expired refresh token
 // is 401 `unauthenticated`. Either way the client must sign in again.
+// The access token a refresh replaces stays valid for up to 10 seconds
+// more (never past its own expiry), so requests already sent with it
+// succeed; the next refresh ends it at once.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

@@ -105,6 +105,9 @@ export interface paths {
          *     Presenting an already-rotated refresh token revokes the device's
          *     session (401 `session_revoked`); an unknown or expired refresh token
          *     is 401 `unauthenticated`. Either way the client must sign in again.
+         *     The access token a refresh replaces stays valid for up to 10 seconds
+         *     more (never past its own expiry), so requests already sent with it
+         *     succeed; the next refresh ends it at once.
          */
         post: operations["refreshTokens"];
         delete?: never;
