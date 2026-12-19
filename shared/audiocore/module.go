@@ -283,7 +283,7 @@ type DownloadExpander interface {
 // ExpandDownload dispatches to the enabled module handling kind.
 func (a *App) ExpandDownload(ctx context.Context, p Principal, kind, id string) ([]MediaRef, error) {
 	for _, m := range a.modules {
-		if x, ok := m.(DownloadExpander); ok && enabled(m) {
+		if x, ok := m.(DownloadExpander); ok && serves(ctx, m) {
 			for _, k := range x.DownloadKinds() {
 				if k == kind {
 					return x.ExpandDownload(ctx, p, kind, id)
@@ -292,6 +292,20 @@ func (a *App) ExpandDownload(ctx context.Context, p Principal, kind, id string) 
 		}
 	}
 	return nil, ErrNotFound
+}
+
+// DownloadKindsOff are the download kinds of the enabled modules that do
+// not serve the request of ctx (through the edge, those whose service is
+// off there). The downloads module leaves them out in its queries, so its
+// pages, cursors and lookups never hold them; none directly.
+func (a *App) DownloadKindsOff(ctx context.Context) []string {
+	var out []string
+	for _, m := range a.modules {
+		if x, ok := m.(DownloadExpander); ok && enabled(m) && !serves(ctx, m) {
+			out = append(out, x.DownloadKinds()...)
+		}
+	}
+	return out
 }
 
 // DeviceObserver is told about a device revocation inside the revoking

@@ -38,6 +38,14 @@ func (fixedKeys) EdgeTicketKey(id string) (vault.Key, error) {
 	return vault.KeyFromBytes(testTicketKey(id))
 }
 
+func (fixedKeys) CoreTicketKey() (vault.Key, error) {
+	return vault.KeyFromBytes(testTicketKey("core"))
+}
+
+func (fixedKeys) CoreAudienceTicketKey() (vault.Key, error) {
+	return vault.KeyFromBytes(testTicketKey("core audience"))
+}
+
 type fixedRevision int64
 
 func (r fixedRevision) Revision(context.Context) (int64, error) { return int64(r), nil }

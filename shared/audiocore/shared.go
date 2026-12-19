@@ -76,7 +76,7 @@ func (a *App) home(w http.ResponseWriter, r *http.Request, p Principal) error {
 	}
 	var all []HomeItem
 	for _, m := range a.modules {
-		if h, ok := m.(HomeProvider); ok && enabled(m) {
+		if h, ok := m.(HomeProvider); ok && serves(r.Context(), m) {
 			items, e := h.Home(r.Context(), p, lim)
 			if e != nil {
 				return e
@@ -152,12 +152,29 @@ func ExpandSynced(ctx context.Context, synced []string, all bool) ([]string, boo
 }
 
 type syncCursor struct {
-	V        int               `json:"v"`
-	Kinds    string            `json:"k"`
-	Account  string            `json:"a"`
-	Grants   []string          `json:"g"`
-	Modules  map[string]string `json:"m"`
-	Snapshot bool              `json:"s,omitempty"`
+	V       int               `json:"v"`
+	Kinds   string            `json:"k"`
+	Account string            `json:"a"`
+	Grants  []string          `json:"g"`
+	Modules map[string]string `json:"m"`
+	// Off names the enabled modules the cursor was issued without (through
+	// the edge, those whose service is off there). A cursor is good only
+	// for requests with the same set: a module left out has sent nothing
+	// meanwhile, so the client starts again rather than resume without it.
+	Off      []string `json:"o,omitempty"`
+	Snapshot bool     `json:"s,omitempty"`
+}
+
+// offModules names the enabled modules that do not serve the request of
+// ctx, in registration order; nil when every one does.
+func (a *App) offModules(ctx context.Context) []string {
+	var out []string
+	for _, m := range a.modules {
+		if enabled(m) && !serves(ctx, m) {
+			out = append(out, m.Name())
+		}
+	}
+	return out
 }
 
 // LibraryMedia lists the media kinds a library serves: one per root kind (a
@@ -178,6 +195,26 @@ func (a *App) LibraryMedia(lib string) []string {
 	return media
 }
 
+// visibleMedia is LibraryMedia without the kinds the request of ctx may
+// not see. ok is false for a library that has kinds and none of them
+// visible: the request is answered as if it were not granted.
+func (a *App) visibleMedia(ctx context.Context, lib string) (media []string, ok bool) {
+	all := a.LibraryMedia(lib)
+	media = slices.DeleteFunc(slices.Clone(all), func(k string) bool { return !kindOn(ctx, k) })
+	return media, len(media) > 0 || len(all) == 0
+}
+
+// VisibleLibraries is libs without the libraries the request of ctx may
+// not see (visibleMedia), in the same order. The change feeds track
+// these grants, so a sync cursor names no library of a service that is
+// off; directly it is libs.
+func (a *App) VisibleLibraries(ctx context.Context, libs []string) []string {
+	return slices.DeleteFunc(slices.Clone(libs), func(lib string) bool {
+		_, ok := a.visibleMedia(ctx, lib)
+		return !ok
+	})
+}
+
 func (a *App) sync(w http.ResponseWriter, r *http.Request, p Principal) error {
 	ctx := r.Context()
 	kinds, kindKey, e := kindSet(r.URL.Query().Get("kinds"), syncKinds)
@@ -190,15 +227,17 @@ func (a *App) sync(w http.ResponseWriter, r *http.Request, p Principal) error {
 	}
 	// No cursor starts a full snapshot; a cursor continues exactly the state
 	// it encodes (decoded into a zero value, so an omitted "s" is false).
-	cur := syncCursor{V: 1, Kinds: kindKey, Account: syncAccount(p.AccountID), Modules: map[string]string{}, Snapshot: true}
+	off := a.offModules(ctx)
+	cur := syncCursor{V: 1, Kinds: kindKey, Account: syncAccount(p.AccountID), Modules: map[string]string{}, Off: off, Snapshot: true}
 	if raw := r.URL.Query().Get("cursor"); raw != "" {
 		var got syncCursor
 		b, ok := a.openSyncCursor(p.AccountID, raw)
 		if !ok || Decode(strings.NewReader(string(b)), &got, 4096) != nil || got.V != 1 || got.Modules == nil || got.Grants == nil {
 			return ErrCursorExpired
 		}
-		// A cursor belongs to the account that received it and to its kinds.
-		if got.Kinds != kindKey || got.Account != cur.Account {
+		// A cursor belongs to the account that received it, to its kinds
+		// and to the modules that served it.
+		if got.Kinds != kindKey || got.Account != cur.Account || !slices.Equal(got.Off, off) {
 			return ErrCursorExpired
 		}
 		cur = got
@@ -207,6 +246,7 @@ func (a *App) sync(w http.ResponseWriter, r *http.Request, p Principal) error {
 	if e != nil {
 		return e
 	}
+	granted = a.VisibleLibraries(ctx, granted)
 	changes := []any{}
 	want := func(k string) bool { return kinds == nil || kinds[k] }
 	for _, lib := range cur.Grants {
@@ -216,8 +256,9 @@ func (a *App) sync(w http.ResponseWriter, r *http.Request, p Principal) error {
 	}
 	for _, lib := range granted {
 		if !slices.Contains(cur.Grants, lib) && want("library") {
+			media, _ := a.visibleMedia(ctx, lib)
 			changes = append(changes, map[string]any{"op": "upsert", "kind": "library", "id": lib, "reason": "access_granted",
-				"library": map[string]any{"library_id": lib, "name": lib, "media": a.LibraryMedia(lib)}})
+				"library": map[string]any{"library_id": lib, "name": lib, "media": media}})
 		}
 	}
 	ctx = context.WithValue(ctx, syncGrantsKey{}, syncGrants{prev: cur.Grants, next: granted})
@@ -225,7 +266,7 @@ func (a *App) sync(w http.ResponseWriter, r *http.Request, p Principal) error {
 	more := false
 	for _, m := range a.modules {
 		f, ok := m.(ChangeFeed)
-		if !ok || !enabled(m) {
+		if !ok || !serves(ctx, m) {
 			continue
 		}
 		// A module with no room left is still called (limit 0) so it
@@ -447,7 +488,7 @@ func (a *App) artwork(w http.ResponseWriter, r *http.Request, p Principal) error
 	}
 	visible := false
 	for _, m := range a.modules {
-		if v, ok := m.(ArtworkProvider); ok && enabled(m) && !visible {
+		if v, ok := m.(ArtworkProvider); ok && serves(r.Context(), m) && !visible {
 			ok, e := v.ArtworkVisible(r.Context(), p, hash)
 			if e != nil {
 				return e

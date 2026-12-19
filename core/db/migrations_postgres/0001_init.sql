@@ -225,7 +225,7 @@ CREATE TABLE blobs (
     CHECK ((state = 'committed') = (expires_at IS NULL)),
     CHECK (state <> 'committed' OR (plain_sha384 IS NOT NULL AND cipher_sha384 IS NOT NULL))
 );
-CREATE INDEX blobs_library ON blobs(library_id);
+CREATE INDEX blobs_library ON blobs(library_id, state, id);
 CREATE INDEX blobs_expires ON blobs(expires_at) WHERE expires_at IS NOT NULL;
 
 CREATE TABLE blob_holds (
@@ -645,7 +645,7 @@ CREATE TABLE grants(account_id TEXT COLLATE "C" REFERENCES users(id) ON DELETE C
 CREATE TABLE audio_scans(library_id TEXT COLLATE "C" PRIMARY KEY REFERENCES audio_libraries(id) DEFERRABLE,generation BIGINT NOT NULL,digest TEXT COLLATE "C" NOT NULL,accepted_ns BIGINT NOT NULL,files BIGINT NOT NULL,errors BIGINT NOT NULL, media_kind TEXT COLLATE "C" NOT NULL DEFAULT 'audiobook' CHECK(media_kind IN ('audiobook','music')));
 CREATE TABLE audit(id TEXT COLLATE "C" PRIMARY KEY,actor TEXT COLLATE "C" NOT NULL,operation TEXT COLLATE "C" NOT NULL,target TEXT COLLATE "C" NOT NULL,created BIGINT NOT NULL);
 CREATE TABLE removal_approvals(library_id TEXT COLLATE "C" PRIMARY KEY REFERENCES audio_libraries(id) DEFERRABLE,digest TEXT COLLATE "C" NOT NULL);
-CREATE TABLE idempotency(account_id TEXT COLLATE "C" NOT NULL REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,key TEXT COLLATE "C" NOT NULL,fingerprint TEXT COLLATE "C" NOT NULL,status BIGINT NOT NULL,etag TEXT COLLATE "C" NOT NULL,location TEXT COLLATE "C" NOT NULL,content_type TEXT COLLATE "C" NOT NULL,body BYTEA NOT NULL,created_ns BIGINT NOT NULL,PRIMARY KEY(account_id,key));
+CREATE TABLE idempotency(account_id TEXT COLLATE "C" NOT NULL REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,key TEXT COLLATE "C" NOT NULL,fingerprint TEXT COLLATE "C" NOT NULL,status BIGINT NOT NULL,etag TEXT COLLATE "C" NOT NULL,location TEXT COLLATE "C" NOT NULL,content_type TEXT COLLATE "C" NOT NULL,body BYTEA NOT NULL,created_ns BIGINT NOT NULL,modules TEXT COLLATE "C" NOT NULL DEFAULT '',PRIMARY KEY(account_id,key));
 CREATE INDEX idempotency_by_age ON idempotency(created_ns);
 CREATE INDEX audit_by_time ON audit(created DESC, id DESC);
 CREATE TABLE creation_keys(account_id TEXT COLLATE "C" NOT NULL REFERENCES users(id) ON DELETE CASCADE DEFERRABLE,key TEXT COLLATE "C" NOT NULL,fingerprint TEXT COLLATE "C" NOT NULL,module TEXT COLLATE "C" NOT NULL,object_id TEXT COLLATE "C" NOT NULL,PRIMARY KEY(account_id,key));

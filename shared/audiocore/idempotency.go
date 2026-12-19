@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -38,11 +39,17 @@ var idempotencyKey = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0
 type reservation struct {
 	account, key, fingerprint string
 	created                   int64
+	// modules are the modules the response holds something of (Touch).
+	modules *[]string
 }
 
 func (a reservation) save(ctx context.Context, tx *sql.Tx, r *recorder) error {
-	res, err := tx.ExecContext(ctx, "UPDATE idempotency SET status=?,etag=?,location=?,content_type=?,body=COALESCE(?,x'') WHERE account_id=? AND key=? AND fingerprint=? AND created_ns=? AND status=0",
-		r.status, r.header.Get("ETag"), r.header.Get("Location"), r.header.Get("Content-Type"), r.body.Bytes(), a.account, a.key, a.fingerprint, a.created)
+	var modules string
+	if a.modules != nil {
+		modules = strings.Join(*a.modules, ",")
+	}
+	res, err := tx.ExecContext(ctx, "UPDATE idempotency SET status=?,etag=?,location=?,content_type=?,body=COALESCE(?,x''),modules=? WHERE account_id=? AND key=? AND fingerprint=? AND created_ns=? AND status=0",
+		r.status, r.header.Get("ETag"), r.header.Get("Location"), r.header.Get("Content-Type"), r.body.Bytes(), modules, a.account, a.key, a.fingerprint, a.created)
 	if err != nil {
 		return err
 	}
@@ -160,6 +167,38 @@ func (a *App) Idempotent(h Handler) Handler { return a.idempotent(h, false) }
 // response has expired. Missing objects never authorize a second create.
 func (a *App) DurableCreate(h Handler) Handler { return a.idempotent(h, true) }
 
+type touchedKey struct{}
+
+// touch records, for an Idempotency-Key request, that its response holds
+// something of module m, so that a replay answers it only to a request m
+// serves (through the edge, not while its service is off there).
+func touch(ctx context.Context, m Module) {
+	if t, ok := ctx.Value(touchedKey{}).(*[]string); ok && !slices.Contains(*t, m.Name()) {
+		*t = append(*t, m.Name())
+	}
+}
+
+// TouchDownloadKind is touch for the module that expands download kind:
+// the downloads module calls it for every download a request answers with.
+func (a *App) TouchDownloadKind(ctx context.Context, kind string) {
+	for _, m := range a.modules {
+		if x, ok := m.(DownloadExpander); ok && slices.Contains(x.DownloadKinds(), kind) {
+			touch(ctx, m)
+		}
+	}
+}
+
+// servesAll reports whether every named module that is enabled serves the
+// request of ctx.
+func (a *App) servesAll(ctx context.Context, names string) bool {
+	for _, m := range a.modules {
+		if enabled(m) && !serves(ctx, m) && slices.Contains(strings.Split(names, ","), m.Name()) {
+			return false
+		}
+	}
+	return true
+}
+
 type creationReader interface {
 	ReplayCreation(context.Context, *sql.Tx, http.ResponseWriter, Principal, string) error
 }
@@ -197,7 +236,7 @@ func (a *App) idempotent(h Handler, durable bool) Handler {
 					return err
 				}
 				for _, mod := range a.modules {
-					if mod.Name() != owner || !enabled(mod) {
+					if mod.Name() != owner || !serves(ctx, mod) {
 						continue
 					}
 					reader, ok := mod.(creationReader)
@@ -216,18 +255,21 @@ func (a *App) idempotent(h Handler, durable bool) Handler {
 			if !errors.Is(err, sql.ErrNoRows) {
 				return err
 			}
-			var f, etag, loc, ct string
+			var f, etag, loc, ct, modules string
 			var status int
 			var created int64
 			var b []byte
-			e := tx.QueryRowContext(ctx, "SELECT fingerprint,status,etag,location,content_type,body,created_ns FROM idempotency WHERE account_id=? AND key=?", p.AccountID, key).
-				Scan(&f, &status, &etag, &loc, &ct, &b, &created)
+			e := tx.QueryRowContext(ctx, "SELECT fingerprint,status,etag,location,content_type,body,created_ns,modules FROM idempotency WHERE account_id=? AND key=?", p.AccountID, key).
+				Scan(&f, &status, &etag, &loc, &ct, &b, &created, &modules)
 			switch {
 			case errors.Is(e, sql.ErrNoRows):
 			case e != nil:
 				return e
 			case f != fp:
 				return Problem{422, "idempotency_key_reused"}
+			case status != 0 && !a.servesAll(ctx, modules):
+				// As for an item the request cannot see.
+				return ErrNotFound
 			case status == 0 && now.Sub(time.Unix(0, created)) < idempotencyStale:
 				w.Header().Set("Retry-After", "1")
 				return Problem{409, "idempotency_in_progress"}
@@ -241,7 +283,7 @@ func (a *App) idempotent(h Handler, durable bool) Handler {
 				stored.body.Write(b)
 				return nil
 			}
-			_, e = tx.ExecContext(ctx, `INSERT INTO idempotency VALUES(?,?,?,0,'','','',x'',?) ON CONFLICT(account_id,key) DO UPDATE SET fingerprint=excluded.fingerprint,status=0,created_ns=excluded.created_ns`, p.AccountID, key, fp, now.UnixNano())
+			_, e = tx.ExecContext(ctx, `INSERT INTO idempotency(account_id,key,fingerprint,status,etag,location,content_type,body,created_ns) VALUES(?,?,?,0,'','','',x'',?) ON CONFLICT(account_id,key) DO UPDATE SET fingerprint=excluded.fingerprint,status=0,created_ns=excluded.created_ns`, p.AccountID, key, fp, now.UnixNano())
 			return e
 		})
 		if e != nil {
@@ -256,7 +298,9 @@ func (a *App) idempotent(h Handler, durable bool) Handler {
 			_, _ = w.Write(stored.body.Bytes())
 			return nil
 		}
-		rec := &recorder{durable: durable, header: http.Header{}, reservation: reservation{p.AccountID, key, fp, now.UnixNano()}}
+		touched := &[]string{}
+		r = r.WithContext(context.WithValue(ctx, touchedKey{}, touched))
+		rec := &recorder{durable: durable, header: http.Header{}, reservation: reservation{p.AccountID, key, fp, now.UnixNano(), touched}}
 		rec.header.Set("X-Request-ID", w.Header().Get("X-Request-ID"))
 		if e = h(rec, r, p); e != nil {
 			WriteError(rec, e)

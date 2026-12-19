@@ -97,7 +97,7 @@ type docQuery struct {
 func (m *Module) allSearchDocs(ctx context.Context) iter.Seq2[search.Document, error] {
 	return func(yield func(search.Document, error) bool) {
 		for _, q := range []docQuery{{showDocQuery, scanShowDoc}, {episodeDocQuery, scanEpisodeDoc}} {
-			if !m.streamDocs(ctx, q, "", nil, yield) {
+			if !m.streamDocs(ctx, m.app.Read(), q, "", nil, yield) {
 				return
 			}
 		}
@@ -106,8 +106,8 @@ func (m *Module) allSearchDocs(ctx context.Context) iter.Seq2[search.Document, e
 
 // streamDocs yields the documents of q with where appended; false when the
 // stream must stop (an error was yielded or the consumer stopped).
-func (m *Module) streamDocs(ctx context.Context, q docQuery, where string, args []any, yield func(search.Document, error) bool) bool {
-	rows, err := m.app.Read().QueryContext(ctx, q.query+where, args...)
+func (m *Module) streamDocs(ctx context.Context, rd audiocore.RowQueries, q docQuery, where string, args []any, yield func(search.Document, error) bool) bool {
+	rows, err := rd.QueryContext(ctx, q.query+where, args...)
 	if err != nil {
 		yield(search.Document{}, fmt.Errorf("podcast search documents: %w", err))
 		return false
@@ -132,7 +132,7 @@ func (m *Module) streamDocs(ctx context.Context, q docQuery, where string, args 
 
 // loadSearchDocs returns the current documents of keys; a show or episode
 // that no longer exists is left out, which deletes it from the index.
-func (m *Module) loadSearchDocs(ctx context.Context, keys []feed.Key) ([]search.Document, error) {
+func (m *Module) loadSearchDocs(ctx context.Context, tx *sql.Tx, keys []feed.Key) ([]search.Document, error) {
 	var shows, eps []string
 	for _, k := range keys {
 		switch k.Kind {
@@ -154,11 +154,11 @@ func (m *Module) loadSearchDocs(ctx context.Context, keys []feed.Key) ([]search.
 	}
 	if len(shows) > 0 {
 		in, args := inList(shows)
-		m.streamDocs(ctx, docQuery{showDocQuery, scanShowDoc}, " WHERE s.id IN ("+in+")", args, collect)
+		m.streamDocs(ctx, tx, docQuery{showDocQuery, scanShowDoc}, " WHERE s.id IN ("+in+")", args, collect)
 	}
 	if err == nil && len(eps) > 0 {
 		in, args := inList(eps)
-		m.streamDocs(ctx, docQuery{episodeDocQuery, scanEpisodeDoc}, " WHERE e.id IN ("+in+")", args, collect)
+		m.streamDocs(ctx, tx, docQuery{episodeDocQuery, scanEpisodeDoc}, " WHERE e.id IN ("+in+")", args, collect)
 	}
 	return out, err
 }

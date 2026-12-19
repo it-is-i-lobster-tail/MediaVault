@@ -7,6 +7,7 @@ import (
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/authapi/coregen"
+	"github.com/it-is-i-lobster-tail/mediavault/core/edge"
 	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
 )
 
@@ -16,12 +17,28 @@ func (s *Server) GetServerInfo(ctx context.Context, _ coregen.GetServerInfoReque
 	if err != nil {
 		return nil, err
 	}
-	// Until requests through the edge are told apart, every request is a
-	// direct one: every service the server runs, searched at the core.
-	services := append([]coregen.ServiceName{}, s.d.Services...)
+	// Through the edge, only what its policy offers; a request that came
+	// through it without an entry (none passed the edge gate) is offered
+	// nothing.
+	via := edge.Via(ctx)
+	e, _ := edge.EntryOf(ctx)
+	services := []coregen.ServiceName{}
 	var search coregen.ServerSearch
-	for _, sv := range services {
+	for _, sv := range s.d.Services {
+		if via && !e.Policy.Available(edge.Service(sv)) {
+			continue
+		}
+		services = append(services, sv)
 		at := &coregen.ServiceSearch{At: coregen.EdgeSearchAtCore}
+		if via {
+			switch e.Policy.SearchAt(edge.Service(sv)) {
+			case edge.SearchEdge:
+				u := e.ObjectURL
+				at = &coregen.ServiceSearch{At: coregen.EdgeSearchAtEdge, URL: &u}
+			case edge.SearchOff:
+				at = &coregen.ServiceSearch{At: coregen.EdgeSearchAtOff}
+			}
+		}
 		switch sv {
 		case coregen.ServiceNameVideo:
 			search.Video = at

@@ -53,7 +53,15 @@ info:
       answers 404 with code `service_unavailable_here`. The byte routes
       (signed play, download and artwork routes, `getObject`) and the
       search route (`searchOnEdge`) answer such a request with their
-      uniform 404, which never says why.
+      uniform 404, which never says why. Through the edge the same
+      answers are given, whatever the policy, to admin operations and the
+      admin pages, to the edge link (`/edge/v1`), to a path no operation
+      of the three APIs names, and to every request while no edge is
+      active; account operations (`/core/v1`) pass while any service is
+      on there. A service's search on the core (video's `search`,
+      audio's `search` with one `scope`) answers 404
+      `service_unavailable_here` through the edge unless that service's
+      `search` is `core`.
     - Content keys and core streams. An `ObjectRef`'s `key` is sent only
       inside TLS that ends at the core, in answers marked
       `Cache-Control: no-store`. A `CoreStream` (`getCoreStream`) is
@@ -1207,12 +1215,27 @@ paths:
       summary: A search pass for searching a service on the edge.
       description: |
         Ask for a pass when `getServerInfo` says the service's search is at
-        `edge`. The answer says where this user's search lives: `edge`,
-        with a pass to post to `searchOnEdge` at `url`, valid until
-        `expires_at` (5 minutes; ask for a new one after); or `core`, when
-        the user's view scope is too large for a pass, and the user then
-        searches at the core like any client told `core`. A service whose
-        search is `off` here, or that is not available here, is 404
+        `edge`. The answer says where this user's search lives:
+
+        - `edge`, through the edge while the service's search is `edge`
+          there (which needs `serve`): a pass for that edge and the
+          caller's sign-in session, to post to `searchOnEdge` at `url`.
+          It carries the user's view scope in this service, read afresh
+          at mint: the service's libraries the user may view, whole, and
+          the titles shared with the user one by one (ids only), and the
+          access revision that scope was read under. It is valid until
+          `expires_at`: 5 minutes, or the earliest expiry of a share the
+          user holds when that comes first. Ask for a new one after it,
+          and after `searchOnEdge` answers 404 (an access change makes
+          the edge refuse passes minted before it).
+        - `core`, when the service's search is `core` here (always so for
+          a request that did not come through the edge).
+
+        A pass holds at most 1000 ids, the service's libraries and the
+        shared titles together. A user whose scope holds more is 409
+        `search_scope_too_large` and is not sent to the core instead.
+        An ended sign-in session is 401. A service this server does not
+        run, that is off here or whose search is `off` here is 404
         `service_unavailable_here`. Passes are never logged.
       requestBody:
         required: true
@@ -1233,8 +1256,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
-        '501':
-          $ref: '#/components/responses/NotImplemented'
+        '409':
+          $ref: '#/components/responses/Conflict'
 
   # ------------------------------------------------------------------ objects
   /objects/kept:
@@ -1794,7 +1817,9 @@ paths:
       description: |
         Raises the service's `index_seq` (a new revision); the edge pulls a
         fresh snapshot on its next poll. The service's search must be
-        `edge` (else 409 `conflict`).
+        `edge` (else 409 `conflict`). Like every policy change it is
+        audited and refused for a revoked edge (409 `conflict`). A server
+        without the edge link (no key file) answers 501.
       security:
         - adminAuth: []
       responses:
@@ -1820,20 +1845,27 @@ paths:
       tags: [admin]
       summary: Drop the edge's search index of a service.
       description: |
-        Sets the service's search to `core` (a new revision); the edge
+        Sets the service's search to `core` (a new revision; `index`
+        goes with it, as it applies only to `search: edge`); the edge
         frees the index on its next poll and apps are told to search at
-        the core. Setting `search: edge` again or a rebuild builds it anew.
+        the core. Setting `search: edge` again builds it anew. A service
+        whose search is not `edge` holds no index: it is left as it is,
+        with no new revision, and the answer is still 204. Audited; a
+        revoked edge is 409 `conflict`. A server without the edge link (no
+        key file) answers 501.
       security:
         - adminAuth: []
       responses:
         '204':
-          description: Dropped.
+          description: Dropped, or there was nothing to drop.
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '501':
           $ref: '#/components/responses/NotImplemented'
 
@@ -2276,7 +2308,9 @@ components:
               https URL); `invalid_pairing_code`: the pairing code is unknown,
               expired or already decided; `service_unavailable_here`: the
               request belongs to a service that is off at the entry point
-              it came through (any API route of any MediaVault API).
+              it came through, or is never reachable there (admin
+              operations through the edge), on any API route of any
+              MediaVault API.
             - 202 `publication_preparing` is not a problem: the answer is
               a `PublicationStatus` with `Retry-After` and `Location`.
             - 409 `conflict`: the change clashes with current state;
@@ -2286,7 +2320,10 @@ components:
               `admin_exists`: setup was already claimed;
               `passkey_limit`: the account already has 20 passkeys;
               `edge_limit`: an edge that is not revoked already exists
-              (one edge in this version).
+              (one edge in this version); `search_scope_too_large`: the
+              user's view scope in the service holds more than 1000 ids
+              (libraries and shared titles), more than a search pass
+              carries.
               `share_exists`: the resource already has a live share to
               that grantee; `share_conflict`: the share changed since the
               revision sent; `owner_has_libraries`: a user who owns a
@@ -3309,7 +3346,7 @@ components:
       properties:
         pass:
           type: string
-          maxLength: 11000
+          maxLength: 21407
         query:
           type: string
           minLength: 1
@@ -3610,6 +3647,12 @@ components:
             - `state_not_saved`: the edge's state file could not be written.
             - `report_failed`: an earlier report did not reach the core.
             - `index_build_failed`: a search index could not be built from its snapshot.
+            - `inventory_unavailable`: an inventory pull failed or the core answered an error.
+            - `remove_failed`: a withdrawn object could not be deleted; the next pull tries again.
+            - `object_no_room`: a listed object does not fit its tier's byte limit.
+            - `object_not_verified`: a fetched object did not have its listed size or digest; nothing of it is kept.
+            - `object_withdrawn`: a listed object left the inventory before it was fetched.
+            - `object_fetch_failed`: a listed object could not be fetched.
 
     # ---------------------------------------------- edge policy (shared)
     # From here to "end of edge policy" this file and core/api/core.yaml
@@ -3675,8 +3718,10 @@ components:
       description: |
         How one service behaves through the edge. Under `off` only `mode`
         may be set; `on_miss`, `artwork` and `hot_max_bytes` only under
-        `serve`; `index` only with `search: edge`; `upload` not for
-        podcasts (they are feeds). A missing member takes its default.
+        `serve`; `search: edge` only under `serve` (a service in `pass`
+        leaves nothing on the edge, a search index included); `index`
+        only with `search: edge`; `upload` not for podcasts (they are
+        feeds). A missing member takes its default.
       required: [mode]
       properties:
         mode:
@@ -3691,7 +3736,11 @@ components:
           type: integer
           format: int64
           minimum: 0
-          description: An admin's rebuild raises it; the edge then pulls a fresh snapshot of the service's index.
+          description: |
+            An admin's rebuild raises it. The edge builds the service's
+            index anew from a fresh snapshot whenever this differs from the
+            value its index was built under, higher or lower. It is
+            dropped, with every other member, when the service is set off.
         upload:
           $ref: '#/components/schemas/EdgeUpload'
         artwork:
@@ -3736,9 +3785,9 @@ components:
       type: string
       description: |
         Where the service's search lives at this entry point: `edge` (the
-        edge holds the index and answers with a search pass), `core` (the
-        default: search passes through to the core) or `off` (refused
-        through the edge).
+        edge holds the index and answers with a search pass; only under
+        `serve`), `core` (the default: search passes through to the core)
+        or `off` (refused through the edge).
       enum: [edge, core, 'off']
 
     EdgeIndexScope:

@@ -26,6 +26,14 @@ func (n *node) applied() edge.Policy {
 	return n.sy.policy
 }
 
+// appliedRevision is the revision the edge counts applied: in effect and
+// acted on, its purge counter saved.
+func (n *node) appliedRevision() int64 {
+	n.pmu.Lock()
+	defer n.pmu.Unlock()
+	return n.sy.applied
+}
+
 func (n *node) errorCodes() []string {
 	n.pmu.Lock()
 	defer n.pmu.Unlock()
@@ -113,7 +121,8 @@ func TestPolicySyncAndRestart(t *testing.T) {
 	p.Hot.MaxBytes, p.Cold.MaxBytes, p.PurgeSeq = 1000, 2000, 3
 	put := time.Now()
 	core.put(t, n.st.edgeID, p)
-	waitFor(t, 2*time.Second, "the PUT applied", func() bool { return n.applied().Revision == 1 })
+	// Applied, not just in effect: the purge counter is saved by then.
+	waitFor(t, 2*time.Second, "the PUT applied", func() bool { return n.appliedRevision() == 1 })
 	t.Logf("applied after %v", time.Since(put))
 	if !n.applied().Available(edge.Video) || n.hotLimit() != 1000 || n.coldLimit() != 2000 {
 		t.Fatalf("applied %+v, hot %d, cold %d", n.applied(), n.hotLimit(), n.coldLimit())

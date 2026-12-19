@@ -104,7 +104,9 @@ func (n *node) reportBody() edgegen.EdgeReport {
 		off := n.sy.offset
 		r.ClockOffsetMs = &off
 	}
+	policy := n.sy.policy
 	n.pmu.Unlock()
+	r.Placements = n.placementReports(policy)
 	if r.Errors == nil {
 		r.Errors = []edgegen.EdgeErrorReport{}
 	}

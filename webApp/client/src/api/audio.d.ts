@@ -1788,7 +1788,7 @@ export interface components {
          * @description Every error code defined by this contract (decode `Problem.code` into this with a fallback)
          * @enum {string}
          */
-        ProblemCode: "invalid_request" | "token_expired" | "auth_unavailable" | "not_found" | "request_limit" | "stream_limit" | "transcode_limit" | "internal_error" | "single_range_only" | "range_not_satisfiable" | "stream_ended" | "media_unavailable" | "media_revision_changed" | "precondition_required" | "stale_revision" | "bookmark_limit" | "pin_limit" | "episode_audio_unavailable" | "edition_confirmation_required" | "episode_edition_unavailable" | "idempotency_key_reused" | "idempotency_in_progress" | "creation_deleted" | "cursor_expired" | "profile_unavailable" | "representation_not_ready" | "t_requires_transcode" | "start_out_of_range" | "encode_failed" | "output_verification_failed" | "download_too_large" | "favourite_limit" | "playlist_limit" | "playlist_item_limit" | "playlist_order_mismatch" | "playlist_entry_missing" | "download_limit" | "download_not_ready" | "digest_mismatch" | "link_conflict" | "settings_changed" | "unauthenticated" | "forbidden" | "preparing" | "not_implemented" | "delivery_not_accepted" | "delivery_unavailable_here";
+        ProblemCode: "invalid_request" | "token_expired" | "auth_unavailable" | "not_found" | "service_unavailable_here" | "request_limit" | "stream_limit" | "transcode_limit" | "internal_error" | "single_range_only" | "range_not_satisfiable" | "stream_ended" | "media_unavailable" | "media_revision_changed" | "precondition_required" | "stale_revision" | "bookmark_limit" | "pin_limit" | "episode_audio_unavailable" | "edition_confirmation_required" | "episode_edition_unavailable" | "idempotency_key_reused" | "idempotency_in_progress" | "creation_deleted" | "cursor_expired" | "profile_unavailable" | "representation_not_ready" | "t_requires_transcode" | "start_out_of_range" | "encode_failed" | "output_verification_failed" | "download_too_large" | "favourite_limit" | "playlist_limit" | "playlist_item_limit" | "playlist_order_mismatch" | "playlist_entry_missing" | "download_limit" | "download_not_ready" | "digest_mismatch" | "link_conflict" | "settings_changed" | "unauthenticated" | "forbidden" | "preparing" | "not_implemented" | "delivery_not_accepted" | "delivery_unavailable_here";
         /**
          * @description Server-generated opaque id (32 lowercase hex characters)
          * @example 9f2c4e1a7b3d5f60a1b2c3d4e5f60718
@@ -4278,6 +4278,7 @@ export interface operations {
             };
             400: components["responses"]["InvalidRequest"];
             401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };
@@ -4359,6 +4360,7 @@ export interface operations {
             };
             400: components["responses"]["InvalidRequest"];
             401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["IdempotencyInProgress"];
             422: components["responses"]["IdempotencyKeyReused"];
             429: components["responses"]["RateLimited"];
@@ -4471,6 +4473,7 @@ export interface operations {
             };
             400: components["responses"]["InvalidRequest"];
             401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["IdempotencyInProgress"];
             422: components["responses"]["IdempotencyKeyReused"];
             429: components["responses"]["RateLimited"];

@@ -100,7 +100,7 @@ func (m *Module) allSearchDocs(ctx context.Context) iter.Seq2[search.Document, e
 
 // loadSearchDocs returns the current documents of keys: an unavailable or
 // vanished book has none, so the feeder deletes it.
-func (m *Module) loadSearchDocs(ctx context.Context, keys []feed.Key) ([]search.Document, error) {
+func (m *Module) loadSearchDocs(ctx context.Context, tx *sql.Tx, keys []feed.Key) ([]search.Document, error) {
 	var ids []string
 	for _, k := range keys {
 		if k.Kind == bookKind {
@@ -111,7 +111,7 @@ func (m *Module) loadSearchDocs(ctx context.Context, keys []feed.Key) ([]search.
 		return nil, nil
 	}
 	in, args := inList(ids)
-	rows, e := m.app.Read().QueryContext(ctx, `SELECT `+bookDocCols+` FROM books WHERE available=1 AND id IN (`+in+`)`, args...)
+	rows, e := tx.QueryContext(ctx, `SELECT `+bookDocCols+` FROM books WHERE available=1 AND id IN (`+in+`)`, args...)
 	if e != nil {
 		return nil, e
 	}

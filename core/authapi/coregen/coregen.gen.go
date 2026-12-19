@@ -683,6 +683,12 @@ type EdgeErrorStatus struct {
 	// - `state_not_saved`: the edge's state file could not be written.
 	// - `report_failed`: an earlier report did not reach the core.
 	// - `index_build_failed`: a search index could not be built from its snapshot.
+	// - `inventory_unavailable`: an inventory pull failed or the core answered an error.
+	// - `remove_failed`: a withdrawn object could not be deleted; the next pull tries again.
+	// - `object_no_room`: a listed object does not fit its tier's byte limit.
+	// - `object_not_verified`: a fetched object did not have its listed size or digest; nothing of it is kept.
+	// - `object_withdrawn`: a listed object left the inventory before it was fetched.
+	// - `object_fetch_failed`: a listed object could not be fetched.
 	Code string `json:"code"`
 }
 
@@ -802,9 +808,9 @@ type EdgePolicy struct {
 }
 
 // EdgeSearchAt Where the service's search lives at this entry point: `edge` (the
-// edge holds the index and answers with a search pass), `core` (the
-// default: search passes through to the core) or `off` (refused
-// through the edge).
+// edge holds the index and answers with a search pass; only under
+// `serve`), `core` (the default: search passes through to the core)
+// or `off` (refused through the edge).
 type EdgeSearchAt string
 
 // EdgeService A service that has objects and a search index.
@@ -812,8 +818,10 @@ type EdgeService string
 
 // EdgeServicePolicy How one service behaves through the edge. Under `off` only `mode`
 // may be set; `on_miss`, `artwork` and `hot_max_bytes` only under
-// `serve`; `index` only with `search: edge`; `upload` not for
-// podcasts (they are feeds). A missing member takes its default.
+// `serve`; `search: edge` only under `serve` (a service in `pass`
+// leaves nothing on the edge, a search index included); `index`
+// only with `search: edge`; `upload` not for podcasts (they are
+// feeds). A missing member takes its default.
 type EdgeServicePolicy struct {
 	// Artwork Under `serve`: `all` (every artwork object of the service is held
 	// in the cold store), `placed` (the default: artwork of placed items),
@@ -828,7 +836,10 @@ type EdgeServicePolicy struct {
 	// default) or `placed` (libraries with a placement).
 	Index *EdgeIndexScope `json:"index,omitempty"`
 
-	// IndexSeq An admin's rebuild raises it; the edge then pulls a fresh snapshot of the service's index.
+	// IndexSeq An admin's rebuild raises it. The edge builds the service's
+	// index anew from a fresh snapshot whenever this differs from the
+	// value its index was built under, higher or lower. It is
+	// dropped, with every other member, when the service is set off.
 	IndexSeq *int64 `json:"index_seq,omitempty"`
 
 	// Mode `off`: the core refuses the service's requests that came through the
@@ -844,9 +855,9 @@ type EdgeServicePolicy struct {
 	OnMiss *EdgeOnMiss `json:"on_miss,omitempty"`
 
 	// Search Where the service's search lives at this entry point: `edge` (the
-	// edge holds the index and answers with a search pass), `core` (the
-	// default: search passes through to the core) or `off` (refused
-	// through the edge).
+	// edge holds the index and answers with a search pass; only under
+	// `serve`), `core` (the default: search passes through to the core)
+	// or `off` (refused through the edge).
 	Search *EdgeSearchAt `json:"search,omitempty"`
 
 	// Upload Uploads through the edge pass to the core (`pass`, the default) or are refused (`off`).
@@ -872,26 +883,34 @@ type EdgeServiceStatus struct {
 type EdgeServices struct {
 	// Audiobooks How one service behaves through the edge. Under `off` only `mode`
 	// may be set; `on_miss`, `artwork` and `hot_max_bytes` only under
-	// `serve`; `index` only with `search: edge`; `upload` not for
-	// podcasts (they are feeds). A missing member takes its default.
+	// `serve`; `search: edge` only under `serve` (a service in `pass`
+	// leaves nothing on the edge, a search index included); `index`
+	// only with `search: edge`; `upload` not for podcasts (they are
+	// feeds). A missing member takes its default.
 	Audiobooks *EdgeServicePolicy `json:"audiobooks,omitempty"`
 
 	// Music How one service behaves through the edge. Under `off` only `mode`
 	// may be set; `on_miss`, `artwork` and `hot_max_bytes` only under
-	// `serve`; `index` only with `search: edge`; `upload` not for
-	// podcasts (they are feeds). A missing member takes its default.
+	// `serve`; `search: edge` only under `serve` (a service in `pass`
+	// leaves nothing on the edge, a search index included); `index`
+	// only with `search: edge`; `upload` not for podcasts (they are
+	// feeds). A missing member takes its default.
 	Music *EdgeServicePolicy `json:"music,omitempty"`
 
 	// Podcasts How one service behaves through the edge. Under `off` only `mode`
 	// may be set; `on_miss`, `artwork` and `hot_max_bytes` only under
-	// `serve`; `index` only with `search: edge`; `upload` not for
-	// podcasts (they are feeds). A missing member takes its default.
+	// `serve`; `search: edge` only under `serve` (a service in `pass`
+	// leaves nothing on the edge, a search index included); `index`
+	// only with `search: edge`; `upload` not for podcasts (they are
+	// feeds). A missing member takes its default.
 	Podcasts *EdgeServicePolicy `json:"podcasts,omitempty"`
 
 	// Video How one service behaves through the edge. Under `off` only `mode`
 	// may be set; `on_miss`, `artwork` and `hot_max_bytes` only under
-	// `serve`; `index` only with `search: edge`; `upload` not for
-	// podcasts (they are feeds). A missing member takes its default.
+	// `serve`; `search: edge` only under `serve` (a service in `pass`
+	// leaves nothing on the edge, a search index included); `index`
+	// only with `search: edge`; `upload` not for podcasts (they are
+	// feeds). A missing member takes its default.
 	Video *EdgeServicePolicy `json:"video,omitempty"`
 
 	// Web The web pages pass through the edge or are off there; nothing else applies.
@@ -1343,7 +1362,9 @@ type Problem struct {
 	//   https URL); `invalid_pairing_code`: the pairing code is unknown,
 	//   expired or already decided; `service_unavailable_here`: the
 	//   request belongs to a service that is off at the entry point
-	//   it came through (any API route of any MediaVault API).
+	//   it came through, or is never reachable there (admin
+	//   operations through the edge), on any API route of any
+	//   MediaVault API.
 	// - 202 `publication_preparing` is not a problem: the answer is
 	//   a `PublicationStatus` with `Retry-After` and `Location`.
 	// - 409 `conflict`: the change clashes with current state;
@@ -1353,7 +1374,10 @@ type Problem struct {
 	//   `admin_exists`: setup was already claimed;
 	//   `passkey_limit`: the account already has 20 passkeys;
 	//   `edge_limit`: an edge that is not revoked already exists
-	//   (one edge in this version).
+	//   (one edge in this version); `search_scope_too_large`: the
+	//   user's view scope in the service holds more than 1000 ids
+	//   (libraries and shared titles), more than a search pass
+	//   carries.
 	//   `share_exists`: the resource already has a live share to
 	//   that grantee; `share_conflict`: the share changed since the
 	//   revision sent; `owner_has_libraries`: a user who owns a
@@ -1519,9 +1543,9 @@ type ServiceName string
 // ServiceSearch defines model for ServiceSearch.
 type ServiceSearch struct {
 	// At Where the service's search lives at this entry point: `edge` (the
-	// edge holds the index and answers with a search pass), `core` (the
-	// default: search passes through to the core) or `off` (refused
-	// through the edge).
+	// edge holds the index and answers with a search pass; only under
+	// `serve`), `core` (the default: search passes through to the core)
+	// or `off` (refused through the edge).
 	At EdgeSearchAt `json:"at"`
 
 	// URL With `at: edge`, the edge's base URL (its objects name's origin)
@@ -2109,9 +2133,14 @@ type ClientInterface interface {
 
 	// DropEdgeSearch Drop the edge's search index of a service.
 	//
-	// Sets the service's search to `core` (a new revision); the edge
+	// Sets the service's search to `core` (a new revision; `index`
+	// goes with it, as it applies only to `search: edge`); the edge
 	// frees the index on its next poll and apps are told to search at
-	// the core. Setting `search: edge` again or a rebuild builds it anew.
+	// the core. Setting `search: edge` again builds it anew. A service
+	// whose search is not `edge` holds no index: it is left as it is,
+	// with no new revision, and the answer is still 204. Audited; a
+	// revoked edge is 409 `conflict`. A server without the edge link (no
+	// key file) answers 501.
 	//
 	// Corresponds with DELETE /admin/edges/{edge_id}/search/{service} (the `DropEdgeSearch` operationId).
 	DropEdgeSearch(ctx context.Context, edgeID EdgeIDPath, service EdgeServicePath, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2120,7 +2149,9 @@ type ClientInterface interface {
 	//
 	// Raises the service's `index_seq` (a new revision); the edge pulls a
 	// fresh snapshot on its next poll. The service's search must be
-	// `edge` (else 409 `conflict`).
+	// `edge` (else 409 `conflict`). Like every policy change it is
+	// audited and refused for a revoked edge (409 `conflict`). A server
+	// without the edge link (no key file) answers 501.
 	//
 	// Corresponds with POST /admin/edges/{edge_id}/search/{service}/rebuild (the `RebuildEdgeSearch` operationId).
 	RebuildEdgeSearch(ctx context.Context, edgeID EdgeIDPath, service EdgeServicePath, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2705,12 +2736,27 @@ type ClientInterface interface {
 	// CreateSearchPassWithBody A search pass for searching a service on the edge.
 	//
 	// Ask for a pass when `getServerInfo` says the service's search is at
-	// `edge`. The answer says where this user's search lives: `edge`,
-	// with a pass to post to `searchOnEdge` at `url`, valid until
-	// `expires_at` (5 minutes; ask for a new one after); or `core`, when
-	// the user's view scope is too large for a pass, and the user then
-	// searches at the core like any client told `core`. A service whose
-	// search is `off` here, or that is not available here, is 404
+	// `edge`. The answer says where this user's search lives:
+	//
+	// - `edge`, through the edge while the service's search is `edge`
+	//   there (which needs `serve`): a pass for that edge and the
+	//   caller's sign-in session, to post to `searchOnEdge` at `url`.
+	//   It carries the user's view scope in this service, read afresh
+	//   at mint: the service's libraries the user may view, whole, and
+	//   the titles shared with the user one by one (ids only), and the
+	//   access revision that scope was read under. It is valid until
+	//   `expires_at`: 5 minutes, or the earliest expiry of a share the
+	//   user holds when that comes first. Ask for a new one after it,
+	//   and after `searchOnEdge` answers 404 (an access change makes
+	//   the edge refuse passes minted before it).
+	// - `core`, when the service's search is `core` here (always so for
+	//   a request that did not come through the edge).
+	//
+	// A pass holds at most 1000 ids, the service's libraries and the
+	// shared titles together. A user whose scope holds more is 409
+	// `search_scope_too_large` and is not sent to the core instead.
+	// An ended sign-in session is 401. A service this server does not
+	// run, that is off here or whose search is `off` here is 404
 	// `service_unavailable_here`. Passes are never logged.
 	//
 	// Takes any type of body and a specified content type.
@@ -2721,12 +2767,27 @@ type ClientInterface interface {
 	// CreateSearchPass A search pass for searching a service on the edge.
 	//
 	// Ask for a pass when `getServerInfo` says the service's search is at
-	// `edge`. The answer says where this user's search lives: `edge`,
-	// with a pass to post to `searchOnEdge` at `url`, valid until
-	// `expires_at` (5 minutes; ask for a new one after); or `core`, when
-	// the user's view scope is too large for a pass, and the user then
-	// searches at the core like any client told `core`. A service whose
-	// search is `off` here, or that is not available here, is 404
+	// `edge`. The answer says where this user's search lives:
+	//
+	// - `edge`, through the edge while the service's search is `edge`
+	//   there (which needs `serve`): a pass for that edge and the
+	//   caller's sign-in session, to post to `searchOnEdge` at `url`.
+	//   It carries the user's view scope in this service, read afresh
+	//   at mint: the service's libraries the user may view, whole, and
+	//   the titles shared with the user one by one (ids only), and the
+	//   access revision that scope was read under. It is valid until
+	//   `expires_at`: 5 minutes, or the earliest expiry of a share the
+	//   user holds when that comes first. Ask for a new one after it,
+	//   and after `searchOnEdge` answers 404 (an access change makes
+	//   the edge refuse passes minted before it).
+	// - `core`, when the service's search is `core` here (always so for
+	//   a request that did not come through the edge).
+	//
+	// A pass holds at most 1000 ids, the service's libraries and the
+	// shared titles together. A user whose scope holds more is 409
+	// `search_scope_too_large` and is not sent to the core instead.
+	// An ended sign-in session is 401. A service this server does not
+	// run, that is off here or whose search is `off` here is 404
 	// `service_unavailable_here`. Passes are never logged.
 	//
 	// Takes a body of the `application/json` content type.
@@ -3091,9 +3152,14 @@ func (c *Client) PurgeEdge(ctx context.Context, edgeID EdgeIDPath, reqEditors ..
 
 // DropEdgeSearch Drop the edge's search index of a service.
 //
-// Sets the service's search to `core` (a new revision); the edge
+// Sets the service's search to `core` (a new revision; `index`
+// goes with it, as it applies only to `search: edge`); the edge
 // frees the index on its next poll and apps are told to search at
-// the core. Setting `search: edge` again or a rebuild builds it anew.
+// the core. Setting `search: edge` again builds it anew. A service
+// whose search is not `edge` holds no index: it is left as it is,
+// with no new revision, and the answer is still 204. Audited; a
+// revoked edge is 409 `conflict`. A server without the edge link (no
+// key file) answers 501.
 //
 // Corresponds with DELETE /admin/edges/{edge_id}/search/{service} (the `DropEdgeSearch` operationId).
 func (c *Client) DropEdgeSearch(ctx context.Context, edgeID EdgeIDPath, service EdgeServicePath, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -3112,7 +3178,9 @@ func (c *Client) DropEdgeSearch(ctx context.Context, edgeID EdgeIDPath, service 
 //
 // Raises the service's `index_seq` (a new revision); the edge pulls a
 // fresh snapshot on its next poll. The service's search must be
-// `edge` (else 409 `conflict`).
+// `edge` (else 409 `conflict`). Like every policy change it is
+// audited and refused for a revoked edge (409 `conflict`). A server
+// without the edge link (no key file) answers 501.
 //
 // Corresponds with POST /admin/edges/{edge_id}/search/{service}/rebuild (the `RebuildEdgeSearch` operationId).
 func (c *Client) RebuildEdgeSearch(ctx context.Context, edgeID EdgeIDPath, service EdgeServicePath, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -4177,12 +4245,27 @@ func (c *Client) GetPublication(ctx context.Context, publicationID PublicationID
 // CreateSearchPassWithBody A search pass for searching a service on the edge.
 //
 // Ask for a pass when `getServerInfo` says the service's search is at
-// `edge`. The answer says where this user's search lives: `edge`,
-// with a pass to post to `searchOnEdge` at `url`, valid until
-// `expires_at` (5 minutes; ask for a new one after); or `core`, when
-// the user's view scope is too large for a pass, and the user then
-// searches at the core like any client told `core`. A service whose
-// search is `off` here, or that is not available here, is 404
+// `edge`. The answer says where this user's search lives:
+//
+//   - `edge`, through the edge while the service's search is `edge`
+//     there (which needs `serve`): a pass for that edge and the
+//     caller's sign-in session, to post to `searchOnEdge` at `url`.
+//     It carries the user's view scope in this service, read afresh
+//     at mint: the service's libraries the user may view, whole, and
+//     the titles shared with the user one by one (ids only), and the
+//     access revision that scope was read under. It is valid until
+//     `expires_at`: 5 minutes, or the earliest expiry of a share the
+//     user holds when that comes first. Ask for a new one after it,
+//     and after `searchOnEdge` answers 404 (an access change makes
+//     the edge refuse passes minted before it).
+//   - `core`, when the service's search is `core` here (always so for
+//     a request that did not come through the edge).
+//
+// A pass holds at most 1000 ids, the service's libraries and the
+// shared titles together. A user whose scope holds more is 409
+// `search_scope_too_large` and is not sent to the core instead.
+// An ended sign-in session is 401. A service this server does not
+// run, that is off here or whose search is `off` here is 404
 // `service_unavailable_here`. Passes are never logged.
 //
 // Takes any type of body and a specified content type.
@@ -4203,12 +4286,27 @@ func (c *Client) CreateSearchPassWithBody(ctx context.Context, contentType strin
 // CreateSearchPass A search pass for searching a service on the edge.
 //
 // Ask for a pass when `getServerInfo` says the service's search is at
-// `edge`. The answer says where this user's search lives: `edge`,
-// with a pass to post to `searchOnEdge` at `url`, valid until
-// `expires_at` (5 minutes; ask for a new one after); or `core`, when
-// the user's view scope is too large for a pass, and the user then
-// searches at the core like any client told `core`. A service whose
-// search is `off` here, or that is not available here, is 404
+// `edge`. The answer says where this user's search lives:
+//
+//   - `edge`, through the edge while the service's search is `edge`
+//     there (which needs `serve`): a pass for that edge and the
+//     caller's sign-in session, to post to `searchOnEdge` at `url`.
+//     It carries the user's view scope in this service, read afresh
+//     at mint: the service's libraries the user may view, whole, and
+//     the titles shared with the user one by one (ids only), and the
+//     access revision that scope was read under. It is valid until
+//     `expires_at`: 5 minutes, or the earliest expiry of a share the
+//     user holds when that comes first. Ask for a new one after it,
+//     and after `searchOnEdge` answers 404 (an access change makes
+//     the edge refuse passes minted before it).
+//   - `core`, when the service's search is `core` here (always so for
+//     a request that did not come through the edge).
+//
+// A pass holds at most 1000 ids, the service's libraries and the
+// shared titles together. A user whose scope holds more is 409
+// `search_scope_too_large` and is not sent to the core instead.
+// An ended sign-in session is 401. A service this server does not
+// run, that is off here or whose search is `off` here is 404
 // `service_unavailable_here`. Passes are never logged.
 //
 // Takes a body of the `application/json` content type.
@@ -6955,9 +7053,14 @@ type ClientWithResponsesInterface interface {
 
 	// DropEdgeSearchWithResponse Drop the edge's search index of a service.
 	//
-	// Sets the service's search to `core` (a new revision); the edge
+	// Sets the service's search to `core` (a new revision; `index`
+	// goes with it, as it applies only to `search: edge`); the edge
 	// frees the index on its next poll and apps are told to search at
-	// the core. Setting `search: edge` again or a rebuild builds it anew.
+	// the core. Setting `search: edge` again builds it anew. A service
+	// whose search is not `edge` holds no index: it is left as it is,
+	// with no new revision, and the answer is still 204. Audited; a
+	// revoked edge is 409 `conflict`. A server without the edge link (no
+	// key file) answers 501.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -6968,7 +7071,9 @@ type ClientWithResponsesInterface interface {
 	//
 	// Raises the service's `index_seq` (a new revision); the edge pulls a
 	// fresh snapshot on its next poll. The service's search must be
-	// `edge` (else 409 `conflict`).
+	// `edge` (else 409 `conflict`). Like every policy change it is
+	// audited and refused for a revoked edge (409 `conflict`). A server
+	// without the edge link (no key file) answers 501.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -7585,12 +7690,27 @@ type ClientWithResponsesInterface interface {
 	// CreateSearchPassWithBodyWithResponse A search pass for searching a service on the edge.
 	//
 	// Ask for a pass when `getServerInfo` says the service's search is at
-	// `edge`. The answer says where this user's search lives: `edge`,
-	// with a pass to post to `searchOnEdge` at `url`, valid until
-	// `expires_at` (5 minutes; ask for a new one after); or `core`, when
-	// the user's view scope is too large for a pass, and the user then
-	// searches at the core like any client told `core`. A service whose
-	// search is `off` here, or that is not available here, is 404
+	// `edge`. The answer says where this user's search lives:
+	//
+	// - `edge`, through the edge while the service's search is `edge`
+	//   there (which needs `serve`): a pass for that edge and the
+	//   caller's sign-in session, to post to `searchOnEdge` at `url`.
+	//   It carries the user's view scope in this service, read afresh
+	//   at mint: the service's libraries the user may view, whole, and
+	//   the titles shared with the user one by one (ids only), and the
+	//   access revision that scope was read under. It is valid until
+	//   `expires_at`: 5 minutes, or the earliest expiry of a share the
+	//   user holds when that comes first. Ask for a new one after it,
+	//   and after `searchOnEdge` answers 404 (an access change makes
+	//   the edge refuse passes minted before it).
+	// - `core`, when the service's search is `core` here (always so for
+	//   a request that did not come through the edge).
+	//
+	// A pass holds at most 1000 ids, the service's libraries and the
+	// shared titles together. A user whose scope holds more is 409
+	// `search_scope_too_large` and is not sent to the core instead.
+	// An ended sign-in session is 401. A service this server does not
+	// run, that is off here or whose search is `off` here is 404
 	// `service_unavailable_here`. Passes are never logged.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
@@ -7601,12 +7721,27 @@ type ClientWithResponsesInterface interface {
 	// CreateSearchPassWithResponse A search pass for searching a service on the edge.
 	//
 	// Ask for a pass when `getServerInfo` says the service's search is at
-	// `edge`. The answer says where this user's search lives: `edge`,
-	// with a pass to post to `searchOnEdge` at `url`, valid until
-	// `expires_at` (5 minutes; ask for a new one after); or `core`, when
-	// the user's view scope is too large for a pass, and the user then
-	// searches at the core like any client told `core`. A service whose
-	// search is `off` here, or that is not available here, is 404
+	// `edge`. The answer says where this user's search lives:
+	//
+	// - `edge`, through the edge while the service's search is `edge`
+	//   there (which needs `serve`): a pass for that edge and the
+	//   caller's sign-in session, to post to `searchOnEdge` at `url`.
+	//   It carries the user's view scope in this service, read afresh
+	//   at mint: the service's libraries the user may view, whole, and
+	//   the titles shared with the user one by one (ids only), and the
+	//   access revision that scope was read under. It is valid until
+	//   `expires_at`: 5 minutes, or the earliest expiry of a share the
+	//   user holds when that comes first. Ask for a new one after it,
+	//   and after `searchOnEdge` answers 404 (an access change makes
+	//   the edge refuse passes minted before it).
+	// - `core`, when the service's search is `core` here (always so for
+	//   a request that did not come through the edge).
+	//
+	// A pass holds at most 1000 ids, the service's libraries and the
+	// shared titles together. A user whose scope holds more is 409
+	// `search_scope_too_large` and is not sent to the core instead.
+	// An ended sign-in session is 401. A service this server does not
+	// run, that is off here or whose search is `off` here is 404
 	// `service_unavailable_here`. Passes are never logged.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
@@ -8422,6 +8557,8 @@ type DropEdgeSearchResponse struct {
 	ApplicationProblemJSON403 *Forbidden
 	// ApplicationProblemJSON404 the response for an HTTP 404 `application/problem+json` response
 	ApplicationProblemJSON404 *NotFound
+	// ApplicationProblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationProblemJSON409 *Conflict
 	// ApplicationProblemJSON501 the response for an HTTP 501 `application/problem+json` response
 	ApplicationProblemJSON501 *NotImplemented
 }
@@ -8439,6 +8576,11 @@ func (r DropEdgeSearchResponse) GetApplicationProblemJSON403() *Forbidden {
 // GetApplicationProblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
 func (r DropEdgeSearchResponse) GetApplicationProblemJSON404() *NotFound {
 	return r.ApplicationProblemJSON404
+}
+
+// GetApplicationProblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r DropEdgeSearchResponse) GetApplicationProblemJSON409() *Conflict {
+	return r.ApplicationProblemJSON409
 }
 
 // GetApplicationProblemJSON501 returns the response for an HTTP 501 `application/problem+json` response
@@ -10512,8 +10654,8 @@ type CreateSearchPassResponse struct {
 	ApplicationProblemJSON401 *Unauthorized
 	// ApplicationProblemJSON404 the response for an HTTP 404 `application/problem+json` response
 	ApplicationProblemJSON404 *NotFound
-	// ApplicationProblemJSON501 the response for an HTTP 501 `application/problem+json` response
-	ApplicationProblemJSON501 *NotImplemented
+	// ApplicationProblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationProblemJSON409 *Conflict
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -10536,9 +10678,9 @@ func (r CreateSearchPassResponse) GetApplicationProblemJSON404() *NotFound {
 	return r.ApplicationProblemJSON404
 }
 
-// GetApplicationProblemJSON501 returns the response for an HTTP 501 `application/problem+json` response
-func (r CreateSearchPassResponse) GetApplicationProblemJSON501() *NotImplemented {
-	return r.ApplicationProblemJSON501
+// GetApplicationProblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r CreateSearchPassResponse) GetApplicationProblemJSON409() *Conflict {
+	return r.ApplicationProblemJSON409
 }
 
 // GetBody returns the raw response body bytes
@@ -11324,9 +11466,14 @@ func (c *ClientWithResponses) PurgeEdgeWithResponse(ctx context.Context, edgeID 
 
 // DropEdgeSearchWithResponse Drop the edge's search index of a service.
 //
-// Sets the service's search to `core` (a new revision); the edge
+// Sets the service's search to `core` (a new revision; `index`
+// goes with it, as it applies only to `search: edge`); the edge
 // frees the index on its next poll and apps are told to search at
-// the core. Setting `search: edge` again or a rebuild builds it anew.
+// the core. Setting `search: edge` again builds it anew. A service
+// whose search is not `edge` holds no index: it is left as it is,
+// with no new revision, and the answer is still 204. Audited; a
+// revoked edge is 409 `conflict`. A server without the edge link (no
+// key file) answers 501.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -11343,7 +11490,9 @@ func (c *ClientWithResponses) DropEdgeSearchWithResponse(ctx context.Context, ed
 //
 // Raises the service's `index_seq` (a new revision); the edge pulls a
 // fresh snapshot on its next poll. The service's search must be
-// `edge` (else 409 `conflict`).
+// `edge` (else 409 `conflict`). Like every policy change it is
+// audited and refused for a revoked edge (409 `conflict`). A server
+// without the edge link (no key file) answers 501.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -12248,12 +12397,27 @@ func (c *ClientWithResponses) GetPublicationWithResponse(ctx context.Context, pu
 // CreateSearchPassWithBodyWithResponse A search pass for searching a service on the edge.
 //
 // Ask for a pass when `getServerInfo` says the service's search is at
-// `edge`. The answer says where this user's search lives: `edge`,
-// with a pass to post to `searchOnEdge` at `url`, valid until
-// `expires_at` (5 minutes; ask for a new one after); or `core`, when
-// the user's view scope is too large for a pass, and the user then
-// searches at the core like any client told `core`. A service whose
-// search is `off` here, or that is not available here, is 404
+// `edge`. The answer says where this user's search lives:
+//
+//   - `edge`, through the edge while the service's search is `edge`
+//     there (which needs `serve`): a pass for that edge and the
+//     caller's sign-in session, to post to `searchOnEdge` at `url`.
+//     It carries the user's view scope in this service, read afresh
+//     at mint: the service's libraries the user may view, whole, and
+//     the titles shared with the user one by one (ids only), and the
+//     access revision that scope was read under. It is valid until
+//     `expires_at`: 5 minutes, or the earliest expiry of a share the
+//     user holds when that comes first. Ask for a new one after it,
+//     and after `searchOnEdge` answers 404 (an access change makes
+//     the edge refuse passes minted before it).
+//   - `core`, when the service's search is `core` here (always so for
+//     a request that did not come through the edge).
+//
+// A pass holds at most 1000 ids, the service's libraries and the
+// shared titles together. A user whose scope holds more is 409
+// `search_scope_too_large` and is not sent to the core instead.
+// An ended sign-in session is 401. A service this server does not
+// run, that is off here or whose search is `off` here is 404
 // `service_unavailable_here`. Passes are never logged.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
@@ -12270,12 +12434,27 @@ func (c *ClientWithResponses) CreateSearchPassWithBodyWithResponse(ctx context.C
 // CreateSearchPassWithResponse A search pass for searching a service on the edge.
 //
 // Ask for a pass when `getServerInfo` says the service's search is at
-// `edge`. The answer says where this user's search lives: `edge`,
-// with a pass to post to `searchOnEdge` at `url`, valid until
-// `expires_at` (5 minutes; ask for a new one after); or `core`, when
-// the user's view scope is too large for a pass, and the user then
-// searches at the core like any client told `core`. A service whose
-// search is `off` here, or that is not available here, is 404
+// `edge`. The answer says where this user's search lives:
+//
+//   - `edge`, through the edge while the service's search is `edge`
+//     there (which needs `serve`): a pass for that edge and the
+//     caller's sign-in session, to post to `searchOnEdge` at `url`.
+//     It carries the user's view scope in this service, read afresh
+//     at mint: the service's libraries the user may view, whole, and
+//     the titles shared with the user one by one (ids only), and the
+//     access revision that scope was read under. It is valid until
+//     `expires_at`: 5 minutes, or the earliest expiry of a share the
+//     user holds when that comes first. Ask for a new one after it,
+//     and after `searchOnEdge` answers 404 (an access change makes
+//     the edge refuse passes minted before it).
+//   - `core`, when the service's search is `core` here (always so for
+//     a request that did not come through the edge).
+//
+// A pass holds at most 1000 ids, the service's libraries and the
+// shared titles together. A user whose scope holds more is 409
+// `search_scope_too_large` and is not sent to the core instead.
+// An ended sign-in session is 401. A service this server does not
+// run, that is off here or whose search is `off` here is 404
 // `service_unavailable_here`. Passes are never logged.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
@@ -13079,6 +13258,13 @@ func ParseDropEdgeSearchResponse(rsp *http.Response) (*DropEdgeSearchResponse, e
 			return nil, err
 		}
 		response.ApplicationProblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSON409 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
 		var dest NotImplemented
@@ -14791,12 +14977,12 @@ func ParseCreateSearchPassResponse(rsp *http.Response) (*CreateSearchPassRespons
 		}
 		response.ApplicationProblemJSON404 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
-		var dest NotImplemented
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.ApplicationProblemJSON501 = &dest
+		response.ApplicationProblemJSON409 = &dest
 
 	}
 
@@ -18273,6 +18459,22 @@ func (response DropEdgeSearch404ApplicationProblemPlusJSONResponse) VisitDropEdg
 	return err
 }
 
+type DropEdgeSearch409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response DropEdgeSearch409ApplicationProblemPlusJSONResponse) VisitDropEdgeSearchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type DropEdgeSearch501ApplicationProblemPlusJSONResponse struct {
 	NotImplementedApplicationProblemPlusJSONResponse
 }
@@ -20669,18 +20871,18 @@ func (response CreateSearchPass404ApplicationProblemPlusJSONResponse) VisitCreat
 	return err
 }
 
-type CreateSearchPass501ApplicationProblemPlusJSONResponse struct {
-	NotImplementedApplicationProblemPlusJSONResponse
+type CreateSearchPass409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
 }
 
-func (response CreateSearchPass501ApplicationProblemPlusJSONResponse) VisitCreateSearchPassResponse(w http.ResponseWriter) error {
+func (response CreateSearchPass409ApplicationProblemPlusJSONResponse) VisitCreateSearchPassResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.NotImplementedApplicationProblemPlusJSONResponse); err != nil {
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(501)
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }

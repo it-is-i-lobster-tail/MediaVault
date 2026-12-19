@@ -22,14 +22,16 @@ func (a *App) me(w http.ResponseWriter, r *http.Request, p Principal) error {
 		if e = rows.Scan(&lib); e != nil {
 			return e
 		}
-		grants = append(grants, grant{lib, a.LibraryMedia(lib)})
+		if media, ok := a.visibleMedia(r.Context(), lib); ok {
+			grants = append(grants, grant{lib, media})
+		}
 	}
 	if e = rows.Err(); e != nil {
 		return e
 	}
 	features := []string{}
 	for _, m := range a.modules {
-		if enabled(m) {
+		if serves(r.Context(), m) {
 			features = append(features, m.Name())
 		}
 	}

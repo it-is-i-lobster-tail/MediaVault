@@ -152,8 +152,17 @@ func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 func (a *App) Handler(check TokenCheck) http.Handler {
 	m := http.NewServeMux()
 	rates := newRateLimiter()
+	// owner is the module whose routes are being registered, nil for the
+	// core's: a module's route answers as an unregistered one (404 before
+	// authentication) to a request the module does not serve.
+	var owner Module
 	rt := &Router{mux: m, wrap: func(method, path string, access Access, fn Handler) http.HandlerFunc {
+		mod := owner
 		return func(w http.ResponseWriter, r *http.Request) {
+			if mod != nil && !serves(r.Context(), mod) {
+				WriteError(w, ErrNotFound)
+				return
+			}
 			p, e := a.authenticate(r, check, access, rates)
 			if e == nil {
 				e = fn(w, r, p)
@@ -166,6 +175,7 @@ func (a *App) Handler(check TokenCheck) http.Handler {
 	a.registerCore(rt)
 	for _, mod := range a.modules {
 		if enabled(mod) {
+			owner = mod
 			mod.Register(rt)
 		}
 	}
@@ -223,9 +233,11 @@ func (a *App) serveRecovered(w *statusWriter, r *http.Request, h http.Handler, r
 	h.ServeHTTP(w, r)
 }
 
-func (a *App) bookmarkProviders(all bool) (out []BookmarkProvider) {
+// bookmarkProviders are every module's providers (all) or those that
+// serve the request of ctx.
+func (a *App) bookmarkProviders(ctx context.Context, all bool) (out []BookmarkProvider) {
 	for _, m := range a.modules {
-		if b, ok := m.(BookmarkProvider); ok && (all || enabled(m)) {
+		if b, ok := m.(BookmarkProvider); ok && (all || serves(ctx, m)) {
 			out = append(out, b)
 		}
 	}
@@ -235,7 +247,7 @@ func (a *App) bookmarkProviders(all bool) (out []BookmarkProvider) {
 // CountBookmarks sums every module's bookmarks for an account.
 func (a *App) CountBookmarks(ctx context.Context, q RowQuery, account string) (int, error) {
 	total := 0
-	for _, b := range a.bookmarkProviders(true) {
+	for _, b := range a.bookmarkProviders(ctx, true) {
 		n, e := b.CountBookmarks(ctx, q, account)
 		if e != nil {
 			return 0, e
@@ -248,7 +260,7 @@ func (a *App) CountBookmarks(ctx context.Context, q RowQuery, account string) (i
 func (a *App) continueList(w http.ResponseWriter, r *http.Request, p Principal) error {
 	out := map[string]any{}
 	for _, m := range a.modules {
-		if c, ok := m.(ContinueProvider); ok && enabled(m) {
+		if c, ok := m.(ContinueProvider); ok && serves(r.Context(), m) {
 			k, v, e := c.Continue(r.Context(), p)
 			if e != nil {
 				return e
@@ -256,20 +268,31 @@ func (a *App) continueList(w http.ResponseWriter, r *http.Request, p Principal) 
 			out[k] = v
 		}
 	}
+	a.required(r.Context(), out, "books")
 	JSON(w, 200, out)
 	return nil
 }
 func (a *App) bookmarks(w http.ResponseWriter, r *http.Request, p Principal) error {
 	out := map[string]any{}
-	for _, b := range a.bookmarkProviders(false) {
+	for _, b := range a.bookmarkProviders(r.Context(), false) {
 		k, v, e := b.ListBookmarks(r.Context(), p)
 		if e != nil {
 			return e
 		}
 		out[k] = v
 	}
+	a.required(r.Context(), out, "bookmarks")
 	JSON(w, 200, out)
 	return nil
+}
+
+// required gives a member the contract requires an empty list when a
+// module that is left out of the request (offModules) would have filled
+// it; otherwise the answer is the modules' own.
+func (a *App) required(ctx context.Context, out map[string]any, member string) {
+	if _, ok := out[member]; !ok && a.offModules(ctx) != nil {
+		out[member] = []any{}
+	}
 }
 
 // bookmarkMembers reads a JSON object's top-level members. Duplicate names,
@@ -321,7 +344,7 @@ func (a *App) addBookmark(w http.ResponseWriter, r *http.Request, p Principal) e
 		return e
 	}
 	var chosen, fallback BookmarkProvider
-	for _, bp := range a.bookmarkProviders(true) {
+	for _, bp := range a.bookmarkProviders(r.Context(), true) {
 		sel := bp.BookmarkSelectors()
 		if len(sel) == 0 {
 			fallback = bp
@@ -339,8 +362,11 @@ func (a *App) addBookmark(w http.ResponseWriter, r *http.Request, p Principal) e
 	if chosen == nil {
 		chosen = fallback
 	}
-	if chosen == nil || !slices.Contains(a.bookmarkProviders(false), chosen) {
+	if chosen == nil || !slices.Contains(a.bookmarkProviders(r.Context(), false), chosen) {
 		return ErrInvalid
+	}
+	if m, ok := chosen.(Module); ok {
+		touch(r.Context(), m)
 	}
 	return chosen.AddBookmark(w, r, p, b)
 }
@@ -350,7 +376,7 @@ func (a *App) deleteBookmark(w http.ResponseWriter, r *http.Request, p Principal
 		if e := Alive(ctx, tx, p); e != nil {
 			return e
 		}
-		for _, b := range a.bookmarkProviders(false) {
+		for _, b := range a.bookmarkProviders(r.Context(), false) {
 			ok, e := b.DeleteBookmark(ctx, tx, p, r.PathValue("id"))
 			if e != nil || ok {
 				return e

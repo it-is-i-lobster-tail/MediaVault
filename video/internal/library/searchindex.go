@@ -110,7 +110,7 @@ func (s *Store) searchAll(ctx context.Context) iter.Seq2[search.Document, error]
 			for i, r := range rows {
 				items[i] = searchItem(r)
 			}
-			docs, err := s.itemDocs(ctx, items)
+			docs, err := itemDocs(ctx, s.q, items)
 			if err != nil {
 				yield(search.Document{}, err)
 				return
@@ -147,7 +147,8 @@ func (s *Store) searchAll(ctx context.Context) iter.Seq2[search.Document, error]
 // searchLoad returns the current documents of keys; a key whose item or
 // person is gone (or whose item kind is not searched) has none, which the
 // feeder takes as a deletion.
-func (s *Store) searchLoad(ctx context.Context, keys []feed.Key) ([]search.Document, error) {
+func (s *Store) searchLoad(ctx context.Context, tx *sql.Tx, keys []feed.Key) ([]search.Document, error) {
+	q := s.q.WithTx(tx)
 	var itemIDs, personIDs []string
 	for _, k := range keys {
 		if k.Kind == KindPerson {
@@ -158,7 +159,7 @@ func (s *Store) searchLoad(ctx context.Context, keys []feed.Key) ([]search.Docum
 	}
 	var docs []search.Document
 	if len(itemIDs) > 0 {
-		rows, err := s.q.SearchItemsByIDs(ctx, librarydb.SearchItemsByIDsParams{Ids: idsJSON(itemIDs), Kinds: idsJSON(searchableKinds)})
+		rows, err := q.SearchItemsByIDs(ctx, librarydb.SearchItemsByIDsParams{Ids: idsJSON(itemIDs), Kinds: idsJSON(searchableKinds)})
 		if err != nil {
 			return nil, fmt.Errorf("library: read items for search: %w", err)
 		}
@@ -166,12 +167,12 @@ func (s *Store) searchLoad(ctx context.Context, keys []feed.Key) ([]search.Docum
 		for i, r := range rows {
 			items[i] = searchItem(r)
 		}
-		if docs, err = s.itemDocs(ctx, items); err != nil {
+		if docs, err = itemDocs(ctx, q, items); err != nil {
 			return nil, err
 		}
 	}
 	if len(personIDs) > 0 {
-		rows, err := s.q.SearchPeopleByIDs(ctx, idsJSON(personIDs))
+		rows, err := q.SearchPeopleByIDs(ctx, idsJSON(personIDs))
 		if err != nil {
 			return nil, fmt.Errorf("library: read people for search: %w", err)
 		}
@@ -196,7 +197,7 @@ type searchItem struct {
 // itemDocs makes the documents of items, reading the names credited on
 // them in one query. Newer items win ties: a title shared by a remake and
 // its original lists the one added last first, as the home screen does.
-func (s *Store) itemDocs(ctx context.Context, items []searchItem) ([]search.Document, error) {
+func itemDocs(ctx context.Context, q *librarydb.Queries, items []searchItem) ([]search.Document, error) {
 	if len(items) == 0 {
 		return nil, nil
 	}
@@ -204,7 +205,7 @@ func (s *Store) itemDocs(ctx context.Context, items []searchItem) ([]search.Docu
 	for i, it := range items {
 		ids[i] = it.ID
 	}
-	rows, err := s.q.SearchItemPeople(ctx, idsJSON(ids))
+	rows, err := q.SearchItemPeople(ctx, idsJSON(ids))
 	if err != nil {
 		return nil, fmt.Errorf("library: read item people for search: %w", err)
 	}

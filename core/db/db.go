@@ -408,6 +408,26 @@ func Tx(ctx context.Context, d *sql.DB, fn func(tx *sql.Tx) error) error {
 // on its way to the gate is not taken for one the gate let others pass.
 var gateJoining atomic.Pointer[func(context.Context)]
 
+// ReadTx runs fn in a read-only transaction whose statements all see one
+// state of the database, so reads split over several statements belong
+// together. It takes no writer gate: on SQLite a read-only BEGIN is
+// deferred (not the pool's BEGIN IMMEDIATE) and its first read fixes the
+// snapshot; Postgres needs REPEATABLE READ for that. The transaction is
+// always rolled back: fn must not write. On a memory database it holds
+// the one connection, so fn must read only through tx.
+func ReadTx(ctx context.Context, d *sql.DB, fn func(tx *sql.Tx) error) error {
+	opts := &sql.TxOptions{ReadOnly: true}
+	if DialectOf(d) == Postgres {
+		opts.Isolation = sql.LevelRepeatableRead
+	}
+	tx, err := d.BeginTx(ctx, opts)
+	if err != nil {
+		return fmt.Errorf("db: begin a read: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	return fn(tx)
+}
+
 // ErrGateBusy is returned by TryTx when the writer gate stayed taken for
 // the whole wait.
 var ErrGateBusy = errors.New("db: writer gate busy")

@@ -120,7 +120,7 @@ func TestSearchScale(t *testing.T) {
 	sctx, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	start = time.Now()
-	go func() { done <- serve(sctx, ln, vcfg, acfg, nil, log) }()
+	go func() { done <- serve(sctx, ln, vcfg, acfg, nil, nil, log) }()
 	t.Cleanup(func() {
 		cancel()
 		select {

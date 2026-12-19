@@ -256,7 +256,7 @@ func TestAdminNeverReadsAsAnythingElse(t *testing.T) {
 		"/edge/v1/policy": ClassLink, "/edge/v1": ClassLink, "/": ClassWeb, "/music": ClassWeb, "/assets/app.js": ClassWeb,
 		"/core/v1/server": ClassAccount, "/.well-known/apple-app-site-association": ClassAccount,
 		"/api/v1/play/x/y/file": ClassVideo, "/api/v1/dl/x/y/hls/master.m3u8": ClassVideo, "/api/v1/events": ClassVideo,
-		"/v1/unknown": ClassAudioShared, "/v1": ClassAudioShared, "/o/v1/": ClassNone, "/o/v1/a/b": ClassNone,
+		"/v1/unknown": ClassNone, "/v1": ClassWeb, "/o/v1/": ClassNone, "/o/v1/a/b": ClassNone,
 		"/s/v1/video": ClassNone, "/s/v1/video/search/x": ClassNone, "/api/v10/x": ClassWeb,
 	} {
 		if c := ServiceOf("GET", p, nil); c != want {

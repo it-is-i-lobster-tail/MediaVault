@@ -142,7 +142,7 @@ func passVectors(t *testing.T) PassVectors {
 
 	// The largest scope that fits, and one id more.
 	var many []string
-	for i := range (MaxPassBytes - passFixed) / 16 {
+	for i := range MaxPassIDs {
 		many = append(many, vecID(0xc3, i))
 	}
 	fits := PassFields{Service: Podcasts, Session: vecSession, ExpiresMS: exp, Libraries: many[:300], Titles: many[300:]}

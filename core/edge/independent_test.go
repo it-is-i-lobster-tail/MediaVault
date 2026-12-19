@@ -77,6 +77,11 @@ func loadIndep(t *testing.T) (indepCases, map[string]vault.Key) {
 // the vector files (life + skew valid, 1 ms more refused).
 var skewRuling = map[string]bool{"exp=now+86400001": true, "exp=now+86400001 core": true, "exp now+300001": true}
 
+// capRuling lists the cases made under the old 8192-byte pass bound: the
+// cap is now MaxPassIDs ids, so 509 fits. The new boundary is in
+// TestPassSizeBoundary and the vector files.
+var capRuling = map[string]bool{"509 ids": true}
+
 func TestIndependentTickets(t *testing.T) {
 	c, keys := loadIndep(t)
 	valid := 0
@@ -105,7 +110,7 @@ func TestIndependentPasses(t *testing.T) {
 	c, keys := loadIndep(t)
 	for _, v := range c.Passes {
 		_, err := VerifyPass(v.Pass, keys[v.Key], v.EdgeID, Service(v.Service), v.Rev, time.UnixMilli(v.Now))
-		if (err == nil) != (v.Valid || skewRuling[v.Name]) {
+		if (err == nil) != (v.Valid || skewRuling[v.Name] || capRuling[v.Name]) {
 			t.Errorf("%s: Go says err=%v, the independent implementation says valid=%v", v.Name, err, v.Valid)
 		}
 		if err != nil && err != ErrInvalid {
@@ -114,8 +119,8 @@ func TestIndependentPasses(t *testing.T) {
 	}
 }
 
-// TestPassSizeBoundary: 508 ids is the most that fits, 509 is refused by
-// EncodePass with ErrPassTooLarge and by VerifyPass as too long.
+// TestPassSizeBoundary: 1000 ids is the most that fits, 1001 is refused by
+// EncodePass with ErrPassTooLarge.
 func TestPassSizeBoundary(t *testing.T) {
 	_, keys := loadIndep(t)
 	k := keys["edgeA"]
@@ -132,7 +137,7 @@ func TestPassSizeBoundary(t *testing.T) {
 		return EncodePass(Pass{Service: Music, Session: "9c8b7a6d-5e4f-4321-8fed-cba987654321",
 			Expires: now.UnixMilli() + 1000, Scope: Scope{Libraries: ids(libs, "c3"), Titles: ids(titles, "d4")}}, k, edgeID, now)
 	}
-	for _, split := range [][2]int{{508, 0}, {0, 508}, {254, 254}, {1, 507}} {
+	for _, split := range [][2]int{{1000, 0}, {0, 1000}, {500, 500}, {1, 999}} {
 		s, err := mk(split[0], split[1])
 		if err != nil {
 			t.Fatalf("%v: %v", split, err)
@@ -144,7 +149,7 @@ func TestPassSizeBoundary(t *testing.T) {
 			t.Errorf("%v: %v", split, err)
 		}
 	}
-	for _, split := range [][2]int{{509, 0}, {0, 509}, {255, 254}, {1000, 1000}, {70000, 0}} {
+	for _, split := range [][2]int{{1001, 0}, {0, 1001}, {501, 500}, {1000, 1000}, {70000, 0}} {
 		if _, err := mk(split[0], split[1]); err != ErrPassTooLarge {
 			t.Errorf("%v: want ErrPassTooLarge, got %v", split, err)
 		}

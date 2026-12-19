@@ -64,3 +64,8 @@ DELETE FROM edges WHERE id = ?;
 -- name: StoreEdgeReport :execrows
 UPDATE edges SET report = @report, reported_at = @now, last_seen_at = @now, applied_revision = @applied_revision, version = @version
 WHERE id = @id AND state = 'active';
+
+-- The edge requests through the edge are checked against: at most one
+-- edge is not revoked (edges_one_live), and only an active one forwards.
+-- name: GetActiveEdge :one
+SELECT id, object_url, policy FROM edges WHERE state = 'active';

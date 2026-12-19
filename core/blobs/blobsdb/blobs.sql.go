@@ -250,6 +250,116 @@ func (q *Queries) LibraryExists(ctx context.Context, id string) (int64, error) {
 	return count, err
 }
 
+const listSound = `-- name: ListSound :many
+SELECT id, kind, cipher_size, cipher_sha384 FROM blobs
+WHERE library_id = ?1 AND state = 'committed' AND id > ?2
+  AND damaged_at IS NULL
+  AND ((CAST(?3 AS INTEGER) = 1 AND kind IN ('original', 'podcast'))
+    OR (CAST(?4 AS INTEGER) = 1 AND kind IN ('rendition', 'subtitle'))
+    OR (CAST(?5 AS INTEGER) = 1 AND kind = 'artwork'))
+ORDER BY id
+LIMIT ?6
+`
+
+type ListSoundParams struct {
+	LibraryID string
+	After     string
+	Originals int64
+	Derived   int64
+	Artwork   int64
+	Lim       int64
+}
+
+type ListSoundRow struct {
+	ID           string
+	Kind         string
+	CipherSize   int64
+	CipherSha384 []byte
+}
+
+// One library's committed, sound blobs of the chosen kinds, in id order.
+// blobs_library (library_id, state, id) serves the range and the order on
+// both databases, so paging a library is linear in what it lists. The
+// kinds are flags, not a list: Postgres turns a list subquery into a hash
+// join and sorts, where plain filters keep the index walk.
+func (q *Queries) ListSound(ctx context.Context, arg ListSoundParams) ([]ListSoundRow, error) {
+	rows, err := q.db.QueryContext(ctx, listSound,
+		arg.LibraryID,
+		arg.After,
+		arg.Originals,
+		arg.Derived,
+		arg.Artwork,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSoundRow{}
+	for rows.Next() {
+		var i ListSoundRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.CipherSize,
+			&i.CipherSha384,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listVaultLibraries = `-- name: ListVaultLibraries :many
+SELECT id, kind FROM libraries
+WHERE source_mode = 'vault' AND (id IN (SELECT value FROM json_each(?1))
+    OR kind IN (SELECT value FROM json_each(?2)))
+ORDER BY id
+`
+
+type ListVaultLibrariesParams struct {
+	Ids   interface{}
+	Kinds interface{}
+}
+
+type ListVaultLibrariesRow struct {
+	ID   string
+	Kind string
+}
+
+// The vault libraries named or of the given kinds. Native libraries are
+// left out: their blobs are publications, and which of them may leave
+// the core is not known here (hybrid H10.1).
+func (q *Queries) ListVaultLibraries(ctx context.Context, arg ListVaultLibrariesParams) ([]ListVaultLibrariesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listVaultLibraries, arg.Ids, arg.Kinds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListVaultLibrariesRow{}
+	for rows.Next() {
+		var i ListVaultLibrariesRow
+		if err := rows.Scan(&i.ID, &i.Kind); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const renewStaging = `-- name: RenewStaging :execrows
 UPDATE blobs SET expires_at = ? WHERE id = ? AND state = 'staging'
 `

@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"os"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/it-is-i-lobster-tail/mediavault/core/blobs"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/core/edgecore"
+	"github.com/it-is-i-lobster-tail/mediavault/core/httpapi"
 	"github.com/it-is-i-lobster-tail/mediavault/core/librarykeys"
 	"github.com/it-is-i-lobster-tail/mediavault/core/objectstore"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
@@ -66,6 +68,8 @@ type Server struct {
 	handler http.Handler
 	hub     *events.Hub
 	edges   *edgecore.Service // nil: no edge link
+	trusted []netip.Prefix
+	routes  httpapi.RouteTable
 	scans   *scanfw.Service
 	pb      *playback.Service
 	search  *library.SearchIndex
@@ -79,10 +83,11 @@ type Server struct {
 	retireGrace time.Duration
 }
 
-// Edges builds the core's half of the edge link on the server's database
-// and sign-in sessions (core/cmd/mediavault); nil, or a nil answer, leaves
-// the link off.
-type Edges func(d *sql.DB, sessions edgecore.Sessions) (*edgecore.Service, error)
+// Edges builds the core's half of the edge link on the server's database,
+// sign-in sessions and its one access service, whose cache and change
+// hooks the link shares (core/cmd/mediavault); nil, or a nil answer,
+// leaves the link off.
+type Edges func(d *sql.DB, sessions edgecore.Sessions, acc *access.Service) (*edgecore.Service, error)
 
 // Start opens the database and starts every service and background job;
 // they run until ctx ends. The caller serves Handler and, on shutdown,
@@ -205,15 +210,18 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, ed
 		return nil, fmt.Errorf("playback service: %w", err)
 	}
 	hub := events.New(events.Options{})
+	// The one access service: the API and the edge link share its cache
+	// and its change hooks.
+	acc := newAccess(d, keys, blobSvc, cfg.Store.RetireGrace)
 	var edgeSvc *edgecore.Service
 	if edges != nil {
-		if edgeSvc, err = edges(d, authSvc); err != nil {
+		if edgeSvc, err = edges(d, authSvc, acc); err != nil {
 			return nil, err
 		}
 	}
 
 	srv, err := api.New(api.Deps{
-		Auth: authSvc, Access: newAccess(d, keys, blobSvc, cfg.Store.RetireGrace), Library: store, Scans: scans, Worker: wc, Playback: pb, Events: hub,
+		Auth: authSvc, Access: acc, Library: store, Scans: scans, Worker: wc, Playback: pb, Events: hub,
 		Roots: cfg.Roots, DataDir: cfg.DataDir, ServerName: cfg.ServerName, Version: version,
 		OIDCEnabled: cfg.OIDC.Issuer != "", TrustedProxies: cfg.TrustedProxies,
 		AppleAppIDs: cfg.SignIn.AppleAppIDs, Services: services,
@@ -277,7 +285,8 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, ed
 		}
 	}()
 
-	return &Server{db: d, auth: authSvc, handler: srv.Handler(), hub: hub, edges: edgeSvc, scans: scans, pb: pb, search: searchIx, log: log,
+	return &Server{db: d, auth: authSvc, handler: srv.Handler(), hub: hub, edges: edgeSvc,
+		trusted: cfg.TrustedProxies, routes: srv.Routes(), scans: scans, pb: pb, search: searchIx, log: log,
 		waitBg:  func() { waitWatch(); waitWarm(); <-bg; <-bg; <-bg },
 		objects: objects, keys: keys, blobs: blobSvc, retireGrace: cfg.Store.RetireGrace}, nil
 }
@@ -286,12 +295,30 @@ func Start(ctx context.Context, cfg Config, version string, log *slog.Logger, ed
 // /.well-known/apple-app-site-association.
 func (s *Server) Handler() http.Handler { return s.handler }
 
+// EdgeGate wraps the whole server's handler (this service's, and in the
+// one server the audio APIs and the web pages too): a request that came
+// through the edge reaches h only if the active edge's policy lets it
+// (edgecore.Enforce). Without an edge link nothing passes through the
+// edge.
+func (s *Server) EdgeGate(h http.Handler) http.Handler {
+	return edgecore.Enforce(s.edges, s.trusted, s.log, h)
+}
+
+// Routes is the route table of Handler, for route walks in tests.
+func (s *Server) Routes() httpapi.RouteTable { return s.routes }
+
 // Auth is the account directory the video service signs users in with.
 func (s *Server) Auth() *auth.Service { return s.auth }
 
 // DB is the server's database: the products that run beside video in the
 // one server use the same handle. It closes with the server.
 func (s *Server) DB() *sql.DB { return s.db }
+
+// Edges is the core's half of the edge link, nil without one.
+func (s *Server) Edges() *edgecore.Service { return s.edges }
+
+// SearchFeeder is video's search index feeder, for the edge link's copy.
+func (s *Server) SearchFeeder() *feed.Feeder { return s.search.Feeder() }
 
 // Store is the object store, checked at start-up; its Ready is the
 // readiness probe's answer for it.
