@@ -67,7 +67,7 @@ describe('the Edge page', () => {
   });
 
   it('replaces the code with a new one', async () => {
-    const m = mockApi({ 'POST /core/v1/admin/edges/:edge_id/enrolment-code': { body: { code: 'NEW-CODE-2222', expires_at: Date.now() + 86400000 } } });
+    const m = mockApi({ 'POST /core/v1/admin/edges/:edge_id/enrolment-code': { body: { edge_id: fx.edge.id, code: 'NEW-CODE-2222', expires_at: Date.now() + 86400000 } } });
     open();
     await userEvent.click(await screen.findByRole('button', { name: 'New enrolment code' }));
     await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Make code' }));
@@ -85,7 +85,7 @@ describe('the Edge page', () => {
         list = [created.edge];
         return { status: 201, body: created };
       },
-      'POST /core/v1/admin/edges/:edge_id/enrolment-code': { body: { code: 'NEW-CODE-3333', expires_at: Date.now() + 86400000 } },
+      'POST /core/v1/admin/edges/:edge_id/enrolment-code': { body: { edge_id: fx.edge.id, code: 'NEW-CODE-3333', expires_at: Date.now() + 86400000 } },
     });
     open();
     await userEvent.type(await screen.findByLabelText('Name'), 'Cabin');
@@ -157,5 +157,85 @@ describe('the Edge page', () => {
     expect(screen.queryByText('syncing')).toBeNull();
     expect(screen.queryByText('not reporting')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Add edge' })).toBeNull();
+  });
+  const withOffset = (ms: number | null) => {
+    const e = { ...fx.edge, status: { ...fx.edge.status!, clock_offset_ms: ms } };
+    return { 'GET /core/v1/admin/edges': { body: { items: [e], next_cursor: null } }, 'GET /core/v1/admin/edges/:edge_id': { body: e } };
+  };
+  for (const [ms, warn] of [
+    [31000, true],
+    [-31000, true],
+    [30000, false],
+    [-30000, false],
+    [null, false],
+  ] as const) {
+    it(`${warn ? 'warns' : 'does not warn'} about a clock offset of ${ms}`, async () => {
+      mockApi(withOffset(ms));
+      open();
+      const clock = (await screen.findByText('Clock')).nextElementSibling!;
+      await vi.waitFor(() => expect(clock.textContent).toContain(ms === null ? 'not measured yet' : `${(ms / 1000).toFixed(1)} s`));
+      expect(within(clock as HTMLElement).queryByText('clock off') !== null).toBe(warn);
+    });
+  }
+
+  it('uses the new id the edge gets with a new enrolment code', async () => {
+    const renewed = { ...fx.edge, id: '77777777-7777-4777-8777-777777777777', state: 'pending' as const };
+    let list: Core['Edge'][] = [fx.edge];
+    const m = mockApi({
+      'GET /core/v1/admin/edges': () => ({ body: { items: list, next_cursor: null } }),
+      'GET /core/v1/admin/edges/:edge_id': (c) => ({ body: c.path.endsWith(renewed.id) ? renewed : fx.edge }),
+      'POST /core/v1/admin/edges/:edge_id/enrolment-code': () => {
+        list = [renewed];
+        return { body: { edge_id: renewed.id, code: 'NEW-CODE-4444', expires_at: Date.now() + 86400000 } };
+      },
+    });
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'New enrolment code' }));
+    await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Make code' }));
+    expect(await screen.findByText('NEW-CODE-4444')).toBeTruthy();
+    expect(await screen.findByText('pending')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Revoke and delete' }));
+    const dialog = screen.getByRole('alertdialog');
+    await userEvent.type(within(dialog).getByRole('textbox'), renewed.name);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Revoke and delete' }));
+    await vi.waitFor(() => expect(m.find('DELETE', `/core/v1/admin/edges/${renewed.id}`)).toHaveLength(1));
+    expect(m.calls.filter((c) => c.method === 'DELETE' && c.path.endsWith(fx.edge.id))).toEqual([]);
+  });
+
+  it('shows an edge the server revoked plainly, with only delete and a new code', async () => {
+    const revoked = { ...fx.edge, state: 'revoked' as const };
+    mockApi({ 'GET /core/v1/admin/edges': { body: { items: [revoked], next_cursor: null } }, 'GET /core/v1/admin/edges/:edge_id': { body: revoked } });
+    open();
+    expect(await screen.findByText('revoked')).toBeTruthy();
+    expect(screen.getByText(/old credential was reused/)).toBeTruthy();
+    const card = screen.getByRole('heading', { name: revoked.name }).closest('section')!;
+    expect(within(card).getAllByRole('button').map((b) => b.textContent)).toEqual(['New enrolment code', 'Revoke and delete']);
+    expect(within(card).queryByLabelText('Name')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Add edge' })).toBeTruthy();
+  });
+
+  for (const bad of ['http://objects.cabin.example.test', 'https://objects.cabin.example.test/path', 'https://objects.cabin.example.test?x=1', 'https://objects.cabin.example.test#top', 'https://user@objects.cabin.example.test', 'objects.cabin.example.test']) {
+    it(`refuses the objects URL ${bad} before sending`, async () => {
+      const m = mockApi({ 'GET /core/v1/admin/edges': none });
+      open();
+      await userEvent.type(await screen.findByLabelText('Name'), 'Cabin');
+      await userEvent.type(screen.getByLabelText('Objects URL'), bad);
+      await userEvent.click(screen.getByRole('button', { name: 'Add edge' }));
+      expect((await screen.findByRole('alert')).textContent).toContain('must be https');
+      expect(m.find('POST', '/core/v1/admin/edges')).toEqual([]);
+    });
+  }
+
+  it('says so when copying the code fails, and keeps the code on screen', async () => {
+    mockApi({ 'GET /core/v1/admin/edges': none, 'POST /core/v1/admin/edges': { status: 201, body: created } });
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('denied')) }, configurable: true });
+    open();
+    await userEvent.type(await screen.findByLabelText('Name'), 'Cabin');
+    await userEvent.type(screen.getByLabelText('Objects URL'), 'https://objects.cabin.example.test/');
+    await userEvent.click(screen.getByRole('button', { name: 'Add edge' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Copy code' }));
+    expect(await screen.findByText(/Could not copy/)).toBeTruthy();
+    expect(screen.getByText(created.code)).toBeTruthy();
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
   });
 });

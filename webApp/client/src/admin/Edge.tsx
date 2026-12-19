@@ -1,20 +1,39 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type ReactNode } from 'react';
 import { core, unwrap, type Core } from '../api/client';
 import { Badge, Confirm, CopyButton, ErrorNote, Field, LoadMore, Loading, Page, Section } from '../components/ui';
 import { count, dateTimeMs, relative, relativeMs } from '../format';
 import { useAction, useLoad, useNow, usePaged } from '../hooks';
 
 type EdgeRow = Core['Edge'];
-type Code = Core['EnrolmentCode'];
+type Code = Pick<Core['EnrolmentCode'], 'code' | 'expires_at'>;
 
 /** An edge that has not reported for this long is flagged (it polls far more often). */
 export const NOT_REPORTING_MS = 2 * 60 * 1000;
+
+/** Tickets and passes allow 60 s of clock difference; warn at half of it (ruling 18.12). */
+export const CLOCK_WARN_MS = 30 * 1000;
+
+/** The spec's rule for an objects URL (https, a host, nothing after it), checked before sending. */
+export function objectUrlOk(raw: string): boolean {
+  if (raw.length > 255 || raw.includes('?') || raw.includes('#')) return false;
+  try {
+    const u = new URL(raw);
+    return u.protocol === 'https:' && u.hostname !== '' && u.username === '' && u.password === '' && u.pathname === '/';
+  } catch {
+    return false;
+  }
+}
 
 const edgePage = async (cursor?: string) => unwrap(await core.GET('/admin/edges', { params: { query: { cursor, limit: 10 } } }));
 
 function Health({ e, nowMs }: { e: EdgeRow; nowMs: number }) {
   if (e.state === 'pending') return <Badge tone="info">pending</Badge>;
-  if (e.state === 'revoked') return <Badge tone="bad">revoked</Badge>;
+  if (e.state === 'revoked')
+    return (
+      <>
+        <Badge tone="bad">revoked</Badge> <span className="muted small">The server refuses this edge&apos;s credential, also when the server revoked it by itself after an old credential was reused. Make a new enrolment code to enrol it again, or delete it.</span>
+      </>
+    );
   const silent = !e.last_seen_at || nowMs - e.last_seen_at > NOT_REPORTING_MS;
   const syncing = e.applied_revision === null || e.applied_revision < e.policy_revision;
   return (
@@ -44,30 +63,56 @@ function OneTimeCode({ code, onDone }: { code: Code; onDone: () => void }) {
   );
 }
 
-function Details({ e, onChange }: { e: EdgeRow; onChange: () => void }) {
-  const [name, setName] = useState(e.name);
-  const [url, setUrl] = useState(e.object_url);
-  const save = useAction(async () => {
-    unwrap(await core.PATCH('/admin/edges/{edge_id}', { params: { path: { edge_id: e.id } }, body: { name: name.trim(), object_url: url.trim() } }));
-    onChange();
-  });
+function Offset({ ms }: { ms: number | null | undefined }) {
+  if (ms === null || ms === undefined) return <>not measured yet</>;
+  const text = `${ms > 0 ? '+' : ''}${(ms / 1000).toFixed(1)} s${ms > 0 ? ' (edge ahead)' : ms < 0 ? ' (edge behind)' : ''}`;
+  if (Math.abs(ms) <= CLOCK_WARN_MS) return <>{text}</>;
+  return (
+    <>
+      {text} <Badge tone="warn">clock off</Badge> <span className="small">Over 30 s apart: fix the edge&apos;s time (NTP) before tickets start failing at 60 s.</span>
+    </>
+  );
+}
+
+/** Name and objects URL, for adding an edge and for changing one. */
+function EdgeForm({ initial, label, busy, error, note, onSubmit }: { initial?: EdgeRow; label: string; busy: boolean; error: Error | undefined; note?: ReactNode; onSubmit: (body: Core['EdgeCreate']) => void }) {
+  const [name, setName] = useState(initial?.name ?? '');
+  const [url, setUrl] = useState(initial?.object_url ?? '');
+  const [badUrl, setBadUrl] = useState(false);
   return (
     <form
+      noValidate
       onSubmit={(ev) => {
         ev.preventDefault();
-        void save.run();
+        const ok = objectUrlOk(url.trim());
+        setBadUrl(!ok);
+        if (ok) onSubmit({ name: name.trim(), object_url: url.trim() });
       }}
     >
       <Field label="Name">{(id) => <input id={id} required maxLength={100} value={name} onChange={(ev) => setName(ev.target.value)} />}</Field>
-      <Field label="Objects URL" hint="The https address of the edge's objects name.">
-        {(id, d) => <input id={id} type="url" required aria-describedby={d} maxLength={255} value={url} onChange={(ev) => setUrl(ev.target.value)} />}
+      <Field label="Objects URL" hint="The https address of the edge's objects name, with nothing after the host (no path, query or fragment).">
+        {(id, d) => <input id={id} type="url" required aria-describedby={d} aria-invalid={badUrl || undefined} maxLength={255} value={url} onChange={(ev) => setUrl(ev.target.value)} />}
       </Field>
-      <ErrorNote error={save.error} />
-      <button type="submit" disabled={save.busy || name.trim() === ''}>
-        Save
+      {badUrl && (
+        <p className="notice notice-bad" role="alert">
+          The objects URL must be https with a host and nothing after it, such as https://objects.example.org.
+        </p>
+      )}
+      {note}
+      <ErrorNote error={error} />
+      <button type="submit" disabled={busy || name.trim() === '' || url.trim() === ''}>
+        {label}
       </button>
     </form>
   );
+}
+
+function Details({ e, onChange }: { e: EdgeRow; onChange: () => void }) {
+  const save = useAction(async (body: Core['EdgeUpdate']) => {
+    unwrap(await core.PATCH('/admin/edges/{edge_id}', { params: { path: { edge_id: e.id } }, body }));
+    onChange();
+  });
+  return <EdgeForm initial={e} label="Save" busy={save.busy} error={save.error} onSubmit={(b) => void save.run(b)} />;
 }
 
 function EdgeCard({ row, onCode, onGone }: { row: EdgeRow; onCode: (c: Code) => void; onGone: () => void }) {
@@ -79,8 +124,8 @@ function EdgeCard({ row, onCode, onGone }: { row: EdgeRow; onCode: (c: Code) => 
   const newCode = useAction(async () => {
     const c = unwrap(await core.POST('/admin/edges/{edge_id}/enrolment-code', { params: { path: { edge_id: e.id } } }));
     setAsking(undefined);
+    // The edge has a new id from here on; the list carries it.
     onCode(c);
-    one.reload();
   });
   const del = useAction(async () => {
     unwrap(await core.DELETE('/admin/edges/{edge_id}', { params: { path: { edge_id: e.id } } }));
@@ -109,17 +154,19 @@ function EdgeCard({ row, onCode, onGone }: { row: EdgeRow; onCode: (c: Code) => 
         <dd>
           revision {count(e.policy_revision)}, edge applied {e.applied_revision === null ? 'none yet' : count(e.applied_revision)}
         </dd>
+        <dt>Clock</dt>
+        <dd>
+          <Offset ms={e.status?.clock_offset_ms} />
+        </dd>
         <dt>Search sync</dt>
         <dd>{indexes.length === 0 ? 'no report yet' : indexes.map((i) => `${i.index}: ${i.lag === 0 ? 'up to date' : `${count(i.lag)} behind`}`).join('; ')}</dd>
       </dl>
-      <Details key={`${e.name}|${e.object_url}`} e={e} onChange={one.reload} />
+      {e.state !== 'revoked' && <Details key={`${e.name}|${e.object_url}`} e={e} onChange={one.reload} />}
       <ErrorNote error={newCode.error ?? del.error} />
       <div className="row">
-        {e.state !== 'revoked' && (
-          <button type="button" className="secondary" onClick={() => setAsking('code')}>
-            New enrolment code
-          </button>
-        )}{' '}
+        <button type="button" className="secondary" onClick={() => setAsking('code')}>
+          New enrolment code
+        </button>{' '}
         <button type="button" className="danger" onClick={() => setAsking('delete')}>
           Revoke and delete
         </button>
@@ -139,27 +186,19 @@ function EdgeCard({ row, onCode, onGone }: { row: EdgeRow; onCode: (c: Code) => 
 }
 
 function AddEdge({ onCreated }: { onCreated: (c: Code) => void }) {
-  const [name, setName] = useState('');
-  const [url, setUrl] = useState('');
-  const create = useAction(async () => unwrap(await core.POST('/admin/edges', { body: { name: name.trim(), object_url: url.trim() } })));
-  const submit = async (ev: FormEvent) => {
-    ev.preventDefault();
-    const made = await create.run();
-    if (made) onCreated({ code: made.code, expires_at: made.expires_at });
-  };
+  const create = useAction(async (body: Core['EdgeCreate']) => {
+    const made = unwrap(await core.POST('/admin/edges', { body }));
+    onCreated({ code: made.code, expires_at: made.expires_at });
+  });
   return (
     <Section title="Add edge">
-      <form onSubmit={submit}>
-        <Field label="Name">{(id) => <input id={id} required maxLength={100} value={name} onChange={(ev) => setName(ev.target.value)} />}</Field>
-        <Field label="Objects URL" hint="The https address of the edge's objects name, with no path.">
-          {(id, d) => <input id={id} type="url" required aria-describedby={d} maxLength={255} value={url} onChange={(ev) => setUrl(ev.target.value)} />}
-        </Field>
-        <p className="muted small">The edge starts with every service off. This version runs at most one edge.</p>
-        <ErrorNote error={create.error} />
-        <button type="submit" disabled={create.busy || name.trim() === '' || url.trim() === ''}>
-          Add edge
-        </button>
-      </form>
+      <EdgeForm
+        label="Add edge"
+        busy={create.busy}
+        error={create.error}
+        note={<p className="muted small">The edge starts with every service off. This version runs at most one edge.</p>}
+        onSubmit={(b) => void create.run(b)}
+      />
     </Section>
   );
 }
@@ -179,7 +218,7 @@ export function Edge() {
       {edges.loading && !edges.items && <Loading />}
       {edges.items?.length === 0 && <p className="muted">No edge yet.</p>}
       {edges.items?.map((e) => (
-        <EdgeCard key={e.id} row={e} onCode={setCode} onGone={edges.reload} />
+        <EdgeCard key={e.id} row={e} onCode={shown} onGone={edges.reload} />
       ))}
       <LoadMore list={edges} />
       {!live && <AddEdge onCreated={shown} />}

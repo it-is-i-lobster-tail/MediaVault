@@ -64,7 +64,7 @@ describe('the Edge page, hostile cases', () => {
   it('a failed create shows the error and no code', async () => {
     mockApi({ 'GET /core/v1/admin/edges': none, 'POST /core/v1/admin/edges': problem(400, 'invalid_request') });
     open();
-    await fillAdd('Cabin', 'https://objects.cabin.example.test/with/a/path');
+    await fillAdd();
     await userEvent.click(screen.getByRole('button', { name: 'Add edge' }));
     expect((await screen.findByRole('alert')).textContent).toContain('refused the request');
     expect(screen.queryByText(/Enrolment code, shown once/)).toBeNull();
@@ -239,13 +239,6 @@ describe('the Edge page, hostile cases', () => {
     open();
     expect(await screen.findByText('active')).toBeTruthy();
     expect(screen.queryByText('syncing')).toBeNull();
-  });
-
-  it('nothing pretends to show a clock offset', async () => {
-    mockApi();
-    open();
-    await screen.findByText('active');
-    expect(document.body.textContent?.toLowerCase()).not.toMatch(/clock|offset|skew/);
   });
 
   it('no console page is reachable signed out, and the edge is never asked for', async () => {
