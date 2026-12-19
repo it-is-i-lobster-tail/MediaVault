@@ -470,7 +470,7 @@ func readQueue(ctx context.Context, tx audiocore.RowQueries, p principal) (podQu
 	x := podQueueBody{IDs: []string{}}
 	rows, e := tx.QueryContext(ctx, `SELECT q.episode,coalesce(b.present,0),coalesce(st.played,0) FROM podcast_queue q JOIN podcast_episodes e ON e.id=q.episode JOIN podcast_shows s ON s.id=e.show_id
   AND `+p.VisibleSQL("s.library", "s.id")+` LEFT JOIN podcast_editions d ON d.id=e.current_edition
-  LEFT JOIN podcast_blobs b ON b.library=s.library AND b.digest=d.digest LEFT JOIN podcast_states st ON st.account=q.account AND st.episode=q.episode WHERE q.account=? ORDER BY q.ordinal`, account)
+  LEFT JOIN podcast_blobs b ON b.library=s.library AND b.digest=d.digest LEFT JOIN podcast_states st ON st.account=q.account AND st.episode=q.episode WHERE q.account=? ORDER BY q.ordinal LIMIT 100`, account)
 	if e != nil {
 		return x, e
 	}
@@ -548,14 +548,23 @@ func (m *Module) podQueue(w http.ResponseWriter, r *http.Request, p principal) e
 				return e
 			}
 		}
-		before, e := queryIDs(ctx, tx, "SELECT episode FROM podcast_queue WHERE account=?", p.AccountID)
+		before, e := queryIDs(ctx, tx, "SELECT q.episode FROM podcast_queue q JOIN podcast_episodes e ON e.id=q.episode JOIN podcast_shows s ON s.id=e.show_id WHERE q.account=? AND "+p.VisibleSQL("s.library", "s.id"), p.AccountID)
+		if e != nil {
+			return e
+		}
+		was := map[string]bool{}
+		for _, ep := range before {
+			was[ep] = true
+		}
+		all, e := queryIDs(ctx, tx, "SELECT episode FROM podcast_queue WHERE account=? ORDER BY ordinal", p.AccountID)
 		if e != nil {
 			return e
 		}
 		if _, e := tx.ExecContext(ctx, "DELETE FROM podcast_queue WHERE account=?", p.AccountID); e != nil {
 			return e
 		}
-		for i, ep := range x.IDs {
+		merged, _ := audiocore.ReplaceVisible(all, was, x.IDs)
+		for i, ep := range merged {
 			if _, e := tx.ExecContext(ctx, "INSERT INTO podcast_queue VALUES(?,?,?)", p.AccountID, ep, i); e != nil {
 				return e
 			}
@@ -570,10 +579,6 @@ func (m *Module) podQueue(w http.ResponseWriter, r *http.Request, p principal) e
 					return e
 				}
 			}
-		}
-		was := map[string]bool{}
-		for _, ep := range before {
-			was[ep] = true
 		}
 		for _, ep := range x.IDs {
 			if !was[ep] {

@@ -292,6 +292,12 @@ func TestPodcastSyncStateSearchHomeArtwork(t *testing.T) {
 	if v := member(gone["episode_queue/queue"], "episode_queue"); len(v["episode_ids"].([]any)) != 0 {
 		t.Fatalf("queue after revoke: %v", v)
 	}
+	rev := member(gone["episode_queue/queue"], "episode_queue")["revision"]
+	headers := map[string]string{"If-Match": fmt.Sprintf("%q", rev)}
+	for _, ep := range []string{pilot, audiocore.NewID()} {
+		s.do(s.a, "PUT", "/v1/me/queue", fmt.Sprintf(`{"episode_ids":[%q]}`, ep), headers, 404)
+	}
+	s.do(s.a, "PUT", "/v1/me/queue", `{"episode_ids":[]}`, headers, 200)
 	s.do(s.a, "GET", "/v1/artwork/"+own.Digest, "", nil, 404)
 	if res := string(s.do(s.a, "GET", "/v1/search?scope=podcasts&q=fresh", "", nil, 200)); strings.Contains(res, fresh) {
 		t.Fatalf("revoked search hit: %s", res)

@@ -22,6 +22,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
+	"github.com/it-is-i-lobster-tail/mediavault/core/access/accesstest"
 	"github.com/it-is-i-lobster-tail/mediavault/core/httprange"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/audiocore/audiocoretest"
@@ -1464,4 +1466,101 @@ func tinyPNG() []byte {
 	var b bytes.Buffer
 	_ = png.Encode(&b, img)
 	return b.Bytes()
+}
+
+func TestHiddenPlaylistEntry(t *testing.T) {
+	l := newLib(t)
+	seed(l)
+	l.mustPublish()
+	a, b, h := l.trackID("Band/First Album/01 Opening.mp3"), l.trackID("Band/First Album/02 Second.mp3"), l.trackID("Solo/Quiet/01 Hush.wav")
+	w := l.do(l.alice, "POST", "/v1/me/playlists", fmt.Sprintf(`{"name":"Mine","track_ids":["%s","%s","%s"]}`, a, h, b), nil)
+	var pl Playlist
+	if w.Code != 201 || json.Unmarshal(w.Body.Bytes(), &pl) != nil {
+		t.Fatal(w.Code)
+	}
+	path := "/v1/me/playlists/" + pl.ID
+	es := slices.Clone(*pl.Entries)
+	l.grant("alice")
+	var album string
+	if e := l.f.DB.QueryRow("SELECT album_id FROM music_tracks WHERE id=?", a).Scan(&album); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := l.f.App.Access.Share(context.Background(), access.Actor{UserID: accesstest.OwnerID}, access.ShareInput{GranteeID: "alice", Kind: access.KindTitle, Action: access.View, ResourceID: album}); e != nil {
+		t.Fatal(e)
+	}
+	check := func(ids ...string) {
+		t.Helper()
+		l.get(l.alice, path, 200, &pl)
+		if pl.ItemCount != len(ids) || len(*pl.Entries) != len(ids) {
+			t.Fatal("wrong item count")
+		}
+		for i, id := range ids {
+			if (*pl.Entries)[i].TrackID != id {
+				t.Fatalf("wrong track at %d", i)
+			}
+		}
+	}
+	send := func(method, suffix, body string, status int) {
+		t.Helper()
+		w := l.do(l.alice, method, path+suffix, body, map[string]string{"If-Match": httprange.ETag(pl.Revision)})
+		if w.Code != status {
+			t.Fatalf("%s returned %d", suffix, w.Code)
+		}
+		if status == 200 {
+			if strings.Contains(w.Body.String(), h) || json.Unmarshal(w.Body.Bytes(), &pl) != nil {
+				t.Fatal("unsafe playlist")
+			}
+		}
+	}
+	check(a, b)
+	send("PUT", "/items/order", fmt.Sprintf(`{"entry_ids":["%s","%s"]}`, es[2].ID, es[0].ID), 200)
+	check(b, a)
+	send("POST", "/items", fmt.Sprintf(`{"index":2,"track_ids":["%s"]}`, b), 200)
+	check(b, a, b)
+	send("POST", "/items/move", fmt.Sprintf(`{"entry_id":"%s","before":"%s"}`, es[0].ID, es[2].ID), 200)
+	check(a, b, b)
+	for _, id := range []string{es[1].ID, audiocore.NewID()} {
+		send("POST", "/items/move", fmt.Sprintf(`{"entry_id":"%s","before":"%s"}`, id, es[2].ID), 409)
+		send("POST", "/items/move", fmt.Sprintf(`{"entry_id":"%s","after":"%s"}`, es[0].ID, id), 409)
+		send("PUT", "/items/order", fmt.Sprintf(`{"entry_ids":["%s","%s","%s"]}`, es[0].ID, id, es[2].ID), 409)
+		send("POST", "/items/remove", fmt.Sprintf(`{"entry_ids":["%s"]}`, id), 200)
+	}
+	for _, id := range []string{h, audiocore.NewID()} {
+		send("PUT", "", fmt.Sprintf(`{"name":"Mine","description":"","track_ids":["%s"]}`, id), 404)
+	}
+	send("PUT", "", fmt.Sprintf(`{"name":"Mine","description":"","track_ids":["%s","%s"]}`, b, a), 200)
+	check(b, a)
+	l.grant("alice", "demo")
+	check(b, h, a)
+	if (*pl.Entries)[1].ID != es[1].ID {
+		t.Fatal("hidden entry replaced")
+	}
+}
+
+func TestHiddenMusicQueue(t *testing.T) {
+	l := newLib(t)
+	seed(l)
+	l.mustPublish()
+	a := l.trackID("Band/First Album/01 Opening.mp3")
+	const path = "/v1/me/music-queue"
+	w := l.do(l.alice, "PUT", path, fmt.Sprintf(`{"track_ids":[%q],"repeat":"off"}`, a), map[string]string{"If-None-Match": "*"})
+	if w.Code != 200 {
+		t.Fatal(w.Code)
+	}
+	l.grant("alice")
+	headers := map[string]string{"If-Match": w.Header().Get("ETag")}
+	for _, id := range []string{a, audiocore.NewID()} {
+		if got := l.do(l.alice, "PUT", path, fmt.Sprintf(`{"track_ids":[%q],"repeat":"off"}`, id), headers); got.Code != 404 {
+			t.Fatal(got.Code)
+		}
+	}
+	if got := l.do(l.alice, "PUT", path, `{"track_ids":[],"repeat":"off"}`, headers); got.Code != 200 {
+		t.Fatal(got.Code)
+	}
+	l.grant("alice", "demo")
+	var q queueView
+	l.get(l.alice, path, 200, &q)
+	if !slices.Equal(q.TrackIDs, []string{a}) {
+		t.Fatal("hidden queue entry lost")
+	}
 }
