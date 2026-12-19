@@ -276,21 +276,28 @@ func stepDownloads(t *testing.T, st *stack) {
 	if r := st.rawAPI("", "GET", ste.URL, nil); r.status != 404 {
 		t.Errorf("deleted grant's URL: %d", r.status)
 	}
-	// The admin takes downloads away: the live grants end at once.
-	st.mustCtl("a", "admin", "users", "update", st.ids["A"], "--may-download=false")
-	if r := st.rawAPI("", "GET", g.URL, nil); r.status != 404 {
-		t.Errorf("grant URL after may_download false: %d", r.status)
+	// Narrow B's share while a grant is live, then restore download access.
+	shared := st.createDownload("b", ss.ID)
+	change := func(rev int, action string) {
+		r := st.apiAs("a", "PATCH", "/core/v1/shares/"+st.ids["moviesShare"], map[string]any{"revision": rev, "action": action})
+		if r.status != 200 {
+			t.Fatalf("change share: %d", r.status)
+		}
 	}
-	st.ctlJSON("pa", &cur, "download", "get", g.ID)
-	if cur.State != "revoked" || cur.RevokedReason != "downloads_disabled" {
-		t.Errorf("after may_download false: %+v", cur)
+	change(1, "view")
+	if r := st.rawAPI("", "GET", shared.URL, nil); r.status != 404 {
+		t.Errorf("revoked URL: %d", r.status)
 	}
-	if r := st.ctl("pa", "download", "create", ss.ID); r.code == 0 || !strings.Contains(r.err, "downloads_not_permitted") {
-		t.Errorf("create without may_download: %s", r)
+	st.ctlJSON("b", &cur, "download", "get", shared.ID)
+	if cur.State != "revoked" || cur.RevokedReason != "access_removed" {
+		t.Error("grant survived downgrade")
 	}
-	st.mustCtl("a", "admin", "users", "update", st.ids["A"], "--may-download=true")
-	if r := st.ctl("pa", "download", "renew", g.ID); r.code == 0 || !strings.Contains(r.err, "download_ended") {
-		t.Errorf("renew of a revoked grant: %s", r)
+	if r := st.ctl("b", "download", "create", ss.ID); r.code == 0 || !strings.Contains(r.err, "downloads_not_permitted") {
+		t.Errorf("view-only create: %s", r)
+	}
+	change(2, "download")
+	if r := st.ctl("b", "download", "renew", shared.ID); r.code == 0 || !strings.Contains(r.err, "download_ended") {
+		t.Errorf("renew revoked grant: %s", r)
 	}
 }
 

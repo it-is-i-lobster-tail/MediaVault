@@ -202,7 +202,7 @@ func newFake(t *testing.T) *fakeServer {
 const libID = "11111111-1111-4111-8111-111111111111"
 
 func user() map[string]any {
-	return map[string]any{"id": "22222222-2222-4222-8222-222222222222", "display_name": "Ann", "is_admin": false, "all_libraries": true, "created_at": 1}
+	return map[string]any{"id": "22222222-2222-4222-8222-222222222222", "display_name": "Ann", "is_admin": false, "created_at": 1}
 }
 
 func (f *fakeServer) issueLocked() map[string]any {

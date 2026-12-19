@@ -9,13 +9,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
@@ -148,7 +148,7 @@ func (w *world) principals() []principal {
 		{"user with A only", librarytest.For(w.D, w.UA), []*libW{w.A}, 1},
 		{"user with B only", librarytest.For(w.D, w.UB), []*libW{w.B}, 2},
 		{"user with no grants", access.Set{UserID: w.UNone}, nil, 3},
-		{"user with all_libraries", librarytest.All(w.D, w.UAll), []*libW{w.A, w.B}, 4},
+		{"user with both libraries", librarytest.All(w.D, w.UAll), []*libW{w.A, w.B}, 4},
 		{"admin without grants", access.Set{UserID: w.UAdmin}, nil, 5},
 		{"SystemAccess", access.System, []*libW{w.A, w.B}, 0},
 	}
@@ -242,11 +242,8 @@ func newWorld(t testing.TB) *world {
 func buildWorld(t testing.TB, d *sql.DB, s *library.Store, clock *librarytest.Clock) *world {
 	t.Helper()
 	w := &world{D: d, S: s, Clock: clock, UA: "u-a", UB: "u-b", UNone: "u-none", UAll: "u-all", UAdmin: "u-admin"}
-	for _, u := range []struct {
-		id  string
-		all bool
-	}{{w.UA, false}, {w.UB, false}, {w.UNone, false}, {w.UAll, true}, {w.UAdmin, false}} {
-		librarytest.CreateUser(t, d, u.id, u.id, u.all)
+	for _, id := range []string{w.UA, w.UB, w.UNone, w.UAll, w.UAdmin} {
+		librarytest.CreateUser(t, d, id, id)
 	}
 	if _, err := d.Exec(`UPDATE users SET is_admin = 1 WHERE id = ?`, w.UAdmin); err != nil {
 		t.Fatal(err)

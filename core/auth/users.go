@@ -17,13 +17,10 @@ import (
 
 // User is an account. Times are unix milliseconds; Email is "" when unset.
 type User struct {
-	ID           string
-	DisplayName  string
-	Email        string
-	IsAdmin      bool
-	AllLibraries bool
-	// MayDownload: the user may create download grants.
-	MayDownload bool
+	ID          string
+	DisplayName string
+	Email       string
+	IsAdmin     bool
 	Disabled    bool
 	CreatedAt   int64
 	UpdatedAt   int64
@@ -32,24 +29,18 @@ type User struct {
 // CreateUserParams creates a user. OIDCSubject, if set, pre-links the user
 // to that subject at the configured issuer so their first sign-in finds them.
 type CreateUserParams struct {
-	DisplayName  string
-	Email        string
-	IsAdmin      bool
-	AllLibraries bool
-	OIDCSubject  string
-	// NoDownloads creates the user without permission to download (the
-	// zero value keeps the default, may download).
-	NoDownloads bool
+	DisplayName string
+	Email       string
+	IsAdmin     bool
+	OIDCSubject string
 }
 
 // UserPatch changes the non-nil fields. An Email of "" clears it.
 type UserPatch struct {
-	DisplayName  *string
-	Email        *string
-	IsAdmin      *bool
-	AllLibraries *bool
-	Disabled     *bool
-	MayDownload  *bool
+	DisplayName *string
+	Email       *string
+	IsAdmin     *bool
+	Disabled    *bool
 }
 
 const maxPageLimit = 500
@@ -57,7 +48,7 @@ const maxPageLimit = 500
 func toUser(u authdb.User) User {
 	return User{
 		ID: u.ID, DisplayName: u.DisplayName, Email: u.Email.String,
-		IsAdmin: u.IsAdmin != 0, AllLibraries: u.AllLibraries != 0, MayDownload: u.MayDownload != 0, Disabled: u.Disabled != 0,
+		IsAdmin: u.IsAdmin != 0, Disabled: u.Disabled != 0,
 		CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt,
 	}
 }
@@ -98,7 +89,7 @@ func validSubject(sub string) bool {
 	return strings.TrimSpace(sub) != "" && len(sub) <= maxSubjectLen
 }
 
-// CreateUser creates a user with no library access unless AllLibraries.
+// CreateUser creates a user.
 func (s *Service) CreateUser(ctx context.Context, p CreateUserParams) (User, error) {
 	name, err := cleanName(p.DisplayName)
 	if err != nil {
@@ -122,7 +113,7 @@ func (s *Service) CreateUser(ctx context.Context, p CreateUserParams) (User, err
 		now := s.nowMS()
 		if err := q.InsertUser(ctx, authdb.InsertUserParams{
 			ID: id, DisplayName: name, Email: email, IsAdmin: b2i(p.IsAdmin),
-			AllLibraries: b2i(p.AllLibraries), MayDownload: b2i(!p.NoDownloads), CreatedAt: now, UpdatedAt: now,
+			CreatedAt: now, UpdatedAt: now,
 		}); err != nil {
 			if db.IsUniqueViolation(err) {
 				return ErrEmailTaken
@@ -236,14 +227,8 @@ func (s *Service) UpdateUser(ctx context.Context, id string, p UserPatch) (User,
 		if p.IsAdmin != nil {
 			next.IsAdmin = b2i(*p.IsAdmin)
 		}
-		if p.AllLibraries != nil {
-			next.AllLibraries = b2i(*p.AllLibraries)
-		}
 		if p.Disabled != nil {
 			next.Disabled = b2i(*p.Disabled)
-		}
-		if p.MayDownload != nil {
-			next.MayDownload = b2i(*p.MayDownload)
 		}
 		wasActiveAdmin := u.IsAdmin != 0 && u.Disabled == 0
 		staysActiveAdmin := next.IsAdmin != 0 && next.Disabled == 0
@@ -254,7 +239,7 @@ func (s *Service) UpdateUser(ctx context.Context, id string, p UserPatch) (User,
 		}
 		if err := q.UpdateUser(ctx, authdb.UpdateUserParams{
 			DisplayName: next.DisplayName, Email: next.Email, IsAdmin: next.IsAdmin,
-			AllLibraries: next.AllLibraries, MayDownload: next.MayDownload, Disabled: next.Disabled, UpdatedAt: s.nowMS(), ID: id,
+			Disabled: next.Disabled, UpdatedAt: s.nowMS(), ID: id,
 		}); err != nil {
 			if db.IsUniqueViolation(err) {
 				return ErrEmailTaken
@@ -346,58 +331,6 @@ func ensureNotLastAdmin(ctx context.Context, q *authdb.Queries) error {
 	return nil
 }
 
-// SetLibraryAccess replaces a user's grants: all_libraries and the explicit
-// library list. Unknown library ids are ErrInvalid.
-func (s *Service) SetLibraryAccess(ctx context.Context, userID string, allLibraries bool, libraryIDs []string) error {
-	err := s.tx(ctx, func(q *authdb.Queries) error {
-		if _, err := q.GetUser(ctx, userID); errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
-		} else if err != nil {
-			return err
-		}
-		if err := q.SetAllLibraries(ctx, authdb.SetAllLibrariesParams{AllLibraries: b2i(allLibraries), UpdatedAt: s.nowMS(), ID: userID}); err != nil {
-			return err
-		}
-		if err := q.DeleteLibraryAccess(ctx, userID); err != nil {
-			return err
-		}
-		seen := map[string]bool{}
-		for _, lib := range libraryIDs {
-			if seen[lib] {
-				continue
-			}
-			seen[lib] = true
-			if err := q.InsertLibraryAccess(ctx, authdb.InsertLibraryAccessParams{UserID: userID, LibraryID: lib}); err != nil {
-				if db.IsForeignKeyViolation(err) {
-					return fmt.Errorf("%w: unknown library %q", ErrInvalid, truncate(lib, maxIDInMessage))
-				}
-				return err
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		if errors.Is(err, ErrNotFound) || errors.Is(err, ErrInvalid) {
-			return err
-		}
-		return fmt.Errorf("auth: set library access: %w", err)
-	}
-	return nil
-}
-
-// ListLibraryAccess returns the library ids explicitly granted to a user
-// (not implied by all_libraries).
-func (s *Service) ListLibraryAccess(ctx context.Context, userID string) ([]string, error) {
-	if _, err := s.GetUser(ctx, userID); err != nil {
-		return nil, err
-	}
-	ids, err := s.q.ListLibraryAccess(ctx, userID)
-	if err != nil {
-		return nil, fmt.Errorf("auth: list library access: %w", err)
-	}
-	return ids, nil
-}
-
 // EncodeCursor makes an opaque page cursor from a keyset value.
 func EncodeCursor(key any) string {
 	b, _ := json.Marshal(key)
@@ -455,14 +388,4 @@ func (s *Service) ListIdentities(ctx context.Context, userID string) ([]Identity
 		out[i] = Identity{Issuer: r.Issuer, Subject: r.Subject}
 	}
 	return out, nil
-}
-
-// UsersWithLibraryAccess lists the enabled users who can see a library
-// (all_libraries or a grant), for notifying them of changes to it.
-func (s *Service) UsersWithLibraryAccess(ctx context.Context, libraryID string) ([]string, error) {
-	ids, err := s.q.ListUsersWithLibraryAccess(ctx, libraryID)
-	if err != nil {
-		return nil, fmt.Errorf("auth: users with library access: %w", err)
-	}
-	return ids, nil
 }

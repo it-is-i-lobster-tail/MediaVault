@@ -4,13 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"math/rand/v2"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
 )
@@ -321,7 +321,7 @@ func TestSearchHiddenPeopleDoNotStarveVisibleOnes(t *testing.T) {
 	ctx := context.Background()
 	d, s, _ := newStore(t)
 	w := &world{D: d, S: s}
-	librarytest.CreateUser(t, d, "u", "u", false)
+	librarytest.CreateUser(t, d, "u", "u")
 	hidden, _ := librarytest.CreateLibrary(ctx, s, "Hidden", library.KindMovies, []library.Folder{{Root: "h", Path: "."}})
 	vis, _ := librarytest.CreateLibrary(ctx, s, "Vis", library.KindMovies, []library.Folder{{Root: "v", Path: "."}})
 	librarytest.Grant(t, d, "u", vis.ID)

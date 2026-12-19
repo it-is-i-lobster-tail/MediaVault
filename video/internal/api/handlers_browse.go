@@ -17,11 +17,7 @@ import (
 
 // GetHome returns the first screen in one store call.
 func (s *Server) GetHome(ctx context.Context, _ apigen.GetHomeRequestObject) (apigen.GetHomeResponseObject, error) {
-	p, err := principal(ctx)
-	if err != nil {
-		return nil, err
-	}
-	set, err := s.d.Access.For(ctx, p.UserID, p.AccessRevision)
+	set, err := s.browseAccess(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -34,15 +30,11 @@ func (s *Server) GetHome(ctx context.Context, _ apigen.GetHomeRequestObject) (ap
 
 // ListLibraries lists the libraries the caller can browse.
 func (s *Server) ListLibraries(ctx context.Context, req apigen.ListLibrariesRequestObject) (apigen.ListLibrariesResponseObject, error) {
-	p, err := principal(ctx)
+	set, err := s.browseAccess(ctx)
 	if err != nil {
 		return nil, err
 	}
 	pg, err := page(req.Params.Cursor, req.Params.Limit)
-	if err != nil {
-		return nil, err
-	}
-	set, err := s.d.Access.For(ctx, p.UserID, p.AccessRevision)
 	if err != nil {
 		return nil, err
 	}
@@ -63,11 +55,7 @@ func (s *Server) ListLibraries(ctx context.Context, req apigen.ListLibrariesRequ
 
 // GetLibrary returns one visible library.
 func (s *Server) GetLibrary(ctx context.Context, req apigen.GetLibraryRequestObject) (apigen.GetLibraryResponseObject, error) {
-	p, err := principal(ctx)
-	if err != nil {
-		return nil, err
-	}
-	set, err := s.d.Access.For(ctx, p.UserID, p.AccessRevision)
+	set, err := s.browseAccess(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +113,7 @@ func itemFilter(q apigen.ListItemsParams) (library.ItemFilter, error) {
 
 // ListItems browses and filters items.
 func (s *Server) ListItems(ctx context.Context, req apigen.ListItemsRequestObject) (apigen.ListItemsResponseObject, error) {
-	p, err := principal(ctx)
+	set, err := s.browseAccess(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -134,10 +122,6 @@ func (s *Server) ListItems(ctx context.Context, req apigen.ListItemsRequestObjec
 		return nil, err
 	}
 	f, err := itemFilter(req.Params)
-	if err != nil {
-		return nil, err
-	}
-	set, err := s.d.Access.For(ctx, p.UserID, p.AccessRevision)
 	if err != nil {
 		return nil, err
 	}
@@ -150,11 +134,7 @@ func (s *Server) ListItems(ctx context.Context, req apigen.ListItemsRequestObjec
 
 // GetItem returns everything about one item.
 func (s *Server) GetItem(ctx context.Context, req apigen.GetItemRequestObject) (apigen.GetItemResponseObject, error) {
-	p, err := principal(ctx)
-	if err != nil {
-		return nil, err
-	}
-	set, err := s.d.Access.For(ctx, p.UserID, p.AccessRevision)
+	set, err := s.browseAccess(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -167,15 +147,11 @@ func (s *Server) GetItem(ctx context.Context, req apigen.GetItemRequestObject) (
 
 // ListItemChildren lists a container's direct children.
 func (s *Server) ListItemChildren(ctx context.Context, req apigen.ListItemChildrenRequestObject) (apigen.ListItemChildrenResponseObject, error) {
-	p, err := principal(ctx)
+	set, err := s.browseAccess(ctx)
 	if err != nil {
 		return nil, err
 	}
 	pg, err := page(req.Params.Cursor, req.Params.Limit)
-	if err != nil {
-		return nil, err
-	}
-	set, err := s.d.Access.For(ctx, p.UserID, p.AccessRevision)
 	if err != nil {
 		return nil, err
 	}
@@ -188,15 +164,11 @@ func (s *Server) ListItemChildren(ctx context.Context, req apigen.ListItemChildr
 
 // ListSeriesEpisodes lists a series' episodes in order.
 func (s *Server) ListSeriesEpisodes(ctx context.Context, req apigen.ListSeriesEpisodesRequestObject) (apigen.ListSeriesEpisodesResponseObject, error) {
-	p, err := principal(ctx)
+	set, err := s.browseAccess(ctx)
 	if err != nil {
 		return nil, err
 	}
 	pg, err := page(req.Params.Cursor, req.Params.Limit)
-	if err != nil {
-		return nil, err
-	}
-	set, err := s.d.Access.For(ctx, p.UserID, p.AccessRevision)
 	if err != nil {
 		return nil, err
 	}
@@ -211,7 +183,7 @@ func (s *Server) ListSeriesEpisodes(ctx context.Context, req apigen.ListSeriesEp
 // change older than the last applied one changes nothing and sends no
 // event.
 func (s *Server) setPlayed(ctx context.Context, id string, played bool, body *apigen.PlayedRequest) (apigen.UserData, error) {
-	p, err := principal(ctx)
+	set, err := s.browseAccess(ctx)
 	if err != nil {
 		return apigen.UserData{}, err
 	}
@@ -222,26 +194,18 @@ func (s *Server) setPlayed(ctx context.Context, id string, played bool, body *ap
 	if at != nil && *at < 0 {
 		return apigen.UserData{}, badRequest("at must not be negative")
 	}
-	set, err := s.d.Access.For(ctx, p.UserID, p.AccessRevision)
-	if err != nil {
-		return apigen.UserData{}, err
-	}
 	ud, changed, err := s.d.Library.SetPlayedAt(ctx, set, id, played, at)
 	if err != nil {
 		return apigen.UserData{}, err
 	}
 	if changed {
-		s.publishUserData(p.UserID, id, ud)
+		s.publishUserData(set.UserID, id, ud)
 	}
 	return toUserData(ud), nil
 }
 
 func (s *Server) setFavourite(ctx context.Context, id string, fav bool) (apigen.UserData, error) {
-	p, err := principal(ctx)
-	if err != nil {
-		return apigen.UserData{}, err
-	}
-	set, err := s.d.Access.For(ctx, p.UserID, p.AccessRevision)
+	set, err := s.browseAccess(ctx)
 	if err != nil {
 		return apigen.UserData{}, err
 	}
@@ -249,7 +213,7 @@ func (s *Server) setFavourite(ctx context.Context, id string, fav bool) (apigen.
 	if err != nil {
 		return apigen.UserData{}, err
 	}
-	s.publishUserData(p.UserID, id, ud)
+	s.publishUserData(set.UserID, id, ud)
 	return toUserData(ud), nil
 }
 
@@ -291,7 +255,7 @@ func (s *Server) RemoveFavourite(ctx context.Context, req apigen.RemoveFavourite
 
 // ListPeople lists people credited on visible items.
 func (s *Server) ListPeople(ctx context.Context, req apigen.ListPeopleRequestObject) (apigen.ListPeopleResponseObject, error) {
-	p, err := principal(ctx)
+	set, err := s.browseAccess(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -303,10 +267,6 @@ func (s *Server) ListPeople(ctx context.Context, req apigen.ListPeopleRequestObj
 	if len(q) > 200 {
 		return nil, badRequest("q is longer than 200 bytes")
 	}
-	set, err := s.d.Access.For(ctx, p.UserID, p.AccessRevision)
-	if err != nil {
-		return nil, err
-	}
 	res, err := s.d.Library.ListPeople(ctx, set, deref(req.Params.LibraryID), q, pg)
 	if err != nil {
 		return nil, err
@@ -316,11 +276,7 @@ func (s *Server) ListPeople(ctx context.Context, req apigen.ListPeopleRequestObj
 
 // GetPerson returns one person.
 func (s *Server) GetPerson(ctx context.Context, req apigen.GetPersonRequestObject) (apigen.GetPersonResponseObject, error) {
-	p, err := principal(ctx)
-	if err != nil {
-		return nil, err
-	}
-	set, err := s.d.Access.For(ctx, p.UserID, p.AccessRevision)
+	set, err := s.browseAccess(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -333,15 +289,11 @@ func (s *Server) GetPerson(ctx context.Context, req apigen.GetPersonRequestObjec
 
 // ListGenres lists genres of visible items.
 func (s *Server) ListGenres(ctx context.Context, req apigen.ListGenresRequestObject) (apigen.ListGenresResponseObject, error) {
-	p, err := principal(ctx)
+	set, err := s.browseAccess(ctx)
 	if err != nil {
 		return nil, err
 	}
 	pg, err := page(req.Params.Cursor, req.Params.Limit)
-	if err != nil {
-		return nil, err
-	}
-	set, err := s.d.Access.For(ctx, p.UserID, p.AccessRevision)
 	if err != nil {
 		return nil, err
 	}
@@ -362,15 +314,11 @@ func (s *Server) ListGenres(ctx context.Context, req apigen.ListGenresRequestObj
 
 // ListStudios lists studios of visible items.
 func (s *Server) ListStudios(ctx context.Context, req apigen.ListStudiosRequestObject) (apigen.ListStudiosResponseObject, error) {
-	p, err := principal(ctx)
+	set, err := s.browseAccess(ctx)
 	if err != nil {
 		return nil, err
 	}
 	pg, err := page(req.Params.Cursor, req.Params.Limit)
-	if err != nil {
-		return nil, err
-	}
-	set, err := s.d.Access.For(ctx, p.UserID, p.AccessRevision)
 	if err != nil {
 		return nil, err
 	}
@@ -391,7 +339,7 @@ func (s *Server) ListStudios(ctx context.Context, req apigen.ListStudiosRequestO
 
 // Search finds items and people.
 func (s *Server) Search(ctx context.Context, req apigen.SearchRequestObject) (apigen.SearchResponseObject, error) {
-	p, err := principal(ctx)
+	set, err := s.browseAccess(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -406,10 +354,6 @@ func (s *Server) Search(ctx context.Context, req apigen.SearchRequestObject) (ap
 		}
 		limit = int(*req.Params.Limit)
 	}
-	set, err := s.d.Access.For(ctx, p.UserID, p.AccessRevision)
-	if err != nil {
-		return nil, err
-	}
 	res, err := s.d.Library.Search(ctx, set, q, deref(req.Params.LibraryID), limit)
 	if err != nil {
 		return nil, err
@@ -423,17 +367,13 @@ var sizeSuffix = map[apigen.ArtworkSize]string{"small": "s", "medium": "m", "lar
 
 // GetArtwork serves one size of an image from the data directory.
 func (s *Server) GetArtwork(ctx context.Context, req apigen.GetArtworkRequestObject) (apigen.GetArtworkResponseObject, error) {
-	p, err := principal(ctx)
+	set, err := s.browseAccess(ctx)
 	if err != nil {
 		return nil, err
 	}
 	suffix, ok := sizeSuffix[req.Size]
 	if !ok {
 		return nil, errNotFound
-	}
-	set, err := s.d.Access.For(ctx, p.UserID, p.AccessRevision)
-	if err != nil {
-		return nil, err
 	}
 	art, err := s.d.Library.GetArtwork(ctx, set, req.ArtworkID)
 	if err != nil {

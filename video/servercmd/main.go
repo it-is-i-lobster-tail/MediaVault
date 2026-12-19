@@ -47,7 +47,7 @@ const usage = `usage: mediavault [COMMAND]
 
 commands:
   serve                     run the server (the default)
-  user create (--display-name NAME | --email E) [--admin] [--oidc-subject SUB] [--all-libraries]
+  user create (--display-name NAME | --email E) [--admin] [--oidc-subject SUB]
   user list
   user set-admin ID true|false
   keys init --out PATH       write a new key file (for MEDIAVAULT_KEY_FILE) at PATH,
@@ -147,31 +147,28 @@ func serveCmd(serve ServeFunc, args []string, getenv func(string) string, stderr
 
 func userCmd(args []string, getenv func(string) string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
-		return usageError{msg: "user: want create, list, set-admin or set-downloads"}
+		return usageError{msg: "user: want create, list or set-admin"}
 	}
 	sub, args := args[0], args[1:]
 	lines := map[string]string{
-		"create":        "user create (--display-name NAME | --email E) [--admin] [--oidc-subject SUB] [--all-libraries] [--no-downloads]",
-		"list":          "user list",
-		"set-admin":     "user set-admin ID true|false",
-		"set-downloads": "user set-downloads ID true|false",
+		"create":    "user create (--display-name NAME | --email E) [--admin] [--oidc-subject SUB]",
+		"list":      "user list",
+		"set-admin": "user set-admin ID true|false",
 	}
 	if lines[sub] == "" {
-		return usageError{msg: "user: want create, list, set-admin or set-downloads"}
+		return usageError{msg: "user: want create, list or set-admin"}
 	}
 	fs := flag.NewFlagSet("user "+sub, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	var (
-		name, email, subject   string
-		admin, all, noDownload bool
+		name, email, subject string
+		admin                bool
 	)
 	if sub == "create" {
 		fs.StringVar(&name, "display-name", "", "display name (default: the email address)")
 		fs.StringVar(&email, "email", "", "email address")
 		fs.BoolVar(&admin, "admin", false, "make the user an admin")
 		fs.StringVar(&subject, "oidc-subject", "", "pre-link to this subject at MEDIAVAULT_OIDC_ISSUER")
-		fs.BoolVar(&all, "all-libraries", false, "grant access to every library")
-		fs.BoolVar(&noDownload, "no-downloads", false, "do not let the user create download grants")
 	}
 	if err := parseFlags(fs, args, lines[sub]); err != nil {
 		return err
@@ -203,7 +200,7 @@ func userCmd(args []string, getenv func(string) string, stdout, stderr io.Writer
 			name = email
 		}
 		u, err := svc.CreateUser(ctx, auth.CreateUserParams{
-			DisplayName: name, Email: email, IsAdmin: admin, AllLibraries: all, OIDCSubject: subject, NoDownloads: noDownload,
+			DisplayName: name, Email: email, IsAdmin: admin, OIDCSubject: subject,
 		})
 		if err != nil {
 			return err
@@ -221,7 +218,7 @@ func userCmd(args []string, getenv func(string) string, stdout, stderr io.Writer
 			return usageError{msg: "usage: " + prog + " " + lines[sub]}
 		}
 		tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "ID\tNAME\tEMAIL\tADMIN\tALL LIBRARIES\tMAY DOWNLOAD\tDISABLED")
+		fmt.Fprintln(tw, "ID\tNAME\tEMAIL\tADMIN\tDISABLED")
 		cursor := ""
 		for {
 			users, next, err := svc.ListUsers(ctx, cursor, 200)
@@ -229,7 +226,7 @@ func userCmd(args []string, getenv func(string) string, stdout, stderr io.Writer
 				return err
 			}
 			for _, u := range users {
-				fmt.Fprintf(tw, "%s\t%s\t%s\t%t\t%t\t%t\t%t\n", u.ID, u.DisplayName, u.Email, u.IsAdmin, u.AllLibraries, u.MayDownload, u.Disabled)
+				fmt.Fprintf(tw, "%s\t%s\t%s\t%t\t%t\n", u.ID, u.DisplayName, u.Email, u.IsAdmin, u.Disabled)
 			}
 			if cursor = next; cursor == "" {
 				break
@@ -250,24 +247,8 @@ func userCmd(args []string, getenv func(string) string, stdout, stderr io.Writer
 		}
 		fmt.Fprintf(stdout, "%s admin=%t\n", u.ID, u.IsAdmin)
 		return nil
-	case "set-downloads":
-		if fs.NArg() != 2 {
-			return usageError{msg: "usage: " + prog + " " + lines[sub]}
-		}
-		v, err := strconv.ParseBool(fs.Arg(1))
-		if err != nil {
-			return usageError{msg: "set-downloads: want true or false"}
-		}
-		// A running server ends the user's grants at its next sweep, or
-		// when one of their URLs is next fetched.
-		u, err := svc.UpdateUser(ctx, fs.Arg(0), auth.UserPatch{MayDownload: &v})
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(stdout, "%s may_download=%t\n", u.ID, u.MayDownload)
-		return nil
 	}
-	return usageError{msg: "user: want create, list, set-admin or set-downloads"}
+	return usageError{msg: "user: want create, list or set-admin"}
 }
 
 // healthcheckTimeout bounds the whole probe, connect to body.

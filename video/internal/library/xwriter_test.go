@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/it-is-i-lobster-tail/mediavault/core/access"
+	"github.com/it-is-i-lobster-tail/mediavault/core/access/accesstest"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
@@ -541,7 +542,7 @@ func TestMediaFileLifecycle(t *testing.T) {
 func TestMissingFilesAndPrune(t *testing.T) {
 	ctx := context.Background()
 	d, s, clock := newStore(t)
-	librarytest.CreateUser(t, d, "u", "u", true)
+	librarytest.CreateUser(t, d, "u", "u")
 	lib, _ := librarytest.CreateLibrary(ctx, s, "L", library.KindShows, []library.Folder{{Root: "r", Path: "."}})
 	other, _ := librarytest.CreateLibrary(ctx, s, "O", library.KindMovies, []library.Folder{{Root: "o", Path: "."}})
 	files := map[string]string{}
@@ -978,10 +979,10 @@ func TestUpdateLibrary(t *testing.T) {
 func libRows(t testing.TB, d *sql.DB, lib string) map[string]int64 {
 	t.Helper()
 	q := map[string]string{
-		"items":        `SELECT COUNT(*) FROM items WHERE library_id = ?1`,
-		"media_files":  `SELECT COUNT(*) FROM media_files WHERE library_id = ?1`,
-		"folders":      `SELECT COUNT(*) FROM library_folders WHERE library_id = ?1`,
-		"access":       `SELECT COUNT(*) FROM user_library_access WHERE library_id = ?1`,
+		"items":       `SELECT COUNT(*) FROM items WHERE library_id = ?1`,
+		"media_files": `SELECT COUNT(*) FROM media_files WHERE library_id = ?1`,
+		"folders":     `SELECT COUNT(*) FROM library_folders WHERE library_id = ?1`,
+
 		"scans":        `SELECT COUNT(*) FROM scans WHERE library_id = ?1`,
 		"scan_entries": `SELECT COUNT(*) FROM scan_entries WHERE scan_id IN (SELECT id FROM scans WHERE library_id = ?1)`,
 		"subtitles":    `SELECT COUNT(*) FROM subtitles WHERE media_file_id IN (SELECT id FROM media_files WHERE library_id = ?1)`,
@@ -991,7 +992,9 @@ func libRows(t testing.TB, d *sql.DB, lib string) map[string]int64 {
 		"artwork":      `SELECT COUNT(*) FROM artwork WHERE item_id IN (SELECT id FROM items WHERE library_id = ?1)`,
 		"user_data":    `SELECT COUNT(*) FROM user_data WHERE item_id IN (SELECT id FROM items WHERE library_id = ?1)`,
 	}
-	out := map[string]int64{}
+	shares, err := access.New(d, nil, nil).ListShares(context.Background(), access.Actor{UserID: accesstest.OwnerID}, access.ShareFilter{LibraryID: lib})
+	xMust(t, err)
+	out := map[string]int64{"access": int64(len(shares))}
 	for k, v := range q {
 		out[k] = xCount(t, d, v, lib)
 	}

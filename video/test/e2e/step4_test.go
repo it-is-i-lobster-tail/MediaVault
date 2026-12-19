@@ -49,8 +49,7 @@ var knownBrowseFail = regexp.MustCompile(`^FAIL (genre|studio) ".*" filter: no i
 var summaryRE = regexp.MustCompile(`(\d+) passed, (\d+) failed`)
 
 func stepChecks(t *testing.T, st *stack) {
-	// The admin A browses under the same rule as everyone: A was granted all
-	// libraries in step 2.
+	// The admin A browses under the same rule as everyone: A owns the libraries.
 	// Step 3 downloaded hundreds of images in a burst; let the per-IP limiter
 	// (600 burst, 100/s) refill so that this measures check browse alone.
 	time.Sleep(7 * time.Second)
@@ -233,7 +232,8 @@ func stepAccess(t *testing.T, st *stack) {
 		}
 	})
 
-	st.mustCtl("a", "admin", "users", "set-libraries", "--library", "Movies", st.ids["B"])
+	st.t = t
+	st.ids["moviesShare"] = st.shareMovies()
 
 	t.Run("one library", func(t *testing.T) {
 		st.t = t
@@ -340,7 +340,10 @@ func stepAccess(t *testing.T, st *stack) {
 	})
 
 	// Revoke: gone immediately, with the same access token.
-	st.mustCtl("a", "admin", "users", "set-libraries", st.ids["B"])
+	st.t = t
+	if r := st.apiAs("a", "DELETE", "/core/v1/shares/"+st.ids["moviesShare"], nil); r.status != 204 {
+		t.Fatalf("revoke: %d", r.status)
+	}
 	t.Run("revoked", func(t *testing.T) {
 		st.t = t
 		if libs := apiPages[libJSON](st, "b", "/api/v1/libraries"); len(libs) != 0 {
@@ -358,7 +361,8 @@ func stepAccess(t *testing.T, st *stack) {
 		}
 	})
 	// Leave B with Movies for the next steps.
-	st.mustCtl("a", "admin", "users", "set-libraries", "--library", "Movies", st.ids["B"])
+	st.t = t
+	st.ids["moviesShare"] = st.shareMovies()
 	_ = http.StatusOK
 }
 
@@ -376,4 +380,13 @@ func (st *stack) mustAPI(t *testing.T, profile, path string, v any) {
 	if err := r.json(v); err != nil {
 		t.Fatalf("GET %s: %v", path, err)
 	}
+}
+
+func (st *stack) shareMovies() string {
+	r := st.apiAs("a", "POST", "/core/v1/shares", map[string]any{"resource": map[string]any{"kind": "library", "id": st.world.lib["Movies"]}, "grantee": map[string]any{"kind": "user", "user_id": st.ids["B"]}, "action": "download"})
+	var sh struct{ ID string }
+	if r.status != 201 || r.json(&sh) != nil || sh.ID == "" {
+		st.t.Fatalf("share: %d", r.status)
+	}
+	return sh.ID
 }

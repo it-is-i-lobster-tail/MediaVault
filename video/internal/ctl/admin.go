@@ -68,7 +68,7 @@ func cmdAdmin(c *cmdCtx, args []string) error {
 func adminUsers(c *cmdCtx, a []string) error {
 	return sub(c, "admin users", a, map[string]func(*cmdCtx, []string) error{
 		"list": adminUsersList, "create": adminUserCreate, "get": adminUserGet,
-		"update": adminUserUpdate, "delete": adminUserDelete, "set-libraries": adminUserSetLibraries,
+		"update": adminUserUpdate, "delete": adminUserDelete,
 	})
 }
 
@@ -102,8 +102,8 @@ func (c *cmdCtx) adminUser(u *apigen.AdminUser) {
 		ids = append(ids, i.Issuer+" "+i.Subject)
 	}
 	c.kv("id", u.ID, "name", u.DisplayName, "email", str(u.Email), "admin", fmt.Sprint(u.IsAdmin),
-		"disabled", fmt.Sprint(u.Disabled), "may download", fmt.Sprint(u.MayDownload), "all libraries", fmt.Sprint(u.AllLibraries),
-		"libraries", strings.Join(u.LibraryIds, ", "), "identities", strings.Join(ids, "; "),
+		"disabled", fmt.Sprint(u.Disabled),
+		"identities", strings.Join(ids, "; "),
 		"created", ms(u.CreatedAt), "updated", ms(u.UpdatedAt))
 }
 
@@ -119,9 +119,9 @@ func adminUsersList(c *cmdCtx, args []string) error {
 	}, func(us []apigen.AdminUser) {
 		var rows [][]string
 		for _, u := range us {
-			rows = append(rows, []string{u.ID, u.DisplayName, str(u.Email), yes(u.IsAdmin, "admin"), yes(u.Disabled, "disabled"), yes(u.AllLibraries, "all")})
+			rows = append(rows, []string{u.ID, u.DisplayName, str(u.Email), yes(u.IsAdmin, "admin"), yes(u.Disabled, "disabled")})
 		}
-		c.table([]string{"ID", "NAME", "EMAIL", "ADMIN", "DISABLED", "LIBRARIES"}, rows)
+		c.table([]string{"ID", "NAME", "EMAIL", "ADMIN", "DISABLED"}, rows)
 	})
 }
 
@@ -162,11 +162,7 @@ func adminUserCreate(c *cmdCtx, args []string) error {
 	name := fs.String("name", "", "display name (default: the email address)")
 	email := fs.String("email", "", "email address; the user can then sign in with emailed codes")
 	admin := fs.Bool("admin", false, "make an admin")
-	all := fs.Bool("all-libraries", false, "access to every library")
 	subject := fs.String("oidc-subject", "", "pre-link to this OIDC subject")
-	noDownloads := fs.Bool("no-downloads", false, "do not let the user create download grants")
-	var libs multiFlag
-	fs.Var(&libs, "library", "library ID or name (repeatable)")
 	if _, err := parse(fs, args, 0, 0); err != nil {
 		return err
 	}
@@ -180,22 +176,12 @@ func adminUserCreate(c *cmdCtx, args []string) error {
 	if err != nil {
 		return err
 	}
-	req := apigen.CreateUserRequest{DisplayName: *name, IsAdmin: admin, AllLibraries: all}
-	if *noDownloads {
-		req.MayDownload = ptr(false)
-	}
+	req := apigen.CreateUserRequest{DisplayName: *name, IsAdmin: admin}
 	if *email != "" {
 		req.Email = email
 	}
 	if *subject != "" {
 		req.OIDCSubject = subject
-	}
-	if len(libs) > 0 {
-		ids, err := adminLibraryIDs(c, cl, libs)
-		if err != nil {
-			return err
-		}
-		req.LibraryIds = &ids
 	}
 	r, err := cl.AdminCreateUserWithResponse(c.ctx, req)
 	return c.emit(r, err, func() { c.adminUser(r.JSON201) })
@@ -216,7 +202,6 @@ func adminUserUpdate(c *cmdCtx, args []string) error {
 	email := fs.String("email", "", "email (empty removes)")
 	admin := fs.Bool("admin", false, "admin (--admin=false to revoke)")
 	disabled := fs.Bool("disabled", false, "disabled (--disabled=false to enable)")
-	mayDownload := fs.Bool("may-download", true, "may create download grants (--may-download=false ends the user's grants)")
 	pos, err := parse(fs, args, 1, 1)
 	if err != nil {
 		return err
@@ -232,8 +217,6 @@ func adminUserUpdate(c *cmdCtx, args []string) error {
 			req.IsAdmin = admin
 		case "disabled":
 			req.Disabled = disabled
-		case "may-download":
-			req.MayDownload = mayDownload
 		}
 	})
 	cl, err := c.client()
@@ -251,23 +234,6 @@ func adminUserDelete(c *cmdCtx, args []string) error {
 	}
 	r, err := cl.AdminDeleteUserWithResponse(c.ctx, pos[0])
 	return c.emit(r, err, func() { fmt.Fprintln(c.env.Stdout, "User deleted.") })
-}
-
-func adminUserSetLibraries(c *cmdCtx, args []string) error {
-	fs := c.flags("admin users set-libraries")
-	all := fs.Bool("all", false, "access to every library")
-	var libs multiFlag
-	fs.Var(&libs, "library", "library ID or name (repeatable)")
-	pos, cl, err := c.start(fs, args, 1, 1)
-	if err != nil {
-		return err
-	}
-	ids, err := adminLibraryIDs(c, cl, libs)
-	if err != nil {
-		return err
-	}
-	r, err := cl.AdminSetUserLibrariesWithResponse(c.ctx, pos[0], apigen.UserLibrariesRequest{AllLibraries: *all, LibraryIds: ids})
-	return c.emit(r, err, func() { c.adminUser(r.JSON200) })
 }
 
 func adminUserDevices(c *cmdCtx, args []string) error {

@@ -4,14 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"github.com/it-is-i-lobster-tail/mediavault/core/access"
-	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
 	"reflect"
 	"sort"
 	"strings"
 	"testing"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
+	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
 )
 
 // accessMatrix lists every exported Store method that takes an Access. A new
@@ -675,15 +675,14 @@ func TestAccessGrantAndRevokeTakeEffectImmediately(t *testing.T) {
 	check(true)
 	err := svc.Revoke(ctx, access.Actor{UserID: w.A.Lib.OwnerID}, sh.ID)
 	xMust(t, err)
-	_, err = w.D.Exec("DELETE FROM user_library_access WHERE user_id=?", w.UNone)
-	xMust(t, err)
 	check(false)
 	librarytest.Grant(t, w.D, w.UNone, w.A.Lib.ID)
 	check(true)
 	_, err = w.S.DeleteLibraryForTest(ctx, w.A.Lib.ID)
 	xMust(t, err)
-	if n := xCount(t, w.D, `SELECT COUNT(*) FROM user_library_access WHERE library_id = ?`, w.A.Lib.ID); n != 0 {
-		t.Errorf("grants survive library deletion: %d", n)
+	// DeleteLibraryForTest bypasses core revision updates. Read the committed rows.
+	if !librarytest.For(w.D, w.UNone).View.Empty() {
+		t.Error("share survived library deletion")
 	}
 }
 
@@ -699,16 +698,14 @@ func TestAccessDisabledUser(t *testing.T) {
 	if _, err := w.S.GetItem(ctx, a, w.A.Movie); err != nil {
 		t.Fatalf("store unexpectedly rejects: %v", err)
 	}
-	t.Log("store does not consult users.disabled or users.all_libraries: Access is trusted as passed (auth must enforce)")
-	// all_libraries in the users table is likewise ignored for a plain Access.
 	if _, err := w.S.GetItem(ctx, access.Set{UserID: w.UAll}, w.A.Movie); !errors.Is(err, library.ErrNotFound) {
-		t.Errorf("Access without AllLibraries should not read users.all_libraries: %v", err)
+		t.Errorf("empty scope allowed a read: %v", err)
 	}
 	// Anonymous.
 	if _, err := w.S.GetItem(ctx, access.Set{}, w.A.Movie); !errors.Is(err, library.ErrNotFound) {
 		t.Errorf("zero Access err = %v", err)
 	}
-	// Unknown user with AllLibraries cannot write user data (FK), and gets no ErrNotFound.
+	// Unknown user with a visible library cannot write user data (FK), and gets no ErrNotFound.
 	_, err = w.S.SetFavourite(ctx, librarytest.All(w.D, "ghost"), w.A.Movie, true)
 	t.Logf("SetFavourite for a user that does not exist: %v", err)
 	if err == nil {

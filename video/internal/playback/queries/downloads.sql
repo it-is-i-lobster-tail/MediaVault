@@ -37,21 +37,17 @@ WHERE id = sqlc.arg(id) AND state IN ('preparing', 'ready') AND expires_at > sql
 
 -- name: DownloadUser :one
 -- What a download operation needs to know about the caller's account.
-SELECT may_download, disabled FROM users WHERE id = sqlc.arg(id);
+SELECT disabled FROM users WHERE id = sqlc.arg(id);
 
 -- name: ResolveDownload :one
 -- A grant named by a signed URL, with every condition it must meet to
 -- resolve: the grant itself live, its sign-in session alive, its user
--- enabled and allowed to download, its item and media file present and
--- its item's library still visible to the user.
+-- enabled, its item and media file present. The caller checks download access.
 SELECT d.*,
        CAST(CASE WHEN s.id IS NOT NULL AND s.user_id = d.user_id AND s.refresh_expires_at > sqlc.arg(now) THEN 1 ELSE 0 END AS INTEGER) AS session_ok,
        CAST(CASE WHEN u.disabled = 0 THEN 1 ELSE 0 END AS INTEGER) AS user_ok,
-       u.may_download AS may_download,
        CAST(CASE WHEN i.id IS NOT NULL AND m.id IS NOT NULL THEN 1 ELSE 0 END AS INTEGER) AS file_ok,
-       CAST(CASE WHEN u.all_libraries = 1
-              OR EXISTS (SELECT 1 FROM user_library_access a WHERE a.user_id = d.user_id AND a.library_id = i.library_id)
-            THEN 1 ELSE 0 END AS INTEGER) AS access_ok
+       COALESCE(i.library_id, '') AS library_id, COALESCE(i.title_id, '') AS title_id
 FROM downloads d
 JOIN users u ON u.id = d.user_id
 LEFT JOIN sessions s ON s.id = d.auth_session_id
@@ -80,12 +76,6 @@ UPDATE downloads SET state = 'revoked', revoked_reason = 'signed_out', ended_at 
 WHERE auth_session_id = sqlc.arg(auth_session_id) AND state IN ('preparing', 'ready')
 RETURNING id, user_id, device_id, plan;
 
--- name: RevokeUserDownloads :many
--- Every live grant of a user (downloads turned off for them).
-UPDATE downloads SET state = 'revoked', revoked_reason = sqlc.arg(reason), ended_at = sqlc.arg(now)
-WHERE user_id = sqlc.arg(user_id) AND state IN ('preparing', 'ready')
-RETURNING id, user_id, device_id, plan;
-
 -- name: RevokeAllDownloads :many
 -- Every live grant (downloads turned off for the server).
 UPDATE downloads SET state = 'revoked', revoked_reason = sqlc.arg(reason), ended_at = sqlc.arg(now)
@@ -106,21 +96,10 @@ WHERE state IN ('preparing', 'ready')
     OR NOT EXISTS (SELECT 1 FROM media_files m WHERE m.id = downloads.media_file_id))
 RETURNING id, user_id, device_id, plan;
 
--- name: RevokeHiddenDownloads :many
--- Live grants whose user can no longer see the item's library.
-UPDATE downloads SET state = 'revoked', revoked_reason = 'access_removed', ended_at = sqlc.arg(now)
-WHERE state IN ('preparing', 'ready')
-  AND EXISTS (SELECT 1 FROM items i JOIN users u ON u.id = downloads.user_id
-              WHERE i.id = downloads.item_id AND u.all_libraries = 0
-                AND NOT EXISTS (SELECT 1 FROM user_library_access a WHERE a.user_id = u.id AND a.library_id = i.library_id))
-RETURNING id, user_id, device_id, plan;
-
--- name: RevokeNotPermittedDownloads :many
--- Live grants of users who may no longer download.
-UPDATE downloads SET state = 'revoked', revoked_reason = 'downloads_disabled', ended_at = sqlc.arg(now)
-WHERE state IN ('preparing', 'ready')
-  AND EXISTS (SELECT 1 FROM users u WHERE u.id = downloads.user_id AND u.may_download = 0)
-RETURNING id, user_id, device_id, plan;
+-- name: ListLiveDownloadRefs :many
+SELECT d.id, d.user_id, i.library_id, COALESCE(i.title_id, '') AS title_id
+FROM downloads d JOIN items i ON i.id = d.item_id
+WHERE d.state IN ('preparing','ready') AND (sqlc.arg(lib) = '' OR i.library_id = sqlc.arg(lib));
 
 -- name: PurgeEndedDownloads :execrows
 DELETE FROM downloads WHERE ended_at IS NOT NULL AND ended_at < sqlc.arg(ended_before);

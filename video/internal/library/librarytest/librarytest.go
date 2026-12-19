@@ -197,14 +197,10 @@ func CatchUpSearch(t testing.TB, s *library.Store) {
 
 // CreateUser inserts a minimal users row (the accounts tables belong to
 // auth; this writes only the required columns).
-func CreateUser(t testing.TB, d *sql.DB, id, name string, allLibraries bool) {
+func CreateUser(t testing.TB, d *sql.DB, id, name string) {
 	t.Helper()
-	all := 0
-	if allLibraries {
-		all = 1
-	}
 	err := db.Tx(context.Background(), d, func(tx *sql.Tx) error {
-		_, err := tx.Exec(`INSERT INTO users (id, display_name, all_libraries, created_at, updated_at) VALUES (?, ?, ?, 0, 0)`, id, name, all)
+		_, err := tx.Exec(`INSERT INTO users (id, display_name, created_at, updated_at) VALUES (?, ?, 0, 0)`, id, name)
 		return err
 	})
 	if err != nil {
@@ -219,13 +215,6 @@ func Grant(t testing.TB, d *sql.DB, userID, libraryID string) access.Share {
 		t.Fatal(e)
 	}
 	t.Helper()
-	err := db.Tx(context.Background(), d, func(tx *sql.Tx) error {
-		_, err := tx.Exec(`INSERT INTO user_library_access (user_id, library_id) VALUES (?, ?)`, userID, libraryID)
-		return err
-	})
-	if err != nil {
-		t.Fatalf("grant: %v", err)
-	}
 	return sh
 }
 
@@ -253,14 +242,8 @@ func Seed(t testing.TB) *Fixture {
 	f.Tube, err = CreateLibrary(ctx, s, "Tube", library.KindYouTube, []library.Folder{{Root: "tv", Path: "youtube"}})
 	must(err)
 
-	if err := db.Tx(ctx, d, func(tx *sql.Tx) error {
-		_, err := tx.Exec("UPDATE users SET all_libraries=1 WHERE id=?", f.AdminID)
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	CreateUser(t, d, f.AliceID, "Alice", false)
-	CreateUser(t, d, f.BobID, "Bob", false)
+	CreateUser(t, d, f.AliceID, "Alice")
+	CreateUser(t, d, f.BobID, "Bob")
 	f.FilmsShare = Grant(t, d, f.AliceID, f.Films.ID)
 	Grant(t, d, f.AliceID, f.TV.ID)
 

@@ -101,7 +101,7 @@ func TestOIDCFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.UserID != ts.UserID || p.DeviceID != ts.DeviceID || !p.IsAdmin || p.AllLibraries {
+	if p.UserID != ts.UserID || p.DeviceID != ts.DeviceID || !p.IsAdmin {
 		t.Fatalf("principal = %+v", p)
 	}
 	u, err := s.GetUser(ctx, p.UserID)

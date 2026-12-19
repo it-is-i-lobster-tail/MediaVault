@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
@@ -648,7 +649,9 @@ func TestResolveSignedRefusals(t *testing.T) {
 			return signed(fx, v)
 		}},
 		{"library access revoked", func(fx *fixture, v View) (string, string) {
-			_, _ = fx.f.DB.Exec(`DELETE FROM user_library_access WHERE user_id = ?`, fx.f.AliceID)
+			if err := fx.f.Access.Revoke(context.Background(), access.Actor{UserID: fx.f.AdminID}, fx.f.FilmsShare.ID); err != nil {
+				fx.t.Fatal(err)
+			}
 			return signed(fx, v)
 		}},
 		{"malformed session id", func(fx *fixture, v View) (string, string) {

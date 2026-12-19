@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/scan"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/api/apigen"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/events"
@@ -19,6 +20,19 @@ const hookTimeout = 30 * time.Second
 // exactly what the Swift client decodes.
 func (s *Server) wireEvents() {
 	hub := s.d.Events
+	s.d.Access.OnChange(s.d.Playback.OnAccessChange)
+	s.d.Access.OnChange(func(_ context.Context, c access.Change) {
+		ev := apigen.EventAccessChanged{Revision: c.Revision}
+		var err error
+		if c.Everyone {
+			err = hub.PublishAll(events.TypeAccessChanged, ev)
+		} else {
+			err = hub.PublishTo(c.UserIDs, events.TypeAccessChanged, ev)
+		}
+		if err != nil {
+			s.log.Warn("api: publish access change", "error", err)
+		}
+	})
 	// Play sessions of an auth session end inside the transaction that
 	// deletes it, so no play session outlives its auth session even for a
 	// moment; their worker jobs are deleted in the background after the
@@ -47,10 +61,21 @@ func (s *Server) wireEvents() {
 		}
 		ctx, cancel := context.WithTimeout(s.bg, hookTimeout)
 		defer cancel()
-		users, err := s.d.Auth.UsersWithLibraryAccess(ctx, sc.LibraryID)
+		rev, err := s.d.Access.Revision(ctx)
 		if err != nil {
 			s.log.Warn("api: list users of a changed library", "library_id", sc.LibraryID, "error", err)
 			return
+		}
+		var users []string
+		for _, id := range hub.Users() {
+			a, err := s.d.Access.For(ctx, id, rev)
+			if err != nil {
+				s.log.Warn("api: check library audience", "error", err)
+				continue
+			}
+			if a.Can(access.View, access.Ref{LibraryID: sc.LibraryID}) {
+				users = append(users, id)
+			}
 		}
 		if len(users) == 0 {
 			return

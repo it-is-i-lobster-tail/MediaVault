@@ -140,10 +140,10 @@ func newFixtureWith(t *testing.T, edit func(*Deps)) *fixture {
 	} {
 		fx.writeFile(rel, "content of "+rel)
 	}
-	fx.alice = fx.signIn(lf.AliceID, "dev-alice-1", false)
-	fx.alice2 = fx.signIn(lf.AliceID, "dev-alice-2", false)
-	fx.bob = fx.signIn(lf.BobID, "dev-bob", false)
-	fx.admin = fx.signIn(lf.AdminID, "dev-admin", true)
+	fx.alice = fx.signIn(lf.AliceID, "dev-alice-1")
+	fx.alice2 = fx.signIn(lf.AliceID, "dev-alice-2")
+	fx.bob = fx.signIn(lf.BobID, "dev-bob")
+	fx.admin = fx.signIn(lf.AdminID, "dev-admin")
 
 	signer, err := NewSigner(testKey)
 	if err != nil {
@@ -220,7 +220,7 @@ func (fx *fixture) writeFile(rel, content string) {
 }
 
 // signIn inserts a device and an auth session for a user, as auth would.
-func (fx *fixture) signIn(userID, deviceID string, all bool) auth.Principal {
+func (fx *fixture) signIn(userID, deviceID string) auth.Principal {
 	fx.t.Helper()
 	now := time.Now().UnixMilli()
 	sessID := db.NewID()
@@ -234,7 +234,7 @@ func (fx *fixture) signIn(userID, deviceID string, all bool) auth.Principal {
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, sessID, deviceID, userID, ah[:], int64(1)<<50, rh[:], int64(1)<<50, now, now); err != nil {
 		fx.t.Fatal(err)
 	}
-	return auth.Principal{UserID: userID, DeviceID: deviceID, SessionID: sessID, AllLibraries: all}
+	return auth.Principal{UserID: userID, DeviceID: deviceID, SessionID: sessID}
 }
 
 func (fx *fixture) create(p auth.Principal, req CreateRequest) View {

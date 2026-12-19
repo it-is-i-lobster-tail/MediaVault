@@ -348,35 +348,15 @@ func stepOperatorErrors(t *testing.T, st *stack) {
 		if r.code == 0 || stackTraceRE.MatchString(r.err) {
 			t.Errorf("set-admin of an unknown id: %+v", r)
 		}
-		// Downloads: a user created with --no-downloads may not download,
-		// and set-downloads changes it for the running server.
-		r = runBin("mediavault", env, 15*time.Second, "user", "create", "--display-name", "Zoe NoDl", "--no-downloads")
-		if r.code != 0 {
-			t.Fatalf("user create --no-downloads: %+v", r)
+		// Account commands cannot bypass sharing.
+		for _, flag := range []string{"--no-downloads", "--all-libraries"} {
+			if r := runBin("mediavault", env, 15*time.Second, "user", "create", "--display-name", "Zoe", flag); r.code == 0 || stackTraceRE.MatchString(r.err) {
+				t.Errorf("removed option %s accepted", flag)
+			}
 		}
-		zoe := strings.TrimSpace(r.out)
-		var dl struct {
-			MayDownload bool `json:"may_download"`
+		if r := runBin("mediavault", env, 15*time.Second, "user", "list"); r.code != 0 || strings.Contains(r.out, "MAY DOWNLOAD") || strings.Contains(r.out, "ALL LIBRARIES") {
+			t.Error("unexpected user columns")
 		}
-		st.ctlJSON("a", &dl, "admin", "users", "get", zoe)
-		if dl.MayDownload {
-			t.Errorf("--no-downloads: the running server sees may_download true")
-		}
-		if r = runBin("mediavault", env, 15*time.Second, "user", "list"); !strings.Contains(r.out, "MAY DOWNLOAD") {
-			t.Errorf("user list has no may-download column: %s", r.out)
-		}
-		r = runBin("mediavault", env, 15*time.Second, "user", "set-downloads", zoe, "true")
-		if r.code != 0 || !strings.Contains(r.out, "may_download=true") {
-			t.Errorf("set-downloads true: %+v", r)
-		}
-		st.ctlJSON("a", &dl, "admin", "users", "get", zoe)
-		if !dl.MayDownload {
-			t.Errorf("the running server does not see set-downloads")
-		}
-		if r = runBin("mediavault", env, 15*time.Second, "user", "set-downloads", "not-a-user", "false"); r.code == 0 || stackTraceRE.MatchString(r.err) {
-			t.Errorf("set-downloads of an unknown id: %+v", r)
-		}
-
 		// While the server is STOPPED.
 		d, code := st.stopServer()
 		if d > 10*time.Second || code != 0 {

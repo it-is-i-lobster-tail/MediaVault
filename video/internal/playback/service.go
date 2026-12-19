@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"hash/fnv"
 	"io"
 	"log/slog"
@@ -15,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
@@ -332,6 +332,7 @@ func (s *Service) fireUserData(e UserDataEvent) {
 
 // Session is a play session row.
 type Session struct {
+	scope         access.Set
 	ID            string
 	UserID        string
 	AuthSessionID string
@@ -659,7 +660,8 @@ func (s *Service) Create(ctx context.Context, p auth.Principal, req CreateReques
 	}
 	nowMs := s.now().UnixMilli()
 	sess := Session{
-		ID: s.newID(), UserID: p.UserID, AuthSessionID: p.SessionID, DeviceID: p.DeviceID,
+		scope: a,
+		ID:    s.newID(), UserID: p.UserID, AuthSessionID: p.SessionID, DeviceID: p.DeviceID,
 		ItemID: item.ID, MediaFileID: part.MediaFileID, Mode: plan.Mode, Capabilities: req.Capabilities,
 		Plan: plan, PositionMs: resume, State: StatePlaying, CreatedAt: nowMs, LastSeenAt: nowMs, LastAPIAt: nowMs,
 	}
@@ -831,7 +833,8 @@ func (s *Service) List(ctx context.Context, p auth.Principal, cursor string, lim
 		}
 	}
 	nowMs := s.now().UnixMilli()
-	rows, err := s.q.ListUserLivePlaySessions(ctx, playbackdb.ListUserLivePlaySessionsParams{
+	libs, titles := a.View.Args()
+	rows, err := s.q.ListUserLivePlaySessions(ctx, playbackdb.ListUserLivePlaySessionsParams{Libs: libs, Titles: titles,
 		UserID: p.UserID, IdleBefore: nowMs - IdleTimeout.Milliseconds(), CreatedBefore: nowMs - MaxSessionAge.Milliseconds(),
 		AfterCreatedAt: after.CreatedAt, AfterID: after.ID, Lim: int64(limit + 1),
 	})
@@ -1035,6 +1038,9 @@ func (s *Service) Progress(ctx context.Context, p auth.Principal, id string, r P
 	if err != nil {
 		return err
 	}
+	if err := s.checkItem(ctx, a, sess.ItemID, access.View); err != nil {
+		return err
+	}
 	now := s.now()
 	if !s.live(sess, now) {
 		return ErrSessionEnded
@@ -1108,6 +1114,9 @@ func (s *Service) Stop(ctx context.Context, p auth.Principal, id string, positio
 	}
 	sess, err := sessionFromRow(row)
 	if err != nil {
+		return err
+	}
+	if err := s.checkItem(ctx, a, sess.ItemID, access.View); err != nil {
 		return err
 	}
 	now := s.now()
@@ -1327,7 +1336,8 @@ func (s *Service) Sweep(ctx context.Context) (int, error) {
 	}); err != nil {
 		return len(ended), fmt.Errorf("playback: purge ended play sessions: %w", err)
 	}
-	return len(ended), nil
+	n, err := s.cleanAccess(ctx, access.Change{Everyone: true}, true, false)
+	return len(ended) + n, err
 }
 
 // ---------------------------------------------------------------- helpers

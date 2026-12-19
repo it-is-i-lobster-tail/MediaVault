@@ -7,11 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"math"
 	"slices"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
@@ -185,8 +185,7 @@ type DownloadPage struct {
 
 // ---------------------------------------------------------------- gate
 
-// downloadGate refuses download work while downloads are off on the server
-// (ErrDownloadsDisabled) or for the user (ErrDownloadsNotPermitted).
+// downloadGate checks the server switch and account before item authorization.
 func (s *Service) downloadGate(ctx context.Context, p auth.Principal) error {
 	if p.UserID == "" || p.DeviceID == "" {
 		return ErrNotFound
@@ -194,15 +193,15 @@ func (s *Service) downloadGate(ctx context.Context, p auth.Principal) error {
 	if !s.dl.Enabled {
 		return ErrDownloadsDisabled
 	}
-	u, err := s.q.DownloadUser(ctx, p.UserID)
+	disabled, err := s.q.DownloadUser(ctx, p.UserID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	}
 	if err != nil {
 		return fmt.Errorf("playback: read user: %w", err)
 	}
-	if u.MayDownload == 0 {
-		return ErrDownloadsNotPermitted
+	if disabled != 0 {
+		return ErrNotFound
 	}
 	return nil
 }
@@ -229,6 +228,9 @@ func (s *Service) downloadSource(ctx context.Context, p auth.Principal, itemID, 
 	item, err := s.lib.GetItem(ctx, a, itemID)
 	if err != nil {
 		return downloadSource{}, libErr(err)
+	}
+	if !item.CanDownload {
+		return downloadSource{}, ErrDownloadsNotPermitted
 	}
 	if !playableKind(item.Kind) {
 		return downloadSource{}, invalid("the item is not playable")
@@ -710,6 +712,13 @@ func (s *Service) RenewDownload(ctx context.Context, p auth.Principal, id string
 	if err != nil {
 		return Download{}, err
 	}
+	a, err := s.access.For(ctx, p.UserID, p.AccessRevision)
+	if err != nil {
+		return Download{}, err
+	}
+	if err := s.checkItem(ctx, a, row.ItemID, access.Download); err != nil {
+		return Download{}, err
+	}
 	now := s.now().UnixMilli()
 	if !liveState(row.State, row.ExpiresAt, now) {
 		return Download{}, ErrDownloadEnded
@@ -802,32 +811,11 @@ func (s *Service) failDownload(ctx context.Context, row playbackdb.Download, cod
 	return nil
 }
 
-// RevokeUserDownloads revokes every live grant of a user
-// (downloads_disabled): the user may no longer download.
-func (s *Service) RevokeUserDownloads(ctx context.Context, userID string) error {
-	var rows []playbackdb.RevokeUserDownloadsRow
-	err := s.tx(ctx, func(q *playbackdb.Queries) (err error) {
-		rows, err = q.RevokeUserDownloads(ctx, playbackdb.RevokeUserDownloadsParams{
-			Reason: sql.NullString{String: RevokedDownloadsDisabled, Valid: true}, Now: nullMs(s.now().UnixMilli()), UserID: userID,
-		})
-		return err
-	})
-	if err != nil {
-		return fmt.Errorf("playback: revoke user downloads: %w", err)
-	}
-	ended := make([]endedDownload, 0, len(rows))
-	for _, r := range rows {
-		ended = append(ended, endedDownloadFromRow(r.ID, r.UserID, r.DeviceID, r.Plan, DownloadRevoked))
-	}
-	s.finishDownloads(ended)
-	return nil
-}
-
 // endedRows turns RETURNING rows of the revoke and expire queries into
 // ended grants; they all share one shape.
 func endedRows[T interface {
 	playbackdb.ExpireDownloadsRow | playbackdb.RevokeAllDownloadsRow | playbackdb.RevokeRemovedDownloadsRow |
-		playbackdb.RevokeHiddenDownloadsRow | playbackdb.RevokeNotPermittedDownloadsRow | playbackdb.RevokeAuthDownloadsRow
+		playbackdb.RevokeAuthDownloadsRow
 }](rows []T, state string) []endedDownload {
 	out := make([]endedDownload, 0, len(rows))
 	for _, r := range rows {
@@ -868,16 +856,6 @@ func (s *Service) SweepDownloads(ctx context.Context) (int, error) {
 			return err
 		}
 		ended = append(ended, endedRows(removed, DownloadRevoked)...)
-		hidden, err := q.RevokeHiddenDownloads(ctx, now)
-		if err != nil {
-			return err
-		}
-		ended = append(ended, endedRows(hidden, DownloadRevoked)...)
-		barred, err := q.RevokeNotPermittedDownloads(ctx, now)
-		if err != nil {
-			return err
-		}
-		ended = append(ended, endedRows(barred, DownloadRevoked)...)
 		return nil
 	})
 	if err != nil {
@@ -886,6 +864,11 @@ func (s *Service) SweepDownloads(ctx context.Context) (int, error) {
 	s.finishDownloads(ended)
 	n := len(ended)
 	if s.dl.Enabled {
+		hidden, err := s.cleanAccess(ctx, access.Change{Everyone: true}, false, true)
+		n += hidden
+		if err != nil {
+			return n, err
+		}
 		c, err := s.checkDownloadFiles(ctx)
 		n += c
 		if err != nil {
@@ -1009,7 +992,17 @@ func (s *Service) prepare(ctx context.Context, id string) error {
 	if err := json.Unmarshal([]byte(row.Capabilities), &caps); err != nil {
 		return fmt.Errorf("download %s: stored capabilities: %w", id, err)
 	}
-	loc, err := s.grantFile(ctx, row.UserID, row.MediaFileID)
+	a, err := s.access.For(ctx, row.UserID, 0)
+	if err != nil {
+		return err
+	}
+	if err := s.checkItem(ctx, a, row.ItemID, access.Download); err != nil {
+		if errors.Is(err, ErrDownloadsNotPermitted) || errors.Is(err, ErrNotFound) {
+			return nil
+		}
+		return err
+	}
+	loc, err := s.grantFile(ctx, a, row.MediaFileID)
 	switch {
 	case errors.Is(err, ErrNotFound):
 		return s.revokeDownload(ctx, id, RevokedFileRemoved)
@@ -1059,6 +1052,7 @@ func (s *Service) prepare(ctx context.Context, id string) error {
 	}
 	plan.Segments = &SegmentPlan{StartsMS: seg.StartsMS, DurationMs: seg.DurationMs}
 	sess := grantSession(row, plan, caps)
+	sess.scope = a
 	// The jobs are created only to learn whether the worker copies the
 	// audio, and deleted at once (before the grant is ready, so before
 	// any fetch can create them again): a grant nobody fetches yet must
@@ -1166,7 +1160,8 @@ func (s *Service) ResolveDownload(ctx context.Context, id, token string) (Sessio
 	if !db.ValidID(id) || s.signer.VerifyDownload(token, id) != nil {
 		return Session{}, ErrNotFound
 	}
-	row, err := s.checkDownload(ctx, id, true)
+	var a access.Set
+	row, err := s.checkDownload(ctx, id, true, &a)
 	if err != nil {
 		return Session{}, err
 	}
@@ -1185,13 +1180,14 @@ func (s *Service) ResolveDownload(ctx context.Context, id, token string) (Sessio
 	if row.State == DownloadPreparing {
 		s.startPrepare(id)
 	}
-	return grantSession(d, plan, caps), nil
+	sess := grantSession(d, plan, caps)
+	sess.scope = a
+	return sess, nil
 }
 
 // checkDownload loads a grant and checks that its URLs may be used. With
-// revoke, a grant that can never be used again is revoked; with it, the
-// file on disk is checked too.
-func (s *Service) checkDownload(ctx context.Context, id string, revoke bool) (playbackdb.ResolveDownloadRow, error) {
+// revoke set, also check the file on disk and revoke permanent failures.
+func (s *Service) checkDownload(ctx context.Context, id string, revoke bool, scope *access.Set) (playbackdb.ResolveDownloadRow, error) {
 	now := s.now().UnixMilli()
 	row, err := s.q.ResolveDownload(ctx, playbackdb.ResolveDownloadParams{Now: now, ID: id})
 	if errors.Is(err, sql.ErrNoRows) {
@@ -1203,17 +1199,22 @@ func (s *Service) checkDownload(ctx context.Context, id string, revoke bool) (pl
 	if !liveState(row.State, row.ExpiresAt, now) || row.SessionOk == 0 || row.UserOk == 0 || !s.dl.Enabled {
 		return row, ErrNotFound
 	}
+	a, err := s.access.For(ctx, row.UserID, 0)
+	if err != nil {
+		return row, err
+	}
+	if scope != nil {
+		*scope = a
+	}
 	reason := ""
 	switch {
-	case row.MayDownload == 0:
-		reason = RevokedDownloadsDisabled
 	case row.FileOk == 0:
 		reason = RevokedFileRemoved
-	case row.AccessOk == 0:
+	case !a.Can(access.Download, access.Ref{LibraryID: row.LibraryID, TitleID: row.TitleID}):
 		reason = RevokedAccessRemoved
 	}
 	if reason == "" && revoke {
-		loc, err := s.grantFile(ctx, row.UserID, row.MediaFileID)
+		loc, err := s.grantFile(ctx, a, row.MediaFileID)
 		if err != nil {
 			return row, err
 		}
@@ -1241,11 +1242,7 @@ func (s *Service) checkDownload(ctx context.Context, id string, revoke bool) (pl
 // grantFile finds a live grant's media file. A file a scan marked missing
 // (the library hides it, but has not removed it) is ErrMediaUnavailable:
 // it may come back, and only its removal revokes the grant.
-func (s *Service) grantFile(ctx context.Context, userID, mediaFileID string) (library.FileLocation, error) {
-	a, err := s.access.For(ctx, userID, 0)
-	if err != nil {
-		return library.FileLocation{}, err
-	}
+func (s *Service) grantFile(ctx context.Context, a access.Set, mediaFileID string) (library.FileLocation, error) {
 	loc, err := s.lib.GetMediaFile(ctx, a, mediaFileID)
 	if err == nil {
 		return loc, nil
@@ -1274,7 +1271,7 @@ func (s *Service) grantFile(ctx context.Context, userID, mediaFileID string) (li
 // requireLiveDownload is requireLive for a grant: nil while its URLs may
 // be used, ErrNotFound when not.
 func (s *Service) requireLiveDownload(ctx context.Context, id string) error {
-	_, err := s.checkDownload(ctx, id, false)
+	_, err := s.checkDownload(ctx, id, false, nil)
 	return err
 }
 

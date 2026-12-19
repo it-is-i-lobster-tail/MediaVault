@@ -355,13 +355,6 @@ func fillScale(t *testing.T, ctx context.Context, d *sql.DB, user string, sz sca
 
 	// Access to everything.
 	if err := db.Tx(ctx, d, func(tx *sql.Tx) error {
-		for _, q := range []string{
-			`UPDATE users SET all_libraries = 1 WHERE id = ?`,
-		} {
-			if _, err := tx.ExecContext(ctx, q, user); err != nil {
-				return err
-			}
-		}
 		for _, l := range []string{"music", "books", "pods"} {
 			if _, err := tx.ExecContext(ctx, `INSERT INTO audio_libraries(id) VALUES(?) ON CONFLICT DO NOTHING`, l); err != nil {
 				return err
@@ -376,7 +369,7 @@ func fillScale(t *testing.T, ctx context.Context, d *sql.DB, user string, sz sca
 	}
 	lib := map[string]string{}
 	for _, kind := range []string{"movies", "shows", "youtube"} {
-		l, err := accesstest.CreateLibrary(ctx, d, kind, kind, nil)
+		l, err := accesstest.CreateLibraryFor(ctx, d, user, kind, kind)
 		if err != nil {
 			t.Fatal(err)
 		}

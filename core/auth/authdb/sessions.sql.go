@@ -12,7 +12,7 @@ import (
 
 const authenticateAccess = `-- name: AuthenticateAccess :one
 SELECT s.id, s.device_id, s.user_id, s.access_hash, s.access_expires_at, s.prev_access_until, s.sign_in_method,
-       u.is_admin, u.all_libraries, u.disabled, d.last_seen_at,
+       u.is_admin, u.disabled, d.last_seen_at,
        (SELECT revision FROM access_state WHERE id = 1) AS access_revision
 FROM sessions s
 JOIN users u ON u.id = s.user_id
@@ -29,7 +29,6 @@ type AuthenticateAccessRow struct {
 	PrevAccessUntil sql.NullInt64
 	SignInMethod    string
 	IsAdmin         int64
-	AllLibraries    int64
 	Disabled        int64
 	LastSeenAt      int64
 	AccessRevision  int64
@@ -47,7 +46,6 @@ func (q *Queries) AuthenticateAccess(ctx context.Context, hash []byte) (Authenti
 		&i.PrevAccessUntil,
 		&i.SignInMethod,
 		&i.IsAdmin,
-		&i.AllLibraries,
 		&i.Disabled,
 		&i.LastSeenAt,
 		&i.AccessRevision,

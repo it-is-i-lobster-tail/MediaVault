@@ -576,7 +576,6 @@ func stepEmailOnly(t *testing.T, st *stack) {
 		t.Fatalf("whoami: %+v, want admin %s", me, olive)
 	}
 	st.mustCtl("olive", "admin", "libraries", "create", "--name", "Films", "--kind", "movies", "--folder", "fx:movies")
-	st.mustCtl("olive", "admin", "users", "set-libraries", "--all", olive)
 	var s scanJSON
 	st.ctlJSON("olive", &s, "admin", "scan", "start", "--wait", "--interval", "200ms", "Films")
 	if s.State != "done" || s.Trigger != "manual" || s.ItemsAdded == 0 {

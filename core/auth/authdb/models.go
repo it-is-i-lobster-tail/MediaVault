@@ -93,10 +93,8 @@ type User struct {
 	DisplayName        string
 	Email              sql.NullString
 	IsAdmin            int64
-	AllLibraries       int64
 	Disabled           int64
 	CreatedAt          int64
 	UpdatedAt          int64
-	MayDownload        int64
 	MayCreateLibraries int64
 }

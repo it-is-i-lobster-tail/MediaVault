@@ -43,15 +43,6 @@ func (q *Queries) CountUsers(ctx context.Context) (int64, error) {
 	return count, err
 }
 
-const deleteLibraryAccess = `-- name: DeleteLibraryAccess :exec
-DELETE FROM user_library_access WHERE user_id = ?
-`
-
-func (q *Queries) DeleteLibraryAccess(ctx context.Context, userID string) error {
-	_, err := q.db.ExecContext(ctx, deleteLibraryAccess, userID)
-	return err
-}
-
 const deleteUser = `-- name: DeleteUser :execrows
 DELETE FROM users WHERE id = ?
 `
@@ -92,7 +83,7 @@ func (q *Queries) GetOIDCLink(ctx context.Context, arg GetOIDCLinkParams) (strin
 }
 
 const getUser = `-- name: GetUser :one
-SELECT id, display_name, email, is_admin, all_libraries, disabled, created_at, updated_at, may_download, may_create_libraries FROM users WHERE id = ?
+SELECT id, display_name, email, is_admin, disabled, created_at, updated_at, may_create_libraries FROM users WHERE id = ?
 `
 
 func (q *Queries) GetUser(ctx context.Context, id string) (User, error) {
@@ -103,28 +94,12 @@ func (q *Queries) GetUser(ctx context.Context, id string) (User, error) {
 		&i.DisplayName,
 		&i.Email,
 		&i.IsAdmin,
-		&i.AllLibraries,
 		&i.Disabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.MayDownload,
 		&i.MayCreateLibraries,
 	)
 	return i, err
-}
-
-const insertLibraryAccess = `-- name: InsertLibraryAccess :exec
-INSERT INTO user_library_access (user_id, library_id) VALUES (?, ?)
-`
-
-type InsertLibraryAccessParams struct {
-	UserID    string
-	LibraryID string
-}
-
-func (q *Queries) InsertLibraryAccess(ctx context.Context, arg InsertLibraryAccessParams) error {
-	_, err := q.db.ExecContext(ctx, insertLibraryAccess, arg.UserID, arg.LibraryID)
-	return err
 }
 
 const insertOIDCLink = `-- name: InsertOIDCLink :exec
@@ -149,19 +124,17 @@ func (q *Queries) InsertOIDCLink(ctx context.Context, arg InsertOIDCLinkParams) 
 }
 
 const insertUser = `-- name: InsertUser :exec
-INSERT INTO users (id, display_name, email, is_admin, all_libraries, may_download, disabled, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)
+INSERT INTO users (id, display_name, email, is_admin, disabled, created_at, updated_at)
+VALUES (?, ?, ?, ?, 0, ?, ?)
 `
 
 type InsertUserParams struct {
-	ID           string
-	DisplayName  string
-	Email        sql.NullString
-	IsAdmin      int64
-	AllLibraries int64
-	MayDownload  int64
-	CreatedAt    int64
-	UpdatedAt    int64
+	ID          string
+	DisplayName string
+	Email       sql.NullString
+	IsAdmin     int64
+	CreatedAt   int64
+	UpdatedAt   int64
 }
 
 func (q *Queries) InsertUser(ctx context.Context, arg InsertUserParams) error {
@@ -170,39 +143,10 @@ func (q *Queries) InsertUser(ctx context.Context, arg InsertUserParams) error {
 		arg.DisplayName,
 		arg.Email,
 		arg.IsAdmin,
-		arg.AllLibraries,
-		arg.MayDownload,
 		arg.CreatedAt,
 		arg.UpdatedAt,
 	)
 	return err
-}
-
-const listLibraryAccess = `-- name: ListLibraryAccess :many
-SELECT library_id FROM user_library_access WHERE user_id = ? ORDER BY library_id
-`
-
-func (q *Queries) ListLibraryAccess(ctx context.Context, userID string) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listLibraryAccess, userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var library_id string
-		if err := rows.Scan(&library_id); err != nil {
-			return nil, err
-		}
-		items = append(items, library_id)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const listUserOIDCLinks = `-- name: ListUserOIDCLinks :many
@@ -238,7 +182,7 @@ func (q *Queries) ListUserOIDCLinks(ctx context.Context, userID string) ([]ListU
 }
 
 const listUsersAfter = `-- name: ListUsersAfter :many
-SELECT id, display_name, email, is_admin, all_libraries, disabled, created_at, updated_at, may_download, may_create_libraries FROM users
+SELECT id, display_name, email, is_admin, disabled, created_at, updated_at, may_create_libraries FROM users
 WHERE display_name > ?1 OR (display_name = ?1 AND id > ?2)
 ORDER BY display_name, id LIMIT ?3
 `
@@ -263,11 +207,9 @@ func (q *Queries) ListUsersAfter(ctx context.Context, arg ListUsersAfterParams) 
 			&i.DisplayName,
 			&i.Email,
 			&i.IsAdmin,
-			&i.AllLibraries,
 			&i.Disabled,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-			&i.MayDownload,
 			&i.MayCreateLibraries,
 		); err != nil {
 			return nil, err
@@ -284,7 +226,7 @@ func (q *Queries) ListUsersAfter(ctx context.Context, arg ListUsersAfterParams) 
 }
 
 const listUsersFirst = `-- name: ListUsersFirst :many
-SELECT id, display_name, email, is_admin, all_libraries, disabled, created_at, updated_at, may_download, may_create_libraries FROM users ORDER BY display_name, id LIMIT ?
+SELECT id, display_name, email, is_admin, disabled, created_at, updated_at, may_create_libraries FROM users ORDER BY display_name, id LIMIT ?
 `
 
 func (q *Queries) ListUsersFirst(ctx context.Context, limit int64) ([]User, error) {
@@ -301,11 +243,9 @@ func (q *Queries) ListUsersFirst(ctx context.Context, limit int64) ([]User, erro
 			&i.DisplayName,
 			&i.Email,
 			&i.IsAdmin,
-			&i.AllLibraries,
 			&i.Disabled,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-			&i.MayDownload,
 			&i.MayCreateLibraries,
 		); err != nil {
 			return nil, err
@@ -319,52 +259,6 @@ func (q *Queries) ListUsersFirst(ctx context.Context, limit int64) ([]User, erro
 		return nil, err
 	}
 	return items, nil
-}
-
-const listUsersWithLibraryAccess = `-- name: ListUsersWithLibraryAccess :many
-SELECT u.id FROM users u
-WHERE u.disabled = 0
-  AND (u.all_libraries = 1
-    OR EXISTS (SELECT 1 FROM user_library_access a WHERE a.user_id = u.id AND a.library_id = ?1))
-ORDER BY u.id
-`
-
-func (q *Queries) ListUsersWithLibraryAccess(ctx context.Context, libraryID string) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listUsersWithLibraryAccess, libraryID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const setAllLibraries = `-- name: SetAllLibraries :exec
-UPDATE users SET all_libraries = ?, updated_at = ? WHERE id = ?
-`
-
-type SetAllLibrariesParams struct {
-	AllLibraries int64
-	UpdatedAt    int64
-	ID           string
-}
-
-func (q *Queries) SetAllLibraries(ctx context.Context, arg SetAllLibrariesParams) error {
-	_, err := q.db.ExecContext(ctx, setAllLibraries, arg.AllLibraries, arg.UpdatedAt, arg.ID)
-	return err
 }
 
 const setUserAdmin = `-- name: SetUserAdmin :exec
@@ -384,19 +278,17 @@ func (q *Queries) SetUserAdmin(ctx context.Context, arg SetUserAdminParams) erro
 
 const updateUser = `-- name: UpdateUser :exec
 UPDATE users
-SET display_name = ?, email = ?, is_admin = ?, all_libraries = ?, may_download = ?, disabled = ?, updated_at = ?
+SET display_name = ?, email = ?, is_admin = ?, disabled = ?, updated_at = ?
 WHERE id = ?
 `
 
 type UpdateUserParams struct {
-	DisplayName  string
-	Email        sql.NullString
-	IsAdmin      int64
-	AllLibraries int64
-	MayDownload  int64
-	Disabled     int64
-	UpdatedAt    int64
-	ID           string
+	DisplayName string
+	Email       sql.NullString
+	IsAdmin     int64
+	Disabled    int64
+	UpdatedAt   int64
+	ID          string
 }
 
 func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) error {
@@ -404,8 +296,6 @@ func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) error {
 		arg.DisplayName,
 		arg.Email,
 		arg.IsAdmin,
-		arg.AllLibraries,
-		arg.MayDownload,
 		arg.Disabled,
 		arg.UpdatedAt,
 		arg.ID,

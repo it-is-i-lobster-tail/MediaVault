@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
@@ -139,7 +139,7 @@ func TestConcurrencyWritersQueue(t *testing.T) {
 	// Store methods that write (SetFavourite, CreateScan, ...) queue behind a Write too.
 	started := make(chan struct{})
 	done := make(chan error, 1)
-	librarytest.CreateUser(t, d, "u", "u", true)
+	librarytest.CreateUser(t, d, "u", "u")
 	var item string
 	xMust(t, d.QueryRow(`SELECT id FROM items LIMIT 1`).Scan(&item))
 	go func() {
@@ -227,7 +227,7 @@ func TestHazardStoreMethodInsideWrite(t *testing.T) {
 	})
 	t.Run("file database", func(t *testing.T) {
 		w := fileWorld(t)
-		librarytest.CreateUser(t, w.D, "u", "u", true)
+		librarytest.CreateUser(t, w.D, "u", "u")
 		a := librarytest.All(w.D, "u")
 		err := w.S.Write(context.Background(), func(wr *library.Writer) error {
 			if _, _, err := wr.UpsertItem(context.Background(), library.ItemInput{LibraryID: w.A.Lib.ID, Kind: "movie", ScanKey: "inner", Title: "Inner"}); err != nil {

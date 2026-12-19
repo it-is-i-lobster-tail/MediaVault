@@ -101,7 +101,7 @@ func (s *Service) SubtitleImage(ctx context.Context, sess Session, key, ext stri
 	req := worker.SubtitleImageRequest{Root: loc.Root, Path: rootPath(loc.FolderPath, loc.RelPath), Stream: sp.Stream}
 	var size, mtime int64
 	if sp.External {
-		a, err := s.access.For(ctx, sess.UserID, 0)
+		a, err := s.sessionScope(ctx, sess)
 		if err != nil {
 			return nil, nil, err
 		}

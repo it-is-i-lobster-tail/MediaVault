@@ -6,11 +6,11 @@ package library_test
 import (
 	"context"
 	"fmt"
-	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"math/rand/v2"
 	"sort"
 	"testing"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
 )
@@ -57,8 +57,8 @@ func newRWorld(t testing.TB, seed uint64, approx int) *rWorld {
 	d, s, clock := librarytest.Open(t)
 	r := &rWorld{Store: s, Items: map[string]*rItem{}, UD: map[string]map[string]rUD{}, rnd: rand.New(rand.NewPCG(seed, 99)), U1: "u1", U2: "u2"}
 	r.W = &world{D: d, S: s, Clock: clock}
-	librarytest.CreateUser(t, d, r.U1, "u1", false)
-	librarytest.CreateUser(t, d, r.U2, "u2", true)
+	librarytest.CreateUser(t, d, r.U1, "u1")
+	librarytest.CreateUser(t, d, r.U2, "u2")
 	kinds := []string{library.KindMovies, library.KindShows, library.KindYouTube}
 	for i := range r.Libs {
 		l, err := librarytest.CreateLibrary(ctx, s, fmt.Sprintf("lib%d", i), kinds[i], []library.Folder{{Root: "r", Path: fmt.Sprintf("l%d", i)}})

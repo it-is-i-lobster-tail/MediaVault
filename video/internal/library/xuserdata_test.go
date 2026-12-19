@@ -4,9 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"testing"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
 )
@@ -40,8 +40,8 @@ func TestSetPlayedOnContainers(t *testing.T) {
 	})
 	s := f.S
 	d := w.D
-	librarytest.CreateUser(t, d, "u1", "u1", true)
-	librarytest.CreateUser(t, d, "u2", "u2", true)
+	librarytest.CreateUser(t, d, "u1", "u1")
+	librarytest.CreateUser(t, d, "u2", "u2")
 	u1 := librarytest.All(d, "u1")
 	u2 := librarytest.All(d, "u2")
 	// An extra with a file under the series is not a playable leaf of it.
@@ -196,7 +196,7 @@ func TestSetPlayedOnContainers(t *testing.T) {
 func TestSetPlayedEmptyAndChannel(t *testing.T) {
 	ctx := context.Background()
 	d, s, _ := newStore(t)
-	librarytest.CreateUser(t, d, "u1", "u1", true)
+	librarytest.CreateUser(t, d, "u1", "u1")
 	lib, _ := librarytest.CreateLibrary(ctx, s, "Tube", library.KindYouTube, []library.Folder{{Root: "t", Path: "."}})
 	u := librarytest.All(d, "u1")
 	var empty, ch string

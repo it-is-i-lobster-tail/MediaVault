@@ -248,11 +248,10 @@ func TestSpecConformance(t *testing.T) {
 	// --- admin.
 	step("adminGetStatus", "GET", "/api/v1/admin/status", adminTok, nil, 200)
 	step("adminListUsers", "GET", "/api/v1/admin/users", adminTok, nil, 200)
-	cr := step("adminCreateUser", "POST", "/api/v1/admin/users", adminTok, map[string]any{"display_name": "Zed", "oidc_subject": "sub-zed", "library_ids": []string{e.f.Films.ID}}, 201)
+	cr := step("adminCreateUser", "POST", "/api/v1/admin/users", adminTok, map[string]any{"display_name": "Zed", "oidc_subject": "sub-zed"}, 201)
 	zedID := get(cr)["id"].(string)
 	step("adminGetUser", "GET", "/api/v1/admin/users/"+zedID, adminTok, nil, 200)
 	step("adminUpdateUser", "PATCH", "/api/v1/admin/users/"+zedID, adminTok, map[string]any{"display_name": "Zed2", "disabled": false}, 200)
-	step("adminSetUserLibraries", "PUT", "/api/v1/admin/users/"+zedID+"/libraries", adminTok, map[string]any{"all_libraries": false, "library_ids": []string{e.f.TV.ID, e.f.Tube.ID}}, 200)
 	step("adminListUserDevices", "GET", "/api/v1/admin/users/"+aliceID+"/devices", adminTok, nil, 200)
 	var adevs struct {
 		Items []struct {

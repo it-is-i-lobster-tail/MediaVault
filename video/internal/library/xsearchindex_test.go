@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"log/slog"
 	"reflect"
 	"slices"
 	"testing"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/shared/search/feed"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
@@ -142,7 +142,7 @@ func TestSearchPersonRule(t *testing.T) {
 	ctx := context.Background()
 	d, s, _ := newStore(t)
 	w := &world{D: d, S: s}
-	librarytest.CreateUser(t, d, "u", "u", false)
+	librarytest.CreateUser(t, d, "u", "u")
 	one, err := librarytest.CreateLibrary(ctx, s, "One", library.KindMovies, []library.Folder{{Root: "o", Path: "."}})
 	xMust(t, err)
 	two, err := librarytest.CreateLibrary(ctx, s, "Two", library.KindMovies, []library.Folder{{Root: "t", Path: "."}})
@@ -205,7 +205,7 @@ func TestSearchHiddenItemsDoNotStarveVisibleOnes(t *testing.T) {
 	ctx := context.Background()
 	d, s, _ := newStore(t)
 	w := &world{D: d, S: s}
-	librarytest.CreateUser(t, d, "u", "u", false)
+	librarytest.CreateUser(t, d, "u", "u")
 	hidden, _ := librarytest.CreateLibrary(ctx, s, "Hidden", library.KindMovies, []library.Folder{{Root: "h", Path: "."}})
 	vis, _ := librarytest.CreateLibrary(ctx, s, "Vis", library.KindMovies, []library.Folder{{Root: "v", Path: "."}})
 	librarytest.Grant(t, d, "u", vis.ID)

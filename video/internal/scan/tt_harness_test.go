@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -21,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	scanfw "github.com/it-is-i-lobster-tail/mediavault/shared/scan"
@@ -376,7 +376,7 @@ func (e *ttEnv) itemCount(libID string) int {
 func (e *ttEnv) user(name string) access.Set {
 	e.t.Helper()
 	id := "u-" + name
-	librarytest.CreateUser(e.t, e.d, id, name, true)
+	librarytest.CreateUser(e.t, e.d, id, name)
 	return librarytest.All(e.d, id)
 }
 

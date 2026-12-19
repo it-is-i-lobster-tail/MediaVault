@@ -5,8 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"github.com/it-is-i-lobster-tail/mediavault/core/access"
-	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"io"
 	"net/http"
 	"os"
@@ -17,7 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
+	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 )
@@ -573,16 +573,13 @@ func TestXOtherUsersSessions(t *testing.T) {
 }
 
 // TestXAccessLostMidSession: a user who loses the library mid-session gets
-// 404 everywhere that reads, still can stop, and signed URLs die.
+// 404 everywhere that reads, cannot stop, and signed URLs die.
 func TestXAccessLostMidSession(t *testing.T) {
 	ctx := context.Background()
 	fx := newFixture(t)
 	v := fx.create(fx.alice, CreateRequest{})
 	psid, tok := tokenOf(t, v.URL)
 	if err := fx.f.Access.Revoke(ctx, access.Actor{UserID: fx.f.AdminID}, fx.f.FilmsShare.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := fx.f.DB.Exec(`DELETE FROM user_library_access WHERE user_id = ?`, fx.f.AliceID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := fx.svc.ResolveSigned(ctx, psid, tok); !errors.Is(err, ErrNotFound) {
@@ -600,9 +597,12 @@ func TestXAccessLostMidSession(t *testing.T) {
 	if _, err := fx.svc.Create(ctx, fx.alice, CreateRequest{ItemID: fx.f.MatrixID, Capabilities: appleTVCaps()}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("create: %v", err)
 	}
-	// Stopping one's own session needs no library access, and ends it.
-	if err := fx.svc.Stop(ctx, fx.alice, v.ID, nil); err != nil {
+	// Even a stop without progress needs view access.
+	if err := fx.svc.Stop(ctx, fx.alice, v.ID, nil); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("stop: %v", err)
+	}
+	if _, err := fx.svc.Sweep(ctx); err != nil {
+		t.Fatal(err)
 	}
 	var ended any
 	_ = fx.f.DB.QueryRow(`SELECT ended_at FROM play_sessions WHERE id = ?`, v.ID).Scan(&ended)

@@ -88,7 +88,7 @@ type env struct {
 	pb    *playback.Service
 	pw    *playbacktest.FakeWorker
 	hub   *events.Hub
-	// acc is the access service of servers built by newAdvEnv.
+	// The API and playback share one revision cache.
 	acc *access.Service
 	// prepareWait is envOpts.prepareWait.
 	prepareWait time.Duration
@@ -395,9 +395,6 @@ func (e *env) problem(r result, status int, code string) apigen.Problem {
 }
 
 func (e *env) setLibraries(ctx context.Context, user string, all bool, ids []string) error {
-	if err := e.auth.SetLibraryAccess(ctx, user, all, ids); err != nil {
-		return err
-	}
 	owner := access.Actor{UserID: e.f.AdminID}
 	old, err := e.acc.ListShares(ctx, owner, access.ShareFilter{GranteeID: user})
 	if err != nil {

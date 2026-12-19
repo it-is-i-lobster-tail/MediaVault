@@ -3,9 +3,9 @@ package library_test
 import (
 	"context"
 	"fmt"
-	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"testing"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/library/librarytest"
 )
@@ -51,9 +51,9 @@ func TestHomeNextUpRules(t *testing.T) {
 	ctx := context.Background()
 	d, s, clock := newStore(t)
 	w := &world{D: d, S: s, Clock: clock}
-	librarytest.CreateUser(t, d, "u1", "u1", true)
-	librarytest.CreateUser(t, d, "u2", "u2", true)
-	librarytest.CreateUser(t, d, "lim", "lim", false)
+	librarytest.CreateUser(t, d, "u1", "u1")
+	librarytest.CreateUser(t, d, "u2", "u2")
+	librarytest.CreateUser(t, d, "lim", "lim")
 	lib, err := librarytest.CreateLibrary(ctx, s, "TV", library.KindShows, []library.Folder{{Root: "t", Path: "a"}})
 	xMust(t, err)
 	hidden, err := librarytest.CreateLibrary(ctx, s, "Hidden", library.KindShows, []library.Folder{{Root: "t", Path: "b"}})
@@ -180,7 +180,7 @@ func TestHomeContinueWatchingAndFavourites(t *testing.T) {
 	d, s, _ := newStore(t)
 	w := &world{D: d, S: s}
 	for _, u := range []string{"u1", "u2"} {
-		librarytest.CreateUser(t, d, u, u, true)
+		librarytest.CreateUser(t, d, u, u)
 	}
 	lib, _ := librarytest.CreateLibrary(ctx, s, "Films", library.KindMovies, []library.Folder{{Root: "f", Path: "."}})
 	var movies []string
@@ -272,7 +272,7 @@ func TestHomeLatest(t *testing.T) {
 	ctx := context.Background()
 	d, s, _ := newStore(t)
 	w := &world{D: d, S: s}
-	librarytest.CreateUser(t, d, "u1", "u1", true)
+	librarytest.CreateUser(t, d, "u1", "u1")
 	films, _ := librarytest.CreateLibrary(ctx, s, "Films", library.KindMovies, []library.Folder{{Root: "f", Path: "."}})
 	shows, _ := librarytest.CreateLibrary(ctx, s, "Aaa Shows", library.KindShows, []library.Folder{{Root: "s", Path: "."}})
 	tube, _ := librarytest.CreateLibrary(ctx, s, "Tube", library.KindYouTube, []library.Folder{{Root: "y", Path: "."}})
@@ -327,7 +327,7 @@ func TestHomeLatest(t *testing.T) {
 		t.Errorf("tube latest = %v (videos, not channels)", label(xIDs(h.Latest[2].Items)))
 	}
 	// Restricted: only granted libraries, in name order.
-	librarytest.CreateUser(t, d, "lim", "lim", false)
+	librarytest.CreateUser(t, d, "lim", "lim")
 	librarytest.Grant(t, d, "lim", tube.ID)
 	librarytest.Grant(t, d, "lim", films.ID)
 	h, _ = s.Home(ctx, librarytest.For(d, "lim"))

@@ -347,7 +347,7 @@ func (q *Queries) GetPasskeyByCredentialID(ctx context.Context, credentialID []b
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, display_name, email, is_admin, all_libraries, disabled, created_at, updated_at, may_download, may_create_libraries FROM users WHERE email = ?
+SELECT id, display_name, email, is_admin, disabled, created_at, updated_at, may_create_libraries FROM users WHERE email = ?
 `
 
 func (q *Queries) GetUserByEmail(ctx context.Context, email sql.NullString) (User, error) {
@@ -358,11 +358,9 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email sql.NullString) (Use
 		&i.DisplayName,
 		&i.Email,
 		&i.IsAdmin,
-		&i.AllLibraries,
 		&i.Disabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.MayDownload,
 		&i.MayCreateLibraries,
 	)
 	return i, err

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/db"
 	"github.com/it-is-i-lobster-tail/mediavault/core/logging"
 	"github.com/it-is-i-lobster-tail/mediavault/media/worker"
@@ -44,7 +45,7 @@ func (s *Service) ResolveSigned(ctx context.Context, playSessionID, token string
 		return Session{}, ErrNotFound
 	}
 	nowMs := now.UnixMilli()
-	row, err := s.q.ResolvePlaySession(ctx, playbackdb.ResolvePlaySessionParams{
+	resolved, err := s.q.ResolvePlaySession(ctx, playbackdb.ResolvePlaySessionParams{
 		ID: playSessionID, IdleBefore: nowMs - IdleTimeout.Milliseconds(),
 		CreatedBefore: nowMs - MaxSessionAge.Milliseconds(), Now: nowMs,
 	})
@@ -54,6 +55,14 @@ func (s *Service) ResolveSigned(ctx context.Context, playSessionID, token string
 	if err != nil {
 		return Session{}, fmt.Errorf("playback: resolve play session: %w", err)
 	}
+	row := resolved.PlaySession
+	a, err := s.access.For(ctx, row.UserID, 0)
+	if err != nil {
+		return Session{}, err
+	}
+	if !a.Can(access.View, access.Ref{LibraryID: resolved.LibraryID, TitleID: resolved.TitleID}) {
+		return Session{}, ErrNotFound
+	}
 	if seen := min(nowMs, row.LastApiAt+MediaKeepAlive.Milliseconds()); seen-row.LastSeenAt >= touchInterval.Milliseconds() {
 		if err := s.touch(ctx, func(q *playbackdb.Queries) error {
 			return q.TouchPlaySessionMedia(ctx, playbackdb.TouchPlaySessionMediaParams{Seen: seen, ID: row.ID})
@@ -61,7 +70,9 @@ func (s *Service) ResolveSigned(ctx context.Context, playSessionID, token string
 			s.log.WarnContext(ctx, "playback: touch play session", "play_session_id", row.ID, "error", err)
 		}
 	}
-	return sessionFromRow(row)
+	sess, err := sessionFromRow(row)
+	sess.scope = a
+	return sess, err
 }
 
 // Live reports whether a play session resolved earlier can still be used
@@ -551,7 +562,7 @@ func (s *Service) requireUsable(ctx context.Context, sess Session) error {
 // not.
 func (s *Service) requireLive(ctx context.Context, playSessionID string) error {
 	nowMs := s.now().UnixMilli()
-	_, err := s.q.ResolvePlaySession(ctx, playbackdb.ResolvePlaySessionParams{
+	row, err := s.q.ResolvePlaySession(ctx, playbackdb.ResolvePlaySessionParams{
 		ID: playSessionID, IdleBefore: nowMs - IdleTimeout.Milliseconds(),
 		CreatedBefore: nowMs - MaxSessionAge.Milliseconds(), Now: nowMs,
 	})
@@ -560,6 +571,13 @@ func (s *Service) requireLive(ctx context.Context, playSessionID string) error {
 	}
 	if err != nil {
 		return fmt.Errorf("playback: check play session: %w", err)
+	}
+	a, err := s.access.For(ctx, row.PlaySession.UserID, 0)
+	if err != nil {
+		return err
+	}
+	if !a.Can(access.View, access.Ref{LibraryID: row.LibraryID, TitleID: row.TitleID}) {
+		return ErrNotFound
 	}
 	return nil
 }
@@ -646,7 +664,7 @@ func workerErr(err error) error {
 // location finds the session's media file (access was checked when the
 // session was resolved).
 func (s *Service) location(ctx context.Context, sess Session) (library.FileLocation, error) {
-	a, err := s.access.For(ctx, sess.UserID, 0)
+	a, err := s.sessionScope(ctx, sess)
 	if err != nil {
 		return library.FileLocation{}, err
 	}
@@ -1034,7 +1052,7 @@ func (s *Service) SubtitleVTT(ctx context.Context, sess Session, key string) ([]
 		return b, nil
 	}
 
-	a, err := s.access.For(ctx, sess.UserID, 0)
+	a, err := s.sessionScope(ctx, sess)
 	if err != nil {
 		return nil, err
 	}

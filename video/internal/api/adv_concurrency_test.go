@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 )
 
 // TestConcurrentClients: 50 clients mix reads, user-data writes, admin
@@ -21,6 +23,10 @@ func TestConcurrentClients(t *testing.T) {
 	e := newAdvEnv(t, advOpts{})
 	pc := newProblemChecker(t)
 	bob, alice, admin := e.personas()
+	// Only an owner can grant access during the user churn below.
+	if err := e.acc.TransferLibrary(t.Context(), access.Actor{UserID: admin.User.ID, IsAdmin: true}, e.f.Tube.ID, admin.User.ID); err != nil {
+		t.Fatal(err)
+	}
 	dur := 3 * time.Second
 	if testing.Short() {
 		dur = time.Second
@@ -104,7 +110,9 @@ func TestConcurrentClients(t *testing.T) {
 							ID string `json:"id"`
 						}
 						_ = json.Unmarshal(b, &u)
-						call("PUT", "/api/v1/admin/users/"+u.ID+"/libraries", admin.AccessToken, map[string]any{"all_libraries": false, "library_ids": []string{e.f.Films.ID}})
+						if code, _, _ := call("POST", "/core/v1/shares", admin.AccessToken, map[string]any{"resource": map[string]any{"kind": "library", "id": e.f.Tube.ID}, "grantee": map[string]any{"kind": "user", "user_id": u.ID}, "action": "view"}); code != 201 {
+							fail("share returned %d", code)
+						}
 						call("PATCH", "/api/v1/admin/users/"+u.ID, admin.AccessToken, map[string]any{"display_name": "x"})
 						call("DELETE", "/api/v1/admin/users/"+u.ID, admin.AccessToken, nil)
 					}

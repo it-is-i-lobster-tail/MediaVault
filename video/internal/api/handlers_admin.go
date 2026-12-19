@@ -77,15 +77,11 @@ func (s *Server) AdminGetStatus(ctx context.Context, _ apigen.AdminGetStatusRequ
 // ---------------------------------------------------------------- users
 
 func (s *Server) adminUser(ctx context.Context, u auth.User) (apigen.AdminUser, error) {
-	libs, err := s.d.Auth.ListLibraryAccess(ctx, u.ID)
-	if err != nil {
-		return apigen.AdminUser{}, err
-	}
 	ids, err := s.d.Auth.ListIdentities(ctx, u.ID)
 	if err != nil {
 		return apigen.AdminUser{}, err
 	}
-	return toAdminUser(u, libs, ids), nil
+	return toAdminUser(u, ids), nil
 }
 
 func (s *Server) adminUserByID(ctx context.Context, id string) (apigen.AdminUser, error) {
@@ -118,18 +114,12 @@ func (s *Server) AdminListUsers(ctx context.Context, req apigen.AdminListUsersRe
 	return out, nil
 }
 
-// AdminCreateUser creates a user, optionally pre-linked and with grants.
+// AdminCreateUser creates a user, optionally pre-linked.
 func (s *Server) AdminCreateUser(ctx context.Context, req apigen.AdminCreateUserRequestObject) (apigen.AdminCreateUserResponseObject, error) {
 	b := req.Body
 	cp := auth.CreateUserParams{DisplayName: b.DisplayName, Email: deref(b.Email), OIDCSubject: deref(b.OIDCSubject)}
-	if b.MayDownload != nil {
-		cp.NoDownloads = !*b.MayDownload
-	}
 	if b.IsAdmin != nil {
 		cp.IsAdmin = *b.IsAdmin
-	}
-	if b.AllLibraries != nil {
-		cp.AllLibraries = *b.AllLibraries
 	}
 	if len(cp.OIDCSubject) > 255 {
 		return nil, badRequest("oidc_subject is longer than 255 bytes")
@@ -137,11 +127,6 @@ func (s *Server) AdminCreateUser(ctx context.Context, req apigen.AdminCreateUser
 	u, err := s.d.Auth.CreateUser(ctx, cp)
 	if err != nil {
 		return nil, err
-	}
-	if b.LibraryIds != nil && len(*b.LibraryIds) > 0 {
-		if err := s.d.Auth.SetLibraryAccess(ctx, u.ID, cp.AllLibraries, *b.LibraryIds); err != nil {
-			return nil, err
-		}
 	}
 	au, err := s.adminUser(ctx, u)
 	if err != nil {
@@ -163,18 +148,10 @@ func (s *Server) AdminGetUser(ctx context.Context, req apigen.AdminGetUserReques
 func (s *Server) AdminUpdateUser(ctx context.Context, req apigen.AdminUpdateUserRequestObject) (apigen.AdminUpdateUserResponseObject, error) {
 	b := req.Body
 	u, err := s.d.Auth.UpdateUser(ctx, req.UserID, auth.UserPatch{
-		DisplayName: b.DisplayName, Email: b.Email, IsAdmin: b.IsAdmin, Disabled: b.Disabled, MayDownload: b.MayDownload,
+		DisplayName: b.DisplayName, Email: b.Email, IsAdmin: b.IsAdmin, Disabled: b.Disabled,
 	})
 	if err != nil {
 		return nil, err
-	}
-	if !u.MayDownload {
-		// The user's live grants end now; the sweep and every signed
-		// request would end them too, this only does it at once and
-		// announces it.
-		if err := s.d.Playback.RevokeUserDownloads(ctx, u.ID); err != nil {
-			s.log.WarnContext(ctx, "api: revoke downloads of a user who may no longer download", "user_id", u.ID, "error", err)
-		}
 	}
 	s.core.ForgetAdminCache()
 	au, err := s.adminUser(ctx, u)
@@ -191,21 +168,6 @@ func (s *Server) AdminDeleteUser(ctx context.Context, req apigen.AdminDeleteUser
 	}
 	s.core.ForgetAdminCache()
 	return apigen.AdminDeleteUser204Response{}, nil
-}
-
-// AdminSetUserLibraries replaces a user's library access.
-func (s *Server) AdminSetUserLibraries(ctx context.Context, req apigen.AdminSetUserLibrariesRequestObject) (apigen.AdminSetUserLibrariesResponseObject, error) {
-	if len(req.Body.LibraryIds) > 1000 {
-		return nil, badRequest("too many library ids")
-	}
-	if err := s.d.Auth.SetLibraryAccess(ctx, req.UserID, req.Body.AllLibraries, req.Body.LibraryIds); err != nil {
-		return nil, err
-	}
-	au, err := s.adminUserByID(ctx, req.UserID)
-	if err != nil {
-		return nil, err
-	}
-	return apigen.AdminSetUserLibraries200JSONResponse(au), nil
 }
 
 // AdminListUserDevices lists any user's devices.

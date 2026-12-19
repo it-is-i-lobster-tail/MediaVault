@@ -15,7 +15,7 @@ import (
 // cache boundaries and the sessions' encoders.
 
 func (fx *fixture) x4Create(i int) (View, error) {
-	p := fx.signIn(fx.f.AliceID, fmt.Sprintf("dev-x4-%d", i), false)
+	p := fx.signIn(fx.f.AliceID, fmt.Sprintf("dev-x4-%d", i))
 	return fx.svc.Create(context.Background(), p, CreateRequest{ItemID: fx.f.MatrixID, MediaFileID: fx.directID, Capabilities: transcodeCaps()})
 }
 

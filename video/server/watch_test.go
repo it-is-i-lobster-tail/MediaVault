@@ -106,7 +106,7 @@ func TestWatchWiring(t *testing.T) {
 		pb.Close(cctx)
 	}()
 
-	u, err := authSvc.CreateUser(ctx, auth.CreateUserParams{DisplayName: "Ada", AllLibraries: true})
+	u, err := authSvc.CreateUser(ctx, auth.CreateUserParams{DisplayName: "Ada"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,6 +118,7 @@ func TestWatchWiring(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	librarytest.Grant(t, d, u.ID, lib.ID)
 	first, err := scans.Start(ctx, lib.ID)
 	if err != nil {
 		t.Fatal(err)

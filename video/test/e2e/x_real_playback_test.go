@@ -689,7 +689,6 @@ func TestXRealPlayback(t *testing.T) {
 		st.ctlJSON("a", &lib, "admin", "libraries", "create", "--name", l.name, "--kind", l.kind, "--folder", l.folder)
 		st.ids["lib:"+l.name] = lib.ID
 	}
-	st.mustCtl("a", "admin", "users", "set-libraries", "--all", me.ID)
 	for _, l := range libs {
 		var s scanJSON
 		st.ctlJSON("a", &s, "admin", "scan", "start", "--wait", "--interval", "200ms", l.name)

@@ -138,7 +138,6 @@ var videoOperations = []operation{
 	{id: "adminGetUser", method: "GET", path: "/admin/users/{user_id}", class: classAdmin},
 	{id: "adminUpdateUser", method: "PATCH", path: "/admin/users/{user_id}", class: classAdmin, body: true},
 	{id: "adminDeleteUser", method: "DELETE", path: "/admin/users/{user_id}", class: classAdmin},
-	{id: "adminSetUserLibraries", method: "PUT", path: "/admin/users/{user_id}/libraries", class: classAdmin, body: true},
 	{id: "adminListUserDevices", method: "GET", path: "/admin/users/{user_id}/devices", class: classAdmin},
 	{id: "adminDeleteDevice", method: "DELETE", path: "/admin/devices/{device_id}", class: classAdmin},
 	{id: "adminListLibraries", method: "GET", path: "/admin/libraries", class: classAdmin},

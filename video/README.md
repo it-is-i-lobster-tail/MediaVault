@@ -66,7 +66,7 @@ a real mailbox (the tests use a fake relay), passkeys from an Apple device
 
 | Binary | Role |
 | --- | --- |
-| `mediavault` | The server (`../core/cmd/mediavault`): database, users, libraries, metadata, the API. `mediavault serve` (the default), plus local commands that work on the database directly: `user create` (`--email`, `--admin`, `--oidc-subject`), `user list`, `user set-admin`, `user set-downloads` (and `user create --no-downloads`), `version`, `healthcheck`. |
+| `mediavault` | The server (`../core/cmd/mediavault`): database, users, libraries, metadata, the API. `mediavault serve` (the default), plus local commands that work on the database directly: `user create` (`--email`, `--admin`, `--oidc-subject`), `user list`, `user set-admin`, `version`, `healthcheck`. |
 | `mediavault-media` | The media worker. The only process that runs ffprobe/ffmpeg. No database, no secrets, no outbound network; it answers `mediavault` over HTTP. |
 | `mediavaultctl` | The CLI: sign-in, browsing, admin commands and scripted checks. Talks only to the public API. |
 
@@ -142,7 +142,7 @@ new one. Every failure (unknown address, wrong, used or expired
 code, a code killed by five wrong tries) is the same `invalid_email_code`,
 and an address without an account gets the same answer and no mail. Further
 users: `mediavaultctl admin user create --email them@example.com` (the display
-name defaults to the address); new users see no library until granted one.
+name defaults to the address); new users inherit shares to everyone.
 The setup code (`setup claim`) works the same way without OIDC.
 
 An email is a sign-in address only an admin sets, and only on an account
@@ -241,11 +241,15 @@ login`, run `mediavaultctl setup claim CODE`. Alternatively `mediavault user cre
 --display-name NAME --admin --oidc-subject SUB` creates an admin directly in
 the database (it needs `MEDIAVAULT_DATA_DIR` and `MEDIAVAULT_OIDC_ISSUER` set).
 
-Then, as admin:
+The creating admin owns the library by default. Use `POST /core/v1/shares`
+to give another user view or download access to a library or title.
+A title share allows browsing the title and its descendants. Library lists
+and search require access to the whole library.
+
+As admin, run the following commands.
 
 ```sh
 mediavaultctl admin libraries create --name Movies --kind movies --folder fx:movies
-mediavaultctl admin users set-libraries --all USER_ID
 mediavaultctl admin scan start Movies --wait
 mediavaultctl items
 ```
@@ -645,7 +649,7 @@ the file named by its `_FILE` variable.
 | `MEDIAVAULT_OIDC_REDIRECTS` | `http://127.0.0.1/callback` | Comma-separated client redirect URIs allowed at `/core/v1/auth/oidc/start` (exact match; a loopback http URI matches any port). |
 | `MEDIAVAULT_OIDC_ADMIN_GROUP` | none | When set, an OIDC user's admin status is what their last OIDC sign-in's groups claim said (never demoting the last admin). The group `name` also matches Keycloak's full path `/name`. Group names match exactly (no trimming). An ID token without the groups claim, or with it `null`, changes nothing, and the server warns (at most once an hour) to check `MEDIAVAULT_OIDC_GROUPS_CLAIM`: Keycloak adds the claim only with a group membership mapper set to add it to the ID token. A group change or a user disabled at the issuer takes effect at their next OIDC sign-in; until then their passkeys and paired devices keep working. To cut access at once, disable the user in MediaVault (`admin user update ID --disabled`), which ends their sessions and refuses every sign-in method. |
 | `MEDIAVAULT_OIDC_GROUPS_CLAIM` | `groups` | ID token claim holding the groups. |
-| `MEDIAVAULT_OIDC_AUTO_PROVISION` | `true` | Create a user (with no library access) on first sign-in. |
+| `MEDIAVAULT_OIDC_AUTO_PROVISION` | `true` | Create a user on first sign-in. |
 | `MEDIAVAULT_KEY_FILE` | none (required by `serve`) | The key file `mediavault keys init --out PATH` writes, outside the data directory and every media root, mode 0640 or tighter. Every server secret is derived from its server line: the HMAC key of email and pairing codes, the key that signs play and download URLs, and the key of sync cursors; its root keys wrap the library keys. Another server line voids outstanding codes, URLs and cursors. |
 | `MEDIAVAULT_TRUSTED_PROXIES` | none | Addresses or CIDR prefixes (at least /8 IPv4, /16 IPv6) whose `X-Forwarded-For` is honoured. |
 | `MEDIAVAULT_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. The admin subcommands print warnings and errors only, unless this asks for fewer still. |
@@ -679,7 +683,7 @@ Offline downloads (see [docs/downloads.md](docs/downloads.md)):
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `MEDIAVAULT_VIDEO_DOWNLOADS` | `true` | Offer download grants. `false` hides them (`ServerInfo.downloads.enabled`) and ends every live grant when the server starts. A user also needs `may_download` (`mediavault user set-downloads`, the admin API), true for new users. |
+| `MEDIAVAULT_VIDEO_DOWNLOADS` | `true` | Offer download grants. `false` hides them (`ServerInfo.downloads.enabled`) and ends every live grant when the server starts. The caller must own the library or hold a download share on it or the title. |
 | `MEDIAVAULT_VIDEO_DOWNLOADS_LEVELS` | all | Comma list of the levels offered: `highest` (the source video copied), `high`, `medium`, `low` (encoded as HEVC by the worker's libx265; `encoder_unavailable` while the worker has none). |
 | `MEDIAVAULT_VIDEO_DOWNLOADS_LOSSY_HDR` | `true` | Offer the encoded levels of HDR sources. |
 | `MEDIAVAULT_VIDEO_DOWNLOADS_MAX_PER_DEVICE` | `200` | Live grants (`preparing` or `ready`) one device may hold, 1 to 10000. |

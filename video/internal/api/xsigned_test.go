@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 	"github.com/it-is-i-lobster-tail/mediavault/video/internal/playback"
 )
@@ -691,4 +692,88 @@ func stdAlphabet(tok string) string {
 		s = strings.ReplaceAll(s, "//", "/+")
 	}
 	return s
+}
+
+func TestRevokeDuringPlaybackAndDownload(t *testing.T) {
+	s := xSetup(t)
+	e := s.e
+	ctx := context.Background()
+	other := e.signIn("sub-alice", "Alice", "second-player")
+	stream := e.openEvents(s.alice.AccessToken)
+	defer stream.close()
+	if _, ok := stream.next(t, "hello"); !ok {
+		t.Fatal("no hello")
+	}
+	direct := e.startPlay(s.alice.AccessToken, map[string]any{})
+	hls := e.startPlay(other.AccessToken, map[string]any{"media_file_id": e.f.MatrixFileIDs[1]})
+	grant := e.createDownload(s.alice.AccessToken, 201, nil)
+	paths := []string{direct.URL, hls.URL, xBase(hls.URL) + "hls/v/media.m3u8", xBase(hls.URL) + "hls/v/3.m4s", *grant.URL}
+	for i, path := range paths {
+		if r := e.do("GET", path, "", nil); r.status != 200 {
+			t.Fatalf("before revoke, resource %d: %d", i, r.status)
+		}
+	}
+	owner := access.Actor{UserID: e.f.AdminID}
+	list, err := e.acc.ListShares(ctx, owner, access.ShareFilter{LibraryID: e.f.Films.ID, GranteeID: s.alice.User.ID})
+	if err != nil || len(list) != 1 {
+		t.Fatalf("share: %v", err)
+	}
+	if err := e.acc.Revoke(ctx, owner, list[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	ev, ok := stream.next(t, "access.changed")
+	revision, err := e.acc.Revision(ctx)
+	if !ok || err != nil || ev.data != fmt.Sprintf(`{"revision":%d}`, revision) {
+		t.Fatal("missing or incorrect access revision")
+	}
+	for _, path := range paths {
+		signedNotFoundBody(t, e.do("GET", path, "", nil))
+	}
+	var ended int
+	if err := e.f.DB.QueryRow("SELECT COUNT(*) FROM play_sessions WHERE user_id=? AND state='ended' AND ended_at IS NOT NULL", s.alice.User.ID).Scan(&ended); err != nil || ended != 2 {
+		t.Fatalf("ended sessions: %d, %v", ended, err)
+	}
+	var reason string
+	if err := e.f.DB.QueryRow("SELECT revoked_reason FROM downloads WHERE id=?", grant.ID).Scan(&reason); err != nil || reason != "access_removed" {
+		t.Fatalf("revocation: %s, %v", reason, err)
+	}
+	e.problem(e.do("POST", "/api/v1/downloads/"+grant.ID+"/renew", s.alice.AccessToken, nil), 404, "not_found")
+}
+
+func TestEveryoneRevocationKeepsIndependentTitleShare(t *testing.T) {
+	e := newEnv(t, envOpts{limits: noLimits()})
+	e.makePlayable()
+	bob, _, admin := e.personas()
+	ctx := context.Background()
+	owner := access.Actor{UserID: e.f.AdminID}
+	sh, err := e.acc.Share(ctx, owner, access.ShareInput{Kind: access.KindLibrary, ResourceID: e.f.Films.ID, Action: access.Download})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = e.acc.Share(ctx, owner, access.ShareInput{Kind: access.KindTitle, ResourceID: e.f.MatrixID, GranteeID: bob.User.ID, Action: access.View}); err != nil {
+		t.Fatal(err)
+	}
+	b := e.startPlay(bob.AccessToken, map[string]any{})
+	a := e.startPlay(admin.AccessToken, map[string]any{})
+	d := e.createDownload(bob.AccessToken, 201, nil)
+	streams := []*sseStream{e.openEvents(bob.AccessToken), e.openEvents(admin.AccessToken)}
+	for _, s := range streams {
+		defer s.close()
+		if _, ok := s.next(t, "hello"); !ok {
+			t.Fatal("no hello")
+		}
+	}
+	if err = e.acc.Revoke(ctx, owner, sh.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range streams {
+		if _, ok := s.next(t, "access.changed"); !ok {
+			t.Error("missing everyone event")
+		}
+	}
+	signedNotFoundBody(t, e.do("GET", a.URL, "", nil))
+	signedNotFoundBody(t, e.do("GET", *d.URL, "", nil))
+	if r := e.do("GET", b.URL, "", nil); r.status != 200 {
+		t.Errorf("remaining title access: %d", r.status)
+	}
 }

@@ -968,10 +968,9 @@ type AdminLibraryPage struct {
 
 // AdminUser A user as admins see it.
 type AdminUser struct {
-	AllLibraries bool   `json:"all_libraries"`
-	CreatedAt    int64  `json:"created_at"`
-	Disabled     bool   `json:"disabled"`
-	DisplayName  string `json:"display_name"`
+	CreatedAt   int64  `json:"created_at"`
+	Disabled    bool   `json:"disabled"`
+	DisplayName string `json:"display_name"`
 
 	// Email The sign-in email an admin set (email codes). Never copied from
 	// an OIDC issuer; a user with an OIDC identity has none.
@@ -981,13 +980,7 @@ type AdminUser struct {
 	// Identities Linked OIDC identities.
 	Identities []OIDCIdentity `json:"identities"`
 	IsAdmin    bool           `json:"is_admin"`
-
-	// LibraryIds Libraries granted individually (ignored while `all_libraries` is true).
-	LibraryIds []string `json:"library_ids"`
-
-	// MayDownload The user may create download grants.
-	MayDownload bool  `json:"may_download"`
-	UpdatedAt   int64 `json:"updated_at"`
+	UpdatedAt  int64          `json:"updated_at"`
 }
 
 // AdminUserPage defines model for AdminUserPage.
@@ -1138,8 +1131,6 @@ type CreateLibraryRequest struct {
 
 // CreateUserRequest defines model for CreateUserRequest.
 type CreateUserRequest struct {
-	AllLibraries *bool `json:"all_libraries,omitempty"`
-
 	// DisplayName Text without control or format characters.
 	DisplayName string `json:"display_name"`
 
@@ -1148,12 +1139,8 @@ type CreateUserRequest struct {
 	// the server's mail sender can deliver to. Not allowed together
 	// with `oidc_subject` (409 `email_oidc_linked`): a user with an
 	// OIDC identity signs in through the issuer.
-	Email      *string   `json:"email,omitempty"`
-	IsAdmin    *bool     `json:"is_admin,omitempty"`
-	LibraryIds *[]string `json:"library_ids,omitempty"`
-
-	// MayDownload The user may create download grants.
-	MayDownload *bool `json:"may_download,omitempty"`
+	Email   *string `json:"email,omitempty"`
+	IsAdmin *bool   `json:"is_admin,omitempty"`
 
 	// OIDCSubject Pre-link the user to this subject at the configured issuer.
 	OIDCSubject *string `json:"oidc_subject,omitempty"`
@@ -1305,10 +1292,10 @@ type Download struct {
 	// RevokedReason Why the server ended a grant. `signed_out`: the sign-in session
 	// that created it ended (sign-out, the device revoked or signed in
 	// again, the user disabled or deleted); `access_removed`: the user can
-	// no longer see the item; `file_changed`: the media file's size or
+	// no longer download the item; `file_changed`: the media file's size or
 	// modification time changed; `file_removed`: the media file or its
 	// item is gone; `downloads_disabled`: downloads were turned off for
-	// the server or for the user.
+	// the server.
 	RevokedReason *DownloadRevokedReason `json:"revoked_reason,omitempty"`
 
 	// SourceMissing True while the grant is live but the server's last library scan
@@ -1582,14 +1569,14 @@ type DownloadRequest struct {
 // DownloadRevokedReason Why the server ended a grant. `signed_out`: the sign-in session
 // that created it ended (sign-out, the device revoked or signed in
 // again, the user disabled or deleted); `access_removed`: the user can
-// no longer see the item; `file_changed`: the media file's size or
+// no longer download the item; `file_changed`: the media file's size or
 // modification time changed; `file_removed`: the media file or its
 // item is gone; `downloads_disabled`: downloads were turned off for
-// the server or for the user.
+// the server.
 type DownloadRevokedReason string
 
 // DownloadSettings The server's download settings, so a client can hide what it will
-// not get. A user also needs `User.may_download`.
+// not get. Download access to the item is also required.
 type DownloadSettings struct {
 	// Enabled Downloads are offered on this server.
 	Enabled bool `json:"enabled"`
@@ -2549,8 +2536,7 @@ type Problem struct {
 	//   pairing tried to approve a pairing;
 	//   `paired_session_cannot_register`: a session signed in by
 	//   pairing tried to register a passkey;
-	//   `downloads_not_permitted`: the user may not download
-	//   (`may_download` is false).
+	//   `downloads_not_permitted`: the caller has only view access.
 	// - 404 `not_found`: no such resource, the caller cannot see it, or
 	//   no such route; `oidc_disabled`: OIDC sign-in is not configured;
 	//   `email_disabled`: email sign-in is not configured;
@@ -2819,7 +2805,7 @@ type ServerInfo struct {
 	APIVersion string `json:"api_version"`
 
 	// Downloads The server's download settings, so a client can hide what it will
-	// not get. A user also needs `User.may_download`.
+	// not get. Download access to the item is also required.
 	Downloads DownloadSettings `json:"downloads"`
 
 	// Name The server's display name.
@@ -2988,10 +2974,6 @@ type UpdateUserRequest struct {
 	// `email_oidc_linked`.
 	Email   *string `json:"email,omitempty"`
 	IsAdmin *bool   `json:"is_admin,omitempty"`
-
-	// MayDownload The user may create download grants. Setting it false revokes
-	// the user's live grants (`downloads_disabled`).
-	MayDownload *bool `json:"may_download,omitempty"`
 }
 
 // UserData The caller's state for an item. On a container, `played` is true when
@@ -3004,12 +2986,6 @@ type UserData struct {
 
 	// PositionMs Resume position; 0 when not started.
 	PositionMs int64 `json:"position_ms"`
-}
-
-// UserLibrariesRequest defines model for UserLibrariesRequest.
-type UserLibrariesRequest struct {
-	AllLibraries bool     `json:"all_libraries"`
-	LibraryIds   []string `json:"library_ids"`
 }
 
 // VideoCodec `mpeg4` is MPEG-4 Part 2 (DivX, Xvid). Its HLS variant has no
@@ -3380,9 +3356,6 @@ type AdminCreateUserJSONRequestBody = CreateUserRequest
 // AdminUpdateUserJSONRequestBody defines body for AdminUpdateUser for application/json ContentType.
 type AdminUpdateUserJSONRequestBody = UpdateUserRequest
 
-// AdminSetUserLibrariesJSONRequestBody defines body for AdminSetUserLibraries for application/json ContentType.
-type AdminSetUserLibrariesJSONRequestBody = UserLibrariesRequest
-
 // ResolveArtworkObjectsJSONRequestBody defines body for ResolveArtworkObjects for application/json ContentType.
 type ResolveArtworkObjectsJSONRequestBody = ArtworkObjectsRequest
 
@@ -3671,20 +3644,6 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /admin/users/{user_id}/devices (the `AdminListUserDevices` operationId).
 	AdminListUserDevices(ctx context.Context, userID UserIDPath, params *AdminListUserDevicesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// AdminSetUserLibrariesWithBody Replace a user's library access.
-	//
-	// Takes any type of body and a specified content type.
-	//
-	// Corresponds with PUT /admin/users/{user_id}/libraries (the `AdminSetUserLibraries` operationId).
-	AdminSetUserLibrariesWithBody(ctx context.Context, userID UserIDPath, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// AdminSetUserLibraries Replace a user's library access.
-	//
-	// Takes a body of the `application/json` content type.
-	//
-	// Corresponds with PUT /admin/users/{user_id}/libraries (the `AdminSetUserLibraries` operationId).
-	AdminSetUserLibraries(ctx context.Context, userID UserIDPath, body AdminSetUserLibrariesJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ResolveArtworkObjectsWithBody Stored objects for up to 200 images.
 	//
@@ -4647,40 +4606,6 @@ func (c *Client) AdminUpdateUser(ctx context.Context, userID UserIDPath, body Ad
 // Corresponds with GET /admin/users/{user_id}/devices (the `AdminListUserDevices` operationId).
 func (c *Client) AdminListUserDevices(ctx context.Context, userID UserIDPath, params *AdminListUserDevicesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewAdminListUserDevicesRequest(c.Server, userID, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// AdminSetUserLibrariesWithBody Replace a user's library access.
-//
-// Takes any type of body and a specified content type.
-//
-// Corresponds with PUT /admin/users/{user_id}/libraries (the `AdminSetUserLibraries` operationId).
-func (c *Client) AdminSetUserLibrariesWithBody(ctx context.Context, userID UserIDPath, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewAdminSetUserLibrariesRequestWithBody(c.Server, userID, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// AdminSetUserLibraries Replace a user's library access.
-//
-// Takes a body of the `application/json` content type.
-//
-// Corresponds with PUT /admin/users/{user_id}/libraries (the `AdminSetUserLibraries` operationId).
-func (c *Client) AdminSetUserLibraries(ctx context.Context, userID UserIDPath, body AdminSetUserLibrariesJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewAdminSetUserLibrariesRequest(c.Server, userID, body)
 	if err != nil {
 		return nil, err
 	}
@@ -6685,53 +6610,6 @@ func NewAdminListUserDevicesRequest(server string, userID UserIDPath, params *Ad
 	if err != nil {
 		return nil, err
 	}
-
-	return req, nil
-}
-
-// NewAdminSetUserLibrariesRequest calls the generic AdminSetUserLibraries builder with application/json body
-func NewAdminSetUserLibrariesRequest(server string, userID UserIDPath, body AdminSetUserLibrariesJSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := runtime.JSONMarshal(body)
-	if err != nil {
-		return nil, err
-	}
-	bodyReader = bytes.NewReader(buf)
-	return NewAdminSetUserLibrariesRequestWithBody(server, userID, "application/json", bodyReader)
-}
-
-// NewAdminSetUserLibrariesRequestWithBody constructs an http.Request for the AdminSetUserLibraries method, with any body, and a specified content type
-func NewAdminSetUserLibrariesRequestWithBody(server string, userID UserIDPath, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "user_id", userID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := "/admin/users/" + pathParam0 + "/libraries"
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -8780,20 +8658,6 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /admin/users/{user_id}/devices (the `AdminListUserDevices` operationId).
 	AdminListUserDevicesWithResponse(ctx context.Context, userID UserIDPath, params *AdminListUserDevicesParams, reqEditors ...RequestEditorFn) (*AdminListUserDevicesResponse, error)
 
-	// AdminSetUserLibrariesWithBodyWithResponse Replace a user's library access.
-	//
-	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with PUT /admin/users/{user_id}/libraries (the `AdminSetUserLibraries` operationId).
-	AdminSetUserLibrariesWithBodyWithResponse(ctx context.Context, userID UserIDPath, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AdminSetUserLibrariesResponse, error)
-
-	// AdminSetUserLibrariesWithResponse Replace a user's library access.
-	//
-	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with PUT /admin/users/{user_id}/libraries (the `AdminSetUserLibraries` operationId).
-	AdminSetUserLibrariesWithResponse(ctx context.Context, userID UserIDPath, body AdminSetUserLibrariesJSONRequestBody, reqEditors ...RequestEditorFn) (*AdminSetUserLibrariesResponse, error)
-
 	// ResolveArtworkObjectsWithBodyWithResponse Stored objects for up to 200 images.
 	//
 	// Resolves artwork ids and sizes (`ArtworkRef.id`) to stored objects
@@ -10769,75 +10633,6 @@ func (r AdminListUserDevicesResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r AdminListUserDevicesResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
-type AdminSetUserLibrariesResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *AdminUser
-	// ApplicationProblemJSON400 the response for an HTTP 400 `application/problem+json` response
-	ApplicationProblemJSON400 *BadRequest
-	// ApplicationProblemJSON401 the response for an HTTP 401 `application/problem+json` response
-	ApplicationProblemJSON401 *Unauthorized
-	// ApplicationProblemJSON403 the response for an HTTP 403 `application/problem+json` response
-	ApplicationProblemJSON403 *Forbidden
-	// ApplicationProblemJSON404 the response for an HTTP 404 `application/problem+json` response
-	ApplicationProblemJSON404 *NotFound
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r AdminSetUserLibrariesResponse) GetJSON200() *AdminUser {
-	return r.JSON200
-}
-
-// GetApplicationProblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
-func (r AdminSetUserLibrariesResponse) GetApplicationProblemJSON400() *BadRequest {
-	return r.ApplicationProblemJSON400
-}
-
-// GetApplicationProblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
-func (r AdminSetUserLibrariesResponse) GetApplicationProblemJSON401() *Unauthorized {
-	return r.ApplicationProblemJSON401
-}
-
-// GetApplicationProblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
-func (r AdminSetUserLibrariesResponse) GetApplicationProblemJSON403() *Forbidden {
-	return r.ApplicationProblemJSON403
-}
-
-// GetApplicationProblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
-func (r AdminSetUserLibrariesResponse) GetApplicationProblemJSON404() *NotFound {
-	return r.ApplicationProblemJSON404
-}
-
-// GetBody returns the raw response body bytes
-func (r AdminSetUserLibrariesResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r AdminSetUserLibrariesResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r AdminSetUserLibrariesResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r AdminSetUserLibrariesResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -13157,32 +12952,6 @@ func (c *ClientWithResponses) AdminListUserDevicesWithResponse(ctx context.Conte
 	return ParseAdminListUserDevicesResponse(rsp)
 }
 
-// AdminSetUserLibrariesWithBodyWithResponse Replace a user's library access.
-//
-// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
-//
-// Corresponds with PUT /admin/users/{user_id}/libraries (the `AdminSetUserLibraries` operationId).
-func (c *ClientWithResponses) AdminSetUserLibrariesWithBodyWithResponse(ctx context.Context, userID UserIDPath, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AdminSetUserLibrariesResponse, error) {
-	rsp, err := c.AdminSetUserLibrariesWithBody(ctx, userID, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseAdminSetUserLibrariesResponse(rsp)
-}
-
-// AdminSetUserLibrariesWithResponse Replace a user's library access.
-//
-// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-//
-// Corresponds with PUT /admin/users/{user_id}/libraries (the `AdminSetUserLibraries` operationId).
-func (c *ClientWithResponses) AdminSetUserLibrariesWithResponse(ctx context.Context, userID UserIDPath, body AdminSetUserLibrariesJSONRequestBody, reqEditors ...RequestEditorFn) (*AdminSetUserLibrariesResponse, error) {
-	rsp, err := c.AdminSetUserLibraries(ctx, userID, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseAdminSetUserLibrariesResponse(rsp)
-}
-
 // ResolveArtworkObjectsWithBodyWithResponse Stored objects for up to 200 images.
 //
 // Resolves artwork ids and sizes (`ArtworkRef.id`) to stored objects
@@ -15094,60 +14863,6 @@ func ParseAdminListUserDevicesResponse(rsp *http.Response) (*AdminListUserDevice
 	return response, nil
 }
 
-// ParseAdminSetUserLibrariesResponse parses an HTTP response from a AdminSetUserLibrariesWithResponse call
-func ParseAdminSetUserLibrariesResponse(rsp *http.Response) (*AdminSetUserLibrariesResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &AdminSetUserLibrariesResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest AdminUser
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest BadRequest
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.ApplicationProblemJSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest Unauthorized
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.ApplicationProblemJSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest Forbidden
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.ApplicationProblemJSON403 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest NotFound
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.ApplicationProblemJSON404 = &dest
-
-	}
-
-	return response, nil
-}
-
 // ParseResolveArtworkObjectsResponse parses an HTTP response from a ResolveArtworkObjectsWithResponse call
 func ParseResolveArtworkObjectsResponse(rsp *http.Response) (*ResolveArtworkObjectsResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -16698,9 +16413,6 @@ type ServerInterface interface {
 	// AdminListUserDevices A user's devices.
 	// (GET /admin/users/{user_id}/devices)
 	AdminListUserDevices(w http.ResponseWriter, r *http.Request, userID UserIDPath, params AdminListUserDevicesParams)
-	// AdminSetUserLibraries Replace a user's library access.
-	// (PUT /admin/users/{user_id}/libraries)
-	AdminSetUserLibraries(w http.ResponseWriter, r *http.Request, userID UserIDPath)
 	// ResolveArtworkObjects Stored objects for up to 200 images.
 	// (POST /artwork/objects)
 	ResolveArtworkObjects(w http.ResponseWriter, r *http.Request)
@@ -17664,38 +17376,6 @@ func (siw *ServerInterfaceWrapper) AdminListUserDevices(w http.ResponseWriter, r
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AdminListUserDevices(w, r, userID, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// AdminSetUserLibraries operation middleware
-func (siw *ServerInterfaceWrapper) AdminSetUserLibraries(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "user_id" -------------
-	var userID UserIDPath
-
-	err = runtime.BindStyledParameterWithOptions("simple", "user_id", r.PathValue("user_id"), &userID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, AdminAuthScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.AdminSetUserLibraries(w, r, userID)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -19339,7 +19019,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/admin/users/{user_id}", wrapper.AdminDeleteUser)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/admin/users/{user_id}", wrapper.AdminGetUser)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/admin/users/{user_id}", wrapper.AdminUpdateUser)
-	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/admin/users/{user_id}/libraries", wrapper.AdminSetUserLibraries)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/admin/users/{user_id}/devices", wrapper.AdminListUserDevices)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/admin/devices/{device_id}", wrapper.AdminDeleteDevice)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/admin/libraries", wrapper.AdminListLibraries)
@@ -21072,93 +20751,6 @@ type AdminListUserDevices404ApplicationProblemPlusJSONResponse struct {
 }
 
 func (response AdminListUserDevices404ApplicationProblemPlusJSONResponse) VisitAdminListUserDevicesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type AdminSetUserLibrariesRequestObject struct {
-	UserID UserIDPath `json:"user_id"`
-	Body   *AdminSetUserLibrariesJSONRequestBody
-}
-
-type AdminSetUserLibrariesResponseObject interface {
-	VisitAdminSetUserLibrariesResponse(w http.ResponseWriter) error
-}
-
-type AdminSetUserLibraries200JSONResponse AdminUser
-
-func (response AdminSetUserLibraries200JSONResponse) VisitAdminSetUserLibrariesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type AdminSetUserLibraries400ApplicationProblemPlusJSONResponse struct {
-	BadRequestApplicationProblemPlusJSONResponse
-}
-
-func (response AdminSetUserLibraries400ApplicationProblemPlusJSONResponse) VisitAdminSetUserLibrariesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type AdminSetUserLibraries401ApplicationProblemPlusJSONResponse struct {
-	UnauthorizedApplicationProblemPlusJSONResponse
-}
-
-func (response AdminSetUserLibraries401ApplicationProblemPlusJSONResponse) VisitAdminSetUserLibrariesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type AdminSetUserLibraries403ApplicationProblemPlusJSONResponse struct {
-	ForbiddenApplicationProblemPlusJSONResponse
-}
-
-func (response AdminSetUserLibraries403ApplicationProblemPlusJSONResponse) VisitAdminSetUserLibrariesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type AdminSetUserLibraries404ApplicationProblemPlusJSONResponse struct {
-	NotFoundApplicationProblemPlusJSONResponse
-}
-
-func (response AdminSetUserLibraries404ApplicationProblemPlusJSONResponse) VisitAdminSetUserLibrariesResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
@@ -23362,9 +22954,6 @@ type StrictServerInterface interface {
 	// AdminListUserDevices A user's devices.
 	// (GET /admin/users/{user_id}/devices)
 	AdminListUserDevices(ctx context.Context, request AdminListUserDevicesRequestObject) (AdminListUserDevicesResponseObject, error)
-	// AdminSetUserLibraries Replace a user's library access.
-	// (PUT /admin/users/{user_id}/libraries)
-	AdminSetUserLibraries(ctx context.Context, request AdminSetUserLibrariesRequestObject) (AdminSetUserLibrariesResponseObject, error)
 	// ResolveArtworkObjects Stored objects for up to 200 images.
 	// (POST /artwork/objects)
 	ResolveArtworkObjects(ctx context.Context, request ResolveArtworkObjectsRequestObject) (ResolveArtworkObjectsResponseObject, error)
@@ -24106,39 +23695,6 @@ func (sh *strictHandler) AdminListUserDevices(w http.ResponseWriter, r *http.Req
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(AdminListUserDevicesResponseObject); ok {
 		if err := validResponse.VisitAdminListUserDevicesResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// AdminSetUserLibraries operation middleware
-func (sh *strictHandler) AdminSetUserLibraries(w http.ResponseWriter, r *http.Request, userID UserIDPath) {
-	var request AdminSetUserLibrariesRequestObject
-
-	request.UserID = userID
-
-	var body AdminSetUserLibrariesJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.AdminSetUserLibraries(ctx, request.(AdminSetUserLibrariesRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "AdminSetUserLibraries")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(AdminSetUserLibrariesResponseObject); ok {
-		if err := validResponse.VisitAdminSetUserLibrariesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -53,13 +53,10 @@ func optInt(p *int32) *int {
 	return &v
 }
 
-func toAdminUser(u auth.User, libraryIDs []string, ids []auth.Identity) apigen.AdminUser {
-	if libraryIDs == nil {
-		libraryIDs = []string{}
-	}
+func toAdminUser(u auth.User, ids []auth.Identity) apigen.AdminUser {
 	out := apigen.AdminUser{
 		ID: u.ID, DisplayName: u.DisplayName, Email: optStr(u.Email), IsAdmin: u.IsAdmin,
-		AllLibraries: u.AllLibraries, Disabled: u.Disabled, LibraryIds: libraryIDs, MayDownload: u.MayDownload,
+		Disabled:   u.Disabled,
 		Identities: make([]apigen.OIDCIdentity, len(ids)), CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt,
 	}
 	for i, id := range ids {
@@ -131,8 +128,9 @@ func isContainer(kind string) bool {
 }
 
 func toSummary(it library.ItemSummary) apigen.ItemSummary {
-	out := apigen.ItemSummary{CanDownload: it.CanDownload,
-		ID: it.ID, LibraryID: it.LibraryID, Kind: apigen.ItemKind(it.Kind), Title: it.Title, SortTitle: it.SortTitle,
+	out := apigen.ItemSummary{
+		CanDownload: it.CanDownload,
+		ID:          it.ID, LibraryID: it.LibraryID, Kind: apigen.ItemKind(it.Kind), Title: it.Title, SortTitle: it.SortTitle,
 		Year: optI32(it.Year), Premiered: optStr(it.Premiered), RuntimeMs: it.RuntimeMs,
 		OfficialRating: optStr(it.OfficialRating), CommunityRating: it.CommunityRating,
 		ParentID: optStr(it.ParentID), SeriesID: optStr(it.SeriesID), SeriesTitle: optStr(it.SeriesTitle),
@@ -173,8 +171,9 @@ func toNamedRefs(in []library.NamedRef) []apigen.NamedRef {
 
 func toDetail(d library.ItemDetail) apigen.ItemDetail {
 	s := toSummary(d.ItemSummary)
-	out := apigen.ItemDetail{CanDownload: &s.CanDownload,
-		ID: s.ID, LibraryID: s.LibraryID, Kind: s.Kind, Title: s.Title, SortTitle: s.SortTitle, Year: s.Year,
+	out := apigen.ItemDetail{
+		CanDownload: &s.CanDownload,
+		ID:          s.ID, LibraryID: s.LibraryID, Kind: s.Kind, Title: s.Title, SortTitle: s.SortTitle, Year: s.Year,
 		Premiered: s.Premiered, RuntimeMs: s.RuntimeMs, OfficialRating: s.OfficialRating,
 		CommunityRating: s.CommunityRating, ParentID: s.ParentID, SeriesID: s.SeriesID, SeriesTitle: s.SeriesTitle,
 		SeasonNumber: s.SeasonNumber, IndexNumber: s.IndexNumber, IndexNumberEnd: s.IndexNumberEnd,

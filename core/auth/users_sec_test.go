@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/it-is-i-lobster-tail/mediavault/core/access"
 	"github.com/it-is-i-lobster-tail/mediavault/core/access/accesstest"
 	"github.com/it-is-i-lobster-tail/mediavault/core/auth"
 )
@@ -300,12 +300,6 @@ func TestSecUnknownUsers(t *testing.T) {
 		if err := e.s.DeleteUser(ctx, id); !errors.Is(err, auth.ErrNotFound) {
 			t.Errorf("DeleteUser(%q): %v", id, err)
 		}
-		if err := e.s.SetLibraryAccess(ctx, id, true, nil); !errors.Is(err, auth.ErrNotFound) {
-			t.Errorf("SetLibraryAccess(%q): %v", id, err)
-		}
-		if _, err := e.s.ListLibraryAccess(ctx, id); !errors.Is(err, auth.ErrNotFound) {
-			t.Errorf("ListLibraryAccess(%q): %v", id, err)
-		}
 	}
 }
 
@@ -314,20 +308,20 @@ func TestSecPrivilegeChangesApplyImmediately(t *testing.T) {
 	e := newEnv(t, envOpts{})
 	e.admins(1)
 	ts := e.login("u1", nil, "")
-	if p := e.principal(ts); p.IsAdmin || p.AllLibraries {
+	if p := e.principal(ts); p.IsAdmin {
 		t.Fatalf("fresh principal %+v", p)
 	}
-	if _, err := e.s.UpdateUser(ctx, ts.UserID, auth.UserPatch{IsAdmin: boolp(true), AllLibraries: boolp(true)}); err != nil {
+	if _, err := e.s.UpdateUser(ctx, ts.UserID, auth.UserPatch{IsAdmin: boolp(true)}); err != nil {
 		t.Fatal(err)
 	}
-	if p := e.principal(ts); !p.IsAdmin || !p.AllLibraries {
+	if p := e.principal(ts); !p.IsAdmin {
 		t.Fatalf("promotion not visible: %+v", p)
 	}
 	// Demotion must bite on the very next request with the same token.
-	if _, err := e.s.UpdateUser(ctx, ts.UserID, auth.UserPatch{IsAdmin: boolp(false), AllLibraries: boolp(false)}); err != nil {
+	if _, err := e.s.UpdateUser(ctx, ts.UserID, auth.UserPatch{IsAdmin: boolp(false)}); err != nil {
 		t.Fatal(err)
 	}
-	if p := e.principal(ts); p.IsAdmin || p.AllLibraries {
+	if p := e.principal(ts); p.IsAdmin {
 		t.Fatalf("demotion not effective immediately: %+v", p)
 	}
 }
@@ -338,6 +332,16 @@ func TestSecDeleteUserCleansUpAndSubjectIsReprovisioned(t *testing.T) {
 	e.admins(1)
 	old := e.login("u1", nil, "")
 	e.login("u1", nil, "") // second device
+	lib, err := accesstest.CreateLibrary(ctx, e.db, "Films", "movies", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := access.New(e.db, nil, nil)
+	owner := access.Actor{UserID: lib.OwnerID}
+	sh, err := svc.Share(ctx, owner, access.ShareInput{Kind: access.KindLibrary, ResourceID: lib.ID, GranteeID: old.UserID, Action: access.View})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := e.s.DeleteUser(ctx, old.UserID); err != nil {
 		t.Fatal(err)
 	}
@@ -345,11 +349,13 @@ func TestSecDeleteUserCleansUpAndSubjectIsReprovisioned(t *testing.T) {
 		`SELECT COUNT(*) FROM devices WHERE user_id = '` + old.UserID + `'`,
 		`SELECT COUNT(*) FROM sessions WHERE user_id = '` + old.UserID + `'`,
 		`SELECT COUNT(*) FROM oidc_links WHERE user_id = '` + old.UserID + `'`,
-		`SELECT COUNT(*) FROM user_library_access WHERE user_id = '` + old.UserID + `'`,
 	} {
 		if n := e.count(q); n != 0 {
 			t.Errorf("%s = %d", q, n)
 		}
+	}
+	if _, err := svc.GetShare(ctx, owner, sh.ID); !errors.Is(err, access.ErrNotFound) {
+		t.Errorf("share for deleted user: %v", err)
 	}
 	if _, err := e.s.Refresh(ctx, old.RefreshToken, ""); !errors.Is(err, auth.ErrUnauthenticated) {
 		t.Fatalf("refresh for deleted user: %v", err)
@@ -359,7 +365,7 @@ func TestSecDeleteUserCleansUpAndSubjectIsReprovisioned(t *testing.T) {
 	if again.UserID == old.UserID {
 		t.Fatal("deleted user's id came back")
 	}
-	if p := e.principal(again); p.IsAdmin || p.AllLibraries {
+	if p := e.principal(again); p.IsAdmin {
 		t.Fatalf("re-provisioned user has privileges: %+v", p)
 	}
 	// Old tokens stay dead.
@@ -618,71 +624,5 @@ func TestSecDecodeCursorRoundTrip(t *testing.T) {
 	var dst []string
 	if err := auth.DecodeCursor(strings.Repeat("A", 1025), &dst); err == nil {
 		t.Fatal("over-long cursor accepted")
-	}
-}
-
-func TestSecSetLibraryAccess(t *testing.T) {
-	ctx := context.Background()
-	e := newEnv(t, envOpts{})
-	u, _ := e.s.CreateUser(ctx, auth.CreateUserParams{DisplayName: "u"})
-	other, _ := e.s.CreateUser(ctx, auth.CreateUserParams{DisplayName: "other"})
-	var libs []string
-	for _, n := range []string{"L1", "L2", "L3"} {
-		l, err := accesstest.CreateLibrary(ctx, e.db, n, "movies", nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		libs = append(libs, l.ID)
-	}
-	// The lists come back in id order, so L1 to L3 are the ids sorted.
-	slices.Sort(libs)
-	L1, L2, L3 := libs[0], libs[1], libs[2]
-	if err := e.s.SetLibraryAccess(ctx, u.ID, false, []string{L1, L2, L1}); err != nil {
-		t.Fatalf("duplicates in list: %v", err)
-	}
-	ids, _ := e.s.ListLibraryAccess(ctx, u.ID)
-	if fmt.Sprint(ids) != fmt.Sprint([]string{L1, L2}) {
-		t.Fatalf("ids = %v", ids)
-	}
-	// Unknown ids are ErrInvalid and change nothing at all (atomic).
-	for _, bad := range [][]string{{"nope"}, {L3, "nope"}, {"nope", L3}, {""}, {"L1'; DROP TABLE users;--"}, {strings.Repeat("L", 10000)}} {
-		err := e.s.SetLibraryAccess(ctx, u.ID, true, bad)
-		if !errors.Is(err, auth.ErrInvalid) {
-			t.Errorf("ids %.20q: %v", fmt.Sprint(bad), err)
-		}
-		ids, _ = e.s.ListLibraryAccess(ctx, u.ID)
-		if got, _ := e.s.GetUser(ctx, u.ID); fmt.Sprint(ids) != fmt.Sprint([]string{L1, L2}) || got.AllLibraries {
-			t.Fatalf("failed SetLibraryAccess changed state: %v all=%v", ids, got.AllLibraries)
-		}
-	}
-	// Error text does not echo attacker input unbounded.
-	err := e.s.SetLibraryAccess(ctx, u.ID, false, []string{strings.Repeat("L", 10000)})
-	if err != nil && len(err.Error()) > 2000 {
-		t.Fatalf("SetLibraryAccess error echoes %d bytes", len(err.Error()))
-	}
-	// Replace semantics, all_libraries flag, clearing.
-	if err := e.s.SetLibraryAccess(ctx, u.ID, true, []string{L3}); err != nil {
-		t.Fatal(err)
-	}
-	ids, _ = e.s.ListLibraryAccess(ctx, u.ID)
-	if got, _ := e.s.GetUser(ctx, u.ID); fmt.Sprint(ids) != fmt.Sprint([]string{L3}) || !got.AllLibraries {
-		t.Fatalf("replace: %v %+v", ids, got)
-	}
-	if err := e.s.SetLibraryAccess(ctx, u.ID, false, nil); err != nil {
-		t.Fatal(err)
-	}
-	ids, _ = e.s.ListLibraryAccess(ctx, u.ID)
-	if got, _ := e.s.GetUser(ctx, u.ID); len(ids) != 0 || got.AllLibraries {
-		t.Fatalf("clear: %v %+v", ids, got)
-	}
-	// Other users unaffected.
-	if ids, _ := e.s.ListLibraryAccess(ctx, other.ID); len(ids) != 0 {
-		t.Fatalf("other user's grants: %v", ids)
-	}
-	// Deleting a library drops the grant (cascade).
-	e.s.SetLibraryAccess(ctx, u.ID, false, []string{L1})
-	e.exec(`DELETE FROM libraries WHERE id = ?`, L1)
-	if ids, _ := e.s.ListLibraryAccess(ctx, u.ID); len(ids) != 0 {
-		t.Fatalf("grant survives library deletion: %v", ids)
 	}
 }

@@ -9,11 +9,9 @@ CREATE TABLE users (
     display_name  TEXT NOT NULL,
     email         TEXT,                       -- lower-cased; optional, never used to link OIDC
     is_admin      INTEGER NOT NULL DEFAULT 0,
-    all_libraries INTEGER NOT NULL DEFAULT 0, -- 1 = access to every library, present and future
     disabled      INTEGER NOT NULL DEFAULT 0,
     created_at    INTEGER NOT NULL,
     updated_at    INTEGER NOT NULL,
-    may_download  INTEGER NOT NULL DEFAULT 1, -- may create download grants
     may_create_libraries INTEGER NOT NULL DEFAULT 0 -- may create a library, of which it becomes the owner
 ) STRICT;
 CREATE UNIQUE INDEX users_email ON users(email) WHERE email IS NOT NULL;
@@ -179,12 +177,6 @@ CREATE TABLE library_folders (
     UNIQUE (root, path)
 ) STRICT;
 CREATE INDEX library_folders_library ON library_folders(library_id);
-
-CREATE TABLE user_library_access (
-    user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    library_id TEXT NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
-    PRIMARY KEY (user_id, library_id)
-) STRICT, WITHOUT ROWID;
 
 -- A share gives a user (grantee_id) or everyone on the server (NULL, users
 -- created later included) a library or one title in it (the top-level
