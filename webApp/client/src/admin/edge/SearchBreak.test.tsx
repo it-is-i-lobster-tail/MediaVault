@@ -11,7 +11,7 @@ const policy: Core["EdgePolicy"] = {
   ...fx.edgePolicy,
   services: {
     video: { mode: "serve", search: "edge" },
-    music: { mode: "pass", search: "edge" },
+    music: { mode: "serve", search: "edge" },
   },
 };
 const edgeWith = (indexes: Core["EdgeIndexStatus"][]): Core["Edge"] => ({
